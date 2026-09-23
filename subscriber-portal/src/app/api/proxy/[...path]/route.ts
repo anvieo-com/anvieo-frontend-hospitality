@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8001';
+let rawBackend = process.env.BACKEND_URL || 'http://127.0.0.1:8001';
+if (rawBackend && !rawBackend.startsWith('http://') && !rawBackend.startsWith('https://')) {
+  rawBackend = `https://${rawBackend}`;
+}
+const BACKEND_URL = rawBackend;
 
 export async function GET(
   request: NextRequest,
