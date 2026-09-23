@@ -10,15 +10,17 @@ import {
   DollarSign, Layers, Users, CreditCard, LineChart,
   FolderKanban, FileText, Handshake, UserCheck, ShieldCheck,
   CheckCircle2, ArrowRight, Loader2, Info, Store, Briefcase,
-  Factory, Hotel, Wheat, Building
+  Factory, Hotel, Wheat, Building, Sun, Moon, Upload,
+  Image as ImageIcon, Trash2, Globe, Clock
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { setAuthCookie } from '@/lib/cookieHelper';
 import { useToast } from '@/components/ToastProvider';
+import { useTheme } from '@/components/ThemeProvider';
 import styles from './register.module.css';
 
 /* ── CANVAS ANIMATION BACKGROUND ── */
-function CanvasWave() {
+function CanvasWave({ theme }: { theme: 'light' | 'dark' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -46,12 +48,13 @@ function CanvasWave() {
     const cols = 80;
     let time = 0;
 
+    const isLight = theme === 'light';
+    const dotColor = isLight ? 'rgba(37, 99, 235, 0.16)' : 'rgba(59, 130, 246, 0.22)';
+    const lineColor = isLight ? 'rgba(37, 99, 235, 0.04)' : 'rgba(59, 130, 246, 0.04)';
+
     const render = () => {
       time += 0.015;
       ctx.clearRect(0, 0, width, height);
-
-      const dotColor = 'rgba(59, 130, 246, 0.22)';
-      const lineColor = 'rgba(59, 130, 246, 0.04)';
 
       ctx.strokeStyle = lineColor;
       ctx.lineWidth = 1;
@@ -85,7 +88,7 @@ function CanvasWave() {
       window.removeEventListener('resize', resize);
       cancelAnimationFrame(animationFrameId);
     };
-  }, []);
+  }, [theme]);
 
   return <canvas ref={canvasRef} className={styles.canvas} />;
 }
@@ -97,6 +100,7 @@ const TIED_BUNDLES: string[][] = [
   ['hcm', 'hrm', 'payroll'],          // HCM Talent & HR & Payroll
   ['restaurant', 'pos', 'inventory'], // Resto & POS & Inventory
   ['fixed_asset', 'finance'],         // Fixed Asset & Finance
+  ['hotel', 'hotel_config'],          // Hotel PMS & Configuration
 ];
 
 interface ModuleMeta {
@@ -109,6 +113,22 @@ interface ModuleMeta {
 }
 
 const ALL_MODULES: ModuleMeta[] = [
+  {
+    id: 'hotel',
+    name: 'Hotel Front Desk & PMS',
+    category: 'Industri Spesifik',
+    desc: 'Reservasi kamar, stay view matrix, fast check-in/out, multi-folio billing & audit malam.',
+    icon: Hotel,
+    tiedWith: ['hotel_config'],
+  },
+  {
+    id: 'hotel_config',
+    name: 'Konfigurasi Master Hotel',
+    category: 'Industri Spesifik',
+    desc: 'Master tipe kamar, gedung/tower, lantai, linear/non-linear tariff, dan parameter hotel.',
+    icon: Layers,
+    tiedWith: ['hotel'],
+  },
   {
     id: 'inventory',
     name: 'Manajemen Stok & Gudang',
@@ -205,6 +225,14 @@ const ALL_MODULES: ModuleMeta[] = [
     icon: Handshake,
     tiedWith: [],
   },
+  {
+    id: 'order',
+    name: 'Pesanan & Pengadaan (Order)',
+    category: 'Rantai Pasok',
+    desc: 'Pesanan penjualan (SO), purchase order (PO), delivery order & status pelacakan.',
+    icon: ShoppingCart,
+    tiedWith: ['inventory'],
+  },
 ];
 
 /* ── PRESETS BY BUSINESS SECTOR ── */
@@ -216,6 +244,12 @@ interface PresetInfo {
 }
 
 const BUSINESS_PRESETS: Record<string, PresetInfo> = {
+  hotel: {
+    label: 'Perhotelan, Villa & Hospitality',
+    icon: Hotel,
+    description: 'Untuk hotel butik, resort, villa resort, guest house, dan penginapan pariwisata.',
+    modules: ['hotel', 'hotel_config', 'fixed_asset', 'finance', 'pos', 'inventory', 'hrm', 'payroll', 'dms'],
+  },
   retail: {
     label: 'Ritel, Toko Fisik & Online',
     icon: Store,
@@ -246,12 +280,6 @@ const BUSINESS_PRESETS: Record<string, PresetInfo> = {
     description: 'Untuk kantor konsultan hukum, akuntan, agensi digital, software house & arsitek.',
     modules: ['crm', 'project', 'finance', 'dms', 'hrm', 'payroll'],
   },
-  hotel: {
-    label: 'Perhotelan, Villa & Hospitality',
-    icon: Hotel,
-    description: 'Untuk hotel butik, villa resort, guest house, dan penginapan pariwisata.',
-    modules: ['fixed_asset', 'finance', 'pos', 'inventory', 'hrm', 'payroll', 'dms'],
-  },
   agriculture: {
     label: 'Pertanian, Perkebunan & Perikanan',
     icon: Wheat,
@@ -269,6 +297,7 @@ const BUSINESS_PRESETS: Record<string, PresetInfo> = {
 export default function RegisterPage() {
   const router = useRouter();
   const { showToast } = useToast();
+  const { theme, toggleTheme } = useTheme();
 
   // Wizard Step: 1 = Identifikasi, 2 = Perusahaan, 3 = Modul, 4 = Konfirmasi, 5 = Sukses
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -286,19 +315,26 @@ export default function RegisterPage() {
   const [companyName, setCompanyName] = useState('');
   const [slug, setSlug] = useState('');
   const [businessScale, setBusinessScale] = useState('UMKM');
-  const [businessType, setBusinessType] = useState('retail');
+  const [businessType, setBusinessType] = useState('hotel');
   const [entityType, setEntityType] = useState('PT');
   const [employeeCount, setEmployeeCount] = useState('1-10');
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [taxId, setTaxId] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Jakarta');
+  const [currency, setCurrency] = useState('IDR');
+
+  // Logo upload state
+  const [logoBase64, setLogoBase64] = useState<string | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   // Subdomain slug validation state
   const [slugChecking, setSlugChecking] = useState(false);
   const [slugStatus, setSlugStatus] = useState<{ valid: boolean; available: boolean; message: string } | null>(null);
 
   // Form State - Step 3: Modul
-  const [selectedModules, setSelectedModules] = useState<string[]>(BUSINESS_PRESETS.retail.modules);
+  const [selectedModules, setSelectedModules] = useState<string[]>(BUSINESS_PRESETS.hotel.modules);
   const [categoryFilter, setCategoryFilter] = useState('Semua');
 
   // Loading & submission state
@@ -355,8 +391,37 @@ export default function RegisterPage() {
     }
   };
 
+  // Logo file upload handler
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Ukuran logo maksimal 2 MB', 'error');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      showToast('Format file harus berupa gambar (PNG, JPG, SVG, WebP)', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const b64 = reader.result as string;
+      setLogoBase64(b64);
+      setLogoPreview(b64);
+      showToast('Logo perusahaan berhasil dimuat.', 'success');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveLogo = () => {
+    setLogoBase64(null);
+    setLogoPreview(null);
+    if (logoInputRef.current) {
+      logoInputRef.current.value = '';
+    }
+  };
+
   /* ── TIED MODULE RESOLVER (THE CORE RULE) ── */
-  // "jika ada modul yang berkaitan tidak bisa memilih salah satu harus semua nya di pilih tidak bisa salah satu nya"
   const handleToggleModule = (moduleId: string) => {
     const isCurrentlySelected = selectedModules.includes(moduleId);
 
@@ -374,8 +439,7 @@ export default function RegisterPage() {
     }
 
     if (!isCurrentlySelected) {
-      // TURNING ON:
-      // Must turn ON ALL interrelated modules in all bundles containing this module!
+      // TURNING ON: Must turn ON ALL interrelated modules in all bundles containing this module!
       const toAdd = new Set<string>([moduleId]);
       for (const bundle of relevantBundles) {
         bundle.forEach(m => toAdd.add(m));
@@ -393,7 +457,6 @@ export default function RegisterPage() {
       }
     } else {
       // TURNING OFF:
-      // Rule: "tidak bisa salah satu nya harus semua nya di pilih"
       // If user turns OFF one module in a bundle, all interrelated modules in that bundle are turned OFF together!
       const toRemove = new Set<string>([moduleId]);
       for (const bundle of relevantBundles) {
@@ -426,7 +489,7 @@ export default function RegisterPage() {
   };
 
   // Filtered modules by category
-  const categories = ['Semua', 'Penjualan & Niaga', 'HR & Operasional', 'Keuangan', 'Rantai Pasok', 'Industri Spesifik', 'Produktivitas'];
+  const categories = ['Semua', 'Industri Spesifik', 'Keuangan', 'HR & Operasional', 'Rantai Pasok', 'Penjualan & Niaga', 'Produktivitas'];
   const filteredModules = useMemo(() => {
     if (categoryFilter === 'Semua') return ALL_MODULES;
     return ALL_MODULES.filter(m => m.category === categoryFilter);
@@ -443,8 +506,8 @@ export default function RegisterPage() {
       setErrorMessage('Format alamat email bisnis tidak valid.');
       return false;
     }
-    if (!phone.trim() || phone.trim().length < 9) {
-      setErrorMessage('Nomor HP/WhatsApp tidak valid (minimal 9 digit).');
+    if (!phone.trim() || phone.trim().length < 8) {
+      setErrorMessage('Nomor HP/WhatsApp tidak valid (minimal 8 digit).');
       return false;
     }
     if (!password || password.length < 6) {
@@ -521,6 +584,9 @@ export default function RegisterPage() {
         city: city.trim(),
         address: address.trim(),
         tax_id: taxId.trim(),
+        timezone: timezone,
+        currency: currency,
+        logo_base64: logoBase64,
         selected_modules: selectedModules,
       };
 
@@ -537,7 +603,7 @@ export default function RegisterPage() {
 
         setRegisteredData(res);
         setCurrentStep(5); // Move to success step
-        showToast('Workspace berhasil dibuat! Selamat datang di ANVIEO.', 'success');
+        showToast('Workspace berhasil dibuat! Selamat datang di ANVIEO ERP.', 'success');
       } else {
         throw new Error(res?.message || 'Pendaftaran gagal');
       }
@@ -567,20 +633,34 @@ export default function RegisterPage() {
 
   return (
     <>
-      <CanvasWave />
+      <CanvasWave theme={theme} />
       <div className={styles.registerPage}>
         {/* TOP BAR */}
         <div className={styles.topBar}>
           <Link href="/login" className={styles.brandLogo}>
             <img src="/anvieo.png" alt="ANVIEO ERP" className={styles.logoImg} />
-            <h1 className={styles.brandName}>
-              ANVIEO <span className={styles.brandHighlight}>ERP</span>
-            </h1>
+            <div>
+              <h1 className={styles.brandName}>
+                ANVIEO <span className={styles.brandHighlight}>ERP</span>
+              </h1>
+            </div>
             <span className={styles.brandSlogan}>ERP &amp; AI dalam Satu Platform, Kendali Penuh Bisnis Anda</span>
           </Link>
-          <Link href="/login" className={styles.backToLogin}>
-            Sudah punya akun? Masuk
-          </Link>
+          <div className={styles.topBarActions}>
+            <button
+              type="button"
+              className={styles.themeToggleBtn}
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+              aria-label="Toggle Theme"
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
+            </button>
+            <Link href="/login" className={styles.backToLogin}>
+              Sudah punya akun? Masuk
+            </Link>
+          </div>
         </div>
 
         {/* STEPPER PROGRESS BAR */}
@@ -874,7 +954,7 @@ export default function RegisterPage() {
                     <input
                       type="text"
                       className={styles.inputField}
-                      placeholder="Contoh: Toko Berkah Makmur / PT Indojaya Niaga"
+                      placeholder="Contoh: Royal Heritage Hotel / PT Indojaya Niaga"
                       value={companyName}
                       onChange={e => setCompanyName(e.target.value)}
                       required
@@ -933,12 +1013,12 @@ export default function RegisterPage() {
                     value={businessType}
                     onChange={e => handleBusinessTypeChange(e.target.value)}
                   >
+                    <option value="hotel">🏨 Perhotelan & Hospitality (Front Desk, Stay View)</option>
                     <option value="retail">🛍️ Ritel & Toko Fisik/Online</option>
                     <option value="export_import">🚢 Ekspor - Impor & Grosir Internasional</option>
                     <option value="fnb">🍽️ Restoran, Kafe & F&B</option>
                     <option value="manufacture">🏭 Manufaktur & Pabrikasi</option>
                     <option value="services">💼 Jasa Profesional & Agensi</option>
-                    <option value="hotel">🏨 Perhotelan & Hospitality</option>
                     <option value="agriculture">🌾 Pertanian & Agribisnis</option>
                     <option value="corporate">🏛️ Korporasi & Holding Multi-Divisi</option>
                   </select>
@@ -962,6 +1042,25 @@ export default function RegisterPage() {
                     <option value="Koperasi">Koperasi</option>
                     <option value="Yayasan">Yayasan / Lembaga Nirlaba</option>
                   </select>
+                </div>
+
+                {/* Zona Waktu Operasional */}
+                <div className={styles.inputGroup}>
+                  <label className={styles.label}>
+                    <span>Zona Waktu Operasional <span className={styles.requiredMark}>*</span></span>
+                  </label>
+                  <div className={styles.inputWrapper}>
+                    <Clock size={16} className={styles.inputIcon} />
+                    <select
+                      className={styles.selectField}
+                      value={timezone}
+                      onChange={e => setTimezone(e.target.value)}
+                    >
+                      <option value="Asia/Jakarta">WIB — Jakarta, Bandung, Medan, Surabaya (UTC+7)</option>
+                      <option value="Asia/Makassar">WITA — Bali, Makassar, Balikpapan, Manado (UTC+8)</option>
+                      <option value="Asia/Jayapura">WIT — Jayapura, Ambon, Sorong (UTC+9)</option>
+                    </select>
+                  </div>
                 </div>
 
                 {/* Jumlah Karyawan */}
@@ -989,23 +1088,9 @@ export default function RegisterPage() {
                   <input
                     type="text"
                     className={`${styles.inputField} ${styles.inputFieldNoIcon}`}
-                    placeholder="Contoh: Jakarta Selatan, Surabaya, Medan"
+                    placeholder="Contoh: Jakarta Selatan, Surabaya, Denpasar"
                     value={city}
                     onChange={e => setCity(e.target.value)}
-                  />
-                </div>
-
-                {/* Alamat Lengkap */}
-                <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
-                  <label className={styles.label}>
-                    <span>Alamat Kantor / Toko <span className={styles.optionalMark}>(Opsional)</span></span>
-                  </label>
-                  <textarea
-                    className={styles.textareaField}
-                    placeholder="Jl. Jenderal Sudirman No. 45, Gedung Menara Mandiri..."
-                    value={address}
-                    onChange={e => setAddress(e.target.value)}
-                    rows={2}
                   />
                 </div>
 
@@ -1021,6 +1106,71 @@ export default function RegisterPage() {
                     value={taxId}
                     onChange={e => setTaxId(e.target.value)}
                   />
+                </div>
+
+                {/* Alamat Lengkap */}
+                <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
+                  <label className={styles.label}>
+                    <span>Alamat Kantor / Hotel / Toko <span className={styles.optionalMark}>(Opsional)</span></span>
+                  </label>
+                  <textarea
+                    className={styles.textareaField}
+                    placeholder="Jl. Jenderal Sudirman No. 45, Gedung Menara Mandiri..."
+                    value={address}
+                    onChange={e => setAddress(e.target.value)}
+                    rows={2}
+                  />
+                </div>
+
+                {/* Logo Perusahaan (Opsional) */}
+                <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
+                  <label className={styles.label}>
+                    <span>Logo Perusahaan / Properti Hotel <span className={styles.optionalMark}>(Opsional, maks 2MB)</span></span>
+                  </label>
+                  <div className={styles.logoUploadContainer}>
+                    <div className={styles.logoPreviewBox}>
+                      {logoPreview ? (
+                        <img src={logoPreview} alt="Logo Preview" className={styles.logoPreviewImg} />
+                      ) : (
+                        <ImageIcon size={22} style={{ color: 'var(--reg-text-faint)' }} />
+                      )}
+                    </div>
+                    <div className={styles.logoUploadMeta}>
+                      <span className={styles.logoUploadTitle}>
+                        {logoPreview ? 'Logo perusahaan terpasang' : 'Pilih logo perusahaan atau brand'}
+                      </span>
+                      <span className={styles.logoUploadSub}>
+                        Format PNG, JPG, atau WebP disarankan untuk kop surat, invoice, dan header sistem.
+                      </span>
+                      <div className={styles.logoUploadBtns}>
+                        <input
+                          ref={logoInputRef}
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={handleLogoChange}
+                        />
+                        <button
+                          type="button"
+                          className={styles.uploadFileBtn}
+                          onClick={() => logoInputRef.current?.click()}
+                        >
+                          <Upload size={13} />
+                          <span>{logoPreview ? 'Ganti Logo' : 'Unggah Logo'}</span>
+                        </button>
+                        {logoPreview && (
+                          <button
+                            type="button"
+                            className={styles.removeLogoBtn}
+                            onClick={handleRemoveLogo}
+                          >
+                            <Trash2 size={13} />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1068,7 +1218,7 @@ export default function RegisterPage() {
                   <div className={styles.tiedConstraintAlert}>
                     <Info size={16} style={{ flexShrink: 0 }} />
                     <span>
-                      <strong>Aturan Keterkaitan Modul:</strong> Modul yang bertanda 🔗 saling bergantung secara arsitektural (misal: Toko Online &amp; Stok Barang, atau HR &amp; Penggajian). Modul-modul yang terikat wajib dipilih bersamaan dan tidak dapat dipilih hanya salah satunya.
+                      <strong>Aturan Keterkaitan Modul:</strong> Modul yang bertanda 🔗 saling bergantung secara arsitektural (misal: Hotel PMS &amp; Konfigurasi Hotel, Resto &amp; Kasir, atau HR &amp; Penggajian). Modul-modul yang terikat wajib dipilih bersamaan dan tidak dapat dipisahkan.
                     </span>
                   </div>
                 </div>
@@ -1152,7 +1302,7 @@ export default function RegisterPage() {
                             🔗 Terikat: {tiedNames.slice(0, 2).join(', ')}{tiedNames.length > 2 ? '...' : ''}
                           </span>
                         ) : (
-                          <span style={{ fontSize: 11, color: '#64748b' }}>Mandiri</span>
+                          <span style={{ fontSize: 11, color: 'var(--reg-text-faint)' }}>Mandiri</span>
                         )}
 
                         {isRecommended && (
@@ -1198,7 +1348,7 @@ export default function RegisterPage() {
               {/* Summary 1: Identitas Akun */}
               <div className={styles.reviewSection}>
                 <h3 className={styles.reviewSectionTitle}>
-                  <User size={16} style={{ color: '#60a5fa' }} />
+                  <User size={16} style={{ color: 'var(--reg-brand)' }} />
                   <span>Akun Administrator</span>
                 </h3>
                 <div className={styles.reviewGrid}>
@@ -1224,17 +1374,22 @@ export default function RegisterPage() {
               {/* Summary 2: Perusahaan & Workspace */}
               <div className={styles.reviewSection}>
                 <h3 className={styles.reviewSectionTitle}>
-                  <Building2 size={16} style={{ color: '#60a5fa' }} />
+                  <Building2 size={16} style={{ color: 'var(--reg-brand)' }} />
                   <span>Profil Perusahaan &amp; Domain</span>
                 </h3>
                 <div className={styles.reviewGrid}>
                   <div className={styles.reviewItem}>
                     <span className={styles.reviewLabel}>Nama Usaha &amp; Badan Usaha</span>
-                    <span className={styles.reviewValue}>{entityType} {companyName}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {logoPreview && (
+                        <img src={logoPreview} alt="Logo" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 4 }} />
+                      )}
+                      <span className={styles.reviewValue}>{entityType} {companyName}</span>
+                    </div>
                   </div>
                   <div className={styles.reviewItem}>
                     <span className={styles.reviewLabel}>Subdomain Workspace</span>
-                    <span className={styles.reviewValue} style={{ color: '#38bdf8', fontFamily: 'monospace' }}>
+                    <span className={styles.reviewValue} style={{ color: 'var(--reg-brand)', fontFamily: 'monospace' }}>
                       https://{slug}.anvieo.com
                     </span>
                   </div>
@@ -1243,8 +1398,8 @@ export default function RegisterPage() {
                     <span className={styles.reviewValue}>{businessScale} — {BUSINESS_PRESETS[businessType]?.label}</span>
                   </div>
                   <div className={styles.reviewItem}>
-                    <span className={styles.reviewLabel}>Jumlah Tim &amp; Kota</span>
-                    <span className={styles.reviewValue}>{employeeCount} Karyawan {city ? `• ${city}` : ''}</span>
+                    <span className={styles.reviewLabel}>Zona Waktu &amp; Domisili</span>
+                    <span className={styles.reviewValue}>{timezone} {city ? `• ${city}` : ''}</span>
                   </div>
                 </div>
               </div>
@@ -1252,7 +1407,7 @@ export default function RegisterPage() {
               {/* Summary 3: Modul Terpilih */}
               <div className={styles.reviewSection}>
                 <h3 className={styles.reviewSectionTitle}>
-                  <Sparkles size={16} style={{ color: '#60a5fa' }} />
+                  <Sparkles size={16} style={{ color: 'var(--reg-brand)' }} />
                   <span>Paket Modul Siap Pakai ({selectedModules.length} Modul Terpilih)</span>
                 </h3>
                 <div className={styles.reviewModulePills}>
@@ -1260,7 +1415,7 @@ export default function RegisterPage() {
                     const mod = ALL_MODULES.find(m => m.id === modId);
                     return (
                       <span key={modId} className={styles.modulePill}>
-                        <Check size={14} style={{ color: '#34d399' }} />
+                        <Check size={14} style={{ color: '#10b981' }} />
                         <span>{mod?.name || modId}</span>
                       </span>
                     );
@@ -1312,17 +1467,17 @@ export default function RegisterPage() {
                 Workspace Anda Siap Digunakan!
               </h2>
               <p className={styles.stepSubheading} style={{ maxWidth: 540 }}>
-                Selamat datang di <strong>ANVIEO ERP</strong>. Database schema terisolasi untuk <strong>{registeredData.tenant.name}</strong> dan {registeredData.installed_modules.length} modul operasional telah berhasil diinstal.
+                Selamat datang di <strong>ANVIEO ERP</strong>. Database schema terisolasi untuk <strong>{registeredData.tenant.name}</strong> dan {registeredData.installed_modules?.length || selectedModules.length} modul operasional telah berhasil diinstal.
               </p>
 
               <div className={styles.workspaceUrlCard}>
-                <Building2 size={20} style={{ color: '#3b82f6' }} />
+                <Building2 size={20} style={{ color: 'var(--reg-brand)' }} />
                 <span className={styles.workspaceUrl}>
                   https://{registeredData.tenant.slug}.anvieo.com
                 </span>
               </div>
 
-              <p style={{ fontSize: 13, color: '#94a3b8', margin: '8px 0 24px 0' }}>
+              <p style={{ fontSize: 13, color: 'var(--reg-text-sub)', margin: '8px 0 24px 0' }}>
                 Otomatis mengalihkan ke Dashboard dalam <strong>{redirectCountdown}</strong> detik...
               </p>
 
