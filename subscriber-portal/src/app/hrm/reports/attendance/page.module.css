@@ -1,0 +1,1095 @@
+/* ===================================================
+   Laporan Presensi Karyawan - Corporate Report Matrix
+   =================================================== */
+
+.container {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 48px); /* adjusted for layout header */
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text-main);
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* --- Header Section with Horizontal Filters --- */
+.headerFilters {
+  background: var(--surface);
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+  z-index: 200;
+  position: relative;
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.filterField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filterLabel {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.filterInput,
+.filterSelect {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-main);
+  background-color: var(--surface);
+  transition: all 0.2s ease;
+  height: 34px;
+}
+
+.filterInput {
+  width: 135px;
+}
+
+.filterSelect {
+  width: 180px;
+}
+
+.filterInput:focus,
+.filterSelect:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.actionButtonGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto; /* Push action buttons to the far right */
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+  height: 34px;
+}
+
+.btnPrimary {
+  background: var(--brand);
+  color: white;
+}
+
+.btnPrimary:hover {
+  background: var(--brand-hover);
+  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);
+}
+
+.btnSecondary {
+  background: var(--surface-hover);
+  color: var(--text-sub);
+  border: 1px solid var(--border);
+}
+
+.btnSecondary:hover {
+  background: var(--border);
+  color: var(--text-main);
+}
+
+.btnExcel {
+  background: #16a34a;
+  color: white;
+}
+
+.btnExcel:hover {
+  background: #15803d;
+  box-shadow: 0 4px 6px -1px rgba(22, 163, 74, 0.2);
+}
+
+.actionBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* --- Layout Container --- */
+.layoutContainer {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: calc(100vh - 48px - 58px);
+  overflow: hidden;
+}
+
+/* --- Main content grid area --- */
+.mainContent {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  padding: 0;
+  position: relative;
+}
+
+/* --- Table Grid Container --- */
+.gridContainer {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  position: relative;
+}
+
+/* --- Loader Container --- */
+.loadingContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  color: var(--text-sub);
+}
+
+.spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border);
+  border-top: 3px solid var(--brand);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* --- Empty state & initial screen --- */
+.emptyStateWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  background: var(--surface);
+  padding: 40px;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 420px;
+  gap: 12px;
+}
+
+.emptyIcon {
+  color: var(--text-faint);
+  margin-bottom: 8px;
+  animation: float 4s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.emptyTitle {
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.emptyDesc {
+  font-size: 13px;
+  color: var(--text-sub);
+  line-height: 1.5;
+}
+
+/* --- Table Styles --- */
+.roomGrid {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.roomGrid th,
+.roomGrid td {
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  text-align: center;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+/* --- Sticky coordinates for 4 levels header --- */
+.roomGrid thead {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.roomGrid thead tr:nth-child(1) th {
+  position: sticky;
+  top: 0;
+  z-index: 103;
+  background: #0f172a;
+  color: white;
+  height: 44px;
+}
+
+.roomGrid thead tr:nth-child(2) th {
+  position: sticky;
+  top: 44px;
+  z-index: 102;
+  background: #1e293b;
+  color: white;
+  height: 38px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.roomGrid thead tr:nth-child(3) th {
+  position: sticky;
+  top: 82px;
+  z-index: 101;
+  background: #334155;
+  color: white;
+  height: 34px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.roomGrid thead tr:nth-child(4) th {
+  position: sticky;
+  top: 116px;
+  z-index: 100;
+  background: #475569;
+  color: white;
+  height: 44px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Year Columns */
+.yearCell {
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  border-right: 1px solid #1e293b !important;
+}
+
+.monthCell {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-right: 1px solid #334155 !important;
+}
+
+.weekCell {
+  letter-spacing: 0.02em;
+  border-right: 1px solid #475569 !important;
+}
+
+/* Date / Day cells */
+.dateCell {
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.weekendHeader {
+  background: #ef4444 !important;
+  color: white !important;
+}
+
+.holidayHeader {
+  background: #f97316 !important;
+  color: white !important;
+}
+
+/* Keterangan Column spanning multiple rows */
+.keteranganHeader {
+  background: #0f172a !important;
+  border-left: 2px solid #334155 !important;
+  color: white;
+  font-weight: 800;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+
+.keteranganCol {
+  background: #1e293b !important;
+  color: white !important;
+  font-weight: 700;
+  width: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  font-size: 10px;
+}
+
+/* --- Left Column: Employee details (Sticky left) --- */
+.employeeHeader {
+  position: sticky;
+  left: 0;
+  z-index: 110 !important;
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+  background: #0f172a !important;
+  border-right: 2px solid #475569 !important;
+  padding: 8px 12px;
+}
+
+.searchContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+  width: 100%;
+}
+
+.searchLabel {
+  font-size: 9px;
+  font-weight: 800;
+  color: white;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  text-align: center;
+  display: block;
+}
+
+.searchWrapper {
+  position: relative;
+  width: 100%;
+}
+
+.searchInput {
+  width: 100%;
+  padding: 6px 28px 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: white;
+  font-size: 11px;
+  transition: all 0.2s ease;
+}
+
+.searchInput::placeholder {
+  color: #94a3b8;
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: #3b82f6;
+  background: #0f172a;
+}
+
+.clearSearchBtn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+}
+
+.clearSearchBtn:hover {
+  color: white;
+}
+
+/* --- Group Header Rows (Wilayah collapse) --- */
+.groupHeaderRow {
+  background: var(--surface-hover) !important;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.groupHeaderRow:hover {
+  background: var(--border) !important;
+}
+
+.groupHeaderCell {
+  text-align: left !important;
+  padding: 10px 16px !important;
+  font-family: var(--font-outfit), sans-serif;
+  font-weight: 800 !important;
+  font-size: 12px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  position: sticky !important;
+  left: 0;
+  z-index: 40 !important;
+  border-bottom: 2px solid var(--border) !important;
+  background: var(--surface-hover) !important;
+  color: var(--text-main) !important;
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+}
+
+.groupHeaderContent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chevronIcon {
+  color: var(--text-sub);
+  transition: transform 0.2s ease;
+}
+
+.chevronCollapsed {
+  transform: rotate(-90deg);
+}
+
+/* --- Employee Rows --- */
+.roomRow {
+  transition: background-color 0.15s ease;
+}
+
+.roomRow:hover {
+  background-color: var(--surface-hover);
+}
+
+.employeeCell {
+  position: sticky;
+  left: 0;
+  z-index: 40 !important;
+  background-color: var(--surface);
+  text-align: left !important;
+  padding: 6px 10px !important;
+  border-right: 2px solid var(--border) !important;
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+}
+
+.roomRow:hover .employeeCell {
+  background-color: var(--surface-hover);
+}
+
+.employeeInline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.employeeNameRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.employeeName {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.employeeNip {
+  font-size: 9px;
+  color: var(--text-sub);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.shiftBadge {
+  display: inline-block;
+  width: fit-content;
+  font-size: 8px;
+  font-weight: 700;
+  color: white;
+  background: #64748b;
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* --- Grid cells --- */
+.dayCell {
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  height: 40px;
+  background: var(--surface);
+}
+
+.weekendCell {
+  background: var(--danger-light) !important; /* Soft Red Saturday/Sunday */
+}
+
+.holidayCell {
+  background: var(--warning-light) !important; /* Soft Orange Holiday */
+}
+
+/* Badges */
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 800;
+  color: white;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.badgeM {
+  background-color: #22c55e; /* Masuk - Green */
+}
+
+.badgeS {
+  background-color: #f97316; /* Sakit - Orange */
+}
+
+.badgeC {
+  background-color: #3b82f6; /* Cuti - Blue */
+}
+
+.badgeI {
+  background-color: #a855f7; /* Izin - Purple */
+}
+
+.badgeA {
+  background-color: #ef4444; /* Alpha - Red */
+}
+
+.badgeH {
+  background-color: #f97316; /* Holiday - Orange */
+}
+
+/* Summary details cells */
+.summaryCountCell {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-main);
+  width: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  background-color: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.summaryKerjaCell {
+  background-color: var(--success-light) !important;
+  color: var(--success) !important;
+  font-weight: 800 !important;
+}
+
+.roomRow:hover .summaryCountCell {
+  background-color: var(--border);
+}
+
+/* --- Percentage Kehadiran Rows (Subtotals) --- */
+.subtotalRow {
+  background-color: var(--surface) !important;
+  font-weight: 800 !important;
+}
+
+.subtotalEmployeeCell {
+  position: sticky;
+  left: 0;
+  z-index: 40 !important;
+  background-color: var(--surface) !important;
+  text-align: center !important;
+  padding: 8px 12px !important;
+  border-right: 2px solid var(--border) !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  color: var(--text-sub);
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+}
+
+.pctCell {
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  width: 100%;
+}
+
+.pctLow {
+  background-color: var(--danger-light);
+  color: var(--danger);
+}
+
+.pctMed {
+  background-color: var(--warning-light);
+  color: var(--warning);
+}
+
+.pctHigh {
+  background-color: var(--success-light);
+  color: var(--success);
+}
+
+.pctHoliday {
+  background-color: var(--warning-light);
+  color: #ea580c;
+}
+
+/* --- Footer Summary Row --- */
+.summaryRow {
+  background-color: var(--surface-hover) !important;
+  font-weight: 800 !important;
+}
+
+.summaryHeaderCell {
+  position: sticky;
+  left: 0;
+  z-index: 40 !important;
+  background-color: var(--surface-hover) !important;
+  text-align: center !important;
+  padding: 6px 10px !important;
+  font-family: var(--font-outfit), sans-serif;
+  border-right: 2px solid var(--border) !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  color: var(--text-main);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-top: 2px solid var(--border) !important;
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+}
+
+.summaryRow td {
+  border-top: 2px solid var(--border) !important;
+}
+
+.dailySumContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.dailySumGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  justify-content: center;
+  width: 100%;
+}
+
+.dailySumBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 7px;
+  font-weight: 700;
+  color: var(--text-main);
+  padding: 0 2px;
+  border-radius: 2px;
+  min-width: 12px;
+  line-height: 1.3;
+}
+
+.sumBadgeS { background-color: var(--warning-light); color: var(--warning); }
+.sumBadgeC { background-color: var(--brand-light); color: var(--brand); }
+.sumBadgeA { background-color: var(--danger-light); color: var(--danger); }
+.sumBadgeM { background-color: var(--success-light); color: var(--success); }
+
+/* --- Legend Block at bottom --- */
+.legend {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+  box-shadow: 0 -1px 2px 0 rgba(0, 0, 0, 0.05);
+  z-index: 200;
+  position: relative;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.dotWeekend {
+  background-color: var(--danger-light);
+  border: 1px solid var(--danger);
+}
+
+.dotHoliday {
+  background-color: var(--warning-light);
+  border: 1px solid var(--warning);
+}
+
+.legendBadge {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  font-size: 7.5px;
+  font-weight: 800;
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* --- Premium Modal Dialog --- */
+.modalOverlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99999;
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+  width: 400px;
+  max-width: 90vw;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.modalTitle {
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.modalDescription {
+  font-size: 13px;
+  color: var(--text-sub);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.validationMsg {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 16px;
+}
+
+.modalActions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.btnModal {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+}
+
+.btnModalConfirm {
+  background: var(--brand);
+  color: white;
+}
+
+.btnModalConfirm:hover {
+  background: var(--brand-hover);
+}
+
+.btnModalCancel {
+  background: var(--surface-hover);
+  color: var(--text-sub);
+  border: 1px solid var(--border);
+}
+
+.btnModalCancel:hover {
+  background: var(--border);
+  color: var(--text-main);
+}
+
+/* --- Premium Searchable Combobox Select --- */
+.comboboxContainer {
+  position: relative;
+  display: inline-block;
+}
+
+.comboboxTrigger {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-main);
+  background-color: var(--surface);
+  transition: all 0.2s ease;
+  height: 34px;
+  width: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+}
+
+.comboboxTrigger:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-hover);
+}
+
+.comboboxTriggerActive {
+  outline: none;
+  border-color: var(--brand) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  background-color: var(--surface) !important;
+}
+
+.comboboxValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.comboboxTriggerIcon {
+  color: var(--text-sub);
+  flex-shrink: 0;
+  margin-left: 6px;
+  transition: transform 0.2s ease;
+}
+
+.comboboxTriggerIconOpen {
+  transform: rotate(180deg);
+}
+
+.comboboxPopover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2), 0 4px 6px -2px rgba(0, 0, 0, 0.1);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: slideUp 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.comboboxSearchWrapper {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-hover);
+}
+
+.comboboxSearchInput {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  outline: none;
+  color: var(--text-main);
+  background: var(--surface);
+  transition: border-color 0.15s ease;
+}
+
+.comboboxSearchInput:focus {
+  border-color: var(--brand);
+}
+
+.comboboxList {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.comboboxItem {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--text-main);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.comboboxItem:hover {
+  background: var(--surface-hover);
+  color: var(--text-main);
+}
+
+.comboboxItemActive {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.comboboxItemCheck {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.comboboxEmpty {
+  padding: 16px 12px;
+  font-size: 12px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+/* --- Dark Theme Table Header Specifics --- */
+:global([data-theme="dark"]) .roomGrid thead tr:nth-child(1) th,
+:global(.dark) .roomGrid thead tr:nth-child(1) th {
+  background: #000000;
+  border-color: #262626;
+}
+
+:global([data-theme="dark"]) .roomGrid thead tr:nth-child(2) th,
+:global(.dark) .roomGrid thead tr:nth-child(2) th {
+  background: #0a0a0a;
+  border-color: #262626;
+}
+
+:global([data-theme="dark"]) .roomGrid thead tr:nth-child(3) th,
+:global(.dark) .roomGrid thead tr:nth-child(3) th {
+  background: #141414;
+  border-color: #262626;
+}
+
+:global([data-theme="dark"]) .roomGrid thead tr:nth-child(4) th,
+:global(.dark) .roomGrid thead tr:nth-child(4) th {
+  background: #1c1c1c;
+  border-color: #262626;
+}
+
+:global([data-theme="dark"]) .keteranganHeader,
+:global(.dark) .keteranganHeader {
+  background: #000000 !important;
+  border-left-color: #262626 !important;
+}
+
+:global([data-theme="dark"]) .keteranganCol,
+:global(.dark) .keteranganCol {
+  background: #0a0a0a !important;
+}
+
+:global([data-theme="dark"]) .employeeHeader,
+:global(.dark) .employeeHeader {
+  background: #000000 !important;
+  border-right-color: #262626 !important;
+}
+
+:global([data-theme="dark"]) .yearCell,
+:global(.dark) .yearCell {
+  border-right-color: #262626 !important;
+}
+
+:global([data-theme="dark"]) .monthCell,
+:global(.dark) .monthCell {
+  border-right-color: #262626 !important;
+}
+
+:global([data-theme="dark"]) .weekCell,
+:global(.dark) .weekCell {
+  border-right-color: #262626 !important;
+}

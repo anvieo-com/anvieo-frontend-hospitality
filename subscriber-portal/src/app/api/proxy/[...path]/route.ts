@@ -1,0 +1,194 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8001';
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+) {
+  return proxyRequest(request, params);
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+) {
+  return proxyRequest(request, params);
+}
+
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+) {
+  return proxyRequest(request, params);
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+) {
+  return proxyRequest(request, params);
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+) {
+  return proxyRequest(request, params);
+}
+
+async function proxyRequest(
+  request: NextRequest,
+  params: Promise<{ path: string[] }>
+) {
+  try {
+    const { path } = await params;
+    const apiPath = path.join('/');
+    
+    // Build backend URL
+    const backendUrl = new URL(`/api/v1/${apiPath}`, BACKEND_URL);
+    
+    // Copy query parameters
+    request.nextUrl.searchParams.forEach((value, key) => {
+      backendUrl.searchParams.set(key, value);
+    });
+
+    // Prepare headers - forward only necessary headers
+    const headers = new Headers();
+    headers.set('Content-Type', request.headers.get('Content-Type') || 'application/json');
+
+    // Forward authorization header from incoming request if present, or fallback to cookie
+    const authHeader = request.headers.get('Authorization');
+    if (authHeader) {
+      headers.set('Authorization', authHeader);
+    } else {
+      const cookieStore = await cookies();
+      const authToken = cookieStore.get('auth_token')?.value;
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`);
+      }
+    }
+
+    // Forward all cookies to backend (needed for refresh_token httponly cookie)
+    const cookieHeader = request.headers.get('cookie');
+    if (cookieHeader) {
+      headers.set('cookie', cookieHeader);
+    }
+
+    // Forward origin for CORS
+    const origin = request.headers.get('origin');
+    if (origin) {
+      headers.set('Origin', origin);
+    }
+
+    // Build fetch options
+    const fetchOptions: RequestInit = {
+      method: request.method,
+      headers,
+    };
+
+    // Add body for non-GET requests
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      try {
+        const contentType = request.headers.get('Content-Type') || '';
+        if (contentType.includes('multipart/form-data')) {
+          // For file uploads, forward FormData directly (preserves binary data)
+          const formData = await request.formData();
+          fetchOptions.body = formData;
+          // Remove Content-Type header so browser sets it with correct boundary
+          headers.delete('Content-Type');
+        } else {
+          const body = await request.text();
+          if (body) {
+            fetchOptions.body = body;
+          }
+        }
+      } catch {}
+    }
+
+    // Forward request to backend
+    const response = await fetch(backendUrl.toString(), fetchOptions);
+
+    // Binary-safe pass-through: file downloads (xlsx/pdf/image/dll) HARUS dialirkan
+    // apa adanya sebagai stream. Mengubahnya ke teks akan merusak byte biner
+    // dan membuat file hasil download korup.
+    const resContentType = response.headers.get('content-type') || '';
+    const isBinary =
+      resContentType.includes('application/vnd.') ||
+      resContentType.includes('application/octet-stream') ||
+      resContentType.includes('application/pdf') ||
+      resContentType.includes('application/zip') ||
+      resContentType.startsWith('image/') ||
+      resContentType.startsWith('audio/') ||
+      resContentType.startsWith('video/');
+
+    if (isBinary && response.body) {
+      const proxyResponse = new NextResponse(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+      });
+      response.headers.forEach((value, key) => {
+        if (!['connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade'].includes(key.toLowerCase())) {
+          proxyResponse.headers.set(key, value);
+        }
+      });
+      proxyResponse.headers.set('Access-Control-Allow-Origin', origin || '*');
+      proxyResponse.headers.set('Access-Control-Allow-Credentials', 'true');
+      proxyResponse.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      proxyResponse.headers.set('Pragma', 'no-cache');
+      return proxyResponse;
+    }
+
+    // Get response data
+    const responseData = await response.text();
+    
+    // Create response with same status and headers
+    const proxyResponse = new NextResponse(responseData, {
+      status: response.status,
+      statusText: response.statusText,
+    });
+
+    // Forward response headers
+    // IMPORTANT: Set-Cookie headers must use .append() not .set(),
+    // otherwise only the last cookie survives when backend sends multiple Set-Cookie headers
+    response.headers.forEach((value, key) => {
+      // Skip hop-by-hop headers
+      if (!['connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade'].includes(key.toLowerCase())) {
+        if (key.toLowerCase() === 'set-cookie') {
+          proxyResponse.headers.append(key, value);
+        } else {
+          proxyResponse.headers.set(key, value);
+        }
+      }
+    });
+
+    // Set CORS headers
+    proxyResponse.headers.set('Access-Control-Allow-Origin', origin || '*');
+    proxyResponse.headers.set('Access-Control-Allow-Credentials', 'true');
+    proxyResponse.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    proxyResponse.headers.set('Pragma', 'no-cache');
+
+    return proxyResponse;
+  } catch (error: any) {
+    console.error('Proxy error:', error);
+    return NextResponse.json(
+      { detail: 'Internal proxy error' },
+      { status: 502 }
+    );
+  }
+}
+
+// Handle OPTIONS for CORS preflight
+export async function OPTIONS(request: NextRequest) {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': request.headers.get('origin') || '*',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Max-Age': '86400',
+    },
+  });
+}

@@ -1,0 +1,480 @@
+.footer {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  background: rgba(255, 255, 255, 0.97);
+  border-top: 1px solid #e2e8f0;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #475569;
+  position: relative;
+  width: 100%;
+  z-index: 100;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+:global([data-theme="dark"]) .footer {
+  background: #0a0a0a;
+  border-top-color: #262626;
+  color: #a3a3a3;
+}
+
+/* Status section */
+.statusSection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-width: fit-content;
+  overflow: visible;
+}
+
+.statusItem {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.onlineDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* Audit Date Badge */
+.auditBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.auditBadgeCurrent {
+  color: #10b981;
+  background-color: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.auditBadgeCurrent:hover {
+  background-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.auditBadgeOverdue {
+  color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.auditBadgeOverdue:hover {
+  background-color: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.auditDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.auditDotCurrent {
+  background-color: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.8);
+}
+
+.auditDotOverdue {
+  background-color: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+  animation: auditPulseRed 1.5s infinite;
+}
+
+@keyframes auditPulseRed {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.25);
+  }
+}
+
+.wifiIcon {
+  color: #10b981;
+}
+
+.activityIcon {
+  color: var(--primary-doff);
+}
+
+.separator {
+  width: 1px;
+  height: 12px;
+  background: #e2e8f0;
+}
+
+/* Center */
+.centerSection {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  max-width: 480px;
+  margin: 0 12px;
+  overflow: visible;
+}
+
+.centerSection p {
+  letter-spacing: 0.01em;
+  font-weight: 600;
+  color: #94a3b8;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* Action Section */
+.actionSection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.actionItem {
+  position: relative;
+  cursor: pointer;
+  color: #64748b;
+  transition: var(--transition);
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.actionItem:hover {
+  background: #f1f5f9;
+  color: var(--primary-doff);
+}
+
+/* Chat dropdown container (pops UP) */
+.chatDropdown {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  margin-bottom: 8px;
+  width: 250px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 -4px 14px rgba(0,0,0,0.06);
+  padding: 8px 0;
+  cursor: default;
+  z-index: 200;
+  color: #475569;
+}
+
+.chatHeader {
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  font-weight: 700;
+  color: var(--primary-doff);
+  font-size: 0.75rem;
+}
+
+.chatList {
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.chatItem {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.chatItem:hover {
+  background: #f8fafc;
+}
+
+.chatAvatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  color: #64748b;
+  font-size: 0.65rem;
+  flex-shrink: 0;
+}
+
+.chatInfo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chatName {
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chatPreview {
+  font-size: 0.65rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.userBadge {
+  background: #ef4444;
+  color: white;
+  font-size: 9px;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+.chatBadge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background: #ef4444;
+  color: white;
+  font-size: 9px;
+  font-weight: 700;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid white;
+  line-height: 1;
+}
+
+/* Active Sessions Dropdown styles */
+.sessionsToggle {
+  position: relative;
+  transition: color 0.2s;
+}
+
+.sessionsToggle:hover {
+  color: #2563eb !important;
+}
+
+.usersIcon {
+  color: #3b82f6;
+}
+
+.sessionsDropdown {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  margin-bottom: 8px;
+  width: 280px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 -4px 14px rgba(0,0,0,0.08);
+  padding: 8px 0;
+  cursor: default;
+  z-index: 200;
+  color: #475569;
+}
+
+.sessionsHeader {
+  padding: 8px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  font-weight: 700;
+  color: #1e293b;
+  font-size: 0.75rem;
+}
+
+.sessionsList {
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.sessionItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  gap: 12px;
+  transition: background 0.15s;
+}
+
+.sessionItem:hover {
+  background: #f8fafc;
+}
+
+.sessionInfo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.sessionMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sessionDevice {
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.7rem;
+}
+
+.currentBadge {
+  background: rgba(37, 99, 235, 0.08);
+  color: #2563eb;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.sessionIp {
+  font-size: 0.65rem;
+  color: #94a3b8;
+}
+
+.sessionRevokeBtn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.sessionRevokeBtn:hover {
+  background: #fecaca;
+  color: #dc2626;
+}
+
+/* ── DARK MODE ── */
+:global([data-theme="dark"]) .actionItem:hover {
+  background: #171717;
+  color: #3b82f6;
+}
+
+:global([data-theme="dark"]) .sessionsDropdown {
+  background: #0a0a0a;
+  border-color: #262626;
+  box-shadow: 0 -4px 14px rgba(0,0,0,0.6);
+  color: #e5e5e5;
+}
+
+:global([data-theme="dark"]) .sessionsHeader {
+  border-bottom-color: #262626;
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .sessionItem:hover {
+  background: #171717;
+}
+
+:global([data-theme="dark"]) .sessionDevice {
+  color: #e5e5e5;
+}
+
+:global([data-theme="dark"]) .sessionIp {
+  color: #a3a3a3;
+}
+
+:global([data-theme="dark"]) .sessionRevokeBtn {
+  color: #a3a3a3;
+}
+
+:global([data-theme="dark"]) .sessionRevokeBtn:hover {
+  background: #2d0a0a;
+  color: #fca5a5;
+}
+
+:global([data-theme="dark"]) .chatDropdown {
+  background: #0a0a0a;
+  border-color: #262626;
+  box-shadow: 0 -4px 14px rgba(0,0,0,0.6);
+  color: #e5e5e5;
+}
+
+:global([data-theme="dark"]) .chatHeader {
+  border-bottom-color: #262626;
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .chatItem:hover {
+  background: #171717;
+}
+
+:global([data-theme="dark"]) .chatName {
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .chatPreview {
+  color: #a3a3a3;
+}
+
+:global([data-theme="dark"]) .separator {
+  background: #262626;
+}

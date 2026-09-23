@@ -1,0 +1,563 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import Sidebar from '@/components/Sidebar/Sidebar';
+import Footer from '@/components/Footer/Footer';
+import RouteGuard from '@/components/RouteGuard';
+import { useLayout } from '@/components/LayoutProvider';
+import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon } from 'lucide-react';
+import GardaAISphere from '@/components/GardaAISphere';
+import NotificationCenter from '@/components/NotificationCenter/NotificationCenter';
+import AIChat from '@/components/AIChat/AIChat';
+import styles from './AppShell.module.css';
+
+import { usePathname } from 'next/navigation';
+import { dataApi as api } from '@/lib/dataApi';
+import { cookieHelper, setAuthCookie, removeAuthCookie } from '@/lib/cookieHelper';
+import { useBackendHealth } from '@/hooks/useBackendHealth';
+import { useTheme } from '@/components/ThemeProvider';
+import Select, { StylesConfig } from 'react-select';
+import LocationTreeDropdown from '@/components/LocationTreeDropdown';
+import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
+import UserProfileModal from '@/components/UserProfileModal';
+import ChangePasswordModal from '@/components/ChangePasswordModal';
+
+type Branch = BranchLike;
+
+interface BranchOption {
+  value: string;
+  label: string;
+  jenis_bisnis?: string;
+}
+
+const JENIS_COLORS: Record<string, { bg: string; color: string; border: string }> = {
+  UJAS: { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' },
+  'UB-IND': { bg: '#f5f3ff', color: '#7c3aed', border: '#ddd6fe' },
+  CSAL: { bg: '#ecfeff', color: '#0891b2', border: '#a5f3fc' },
+  PROG: { bg: '#eef2ff', color: '#4f46e5', border: '#c7d2fe' },
+  KBM: { bg: '#fffbeb', color: '#d97706', border: '#fde68a' },
+  CBJ: { bg: '#f0fdf4', color: '#16a34a', border: '#bbf7d0' },
+  DU: { bg: '#f0fdfa', color: '#0d9488', border: '#99f6e4' },
+  TS: { bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' },
+  TKUB: { bg: '#fdf2f8', color: '#db2777', border: '#fbcfe8' },
+  CSC: { bg: '#faf5ff', color: '#9333ea', border: '#d8b4fe' },
+};
+
+const formatOptionLabel = ({ label, jenis_bisnis }: BranchOption) => {
+  const colors = JENIS_COLORS[jenis_bisnis || ''] || { bg: '#f1f5f9', color: '#64748b', border: '#e2e8f0' };
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '8px' }}>
+      <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{label}</span>
+      {jenis_bisnis && (
+        <span style={{
+          backgroundColor: colors.bg,
+          color: colors.color,
+          border: `1px solid ${colors.border}`,
+          borderRadius: '4px',
+          padding: '2px 6px',
+          fontSize: '10px',
+          fontWeight: '700',
+          textTransform: 'uppercase',
+          lineHeight: '1.2',
+          flexShrink: 0
+        }}>
+          {jenis_bisnis}
+        </span>
+      )}
+    </div>
+  );
+};
+
+const customSelectStyles: StylesConfig<BranchOption, false> = {
+  control: (provided, state) => ({
+    ...provided,
+    minHeight: '38px',
+    width: '400px',
+    backgroundColor: '#ffffff',
+    borderColor: state.isFocused ? '#3b82f6' : '#e2e8f0',
+    borderRadius: '8px',
+    fontSize: '13.5px',
+    fontWeight: '600',
+    color: '#1e293b',
+    boxShadow: state.isFocused ? '0 0 0 2px rgba(59, 130, 246, 0.1)' : 'none',
+    '&:hover': {
+      borderColor: '#cbd5e1',
+    },
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+  }),
+  valueContainer: (provided) => ({
+    ...provided,
+    padding: '2px 12px',
+    display: 'flex',
+    alignItems: 'center',
+  }),
+  input: (provided) => ({
+    ...provided,
+    margin: '0px',
+    padding: '0px',
+    color: '#1e293b',
+  }),
+  indicatorsContainer: (provided) => ({
+    ...provided,
+    height: '36px',
+  }),
+  singleValue: (provided) => ({
+    ...provided,
+    color: '#1e293b',
+    margin: '0',
+  }),
+  placeholder: (provided) => ({
+    ...provided,
+    color: '#94a3b8',
+  }),
+  option: (provided, state) => ({
+    ...provided,
+    fontSize: '13px',
+    fontWeight: state.isSelected ? '600' : '500',
+    backgroundColor: state.isSelected 
+      ? '#3b82f6' 
+      : state.isFocused 
+        ? '#f1f5f9' 
+        : 'white',
+    color: state.isSelected ? 'white' : '#1e293b',
+    padding: '8px 12px',
+    cursor: 'pointer',
+    '&:active': {
+      backgroundColor: '#3b82f6',
+      color: 'white',
+    }
+  }),
+  menu: (provided) => ({
+    ...provided,
+    width: 'max-content',
+    minWidth: '100%',
+    borderRadius: '8px',
+    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)',
+    border: '1px solid #e2e8f0',
+    zIndex: 9999,
+  })
+};
+
+const getInitial = (name?: string) => {
+  return name ? name.charAt(0).toUpperCase() : 'U';
+};
+
+function GlobalSearch() {
+  return null;
+}
+
+const NotificationBell = NotificationCenter;
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isPublicStandalonePage = 
+    pathname === '/login' || 
+    pathname === '/forgot-password' || 
+    pathname === '/register' || 
+    pathname?.startsWith('/register');
+  const { sidebarCollapsed, isFullscreen, toggleSidebar, toggleFullscreen, showToast } = useLayout();
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  const [user, setUser] = useState<{
+    id?: string;
+    full_name?: string;
+    email?: string;
+    phone?: string;
+    profile_pic?: string;
+    avatar_url?: string;
+    allowed_branches?: Branch[];
+    active_branch_id?: string;
+    is_ho?: boolean;
+    roles?: string[];
+    is_super_admin?: boolean;
+    is_admin?: boolean;
+  }>({});
+  const [tenant, setTenant] = useState<{name: string, active_modules?: string[], logo_url?: string, logo_base64?: string} | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const sidebarWasCollapsed = useRef<boolean | null>(null);
+  const backendOnline = useBackendHealth();
+  const { theme, setTheme } = useTheme();
+
+  // Close profile dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setShowProfileMenu(false);
+      }
+    };
+    if (showProfileMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [showProfileMenu]);
+
+  const handleUserUpdated = (updatedUser: any) => {
+    setUser(prev => {
+      const next = { ...prev, ...updatedUser };
+      cookieHelper.set('user', JSON.stringify(next), 7);
+      return next;
+    });
+    window.dispatchEvent(new CustomEvent('user-data-updated', { detail: updatedUser }));
+  };
+
+  const handleBranchChange = (branchId: string) => {
+    cookieHelper.set('active_branch_id', branchId, 7);
+    showToast(`Mengalihkan wilayah...`, 'info');
+    setTimeout(() => {
+      window.location.reload();
+    }, 400);
+  };
+
+  const toggleAI = () => {
+    const willOpen = !aiOpen;
+    if (willOpen) {
+      sidebarWasCollapsed.current = sidebarCollapsed;
+      setAiOpen(true);
+      if (!sidebarCollapsed) {
+        toggleSidebar();
+      }
+    } else {
+      setAiOpen(false);
+      if (sidebarWasCollapsed.current === false && sidebarCollapsed) {
+        toggleSidebar();
+      }
+      sidebarWasCollapsed.current = null;
+    }
+  };
+  
+  const handleLogout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // ignore errors
+    }
+    
+    removeAuthCookie();
+    cookieHelper.remove('user');
+    cookieHelper.remove('login_time');
+    cookieHelper.remove('active_branch_id');
+    window.location.href = '/login';
+  };
+
+  useEffect(() => {
+    setTimeout(() => {
+      setMounted(true);
+    }, 0);
+
+    const checkSession = () => {
+      const loginTime = cookieHelper.get('login_time');
+      if (loginTime) {
+        const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+        const now = Date.now();
+        if (now - parseInt(loginTime) > sevenDaysMs) {
+          handleLogout();
+          return false;
+        }
+      }
+      return true;
+    };
+
+    if (isPublicStandalonePage) return;
+    if (!cookieHelper.get('auth_token')) return;
+    if (!checkSession()) return;
+    
+    const fetchData = async () => {
+      try {
+        // Always sync Workspace Config on navigation to catch deactivated modules
+        const config = await api.get('/workspace/config');
+        
+        // Deep compare or just set state (React bails out if primitive, but for object we should stringify)
+        if (!tenant || JSON.stringify(tenant.active_modules) !== JSON.stringify(config.tenant.active_modules)) {
+            setTenant(config.tenant);
+        }
+        setUser(config.user);
+        cookieHelper.set('user', JSON.stringify(config.user), 7);
+
+        // Dispatch event for PermissionProvider to pick up admin status
+        window.dispatchEvent(new CustomEvent('user-data-updated', { detail: config.user }));
+
+        // --- Rolling Session (Sliding Expiration) ---
+        const loginTime = cookieHelper.get('login_time');
+        if (loginTime) {
+          const now = Date.now();
+          const diff = now - parseInt(loginTime);
+          const fifteenMinutesMs = 15 * 60 * 1000;
+          
+          if (diff > fifteenMinutesMs) {
+            try {
+              const refreshData = await api.post('/auth/refresh');
+              if (refreshData?.access_token) {
+                setAuthCookie(refreshData.access_token, 7);
+              }
+              cookieHelper.set('user', JSON.stringify(refreshData.user), 7);
+              cookieHelper.set('login_time', Date.now().toString(), 7);
+              console.log("Sesi pengguna berhasil diperbarui secara otomatis (Sliding Session).");
+            } catch (refreshErr) {
+              console.error("Gagal melakukan pembaruan sesi otomatis:", refreshErr);
+            }
+          }
+        }
+      } catch (err: any) {
+        if (!err?.message?.includes("Unauthorized") && !err?.message?.includes("Could not validate credentials")) {
+          console.error("Failed to sync workspace data", err);
+        }
+      }
+    };
+
+    fetchData();
+  }, [pathname, tenant]);
+
+  // Route Guard: Block access if module is inactive
+  useEffect(() => {
+    // Override window.alert to use our custom Toast notification
+    if (typeof window !== 'undefined') {
+      window.alert = (message: unknown) => {
+        showToast(String(message), 'info');
+      };
+    }
+
+    if (tenant && tenant.active_modules) {
+      const activeMods = tenant.active_modules;
+      let requiredModule = '';
+      if (pathname.startsWith('/dms')) requiredModule = 'dms';
+      else if (pathname.startsWith('/payroll')) requiredModule = 'payroll';
+      
+      if (requiredModule && !activeMods.includes(requiredModule)) {
+         showToast('Akses Ditolak: Modul ini dinonaktifkan oleh Administrator.', 'error');
+         window.location.href = '/';
+      }
+    }
+  }, [pathname, tenant, showToast]);
+
+  const activeBranch = user.allowed_branches?.find(b => b.id === user.active_branch_id) || user.allowed_branches?.[0];
+  const activeWilayah = activeBranch ? resolveWilayah(activeBranch as any).name : 'Wilayah Bali';
+  const activeCabang = activeBranch ? resolveCabang(activeBranch as any).name : 'Cabang Ubud';
+
+  if (isPublicStandalonePage) return <>{children}</>;
+
+  return (
+    <>
+    <div className={`${styles.root} ${isFullscreen ? styles.fullscreen : ''} ${sidebarCollapsed ? styles.collapsedSidebar : ''} ${aiOpen ? styles.aiShifted : ''}`}>
+
+      {/* ══════════════ GLOBAL HEADER ══════════════ */}
+      <header className={styles.header}>
+
+        {/* LEFT: Toggle + Tenant Branding / Branch Selector */}
+        <div className={styles.headerLeft}>
+          <button
+            className={styles.iconBtn}
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? 'Expand Menu' : 'Collapse Menu'}
+            style={{ marginLeft: '10px' }}
+          >
+            {sidebarCollapsed ? <Menu size={18} /> : <ChevronLeft size={18} />}
+          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {/* Organization / Brand Logo */}
+            {tenant?.logo_base64 ? (
+              <img src={tenant.logo_base64} alt="Logo" style={{ width: 32, height: 32, objectFit: 'contain', flexShrink: 0 }} />
+            ) : tenant?.logo_url ? (
+              <img src={tenant.logo_url} alt="Logo" style={{ width: 32, height: 32, objectFit: 'contain', flexShrink: 0 }} />
+            ) : (
+              <img 
+                src={theme === 'dark' ? '/anvieo-dark.png' : '/anvieo-light.png'} 
+                alt="Anvieo" 
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/anvieo.png'; }}
+                style={{ width: 32, height: 32, objectFit: 'contain', flexShrink: 0 }} 
+              />
+            )}
+            
+            <div className={styles.tenantBranding}>
+              <span className={styles.tenantName}>
+                {tenant?.name || 'Royal Heritage Hotel & Resort'}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
+                <span className={styles.brandSubText} style={{ fontWeight: 700, color: 'var(--text-sub)' }}>
+                  {activeWilayah}
+                </span>
+                <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>•</span>
+                <span className={styles.brandSubText} style={{ fontWeight: 500 }}>
+                  {activeCabang}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Search + Notif + Fullscreen */}
+        <div className={styles.headerRight}>
+          {pathname.startsWith('/dms') && (
+            <div className="hidden md:block mr-4">
+              <GlobalSearch />
+            </div>
+          )}
+
+          {/* Unassigned Room Notification Slot (Hotel Module) */}
+          <div id="header-unassigned-slot" style={{ display: 'inline-flex', alignItems: 'center' }} />
+
+          {pathname.startsWith('/dms') ? <NotificationBell /> : <NotificationCenter />}
+
+          <div className={styles.headerSep} />
+
+          <GardaAISphere
+            size={32}
+            enableCursorFollow={true}
+            enableFloating={false}
+            enableHoverSmile={true}
+            onClick={toggleAI}
+            title="AI Assistant"
+          />
+
+          <div className={styles.headerSep} />
+
+          {/* Theme Toggle */}
+          <button
+            className={styles.iconBtn}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            suppressHydrationWarning
+            title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+            style={{ color: theme === 'dark' ? '#f59e0b' : '#64748b' }}
+          >
+            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
+
+          <div className={styles.headerSep} />
+
+          <button className={styles.iconBtn} onClick={toggleFullscreen} title="Fullscreen">
+            {isFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+          </button>
+
+          <div className={styles.headerSep} />
+
+          {/* User Profile */}
+          <div className={styles.relativeBlock} ref={profileMenuRef}>
+            <div
+              className={styles.userProfile}
+              onClick={() => setShowProfileMenu(v => !v)}
+            >
+              <div className={styles.avatar}>
+                {(user.avatar_url || user.profile_pic) ? (
+                  <img src={user.avatar_url || user.profile_pic} alt="avatar" />
+                ) : (
+                  <div className={styles.avatarInitial}>{getInitial(user.full_name)}</div>
+                )}
+              </div>
+              <div className={styles.userMeta}>
+                <span className={styles.userName}>{mounted ? (user.full_name || 'Administrator') : '...'}</span>
+                <span className={styles.userSub}>{mounted ? (user.email || 'System Account') : 'Loading...'}</span>
+              </div>
+              <MoreVertical size={15} className={styles.dotIcon} />
+            </div>
+
+            {showProfileMenu && (
+              <div className={styles.dropdown}>
+                <div 
+                  className={styles.ddItem}
+                  onClick={() => {
+                    setShowProfileModal(true);
+                    setShowProfileMenu(false);
+                  }}
+                >
+                  <User size={14}/><span>My Profile</span>
+                </div>
+                <div 
+                  className={styles.ddItem}
+                  onClick={() => {
+                    setShowPasswordModal(true);
+                    setShowProfileMenu(false);
+                  }}
+                >
+                  <Key size={14}/><span>Change Password</span>
+                </div>
+                <hr className={styles.ddSep}/>
+                <div 
+                  className={`${styles.ddItem} ${styles.ddLogout}`}
+                  onClick={handleLogout}
+                >
+                  <LogOut size={14}/><span>Logout</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* ══════════════ BODY ══════════════ */}
+      <div className={styles.body}>
+        <div className={styles.sidebarContainer}>
+          <Sidebar />
+        </div>
+        <div className={styles.content}>
+          <main className={styles.main}>
+            <RouteGuard>
+              {children}
+            </RouteGuard>
+          </main>
+        </div>
+      </div>
+
+      <Footer
+        tenantName={tenant?.name}
+        branchSelector={
+          mounted && user.allowed_branches && user.allowed_branches.length > 0 ? (
+            <LocationTreeDropdown
+              branches={user.allowed_branches || []}
+              value={user.active_branch_id || user.allowed_branches?.[0]?.id || ''}
+              onChange={(branchId) => {
+                if (branchId) handleBranchChange(branchId);
+              }}
+              loading={!mounted}
+              placeholder="Pilih Properti..."
+              dropUp={true}
+              compact={true}
+              style={{ width: 380, maxWidth: '100%' }}
+            />
+          ) : (
+            <LocationTreeDropdown
+              branches={[]}
+              value={undefined}
+              onChange={() => {}}
+              loading={true}
+              placeholder="Memuat Properti..."
+              dropUp={true}
+              compact={true}
+              style={{ width: 380, maxWidth: '100%' }}
+            />
+          )
+        }
+      />
+    </div>
+
+    {/* AI Chat Panel — fixed on right, shifts main layout left */}
+    <AIChat
+      isOpen={aiOpen}
+      onClose={() => setAiOpen(false)}
+      user={user}
+      tenant={tenant}
+      pathname={pathname}
+    />
+
+    {/* Profile & Password Modals */}
+    <UserProfileModal
+      isOpen={showProfileModal}
+      onClose={() => setShowProfileModal(false)}
+      user={user}
+      tenant={tenant}
+      activeBranchName={user.allowed_branches?.find(b => b.id === user.active_branch_id)?.name || (user.is_ho ? 'Kantor Pusat' : undefined)}
+      onUserUpdated={handleUserUpdated}
+    />
+
+    <ChangePasswordModal
+      isOpen={showPasswordModal}
+      onClose={() => setShowPasswordModal(false)}
+      userEmail={user.email}
+    />
+    </>
+  );
+}

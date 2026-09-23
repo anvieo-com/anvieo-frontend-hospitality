@@ -1,0 +1,138 @@
+/* ===================================================
+   ORG CHART MODULE - ALIGNED WITH SETTINGS/ORG-CHART
+   =================================================== */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 48px);
+  width: 100%;
+  background-color: var(--bg);
+  color: var(--text-main);
+  overflow: hidden;
+}
+
+/* --- Header --- */
+.header {
+  background: var(--surface);
+  padding: 10px 28px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.titleSection h1 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.titleSection p {
+  color: var(--text-sub);
+  margin: 1px 0 0 0;
+  font-size: 11px;
+}
+
+/* --- Buttons --- */
+.btnPrimary {
+  background: var(--brand);
+  color: white;
+  border: none;
+  padding: 8px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btnPrimary:hover { background: var(--brand-hover); }
+
+.btnSecondary {
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  padding: 8px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--text-main);
+  transition: all 0.2s;
+}
+.btnSecondary:hover { background: var(--border); }
+
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+/* --- Toolbar --- */
+.toolbar {
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+}
+
+/* --- Grid Content --- */
+.gridContent {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.tableWrapper {
+  flex: 1;
+  overflow-y: auto;
+  position: relative;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  text-align: left;
+  padding: 12px 20px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--surface-hover);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 35;
+}
+
+.table td {
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.table tr:hover {
+  background: var(--surface-hover);
+}
