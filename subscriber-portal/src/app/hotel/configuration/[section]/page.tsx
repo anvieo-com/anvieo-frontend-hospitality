@@ -537,9 +537,9 @@ export default function DedicatedConfigurationSectionPage() {
 
   // Towers Master Data State (PMS Standard)
   const [towersData, setTowersData] = useState<any[]>([
-    { id: '1', alias: 'MRT', name: 'Main Resort Tower', tower_type: 'Main Building', total_floors: 4, sort_key: 0, sort_order: 0, description: 'Gedung utama 4 lantai hotel, lobby, front desk, restoran & kamar 101-412', floors_count: 4, is_active: true },
-    { id: '2', alias: 'SKY', name: 'Skyline Wing', tower_type: 'Annex', total_floors: 2, sort_key: 1, sort_order: 1, description: 'Wing premium lantai 3-4, view cakrawala & penthouse suites', floors_count: 2, is_active: true },
-    { id: '3', alias: 'LAG', name: 'Lagoon Area', tower_type: 'Villa Block', total_floors: 1, sort_key: 2, sort_order: 2, description: 'Cluster private pool villas di area laguna tropis', floors_count: 1, is_active: true }
+    { id: '1', alias: 'MRT', name: 'Main Resort Tower (Tower A)', tower_type: 'Main Building', total_floors: 3, sort_key: 0, sort_order: 0, description: 'Gedung utama 3 lantai hotel, Grand Lobby, all-day dining & 60 kamar (Lantai 1-3)', floors_count: 3, is_active: true },
+    { id: '2', alias: 'SKY', name: 'Skyline Executive Wing (Tower B)', tower_type: 'Executive Wing', total_floors: 1, sort_key: 1, sort_order: 1, description: 'Sayap eksekutif lantai 4 dengan view panorama laut lepas & 20 kamar Deluxe Premier (Lantai 4)', floors_count: 1, is_active: true },
+    { id: '3', alias: 'LAG', name: 'Lagoon Suites & Penthouse (Tower C)', tower_type: 'Luxury Suites & Penthouse', total_floors: 1, sort_key: 2, sort_order: 2, description: 'Lantai 5 VIP Suites & Penthouse dengan private pool/jacuzzi & butler 24 jam (Lantai 5)', floors_count: 1, is_active: true }
   ]);
 
   const [towerSearch, setTowerSearch] = useState('');
@@ -806,12 +806,11 @@ export default function DedicatedConfigurationSectionPage() {
 
   // Floors Master Data State (PMS Standard)
   const [floorsData, setFloorsData] = useState<any[]>([
-    { id: '1', alias: 'GNDF', name: 'Ground Floor', floor_name: 'Ground Floor', floor_number: 0, sort_key: 0, sort_order: 0, description: 'Lobby Utama, Front Desk, Coffee Lounge, Restoran All-Day Dining, dan Kamar 101-115', building_name: 'Main Resort Tower', rooms_count: 15, is_active: true },
-    { id: '2', alias: 'FSTF', name: 'First Floor', floor_name: 'First Floor', floor_number: 1, sort_key: 1, sort_order: 1, description: 'Deluxe Garden View, Family Suites, Kids Club & Playground (Kamar 201-224)', building_name: 'Main Resort Tower', rooms_count: 24, is_active: true },
-    { id: '3', alias: 'SNDF', name: 'Second Floor', floor_name: 'Second Floor', floor_number: 2, sort_key: 2, sort_order: 2, description: 'Executive Ocean View, Grand Deluxe, Infinity Pool Deck & Pool Bar (Kamar 301-322)', building_name: 'Main Resort Tower', rooms_count: 22, is_active: true },
-    { id: '4', alias: 'TRDF', name: 'Third Floor', floor_name: 'Third Floor', floor_number: 3, sort_key: 3, sort_order: 3, description: 'Penthouse Suites, Sky Lounge, Presidential Suite, dan Private Jacuzzi (Kamar 401-412)', building_name: 'Skyline Wing', rooms_count: 12, is_active: true },
-    { id: '5', alias: 'ROOF', name: 'Rooftop Terrace', floor_name: 'Rooftop Terrace', floor_number: 4, sort_key: 4, sort_order: 4, description: 'Rooftop Helipad, Sunset Bar, Wellness Spa & Outdoor Fitness Pavilion', building_name: 'Skyline Wing', rooms_count: 0, is_active: true },
-    { id: '6', alias: 'VILL', name: 'Villa Sanctuary', floor_name: 'Villa Sanctuary', floor_number: 5, sort_key: 5, sort_order: 5, description: 'Private Tropical Pool Villas, Lagoon Sanctuary, Butler Station (Villa 01-10)', building_name: 'Lagoon Area', rooms_count: 10, is_active: true }
+    { id: '1', alias: 'A-01', name: 'Lantai 1 - Garden & Courtyard', floor_name: 'Lantai 1 - Garden & Courtyard', floor_number: 1, sort_key: 1, sort_order: 1, description: 'Lantai 1 dekat Lobby & Taman (Kamar 101 - 120)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
+    { id: '2', alias: 'A-02', name: 'Lantai 2 - Superior Wing', floor_name: 'Lantai 2 - Superior Wing', floor_number: 2, sort_key: 2, sort_order: 2, description: 'Lantai 2 Superior Wing (Kamar 201 - 220)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
+    { id: '3', alias: 'A-03', name: 'Lantai 3 - Premier Wing', floor_name: 'Lantai 3 - Premier Wing', floor_number: 3, sort_key: 3, sort_order: 3, description: 'Lantai 3 Premier Wing (Kamar 301 - 320)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
+    { id: '4', alias: 'B-04', name: 'Lantai 4 - Executive Wing', floor_name: 'Lantai 4 - Executive Wing', floor_number: 4, sort_key: 4, sort_order: 4, description: 'Lantai 4 Deluxe Executive Wing (Kamar 401 - 420)', building_name: 'Skyline Executive Wing (Tower B)', rooms_count: 20, is_active: true },
+    { id: '5', alias: 'C-05', name: 'Lantai 5 - Suites & Penthouse', floor_name: 'Lantai 5 - Suites & Penthouse', floor_number: 5, sort_key: 5, sort_order: 5, description: 'Lantai 5 VIP Suites & Penthouse (Kamar 501 - 520)', building_name: 'Lagoon Suites & Penthouse (Tower C)', rooms_count: 20, is_active: true }
   ]);
 
   const [floorSearch, setFloorSearch] = useState('');
@@ -1024,19 +1023,66 @@ export default function DedicatedConfigurationSectionPage() {
 
   // Floor Canvasing State
   const [selectedCanvasFloor, setSelectedCanvasFloor] = useState('Lt. 1');
-  const [canvasRooms, setCanvasRooms] = useState([
-    { id: '101', number: '101', type: 'Deluxe Garden', size: 32, bed: 'King Bed', floor: 'Lt. 1', wing: 'West Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Bathtub', 'Balcony'] },
-    { id: '102', number: '102', type: 'Deluxe Garden', size: 32, bed: 'Twin Bed', floor: 'Lt. 1', wing: 'West Wing', status: 'occupied', amenities: ['WiFi', 'AC', 'Balcony'] },
-    { id: '103', number: '103', type: 'Executive Suite', size: 48, bed: 'Super King', floor: 'Lt. 1', wing: 'West Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Jacuzzi', 'Balcony', 'Mini Bar'] },
-    { id: '104', number: '104', type: 'Deluxe Pool', size: 36, bed: 'King Bed', floor: 'Lt. 1', wing: 'East Wing', status: 'dirty', amenities: ['WiFi', 'AC', 'Pool Access'] },
-    { id: '105', number: '105', type: 'Deluxe Pool', size: 36, bed: 'Twin Bed', floor: 'Lt. 1', wing: 'East Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Pool Access'] },
-    { id: '106', number: '106', type: 'Presidential Suite', size: 120, bed: 'Grand King', floor: 'Lt. 1', wing: 'East Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Private Pool', 'Butler', 'Jacuzzi'] },
-    { id: '201', number: '201', type: 'Deluxe Ocean', size: 36, bed: 'King Bed', floor: 'Lt. 2', wing: 'West Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Sea View', 'Balcony'] },
-    { id: '202', number: '202', type: 'Deluxe Ocean', size: 36, bed: 'Twin Bed', floor: 'Lt. 2', wing: 'West Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Sea View', 'Balcony'] },
-    { id: '203', number: '203', type: 'Executive Suite', size: 52, bed: 'Super King', floor: 'Lt. 2', wing: 'West Wing', status: 'occupied', amenities: ['WiFi', 'AC', 'Sea View', 'Jacuzzi', 'Balcony'] },
-    { id: '301', number: '301', type: 'Penthouse Ocean', size: 95, bed: 'Grand King', floor: 'Lt. 3', wing: 'Sky Wing', status: 'clean', amenities: ['WiFi', 'AC', 'Panoramic View', 'Private Jacuzzi'] },
-    { id: 'VIL-01', number: 'VIL-01', type: 'Royal Pool Villa', size: 180, bed: 'Grand King', floor: 'Villa Zone', wing: 'Lagoon Area', status: 'clean', amenities: ['Private Pool', 'Gazebo', 'Kitchenette', 'Butler'] }
-  ]);
+  const [canvasRooms, setCanvasRooms] = useState<any[]>(() => {
+    const list: any[] = [];
+    for (let fl = 1; fl <= 5; fl++) {
+      for (let i = 1; i <= 20; i++) {
+        const num = `${fl * 100 + i}`;
+        let type = 'Standard Room';
+        let size = 24;
+        let bed = 'Queen Bed';
+        let wing = 'Main Resort Tower (Tower A)';
+        if (fl === 1) {
+          type = i <= 15 ? 'Standard Room' : 'Superior Room';
+          size = i <= 15 ? 24 : 30;
+          bed = i <= 15 ? 'Queen Bed' : 'King Bed';
+          wing = 'Tower A (Lantai 1)';
+        } else if (fl === 2) {
+          type = i <= 10 ? 'Standard Room' : 'Superior Room';
+          size = i <= 10 ? 24 : 30;
+          bed = i <= 10 ? 'Queen Bed' : 'King Bed';
+          wing = 'Tower A (Lantai 2)';
+        } else if (fl === 3) {
+          type = i <= 10 ? 'Standard Room' : 'Superior Room';
+          size = i <= 10 ? 24 : 30;
+          bed = i <= 10 ? 'Queen Bed' : 'King Bed';
+          wing = 'Tower A (Lantai 3)';
+        } else if (fl === 4) {
+          type = 'Deluxe Premier Room';
+          size = 38;
+          bed = 'King Bed';
+          wing = 'Skyline Executive Wing (Tower B)';
+        } else if (fl === 5) {
+          if (i <= 5) {
+            type = 'Deluxe Premier Room';
+            size = 38;
+            bed = 'King Bed';
+          } else if (i <= 15) {
+            type = 'Executive Suite';
+            size = 58;
+            bed = 'Super King Bed';
+          } else {
+            type = 'Presidential Suite';
+            size = 110;
+            bed = '2 King Beds';
+          }
+          wing = 'Lagoon Suites & Penthouse (Tower C)';
+        }
+        list.push({
+          id: num,
+          number: num,
+          type,
+          size,
+          bed,
+          floor: `Lt. ${fl}`,
+          wing,
+          status: 'clean',
+          amenities: ['WiFi', 'AC', 'TV', 'Safe']
+        });
+      }
+    }
+    return list;
+  });
 
   const [selectedRoomForEdit, setSelectedRoomForEdit] = useState<any>(null);
 
@@ -3253,7 +3299,7 @@ export default function DedicatedConfigurationSectionPage() {
             {/* Floor Switcher Toolbar */}
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, background: 'var(--bg-secondary)' }}>
               <div style={{ display: 'flex', gap: 6 }}>
-                {['Lt. 1', 'Lt. 2', 'Lt. 3', 'Villa Zone'].map((flr) => (
+                {['Lt. 1', 'Lt. 2', 'Lt. 3', 'Lt. 4', 'Lt. 5'].map((flr) => (
                   <button
                     key={flr}
                     onClick={() => setSelectedCanvasFloor(flr)}
@@ -3268,7 +3314,7 @@ export default function DedicatedConfigurationSectionPage() {
                       cursor: 'pointer'
                     }}
                   >
-                    {flr === 'Villa Zone' ? '🌴 Area Villa Tropis' : `🏢 ${flr}`}
+                    🏢 {flr}
                   </button>
                 ))}
               </div>

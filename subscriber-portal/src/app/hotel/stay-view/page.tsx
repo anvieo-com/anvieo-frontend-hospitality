@@ -1177,12 +1177,12 @@ export default function StayViewPage() {
       if (filterTower !== 'all') {
         const b = (room.building_name || '').toLowerCase();
         const rNo = (room.room_number || '').toUpperCase();
+        const fl = room.floor_number;
         const matchTower =
           b.includes(filterTower.toLowerCase()) ||
-          (filterTower === 'MRT' && (rNo.startsWith('A-') || b.includes('tower a') || b.includes('main resort'))) ||
-          (filterTower === 'SKY' && (rNo.startsWith('B-') || b.includes('tower b') || b.includes('skyline'))) ||
-          (filterTower === 'GBC' && (rNo.startsWith('C-') || b.includes('tower c') || b.includes('convention'))) ||
-          (filterTower === 'LAG' && (rNo.startsWith('V-') || b.includes('block d') || b.includes('lagoon') || b.includes('villa')));
+          (filterTower === 'MRT' && (b.includes('tower a') || b.includes('main resort') || fl <= 3 || rNo.startsWith('A-') || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320))) ||
+          (filterTower === 'SKY' && (b.includes('tower b') || b.includes('skyline') || fl === 4 || rNo.startsWith('B-') || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420))) ||
+          (filterTower === 'LAG' && (b.includes('tower c') || b.includes('lagoon') || fl === 5 || rNo.startsWith('C-') || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)));
         if (!matchTower) return false;
       }
 
@@ -1244,11 +1244,10 @@ export default function StayViewPage() {
 
   // Memoized Select2 Options with rich search & badges
   const towerOptions: Select2Option[] = useMemo(() => [
-    { value: 'all', label: 'Semua Tower / Gedung', subLabel: 'Seluruh 1.000 Kamar Kompleks Hotel' },
-    { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '400 Kamar • 10 Lantai (A-101 s/d A-1040)', badge: '400 rm' },
-    { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '300 Kamar • 10 Lantai (B-101 s/d B-1030)', badge: '300 rm' },
-    { value: 'GBC', label: 'Grand Convention Tower (Tower C)', subLabel: '250 Kamar • 10 Lantai (C-101 s/d C-1025)', badge: '250 rm' },
-    { value: 'LAG', label: 'Lagoon Luxury Villas (Block D)', subLabel: '50 Unit • Private Sanctuary (V-01 s/d V-50)', badge: '50 rm' },
+    { value: 'all', label: 'Semua Tower / Gedung', subLabel: 'Seluruh 100 Kamar Kompleks Hotel' },
+    { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '60 Kamar • 3 Lantai (101 s/d 320)', badge: '60 rm' },
+    { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '20 Kamar • Lantai 4 (401 s/d 420)', badge: '20 rm' },
+    { value: 'LAG', label: 'Lagoon Suites & Penthouse (Tower C)', subLabel: '20 Kamar • Lantai 5 (501 s/d 520)', badge: '20 rm' },
   ], []);
 
   const floorOptions: Select2Option[] = useMemo(() => {
@@ -1257,10 +1256,10 @@ export default function StayViewPage() {
       targetFloors = allFloors.filter(f => {
         const b = (f.building_name || '').toLowerCase();
         const a = (f.alias || '').toUpperCase();
-        if (filterTower === 'MRT') return b.includes('tower a') || b.includes('main resort') || a.startsWith('A-');
-        if (filterTower === 'SKY') return b.includes('tower b') || b.includes('skyline') || a.startsWith('B-');
-        if (filterTower === 'GBC') return b.includes('tower c') || b.includes('convention') || a.startsWith('C-');
-        if (filterTower === 'LAG') return b.includes('block d') || b.includes('lagoon') || a.startsWith('LAG');
+        const flNum = f.floor_number;
+        if (filterTower === 'MRT') return b.includes('tower a') || b.includes('main resort') || a.startsWith('A-') || (flNum >= 1 && flNum <= 3);
+        if (filterTower === 'SKY') return b.includes('tower b') || b.includes('skyline') || a.startsWith('B-') || flNum === 4;
+        if (filterTower === 'LAG') return b.includes('tower c') || b.includes('lagoon') || a.startsWith('C-') || a.startsWith('LAG') || flNum === 5;
         return true;
       });
     }
@@ -1345,17 +1344,16 @@ export default function StayViewPage() {
     if (groupingMode === 'tower') {
       const b = (room.building_name || '').toLowerCase();
       const rNo = (room.room_number || '').toUpperCase();
-      if (rNo.startsWith('A-') || b.includes('tower a') || b.includes('main resort')) {
-        return { key: 'tower_a', title: 'Main Resort Tower (Tower A)', subtitle: 'Resort Wing Utama', badge: 'Tower A', icon: Building2, order: 1 };
-      } else if (rNo.startsWith('B-') || b.includes('tower b') || b.includes('skyline')) {
-        return { key: 'tower_b', title: 'Skyline Executive Wing (Tower B)', subtitle: 'Sayap Eksekutif Bisnis', badge: 'Tower B', icon: Building2, order: 2 };
-      } else if (rNo.startsWith('C-') || b.includes('tower c') || b.includes('convention')) {
-        return { key: 'tower_c', title: 'Grand Convention Tower (Tower C)', subtitle: 'Tower MICE & Konvensi', badge: 'Tower C', icon: Building2, order: 3 };
-      } else if (rNo.startsWith('V-') || b.includes('block d') || b.includes('lagoon') || b.includes('villa')) {
-        return { key: 'villas', title: 'Lagoon Luxury Villas (Block D)', subtitle: 'Koleksi Villa Privat', badge: 'Villas', icon: Building2, order: 4 };
+      const fl = room.floor_number;
+      if (b.includes('tower a') || b.includes('main resort') || rNo.startsWith('A-') || (fl >= 1 && fl <= 3) || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320)) {
+        return { key: 'tower_a', title: 'Main Resort Tower (Tower A)', subtitle: 'Resort Wing Utama (60 Kamar)', badge: 'Tower A', icon: Building2, order: 1 };
+      } else if (b.includes('tower b') || b.includes('skyline') || rNo.startsWith('B-') || fl === 4 || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420)) {
+        return { key: 'tower_b', title: 'Skyline Executive Wing (Tower B)', subtitle: 'Sayap Eksekutif Bisnis (20 Kamar)', badge: 'Tower B', icon: Building2, order: 2 };
+      } else if (b.includes('tower c') || b.includes('lagoon') || rNo.startsWith('C-') || rNo.startsWith('V-') || fl === 5 || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)) {
+        return { key: 'tower_c', title: 'Lagoon Suites & Penthouse (Tower C)', subtitle: 'Klaster Luxury Suites (20 Kamar)', badge: 'Tower C', icon: Building2, order: 3 };
       } else {
         const title = room.building_name || 'Gedung Utama';
-        return { key: 'general', title, subtitle: 'Area Kompleks Properti', badge: title, icon: Building2, order: 5 };
+        return { key: 'general', title, subtitle: 'Area Kompleks Properti', badge: title, icon: Building2, order: 4 };
       }
     }
     if (groupingMode === 'room_type') {
@@ -10695,7 +10693,7 @@ export default function StayViewPage() {
               </h3>
               <p style={{ margin: 0, fontSize: 12, color: 'var(--text-sub)', lineHeight: 1.4 }}>
                 {loading
-                  ? 'Menyelaraskan 1.000 kamar, jadwal reservasi, dan denah lantai...'
+                  ? 'Menyelaraskan 100 kamar, jadwal reservasi, dan denah lantai...'
                   : 'Menyiapkan data tampilan dan visualisasi operasional...'}
               </p>
             </div>
