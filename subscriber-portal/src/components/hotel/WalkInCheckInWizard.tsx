@@ -25,6 +25,7 @@ import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage }
 import PaymentDetailsTab, { PaymentItem, PaymentType, DepositType, CityLedgerAccount, Currency } from './PaymentDetailsTab';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
 import FolioPrintPreviewDrawer, { FolioPrintMode } from './FolioPrintPreviewDrawer';
+import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
 
 // Local date formatting helpers to prevent timezone offset bugs (e.g. UTC+7)
 const formatYmd = (year: number, month: number, day: number): string => {
@@ -2537,6 +2538,10 @@ export default function WalkInCheckInWizard({
   const [folioDrawerOpen, setFolioDrawerOpen] = useState(false);
   const [folioDrawerMode, setFolioDrawerMode] = useState<FolioPrintMode>('folio_summary');
 
+  // Registration Card 95% Slider Drawer Print Preview
+  const [showReservationPrintDrawer, setShowReservationPrintDrawer] = useState(false);
+  const [reservationPrintData, setReservationPrintData] = useState<ReservationPrintData | null>(null);
+
   // Foreign Currency Modal
   const [showForeignCurrencyModal, setShowForeignCurrencyModal] = useState(false);
 
@@ -2859,15 +2864,31 @@ export default function WalkInCheckInWizard({
         setShowForeignCurrencyModal(true);
         break;
       case 'reg_card': {
-        const rateDetails = flagShowRateOnReg
-          ? `\n\n[RATE & TAX INFORMATION (SHOW RATE ON REG: ON)]\nNightly Rate: Rp ${nightlyRate.toLocaleString('id-ID')} / night\nBase Room Charge (${nights} Nights): Rp ${fmtMoney(billingCalculations.baseRoomCharge)}\nTax & Service: Rp ${fmtMoney(billingCalculations.totalTax)}\nTotal Room Rate (Incl. Tax): Rp ${fmtMoney(billingCalculations.totalRate)}`
-          : `\n\n[RATE & TAX INFORMATION (SHOW RATE ON REG: OFF)]\nRoom Rate & Tax: [CONFIDENTIAL / TIDAK DITAMPILKAN DI REGISTRATION CARD]`;
-
-        setPrintDocType({
-          title: 'GUEST REGISTRATION CARD (FORMULIR REGISTRASI)',
-          subtitle: 'ANVIEO HOTEL & RESORTS ENTERPRISE',
-          content: `Guest: ${guestLastName}, ${guestFirstName}\nID (${guestIdType}): ${guestIdNumber || '-'}\nPhone: ${guestPhone || '-'}\nRoom: ${selectedRoom?.room_number || '101'} (${selectedRoom?.room_type_name || 'Standard'})\nStay: ${checkInDate} to ${checkOutDate} (${nights} Nights)${rateDetails}\n\nTerms & Conditions: All guests must abide by hotel safety regulations.`
+        setReservationPrintData({
+          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          voucherNo: docVoucherNo,
+          guestName: `${guestLastName}, ${guestFirstName}`.trim().replace(/^,\s*/, '') || 'Guest',
+          guestPhone: guestPhone || undefined,
+          roomNumber: selectedRoom?.room_number || initialRoomNumber || '101',
+          roomTypeName: selectedRoom?.room_type_name || 'Standard',
+          checkInDate,
+          checkOutDate,
+          nights,
+          adults,
+          children,
+          bookingSource: selectedMarketPlace || 'Walk-In',
+          status,
+          nightlyRate: flagShowRateOnReg ? nightlyRate : undefined,
+          grandTotal: flagShowRateOnReg ? billingCalculations.totalRate : undefined,
+          depositAmount: depositAmount || undefined,
+          specialRequests: remarks?.res || undefined,
+          arrivalTime: checkInTime || '14:00',
+          departureTime: checkOutTime || '12:00',
+          folioNo: docFolioNo || undefined,
+          propertyName: 'ANVIEO HOTEL & RESORTS',
+          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
         });
+        setShowReservationPrintDrawer(true);
         break;
       }
       case 'settlement_details':
@@ -11470,19 +11491,69 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 6. Follow-Up Information Modal */}
+      {/* 6. Follow-Up Information Slider Kanan (60% Width) */}
       {showFollowUpModal && (
-        <div className="erp-overlay" style={{ zIndex: 10300 }} onClick={() => setShowFollowUpModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 560, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <CalendarClock size={17} color="#d97706" />
-                  <span style={{ fontSize: 14.5, fontWeight: 700 }}>Follow Up Information</span>
+        <div
+          className="erp-drawer-overlay"
+          style={{ zIndex: 10450 }}
+          onClick={() => setShowFollowUpModal(false)}
+        >
+          <div
+            className="erp-drawer erp-drawer-60"
+            style={{
+              zIndex: 10451,
+              width: '60vw',
+              minWidth: '60vw',
+              maxWidth: '60vw',
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              background: 'var(--surface)',
+              boxShadow: '-10px 0 30px -5px rgba(0, 0, 0, 0.3)'
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div
+              className="erp-drawer-header"
+              style={{
+                padding: '16px 24px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '1px solid var(--border)',
+                background: 'var(--surface)',
+                flexShrink: 0
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 8,
+                      background: 'rgba(217, 119, 6, 0.12)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <CalendarClock size={20} color="#d97706" />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.2 }}>
+                      Follow Up Information
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>
+                      Kamar: <strong>{selectedRoom?.room_number || '101'}</strong> ({selectedRoom?.room_type_name || 'Standard'}) &bull; Tamu: <strong>{guestLastName || 'Guest'}, {guestFirstName || 'Walk-In'}</strong>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Switcher Tab: Jadwal Follow Up vs Log Penghapusan Audit */}
-                <div style={{ display: 'flex', gap: 3, background: 'var(--surface-hover)', padding: '2px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', gap: 4, background: 'var(--surface-hover)', padding: '3px', borderRadius: 8, border: '1px solid var(--border)', marginLeft: 12 }}>
                   <button
                     type="button"
                     onClick={() => setFollowUpModalTab('list')}
@@ -11490,19 +11561,20 @@ export default function WalkInCheckInWizard({
                       border: 'none',
                       background: followUpModalTab === 'list' ? 'var(--surface)' : 'transparent',
                       color: followUpModalTab === 'list' ? 'var(--brand)' : 'var(--text-sub)',
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 700,
-                      padding: '3px 8px',
-                      borderRadius: 4,
+                      padding: '5px 12px',
+                      borderRadius: 6,
                       cursor: 'pointer',
                       boxShadow: followUpModalTab === 'list' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 4
+                      gap: 6,
+                      transition: 'all 0.15s ease'
                     }}
                   >
                     <span>📋 Jadwal Follow Up</span>
-                    <span className="chip" style={{ fontSize: 9.5, padding: '0 4px', height: 16 }}>{followUpList.length}</span>
+                    <span className="chip" style={{ fontSize: 10, padding: '0 6px', height: 18 }}>{followUpList.length}</span>
                   </button>
                   <button
                     type="button"
@@ -11511,20 +11583,21 @@ export default function WalkInCheckInWizard({
                       border: 'none',
                       background: followUpModalTab === 'logs' ? 'var(--surface)' : 'transparent',
                       color: followUpModalTab === 'logs' ? '#dc2626' : 'var(--text-sub)',
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 700,
-                      padding: '3px 8px',
-                      borderRadius: 4,
+                      padding: '5px 12px',
+                      borderRadius: 6,
                       cursor: 'pointer',
                       boxShadow: followUpModalTab === 'logs' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 4
+                      gap: 6,
+                      transition: 'all 0.15s ease'
                     }}
                   >
                     <span>📜 Log Penghapusan</span>
                     {followUpDeletionLogs.length > 0 && (
-                      <span className="chip chip-danger" style={{ fontSize: 9.5, padding: '0 4px', height: 16, background: '#ef4444', color: '#fff' }}>
+                      <span className="chip chip-danger" style={{ fontSize: 10, padding: '0 6px', height: 18, background: '#ef4444', color: '#fff' }}>
                         {followUpDeletionLogs.length}
                       </span>
                     )}
@@ -11532,121 +11605,159 @@ export default function WalkInCheckInWizard({
                 </div>
               </div>
 
-              <button type="button" className="erp-modal-close" onClick={() => setShowFollowUpModal(false)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="erp-drawer-close"
+                onClick={() => setShowFollowUpModal(false)}
+                title="Tutup slider"
+              >
+                <X size={18} />
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* Drawer Body */}
+            <div
+              className="erp-drawer-body"
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '20px 24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16
+              }}
+            >
               {/* TAB 1: Jadwal Follow Up */}
               {followUpModalTab === 'list' && (
                 <>
-                  {/* Existing Follow-ups */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 180, overflowY: 'auto' }}>
-                    {followUpList.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '20px 10px', color: 'var(--text-sub)', fontSize: 12 }}>
-                        Belum ada follow up atau wake-up call aktif. Tambahkan instruksi baru di bawah ini.
-                      </div>
-                    ) : (
-                      followUpList.map(fu => {
-                        const isWake = fu.type === 'Wake-Up Call' || /bangun|wake.?up|subuh|04:00|jam 4/i.test(`${fu.note} ${fu.time}`);
-                        const isTodayAlert = fu.status === 'PENDING' && (fu.date === todayStr || (!fu.date && isWake));
+                  {/* Existing Follow-ups Header & List */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
+                        Daftar Follow Up Aktif ({followUpList.length})
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
+                        Kamar {selectedRoom?.room_number || '101'}
+                      </span>
+                    </div>
 
-                        return (
-                          <div
-                            key={fu.id}
-                            style={{
-                              padding: '10px 12px',
-                              borderRadius: 6,
-                              border: isTodayAlert ? '1.5px solid #f59e0b' : '1px solid var(--border)',
-                              background: isTodayAlert
-                                ? 'rgba(245, 158, 11, 0.12)'
-                                : fu.status === 'PENDING'
-                                ? 'rgba(245, 158, 11, 0.05)'
-                                : 'var(--surface-hover)',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              fontSize: 12,
-                              gap: 8
-                            }}
-                          >
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                {isWake ? '⏰ ' : ''}<span>{fu.type}</span> &middot;{' '}
-                                <span style={{ color: isTodayAlert ? '#b45309' : 'var(--brand)', fontWeight: 700 }}>
-                                  {fu.time || 'Hari ini'} {fu.date ? `(${fu.date === todayStr ? 'Hari Ini' : fu.date})` : ''}
-                                </span>
-                                {isTodayAlert && (
-                                  <span style={{ fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: '#f59e0b', color: '#fff', fontWeight: 800 }}>
-                                    HARI H
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '34vh', overflowY: 'auto', paddingRight: 4 }}>
+                      {followUpList.length === 0 ? (
+                        <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-sub)', fontSize: 12.5, border: '1px dashed var(--border)', borderRadius: 8, background: 'var(--surface-hover)' }}>
+                          Belum ada follow up atau wake-up call aktif untuk reservasi ini. Gunakan form di bawah untuk membuat instruksi baru.
+                        </div>
+                      ) : (
+                        followUpList.map(fu => {
+                          const isWake = fu.type === 'Wake-Up Call' || /bangun|wake.?up|subuh|04:00|jam 4/i.test(`${fu.note} ${fu.time}`);
+                          const isTodayAlert = fu.status === 'PENDING' && (fu.date === todayStr || (!fu.date && isWake));
+
+                          return (
+                            <div
+                              key={fu.id}
+                              style={{
+                                padding: '12px 16px',
+                                borderRadius: 8,
+                                border: isTodayAlert ? '1.5px solid #f59e0b' : '1px solid var(--border)',
+                                background: isTodayAlert
+                                  ? 'rgba(245, 158, 11, 0.10)'
+                                  : fu.status === 'PENDING'
+                                  ? 'rgba(245, 158, 11, 0.04)'
+                                  : 'var(--surface-hover)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: 12.5,
+                                gap: 12
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                  {isWake ? '⏰ ' : ''}<span>{fu.type}</span> &middot;{' '}
+                                  <span style={{ color: isTodayAlert ? '#b45309' : 'var(--brand)', fontWeight: 700 }}>
+                                    {fu.time || 'Hari ini'} {fu.date ? `(${fu.date === todayStr ? 'Hari Ini' : fu.date})` : ''}
                                   </span>
-                                )}
+                                  {isTodayAlert && (
+                                    <span style={{ fontSize: 9.5, padding: '2px 6px', borderRadius: 4, background: '#f59e0b', color: '#fff', fontWeight: 800 }}>
+                                      HARI H
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ color: 'var(--text-main)', marginTop: 4, fontSize: 12.5, lineHeight: 1.4 }}>{fu.note}</div>
+                                <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
+                                  Event: <strong>{fu.event}</strong> | Petugas: <strong>{fu.user}</strong>
+                                </div>
                               </div>
-                              <div style={{ color: 'var(--text-main)', marginTop: 2, fontSize: 12 }}>{fu.note}</div>
-                              <div style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 2 }}>
-                                Event: {fu.event} | Petugas: {fu.user}
-                              </div>
-                            </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                              {fu.status === 'PENDING' && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                {fu.status === 'PENDING' && (
+                                  <button
+                                    type="button"
+                                    className="erp-btn"
+                                    style={{ fontSize: 11, padding: '3px 9px', color: '#059669', borderColor: 'rgba(5, 150, 105, 0.3)', fontWeight: 600, height: 26 }}
+                                    onClick={() => {
+                                      setFollowUpList(followUpList.map(f => f.id === fu.id ? { ...f, status: 'DONE' } : f));
+                                      notify(`Follow up "${fu.type}" telah diselesaikan!`);
+                                    }}
+                                    title="Tandai instruksi ini telah selesai dilaksanakan"
+                                  >
+                                    <Check size={12} /> Selesai
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="erp-btn"
-                                  style={{ fontSize: 10.5, padding: '2px 7px', color: '#059669', borderColor: 'rgba(5, 150, 105, 0.3)', fontWeight: 600 }}
-                                  onClick={() => {
-                                    setFollowUpList(followUpList.map(f => f.id === fu.id ? { ...f, status: 'DONE' } : f));
-                                    notify(`Follow up "${fu.type}" telah diselesaikan!`);
-                                  }}
-                                  title="Tandai instruksi ini telah selesai dilaksanakan"
+                                  style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                  onClick={() => handleOpenEditFollowUpItem(fu)}
+                                  title="Edit jadwal follow up ini"
                                 >
-                                  <Check size={11} /> Selesai
+                                  <Pencil size={11} /> Edit
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className="erp-btn"
-                                style={{ height: 23, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                                onClick={() => handleOpenEditFollowUpItem(fu)}
-                                title="Edit jadwal follow up ini"
-                              >
-                                <Pencil size={10} /> Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="erp-btn"
-                                style={{ height: 23, fontSize: 10, padding: '0 6px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                                onClick={() => handlePromptDeleteFollowUpItem(fu)}
-                                title="Hapus follow up ini (Wajib tulis nama user & alasan)"
-                              >
-                                <Trash2 size={10} /> Hapus
-                              </button>
-                              <span className={`chip ${fu.status === 'PENDING' ? 'chip-warning' : fu.status === 'DONE' ? 'chip-success' : 'chip-neutral'}`}>
-                                {fu.status}
-                              </span>
+                                <button
+                                  type="button"
+                                  className="erp-btn"
+                                  style={{ height: 26, fontSize: 11, padding: '0 8px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                  onClick={() => handlePromptDeleteFollowUpItem(fu)}
+                                  title="Hapus follow up ini (Wajib tulis nama user & alasan)"
+                                >
+                                  <Trash2 size={11} /> Hapus
+                                </button>
+                                <span className={`chip ${fu.status === 'PENDING' ? 'chip-warning' : fu.status === 'DONE' ? 'chip-success' : 'chip-neutral'}`} style={{ height: 22, fontSize: 10.5 }}>
+                                  {fu.status}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })
-                    )}
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
 
-                  {/* Add New Follow-Up Form */}
-                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 9 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700 }}>Tambah Follow Up Baru:</div>
+                  {/* Add New Follow-Up Form Card */}
+                  <div
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 10,
+                      padding: '16px 18px',
+                      background: 'var(--surface-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 12
+                    }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>Tambah Follow Up Baru:</span>
+                    </div>
 
-                    <div className="erp-form-row">
+                    <div className="erp-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                       {/* Field TYPE dengan Tambah, Edit, dan Delete */}
                       <div className="erp-field" style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                          <label className="erp-label" style={{ margin: 0, fontSize: 11 }}>Type</label>
-                          <div style={{ display: 'flex', gap: 3 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <label className="erp-label" style={{ margin: 0, fontSize: 11.5, fontWeight: 600 }}>Type</label>
+                          <div style={{ display: 'flex', gap: 4 }}>
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handleOpenAddType}
                               title="Tambah Type Follow-Up baru"
                             >
@@ -11655,20 +11766,20 @@ export default function WalkInCheckInWizard({
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handleOpenEditType}
                               title="Edit Type yang sedang dipilih"
                             >
-                              <Pencil size={9} /> Edit
+                              <Pencil size={10} /> Edit
                             </button>
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handlePromptDeleteType}
                               title="Hapus Type yang sedang dipilih (Wajib isi alasan & nama user)"
                             >
-                              <Trash2 size={9} /> Hapus
+                              <Trash2 size={10} /> Hapus
                             </button>
                           </div>
                         </div>
@@ -11676,7 +11787,7 @@ export default function WalkInCheckInWizard({
                           className="erp-select"
                           value={newFollowUp.type}
                           onChange={e => setNewFollowUp({ ...newFollowUp, type: e.target.value })}
-                          style={{ height: 28, fontSize: 11.5 }}
+                          style={{ height: 32, fontSize: 12 }}
                         >
                           {followUpTypes.map(t => (
                             <option key={t.id} value={t.label}>
@@ -11688,13 +11799,13 @@ export default function WalkInCheckInWizard({
 
                       {/* Field EVENT dengan Tambah, Edit, dan Delete */}
                       <div className="erp-field" style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                          <label className="erp-label" style={{ margin: 0, fontSize: 11 }}>Event</label>
-                          <div style={{ display: 'flex', gap: 3 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <label className="erp-label" style={{ margin: 0, fontSize: 11.5, fontWeight: 600 }}>Event</label>
+                          <div style={{ display: 'flex', gap: 4 }}>
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handleOpenAddEvent}
                               title="Tambah Event baru"
                             >
@@ -11703,20 +11814,20 @@ export default function WalkInCheckInWizard({
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handleOpenEditEvent}
                               title="Edit Event yang sedang dipilih"
                             >
-                              <Pencil size={9} /> Edit
+                              <Pencil size={10} /> Edit
                             </button>
                             <button
                               type="button"
                               className="erp-btn"
-                              style={{ height: 18, fontSize: 9.5, padding: '0 5px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
                               onClick={handlePromptDeleteEvent}
                               title="Hapus Event yang sedang dipilih (Wajib isi alasan & nama user)"
                             >
-                              <Trash2 size={9} /> Hapus
+                              <Trash2 size={10} /> Hapus
                             </button>
                           </div>
                         </div>
@@ -11724,7 +11835,7 @@ export default function WalkInCheckInWizard({
                           className="erp-select"
                           value={newFollowUp.event}
                           onChange={e => setNewFollowUp({ ...newFollowUp, event: e.target.value })}
-                          style={{ height: 28, fontSize: 11.5 }}
+                          style={{ height: 32, fontSize: 12 }}
                         >
                           {followUpEvents.map(ev => (
                             <option key={ev.id} value={ev.label}>
@@ -11735,28 +11846,28 @@ export default function WalkInCheckInWizard({
                       </div>
                     </div>
 
-                    <div className="erp-form-row">
+                    <div className="erp-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 11 }}>Tanggal Pelaksanaan (Hari H)</label>
+                        <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Tanggal Pelaksanaan (Hari H)</label>
                         <input
                           type="date"
                           className="erp-input"
                           value={newFollowUp.date || todayStr}
                           onChange={e => setNewFollowUp({ ...newFollowUp, date: e.target.value })}
-                          style={{ height: 28, fontSize: 11.5 }}
+                          style={{ height: 32, fontSize: 12 }}
                         />
                       </div>
 
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 11 }}>Target Jam / Waktu Bangunkan</label>
+                        <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Target Jam / Waktu Bangunkan</label>
                         <input
                           type="time"
                           className="erp-input"
                           value={newFollowUp.time || '04:00'}
                           onChange={e => setNewFollowUp({ ...newFollowUp, time: e.target.value })}
-                          style={{ height: 28, fontSize: 11.5 }}
+                          style={{ height: 32, fontSize: 12 }}
                         />
-                        <div style={{ display: 'flex', gap: 4, marginTop: 3, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: 5, marginTop: 4, flexWrap: 'wrap' }}>
                           {[
                             { label: '04:00 (Subuh)', val: '04:00' },
                             { label: '05:00', val: '05:00' },
@@ -11768,13 +11879,14 @@ export default function WalkInCheckInWizard({
                               type="button"
                               onClick={() => setNewFollowUp({ ...newFollowUp, time: preset.val })}
                               style={{
-                                fontSize: 9.5,
-                                padding: '1px 6px',
+                                fontSize: 10,
+                                padding: '2px 7px',
                                 borderRadius: 4,
                                 border: newFollowUp.time === preset.val ? '1px solid var(--brand)' : '1px solid var(--border)',
-                                background: newFollowUp.time === preset.val ? 'rgba(37, 99, 235, 0.1)' : 'var(--surface-hover)',
+                                background: newFollowUp.time === preset.val ? 'rgba(37, 99, 235, 0.12)' : 'var(--surface)',
                                 color: newFollowUp.time === preset.val ? 'var(--brand)' : 'var(--text-sub)',
-                                cursor: 'pointer'
+                                cursor: 'pointer',
+                                fontWeight: newFollowUp.time === preset.val ? 700 : 500
                               }}
                             >
                               {preset.label}
@@ -11785,34 +11897,35 @@ export default function WalkInCheckInWizard({
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label" style={{ fontSize: 11 }}>Catatan / Note *</label>
+                      <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Catatan / Detail Instruksi *</label>
                       <textarea
                         className="erp-input"
                         rows={2}
                         placeholder={newFollowUp.type === 'Wake-Up Call' ? 'Contoh: Minta dibangunkan jam 4 pagi untuk persiapan penerbangan subuh...' : 'Tulis detail instruksi follow up...'}
                         value={newFollowUp.note}
                         onChange={e => setNewFollowUp({ ...newFollowUp, note: e.target.value })}
-                        style={{ fontSize: 11.5 }}
+                        style={{ fontSize: 12 }}
                       />
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, cursor: 'pointer' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 2 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={newFollowUp.showToAll}
                           onChange={e => setNewFollowUp({ ...newFollowUp, showToAll: e.target.checked })}
                         />
-                        <span>Show to all departments</span>
+                        <span>Show to all departments (Bagikan ke seluruh departemen)</span>
                       </label>
 
-                      <div className="erp-field" style={{ width: 160 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>Petugas:</span>
                         <input
                           type="text"
                           className="erp-input"
                           value={newFollowUp.user}
                           readOnly
-                          style={{ background: 'var(--surface-hover)', fontSize: 11, height: 26 }}
+                          style={{ background: 'var(--surface)', fontSize: 11.5, height: 28, width: 150 }}
                         />
                       </div>
                     </div>
@@ -11822,26 +11935,26 @@ export default function WalkInCheckInWizard({
 
               {/* TAB 2: Riwayat Log Penghapusan Audit */}
               {followUpModalTab === 'logs' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
                     <span style={{ color: 'var(--text-sub)' }}>
                       Total tercatat: <strong>{followUpDeletionLogs.length}</strong> riwayat penghapusan
                     </span>
-                    <span style={{ fontSize: 10.5, color: '#ef4444', fontWeight: 600 }}>
+                    <span style={{ fontSize: 11, color: '#ef4444', fontWeight: 600, background: 'rgba(239, 68, 68, 0.08)', padding: '2px 8px', borderRadius: 4, border: '1px solid rgba(239, 68, 68, 0.2)' }}>
                       🛡️ Audit Trail Terproteksi
                     </span>
                   </div>
 
                   {followUpDeletionLogs.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '36px 12px', color: 'var(--text-sub)', fontSize: 12 }}>
-                      <History size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
-                      <p style={{ margin: 0, fontWeight: 600 }}>Belum ada riwayat penghapusan</p>
-                      <p style={{ margin: '4px 0 0', fontSize: 11 }}>
-                        Setiap kali ada Type, Event, atau Follow-Up yang dihapus, sistem akan mewajibkan nama user dan alasan, lalu mencatatnya di sini.
+                    <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-sub)', fontSize: 12.5, border: '1px dashed var(--border)', borderRadius: 8, background: 'var(--surface-hover)' }}>
+                      <History size={36} style={{ margin: '0 auto 10px', opacity: 0.4 }} />
+                      <p style={{ margin: 0, fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>Belum ada riwayat penghapusan</p>
+                      <p style={{ margin: '6px 0 0', fontSize: 11.5, maxWidth: 440, marginLeft: 'auto', marginRight: 'auto' }}>
+                        Setiap kali ada Type, Event, atau Follow-Up yang dihapus, sistem mewajibkan staf mencatat nama user dan alasan, lalu menyimpannya secara permanen di log ini.
                       </p>
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 380, overflowY: 'auto' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 'calc(100vh - 220px)', overflowY: 'auto', paddingRight: 4 }}>
                       {followUpDeletionLogs.map(log => {
                         const isType = log.category === 'TYPE';
                         const isEvent = log.category === 'EVENT';
@@ -11850,23 +11963,23 @@ export default function WalkInCheckInWizard({
                           <div
                             key={log.id}
                             style={{
-                              padding: '10px 12px',
-                              borderRadius: 6,
+                              padding: '12px 16px',
+                              borderRadius: 8,
                               border: '1px solid var(--border)',
                               background: 'var(--surface)',
                               display: 'flex',
                               flexDirection: 'column',
-                              gap: 5,
-                              fontSize: 12
+                              gap: 6,
+                              fontSize: 12.5
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <span
                                   className="chip"
                                   style={{
-                                    fontSize: 9.5,
-                                    padding: '1px 6px',
+                                    fontSize: 10,
+                                    padding: '2px 7px',
                                     fontWeight: 700,
                                     background: isType ? '#f3e8ff' : isEvent ? '#e0e7ff' : '#fee2e2',
                                     color: isType ? '#7e22ce' : isEvent ? '#3730a3' : '#991b1b',
@@ -11877,31 +11990,31 @@ export default function WalkInCheckInWizard({
                                 </span>
                                 <strong style={{ color: 'var(--text-main)' }}>{log.itemName}</strong>
                               </div>
-                              <span style={{ fontSize: 10.5, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
+                              <span style={{ fontSize: 11, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
                                 ⏰ {log.timestamp}
                               </span>
                             </div>
 
                             {log.details && (
-                              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-sub)', lineHeight: 1.4 }}>
                                 {log.details}
                               </div>
                             )}
 
                             <div
                               style={{
-                                padding: '6px 10px',
-                                borderRadius: 5,
+                                padding: '8px 12px',
+                                borderRadius: 6,
                                 background: 'rgba(239, 68, 68, 0.06)',
                                 border: '1px solid rgba(239, 68, 68, 0.2)',
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: 2,
-                                marginTop: 2
+                                gap: 3,
+                                marginTop: 3
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: '#991b1b' }}>
-                                <User size={11} /> Dihapus oleh: {log.deletedBy}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: '#991b1b' }}>
+                                <User size={12} /> Dihapus oleh: {log.deletedBy}
                               </div>
                               <div style={{ fontSize: 11.5, color: 'var(--text-main)', fontStyle: 'italic' }}>
                                 &ldquo;{log.reason}&rdquo;
@@ -11916,31 +12029,42 @@ export default function WalkInCheckInWizard({
               )}
             </div>
 
-            {/* Modal Footer */}
-            <div style={{ padding: '10px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)' }}>
+            {/* Drawer Footer */}
+            <div
+              className="erp-drawer-footer"
+              style={{
+                padding: '14px 24px',
+                borderTop: '1px solid var(--border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: 'var(--surface)',
+                flexShrink: 0
+              }}
+            >
               {followUpModalTab === 'list' ? (
                 <button
                   type="button"
                   className="erp-btn"
-                  style={{ color: '#ef4444', fontSize: 11 }}
+                  style={{ color: '#ef4444', fontSize: 11.5, padding: '0 12px', height: 32 }}
                   onClick={handlePromptVoidAllFollowUps}
                   title="Batalkan seluruh follow up yang masih PENDING untuk stay ini"
                 >
                   Batalkan Semua
                 </button>
               ) : (
-                <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                  Log Audit Penghapusan Follow-Up
+                <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
+                  Log Audit Penghapusan Follow-Up Terproteksi
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 10 }}>
                 <button
                   type="button"
                   className="erp-btn"
                   onClick={() => setShowFollowUpModal(false)}
                   disabled={!!opBusy}
-                  style={{ height: 28, fontSize: 11 }}
+                  style={{ height: 32, fontSize: 12, padding: '0 14px' }}
                 >
                   Tutup
                 </button>
@@ -11953,11 +12077,11 @@ export default function WalkInCheckInWizard({
                     title={newFollowUp.note.trim()
                       ? 'Simpan follow up ke server'
                       : 'Isi catatan follow up terlebih dahulu'}
-                    style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={{ height: 32, fontSize: 12, padding: '0 18px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
                     {opBusy === 'follow_up'
-                      ? <RefreshCw size={13} className="animate-spin" />
-                      : <Save size={13} />}
+                      ? <RefreshCw size={14} className="animate-spin" />
+                      : <Save size={14} />}
                     {opBusy === 'follow_up' ? 'Menyimpan...' : 'Simpan Follow Up'}
                   </button>
                 )}
@@ -12596,7 +12720,14 @@ export default function WalkInCheckInWizard({
         }}
       />
 
-      {/* 8b. Print Document Preview Modal (Non-Folio documents fallback) */}
+      {/* 8b. Registration Card 95% Drawer */}
+      <ReservationPrintPreview
+        open={showReservationPrintDrawer}
+        data={reservationPrintData}
+        onClose={() => setShowReservationPrintDrawer(false)}
+      />
+
+      {/* 8c. Print Document Preview Modal (Non-Folio documents fallback) */}
       {printDocType && (
         <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setPrintDocType(null)}>
           <div className="erp-modal" style={{ maxWidth: 580, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>

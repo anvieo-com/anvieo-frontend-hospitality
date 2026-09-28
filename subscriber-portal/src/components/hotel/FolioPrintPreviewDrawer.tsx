@@ -364,9 +364,29 @@ export default function FolioPrintPreviewDrawer({
       {/* ── Scoped Print Stylesheet ── */}
       <style jsx global>{`
         @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
           /* Hide everything in portal when printing */
           body * {
             visibility: hidden !important;
+          }
+          body, html {
+            background: #ffffff !important;
+            overflow: visible !important;
+            height: auto !important;
+          }
+          .erp-overlay {
+            position: static !important;
+            inset: auto !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            overflow: visible !important;
+            height: auto !important;
+            width: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
           }
           /* Show only the paper canvas */
           #folio-print-sheet,
@@ -380,12 +400,13 @@ export default function FolioPrintPreviewDrawer({
             width: 100% !important;
             max-width: 100% !important;
             margin: 0 !important;
-            padding: 10mm 14mm !important;
+            padding: 8mm 12mm !important;
             background: #ffffff !important;
             color: #0f172a !important;
             box-shadow: none !important;
             border: none !important;
             border-radius: 0 !important;
+            transform: none !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
@@ -397,7 +418,7 @@ export default function FolioPrintPreviewDrawer({
 
       {/* ── Backdrop Overlay (95% Slide-Over Drawer) ── */}
       <div
-        className="erp-overlay no-print"
+        className="erp-overlay"
         style={{
           position: 'fixed',
           inset: 0,
