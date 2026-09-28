@@ -24,6 +24,7 @@ import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
 import PaymentDetailsTab, { PaymentItem, PaymentType, DepositType, CityLedgerAccount, Currency } from './PaymentDetailsTab';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
+import FolioPrintPreviewDrawer, { FolioPrintMode } from './FolioPrintPreviewDrawer';
 
 // Local date formatting helpers to prevent timezone offset bugs (e.g. UTC+7)
 const formatYmd = (year: number, month: number, day: number): string => {
@@ -2532,6 +2533,10 @@ export default function WalkInCheckInWizard({
   // Sub-Modals for Print & More Operations
   const [printDocType, setPrintDocType] = useState<{ title: string; subtitle: string; content: string } | null>(null);
 
+  // Folio 95% Slider Drawer Print Preview
+  const [folioDrawerOpen, setFolioDrawerOpen] = useState(false);
+  const [folioDrawerMode, setFolioDrawerMode] = useState<FolioPrintMode>('folio_summary');
+
   // Foreign Currency Modal
   const [showForeignCurrencyModal, setShowForeignCurrencyModal] = useState(false);
 
@@ -2666,6 +2671,44 @@ export default function WalkInCheckInWizard({
   const [serverFolio, setServerFolio] = useState<{ id: string; folio_no: string; status: string } | null>(null);
   const [opBusy, setOpBusy] = useState<string>('');
   const [auditLogsFromServer, setAuditLogsFromServer] = useState<any[]>([]);
+  // Tanggal Night Audit (Tutup Hari) terakhir — dipakai untuk mengunci
+  // Undo Check-Out sesuai SOP.
+  const [lastNightAuditDate, setLastNightAuditDate] = useState<string | null>(null);
+
+  /**
+   * Kunci Undo Check-Out sesuai SOP (WALK_IN_PROCESS.md 3.10):
+   *   - "Otomatis dinonaktifkan jika proses harian Night Audit telah dijalankan"
+   *   - reservation_wizard.txt: "will turn active after check in"
+   *
+   * Mengembalikan { allowed, reason } agar tombol bisa greyed out dengan
+   * tooltip yang jelas, bukan sekadar menolak saat diklik.
+   */
+  const undoCheckOutLock = useMemo(() => {
+    const status = initialReservation?.status;
+    const isCheckedOut = status === 'checked_out' || status === 'checked-out' || status === 'departed';
+
+    if (!isCheckedOut) {
+      return {
+        allowed: false,
+        reason: initialReservation
+          ? `Undo Check-Out terkunci: reservasi berstatus '${status}' — belum ada check-out yang perlu dibatalkan.`
+          : 'Undo Check-Out tidak tersedia untuk Walk-In tanpa reservasi.',
+      };
+    }
+
+    // Sudah check-out, tapi belum tentu check-in pernah tercatat.
+    // Backend memverifikasi ulang lewat checked_out_business_date.
+    if (lastNightAuditDate) {
+      return {
+        allowed: false,
+        reason:
+          `Undo Check-Out dinonaktifkan: Night Audit untuk ${lastNightAuditDate} sudah dijalankan. ` +
+          'Buku harian sudah tertutup — lakukan koreksi lewat adjustment periode berikutnya.',
+      };
+    }
+
+    return { allowed: true, reason: '' };
+  }, [initialReservation?.status, lastNightAuditDate]);
 
   const activeReservationId: string | null = initialReservation?.id || null;
 
@@ -2692,8 +2735,9 @@ export default function WalkInCheckInWizard({
       setServerFolio(null);
       resolveFolio();
       void fetchFollowUps();
+      void fetchLastNightAudit();
     }
-  }, [isDrawerOpen, activeReservationId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDrawerOpen, activeReservationId]);
 
   const requireFolio = async (actionLabel: string) => {
     const folio = await resolveFolio();
@@ -2723,6 +2767,20 @@ export default function WalkInCheckInWizard({
   // follow_ups. Akibatnya `res.follow_ups` selalu undefined, kode jatuh ke
   // cabang `setFollowUpList([])`, dan ikon Follow-Up di Kolom Kanan tidak
   // pernah menyala sama sekali.
+  // Ambil tanggal Night Audit (Tutup Hari) terakhir — untuk mengunci
+  // Undo Check-Out sesuai SOP. Gagal ambil tidak mengunci: server yang
+  // tetap memverifikasi.
+  const fetchLastNightAudit = useCallback(async () => {
+    try {
+      const res: any = await api.get('/hotel/night-audit/logs');
+      const list: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      const last = list?.[0]?.audit_date ? String(list[0].audit_date).slice(0, 10) : null;
+      setLastNightAuditDate(last);
+    } catch (e) {
+      setLastNightAuditDate(null);
+    }
+  }, []);
+
   const fetchFollowUps = useCallback(async () => {
     if (!activeReservationId) {
       setFollowUpList([]);
@@ -2791,32 +2849,11 @@ export default function WalkInCheckInWizard({
     setShowPrintMenu(false);
     switch (docKey) {
       case 'master_summary':
-        setPrintDocType({
-          title: 'MASTER FOLIO SUMMARY (COMBINED)',
-          subtitle: `Room: ${selectedRoom?.room_number || '101'} - ${selectedRoom?.room_type_name || 'Standard'} | Guest: ${guestLastName || 'Guest'}, ${guestFirstName || 'Walk-In'}`,
-          content: `SUMMARY BILLING STATEMENT\nTotal Room Charges: Rp ${billingCalculations.baseRoomCharge.toLocaleString('id-ID')}\nTotal Service & Tax: Rp ${billingCalculations.totalTax.toLocaleString('id-ID')}\nExtra Charges: Rp ${extraCharges.toLocaleString('id-ID')}\nDeposit: -Rp ${depositAmount.toLocaleString('id-ID')}\nNet Balance Due: Rp ${billingCalculations.balance.toLocaleString('id-ID')}`
-        });
-        break;
       case 'master_details':
-        setPrintDocType({
-          title: 'MASTER FOLIO DETAILED ITEMIZED REPORT',
-          subtitle: `Folio: ${docFolioNo} | Room: ${selectedRoom?.room_number || '101'} | Date: ${checkInDate} s/d ${checkOutDate}`,
-          content: `ITEMIZED CHARGES\n- ${checkInDate} 14:00: Room Charge (Night 1) - Rp ${nightlyRate.toLocaleString('id-ID')}\n- ${checkInDate} 14:00: VAT 10% - Rp ${billingCalculations.totalVat.toLocaleString('id-ID')}\n- ${checkInDate} 14:00: Service Charge 5% - Rp ${billingCalculations.totalService.toLocaleString('id-ID')}\n- ${checkInDate} 14:05: Deposit Received (Cash) - Rp ${depositAmount.toLocaleString('id-ID')}`
-        });
-        break;
       case 'folio_summary':
-        setPrintDocType({
-          title: 'GUEST FOLIO SUMMARY',
-          subtitle: `Folio #: ${docFolioNo} | Registration #: ${docRegistrationNo}`,
-          content: `Current Folio Balance: Rp ${billingCalculations.balance.toLocaleString('id-ID')}\nBilling Entity: ${billTo}`
-        });
-        break;
       case 'folio_details':
-        setPrintDocType({
-          title: 'GUEST FOLIO DETAILED BREAKDOWN',
-          subtitle: `Folio #: ${docFolioNo} | Guest Name: ${guestLastName} ${guestFirstName}`,
-          content: `Room: ${selectedRoom?.room_number || '101'} | Arrival: ${checkInDate} | Departure: ${checkOutDate}\nNightly Rate: Rp ${nightlyRate.toLocaleString('id-ID')}\nTotal Stay: ${nights} Night(s)`
-        });
+        setFolioDrawerMode(docKey as FolioPrintMode);
+        setFolioDrawerOpen(true);
         break;
       case 'foreign_currency':
         setShowForeignCurrencyModal(true);
@@ -3284,6 +3321,10 @@ export default function WalkInCheckInWizard({
   // 10. Undo Check-Out → POST /folios/{id}/undo-checkout
   const handleUndoCheckOut = () => {
     if (!guardPerm(canUpdate, 'membatalkan check-out')) return;
+    if (!undoCheckOutLock.allowed) {
+      notify(undoCheckOutLock.reason, false, 'Undo Check-Out Terkunci');
+      return;
+    }
     const reason = String(undoCheckOutReason || '').trim();
     if (reason.length < 3) {
       notify('Alasan undo check-out wajib diisi (minimal 3 karakter).', false, 'Alasan Diperlukan');
@@ -9651,6 +9692,10 @@ export default function WalkInCheckInWizard({
                     onChange={setFolioEntries}
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
+                    onOpenFolioPrint={(mode) => {
+                      setFolioDrawerMode(mode);
+                      setFolioDrawerOpen(true);
+                    }}
                   />
                 </div>
               )}
@@ -10094,22 +10139,15 @@ export default function WalkInCheckInWizard({
                         type="button"
                         onClick={() => {
                           setShowMoreMenu(false);
-                          const isCheckedOut = initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed';
-                          if (!isCheckedOut) {
-                            notify(
-                              `Undo Check Out terkunci: Tamu saat ini berstatus '${initialReservation?.status || 'Walk-In'}' (belum check-out). Fitur ini hanya aktif untuk reservasi yang sudah Checked Out.`,
-                              false,
-                              'Menu Terkunci'
-                            );
-                            return;
-                          }
                           setUndoCheckOutModalOpen(true);
                         }}
-                        disabled={!!opBusy}
+                        // SOP (WALK_IN_PROCESS.md 3.10): greyed out / disabled permanen bila
+                        // night audit sudah dijalankan atau tamu belum check-out.
+                        disabled={!undoCheckOutLock.allowed || !!opBusy}
                         title={
-                          (initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed')
+                          undoCheckOutLock.allowed
                             ? 'Batalkan check-out yang sudah diproses: kembalikan reservasi ke in_house, buka kembali folio, dan kembalikan kamar.'
-                            : 'Terkunci: Hanya untuk reservasi yang sudah berstatus Checked Out'
+                            : undoCheckOutLock.reason
                         }
                         style={{
                           padding: '7px 14px',
@@ -10117,20 +10155,17 @@ export default function WalkInCheckInWizard({
                           textAlign: 'left',
                           background: 'transparent',
                           border: 'none',
-                          cursor: opBusy ? 'not-allowed' : 'pointer',
-                          color: (initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed')
-                            ? 'var(--text-main)'
-                            : 'var(--text-sub)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          opacity: (initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed') ? 1 : 0.65,
+                          cursor: (!undoCheckOutLock.allowed || opBusy) ? 'not-allowed' : 'pointer',
+                          color: undoCheckOutLock.allowed ? 'var(--text-main)' : 'var(--text-sub)',
+                          opacity: undoCheckOutLock.allowed ? 1 : 0.5,
+                          display: 'flex', alignItems: 'center', gap: 8,
                         }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
+                        onMouseEnter={e => { if (undoCheckOutLock.allowed) e.currentTarget.style.background = 'var(--surface-hover)'; }}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                       >
-                        <RotateCcw size={13} color={(initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed') ? '#f59e0b' : '#9ca3af'} />
-                        <span>Undo Check Out{!(initialReservation?.status === 'checked_out' || initialReservation?.status === 'checked-out' || initialReservation?.status === 'departed') ? ' (Terkunci)' : ''}</span>
+                        <RotateCcw size={13} color={undoCheckOutLock.allowed ? '#f59e0b' : 'var(--text-sub)'} />
+                        <span>Undo Check Out</span>
+                        {!undoCheckOutLock.allowed && <Lock size={11} color="var(--text-sub)" />}
                       </button>
                       <button
                         type="button"
@@ -12512,7 +12547,56 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 8. Print Document Preview Modal */}
+      {/* 8. 95% Slider Kanan Folio Print Preview Drawer */}
+      <FolioPrintPreviewDrawer
+        isOpen={folioDrawerOpen}
+        onClose={() => setFolioDrawerOpen(false)}
+        initialMode={folioDrawerMode}
+        data={{
+          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          voucherNo: docVoucherNo,
+          folioNo: docFolioNo || (folioEntries?.[0]?.folioNo ?? 'FN1'),
+          registrationNo: docRegistrationNo,
+          billNo: folioEntries?.[0]?.billNo,
+          guestFirstName,
+          guestLastName,
+          guestPhone,
+          guestEmail,
+          guestAddress: extendedProfile.address,
+          guestCity: extendedProfile.city,
+          guestCountry: extendedProfile.country,
+          guestIdType,
+          guestIdNumber,
+          roomNumber: selectedRoom?.room_number || initialRoomNumber || '101',
+          roomTypeName: selectedRoom?.room_type_name || 'Standard',
+          checkInDate,
+          checkInTime: checkInTime || '14:00',
+          checkOutDate,
+          checkOutTime: checkOutTime || '12:00',
+          nights,
+          adults,
+          children,
+          nightlyRate,
+          rateMode,
+          billTo,
+          isGroupBooking,
+          groupData,
+          billingCalculations,
+          extraCharges: extraChargeItems,
+          payments: paymentItems,
+          folios: folioEntries,
+          currencies: currenciesCfg,
+          businessDate: todayStr,
+          cashierName: getCurrentUserLabel(),
+          propertyName: 'ANVIEO HOTEL & RESORTS',
+          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
+          propertyPhone: '+62 361 890 5500',
+          propertyEmail: 'frontdesk@anvieohotel.com',
+          propertyNpwp: '01.345.678.9-023.000'
+        }}
+      />
+
+      {/* 8b. Print Document Preview Modal (Non-Folio documents fallback) */}
       {printDocType && (
         <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setPrintDocType(null)}>
           <div className="erp-modal" style={{ maxWidth: 580, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>

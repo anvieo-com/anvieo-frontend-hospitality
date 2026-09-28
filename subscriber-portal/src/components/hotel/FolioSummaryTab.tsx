@@ -43,6 +43,7 @@ export interface FolioSummaryTabProps {
   readOnly?: boolean;
   businessDate?: string;
   notify?: (msg: string, isSuccess?: boolean) => void;
+  onOpenFolioPrint?: (mode: 'folio_summary' | 'folio_details' | 'master_summary' | 'master_details') => void;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -66,7 +67,8 @@ export default function FolioSummaryTab({
   onChange,
   readOnly = false,
   businessDate,
-  notify
+  notify,
+  onOpenFolioPrint
 }: FolioSummaryTabProps) {
   const [selectedId, setSelectedId]     = useState<string | null>(null);
   const [showClose, setShowClose]       = useState(false);
@@ -452,13 +454,25 @@ export default function FolioSummaryTab({
             </div>
             <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               {[
-                { label: 'Print Folio Summary', desc: 'Cetak ringkasan semua folio yang terbuka', icon: <Receipt size={14} /> },
-                { label: 'Print Selected Folio', desc: 'Cetak folio yang dipilih beserta detailnya', icon: <Printer size={14} /> },
-                { label: 'Print All Folios', desc: 'Cetak semua folio termasuk folio yang ditutup', icon: <Printer size={14} /> }
+                { label: 'Print Folio Summary', mode: 'folio_summary' as const, desc: 'Cetak ringkasan tagihan folio kamar tamu', icon: <Receipt size={14} /> },
+                { label: 'Print Folio Details', mode: 'folio_details' as const, desc: 'Cetak rincian lengkap transaksi & ledger tamu', icon: <Printer size={14} /> },
+                { label: 'Print Master Folio: Summary', mode: 'master_summary' as const, desc: 'Cetak ringkasan master folio tagihan korporat', icon: <Receipt size={14} /> },
+                { label: 'Print Master Folio: Details', mode: 'master_details' as const, desc: 'Cetak rincian konsolidasi seluruh kamar group', icon: <Printer size={14} /> }
               ].map(opt => (
-                <button key={opt.label} type="button" onClick={() => { window.print(); setIsPrintOpen(false); }}
-                  style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 14px', background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer', textAlign: 'left' }}>
-                  <span style={{ marginTop: 2, color: 'var(--text-sub)' }}>{opt.icon}</span>
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    setIsPrintOpen(false);
+                    if (onOpenFolioPrint) {
+                      onOpenFolioPrint(opt.mode);
+                    } else {
+                      window.print();
+                    }
+                  }}
+                  style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 14px', background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer', textAlign: 'left' }}
+                >
+                  <span style={{ marginTop: 2, color: 'var(--brand)' }}>{opt.icon}</span>
                   <div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-main)' }}>{opt.label}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>{opt.desc}</div>
