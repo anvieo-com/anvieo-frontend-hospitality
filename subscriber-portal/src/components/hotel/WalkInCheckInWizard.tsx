@@ -3188,15 +3188,13 @@ export default function WalkInCheckInWizard({
         {
           id: tempId,
           type: newFollowUp.type || 'Follow Up',
-          instruction: note,
           note: note,
-          room: targetRoomNo,
-          date: newFollowUp.date || todayStr,
           event: newFollowUp.event || 'Check In',
+          user: getCurrentUserLabel(),
           showToAll: !!newFollowUp.showToAll,
-          priority: 'NORMAL',
           status: 'PENDING',
-          created_by: getCurrentUserLabel(),
+          date: newFollowUp.date || todayStr,
+          time: 'Pagi',
         },
         ...prev
       ]);
@@ -3246,15 +3244,13 @@ export default function WalkInCheckInWizard({
         {
           id: tempId,
           type: 'Wake-Up Call',
-          instruction: `${wakeUpTitle} - dijadwalkan ${wakeUpDateTime.replace('T', ' ')}`,
-          note: `${wakeUpTitle} - dijadwalkan ${wakeUpDateTime.replace('T', ' ')}`,
-          room: targetRoomNo,
-          date: wakeUpDateTime.slice(0, 10),
-          event: 'In House',
+          note: `${wakeUpTitle} - dijadwalkan ${wakeUpDateTime.replace('T', ' ')} (Kamar ${targetRoomNo})`,
+          event: 'During Stay',
+          user: getCurrentUserLabel(),
           showToAll: true,
-          priority: 'NORMAL',
           status: 'PENDING',
-          created_by: getCurrentUserLabel(),
+          date: wakeUpDateTime.slice(0, 10),
+          time: wakeUpDateTime.length >= 16 ? wakeUpDateTime.slice(11, 16) : '07:00',
         },
         ...prev
       ]);
