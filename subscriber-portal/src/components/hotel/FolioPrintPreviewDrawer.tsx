@@ -5,7 +5,8 @@ import {
   Receipt, Printer, X, Download, Share2, FileText,
   DollarSign, CheckCircle2, AlertCircle, Calendar, User,
   Building2, CreditCard, ChevronDown, ZoomIn, ZoomOut,
-  Eye, RefreshCw, Copy, Check, Clock, ShieldCheck, Mail
+  Eye, RefreshCw, Copy, Check, Clock, ShieldCheck, Mail,
+  History, Layers
 } from 'lucide-react';
 import { PaymentItem } from './PaymentDetailsTab';
 import { ExtraChargeItem } from './ExtraChargesTab';
@@ -428,7 +429,8 @@ export default function FolioPrintPreviewDrawer({
           onClick={e => e.stopPropagation()}
         >
           {/* ════════════════════════════════════════════════════════════════
-              1. PINNED DRAWER HEADER (Top Control Bar)
+          {/* ════════════════════════════════════════════════════════════════
+              1. HEADER BARIS 1: TITLE, CONTEXT META & ACTION CONTROLS
               ════════════════════════════════════════════════════════════════ */}
           <div
             className="no-print"
@@ -444,7 +446,7 @@ export default function FolioPrintPreviewDrawer({
             }}
           >
             {/* Title & Metadata */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 260 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 280 }}>
               <div
                 style={{
                   width: 38,
@@ -472,53 +474,16 @@ export default function FolioPrintPreviewDrawer({
                     {docHeader.typeBadge}
                   </span>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2, display: 'flex', gap: 12 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span>Folio: <strong style={{ color: 'var(--text-main)' }}>#{data.folioNo || 'FN1'}</strong></span>
                   <span>&bull;</span>
                   <span>Kamar: <strong style={{ color: 'var(--text-main)' }}>{data.roomNumber}</strong> ({data.roomTypeName || 'Standard'})</span>
                   <span>&bull;</span>
                   <span>Tamu: <strong style={{ color: 'var(--text-main)' }}>{guestFullName}</strong></span>
+                  <span>&bull;</span>
+                  <span><strong style={{ color: 'var(--brand)' }}>{data.nights} Malam</strong></span>
                 </div>
               </div>
-            </div>
-
-            {/* Mode Switcher Tabs (Summary vs Details vs Master) */}
-            <div
-              style={{
-                display: 'inline-flex',
-                background: 'var(--surface-hover)',
-                padding: 3,
-                borderRadius: 8,
-                border: '1px solid var(--border)',
-                gap: 4
-              }}
-            >
-              {[
-                { key: 'folio_summary', label: 'Folio: Summary' },
-                { key: 'folio_details', label: 'Folio: Details' },
-                { key: 'master_summary', label: 'Master Folio: Summary' },
-                { key: 'master_details', label: 'Master Folio: Details' }
-              ].map(tab => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveMode(tab.key as FolioPrintMode)}
-                  style={{
-                    padding: '6px 12px',
-                    fontSize: 12,
-                    fontWeight: activeMode === tab.key ? 700 : 500,
-                    borderRadius: 6,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: activeMode === tab.key ? 'var(--surface)' : 'transparent',
-                    color: activeMode === tab.key ? 'var(--brand)' : 'var(--text-sub)',
-                    boxShadow: activeMode === tab.key ? '0 1px 4px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  {tab.label}
-                </button>
-              ))}
             </div>
 
             {/* Actions: Currency, Zoom, Print, Close */}
@@ -602,50 +567,95 @@ export default function FolioPrintPreviewDrawer({
           </div>
 
           {/* ════════════════════════════════════════════════════════════════
-              2. SUB-BAR INFO & RECOMMENDATION BANNER
+              2. HEADER BARIS 2: DEDICATED TABS BAR & STATUS RINGKAS
               ════════════════════════════════════════════════════════════════ */}
           <div
             className="no-print"
             style={{
               padding: '8px 24px',
-              background: 'var(--surface-hover)',
               borderBottom: '1px solid var(--border)',
+              background: 'var(--surface-hover)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              fontSize: 12
+              gap: 16,
+              flexShrink: 0
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-sub)' }}>
-                <ShieldCheck size={14} color="var(--brand)" />
-                <strong>Rekomendasi Format:</strong> Dokumen Folio A4 Resmi (Audit Compliant, NPWP, Dual Signature Tamu & Kasir).
-              </span>
-              {selectedCurrency !== 'IDR' && (
-                <span className="chip chip-info" style={{ fontSize: 11 }}>
-                  Kurs Konversi: 1 {selectedCurrency} = Rp {fmtMoney(exchangeRate)}
-                </span>
-              )}
+            {/* Mode Switcher Tabs (Row 2 Sisi Kiri) */}
+            <div
+              style={{
+                display: 'inline-flex',
+                background: 'var(--surface)',
+                padding: 3,
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                gap: 4
+              }}
+            >
+              {[
+                { key: 'folio_summary', label: 'Folio: Summary', icon: <FileText size={14} />, desc: 'Ringkasan tagihan & deposit kamar tamu' },
+                { key: 'folio_details', label: 'Folio: Details', icon: <CreditCard size={14} />, desc: 'Buku besar transaksi rinci kamar tamu' },
+                { key: 'master_summary', label: 'Master Folio: Summary', icon: <Building2 size={14} />, desc: 'Ringkasan tagihan konsolidasi korporat/group' },
+                { key: 'master_details', label: 'Master Folio: Details', icon: <History size={14} />, desc: 'Rincian transaksi seluruh kamar group' }
+              ].map(tab => {
+                const isActive = activeMode === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveMode(tab.key as FolioPrintMode)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      padding: '7px 14px',
+                      fontSize: 12,
+                      fontWeight: isActive ? 700 : 500,
+                      borderRadius: 6,
+                      border: isActive ? '1px solid var(--border)' : '1px solid transparent',
+                      cursor: 'pointer',
+                      background: isActive ? 'var(--surface)' : 'transparent',
+                      color: isActive ? 'var(--brand)' : 'var(--text-sub)',
+                      boxShadow: isActive ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title={tab.desc}
+                  >
+                    <span style={{ color: isActive ? 'var(--brand)' : 'var(--text-sub)' }}>
+                      {tab.icon}
+                    </span>
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Quick Balance Status in Sub-bar */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ color: 'var(--text-sub)', fontSize: 11 }}>Saldo Tagihan:</span>
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: isPaid ? '#10b981' : isRefundable ? '#3b82f6' : '#ef4444'
-                }}
-              >
-                {convertMoney(balance)}
-              </span>
-              <span
-                className={`chip ${isPaid ? 'chip-success' : isRefundable ? 'chip-purple' : 'chip-warning'}`}
-                style={{ fontSize: 10, fontWeight: 700 }}
-              >
-                {isPaid ? 'LUNAS (PAID)' : isRefundable ? 'DEPOSIT LEBIH (REFUNDABLE)' : 'BELUM LUNAS'}
-              </span>
+            {/* Quick Balance Status & Currency Note (Row 2 Sisi Kanan) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              {selectedCurrency !== 'IDR' && (
+                <span className="chip chip-info" style={{ fontSize: 11, fontWeight: 600 }}>
+                  Kurs: 1 {selectedCurrency} = Rp {fmtMoney(exchangeRate)}
+                </span>
+              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                <span style={{ color: 'var(--text-sub)', fontSize: 11, fontWeight: 500 }}>Saldo Tagihan:</span>
+                <span
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 900,
+                    color: isPaid ? '#10b981' : isRefundable ? '#3b82f6' : '#ef4444'
+                  }}
+                >
+                  {convertMoney(balance)}
+                </span>
+                <span
+                  className={`chip ${isPaid ? 'chip-success' : isRefundable ? 'chip-purple' : 'chip-warning'}`}
+                  style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px' }}
+                >
+                  {isPaid ? 'LUNAS (PAID)' : isRefundable ? 'REFUNDABLE' : 'BELUM LUNAS'}
+                </span>
+              </div>
             </div>
           </div>
 
