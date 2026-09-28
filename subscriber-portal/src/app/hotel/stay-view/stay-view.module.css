@@ -1052,11 +1052,24 @@
   color: #ffffff !important;
 }
 
+/* Housekeeping 4-State Buttons */
+.actionBtnHkGray,
 .actionBtnHkClean {
-  background-color: #059669 !important;
+  background-color: #cbd5e1 !important; /* Light Grey */
+  color: #334155 !important;
+}
+
+.actionBtnHkYellow {
+  background-color: #f59e0b !important;
   color: #ffffff !important;
 }
 
+.actionBtnHkGreen {
+  background-color: #10b981 !important;
+  color: #ffffff !important;
+}
+
+.actionBtnHkRed,
 .actionBtnHkDirty {
   background-color: #e11d48 !important;
   color: #ffffff !important;
@@ -1103,12 +1116,28 @@
   color: #ffffff !important;
 }
 
+:global([data-theme="dark"]) .actionBtnHkGray,
+:global(.dark) .actionBtnHkGray,
 :global([data-theme="dark"]) .actionBtnHkClean,
 :global(.dark) .actionBtnHkClean {
-  background-color: #059669 !important;
+  background-color: #475569 !important; /* Slate / Light Grey in Dark Mode */
+  color: #f1f5f9 !important;
+}
+
+:global([data-theme="dark"]) .actionBtnHkYellow,
+:global(.dark) .actionBtnHkYellow {
+  background-color: #f59e0b !important;
   color: #ffffff !important;
 }
 
+:global([data-theme="dark"]) .actionBtnHkGreen,
+:global(.dark) .actionBtnHkGreen {
+  background-color: #10b981 !important;
+  color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .actionBtnHkRed,
+:global(.dark) .actionBtnHkRed,
 :global([data-theme="dark"]) .actionBtnHkDirty,
 :global(.dark) .actionBtnHkDirty {
   background-color: #e11d48 !important;
@@ -1153,13 +1182,23 @@
 
 /* RADAR COLORS IN LIGHT MODE (High contrast against white background) */
 .actionBtnWip.radarLinePulse::before,
-.actionBtnWip.radarLinePulse::after {
+.actionBtnWip.radarLinePulse::after,
+.actionBtnHkYellow.radarLinePulse::before,
+.actionBtnHkYellow.radarLinePulse::after {
   border-color: #d97706;
   box-shadow: 0 0 3px rgba(217, 119, 6, 0.4);
 }
 
+.actionBtnHkGreen.radarLinePulse::before,
+.actionBtnHkGreen.radarLinePulse::after {
+  border-color: #059669;
+  box-shadow: 0 0 3px rgba(5, 150, 105, 0.4);
+}
+
 .actionBtnOoo.radarLinePulse::before,
 .actionBtnOoo.radarLinePulse::after,
+.actionBtnHkRed.radarLinePulse::before,
+.actionBtnHkRed.radarLinePulse::after,
 .actionBtnHkDirty.radarLinePulse::before,
 .actionBtnHkDirty.radarLinePulse::after {
   border-color: #dc2626;
@@ -1176,15 +1215,31 @@
 :global([data-theme="dark"]) .actionBtnWip.radarLinePulse::before,
 :global(.dark) .actionBtnWip.radarLinePulse::before,
 :global([data-theme="dark"]) .actionBtnWip.radarLinePulse::after,
-:global(.dark) .actionBtnWip.radarLinePulse::after {
+:global(.dark) .actionBtnWip.radarLinePulse::after,
+:global([data-theme="dark"]) .actionBtnHkYellow.radarLinePulse::before,
+:global(.dark) .actionBtnHkYellow.radarLinePulse::before,
+:global([data-theme="dark"]) .actionBtnHkYellow.radarLinePulse::after,
+:global(.dark) .actionBtnHkYellow.radarLinePulse::after {
   border-color: #fbbf24;
   box-shadow: 0 0 5px rgba(251, 191, 36, 0.65);
+}
+
+:global([data-theme="dark"]) .actionBtnHkGreen.radarLinePulse::before,
+:global(.dark) .actionBtnHkGreen.radarLinePulse::before,
+:global([data-theme="dark"]) .actionBtnHkGreen.radarLinePulse::after,
+:global(.dark) .actionBtnHkGreen.radarLinePulse::after {
+  border-color: #34d399;
+  box-shadow: 0 0 5px rgba(52, 211, 153, 0.7);
 }
 
 :global([data-theme="dark"]) .actionBtnOoo.radarLinePulse::before,
 :global(.dark) .actionBtnOoo.radarLinePulse::before,
 :global([data-theme="dark"]) .actionBtnOoo.radarLinePulse::after,
 :global(.dark) .actionBtnOoo.radarLinePulse::after,
+:global([data-theme="dark"]) .actionBtnHkRed.radarLinePulse::before,
+:global(.dark) .actionBtnHkRed.radarLinePulse::before,
+:global([data-theme="dark"]) .actionBtnHkRed.radarLinePulse::after,
+:global(.dark) .actionBtnHkRed.radarLinePulse::after,
 :global([data-theme="dark"]) .actionBtnHkDirty.radarLinePulse::before,
 :global(.dark) .actionBtnHkDirty.radarLinePulse::before,
 :global([data-theme="dark"]) .actionBtnHkDirty.radarLinePulse::after,
@@ -1336,10 +1391,11 @@
 /* Content layout inside booking card */
 .bookingBarInner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   width: 100%;
-  gap: 6px;
+  gap: 1px;
   min-width: 0;
   height: 100%;
   overflow: hidden;
@@ -1353,6 +1409,7 @@
   gap: 5px;
   min-width: 0;
   overflow: hidden;
+  width: 100%;
 }
 
 .guestAvatarSmall {
@@ -1375,11 +1432,15 @@
 }
 
 .bookingCodeText {
-  font-size: 8.5px;
+  font-size: 8px;
   font-family: monospace;
-  opacity: 0.8;
-  flex-shrink: 0;
-  color: #ffffff;
+  opacity: 0.75;
+  color: rgba(255,255,255,0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+  padding-left: 15px;
 }
 
 .bookingDatePill {
@@ -3354,8 +3415,8 @@
 
 .unassignedBadgeRed {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: -10px;
+  right: -8px;
   min-width: 19px;
   height: 19px;
   background: #ef4444;

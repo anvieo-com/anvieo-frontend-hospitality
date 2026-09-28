@@ -25,7 +25,7 @@ function LoginPageContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
-  const [pendingInfo, setPendingInfo] = useState<{ expiresIn: number; ip?: string | null; browser?: string | null; os?: string | null } | null>(null);
+  const [pendingInfo, setPendingInfo] = useState<{ expiresIn: number; ip?: string | null; browser?: string | null; os?: string | null; deviceType?: string | null } | null>(null);
   const [pendingCountdown, setPendingCountdown] = useState<number>(0);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
@@ -36,6 +36,9 @@ function LoginPageContent() {
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
+    try {
+      sessionStorage.removeItem('is_logging_out');
+    } catch {}
     const toastMsg = searchParams.get('toast');
     if (toastMsg) {
       showToast(toastMsg, 'success');
@@ -109,10 +112,11 @@ function LoginPageContent() {
       if (res?.status === 'pending_approval' && res?.request_id) {
         setPendingRequestId(String(res.request_id));
         setPendingInfo({
-          expiresIn: typeof res?.expires_in === 'number' ? res.expires_in : 7,
+          expiresIn: typeof res?.expires_in === 'number' ? res.expires_in : 60,
           ip: res?.existing_ip_address ?? null,
           browser: res?.existing_device_browser ?? null,
-          os: res?.existing_device_os ?? null
+          os: res?.existing_device_os ?? null,
+          deviceType: res?.existing_device_type ?? null
         });
         return;
       }
@@ -149,18 +153,53 @@ function LoginPageContent() {
                   Akun Anda sedang aktif di perangkat lain. Menunggu konfirmasi dalam{' '}
                   <span style={{ fontWeight: 800, color: 'var(--bx-amber)', fontFamily: 'var(--bx-font-mono)' }}>{pendingCountdown}s</span>.
                 </div>
-                <div className={styles.pendingMeta}>
-                  <span className={styles.pendingBadge}>METADATA SESI:</span>
-                  <span className={styles.pendingTag}>
-                    IP: {pendingInfo.ip || '127.0.0.1'}
-                  </span>
-                  <span className={styles.pendingTag}>
-                    BROWSER: {pendingInfo.browser || 'Unknown'}
-                  </span>
-                  <span className={styles.pendingTag}>
-                    OS: {pendingInfo.os || 'Unknown'}
-                  </span>
+
+                {/* Structured Clean Metadata Box */}
+                <div className={styles.pendingMetaBox}>
+                  <div className={styles.pendingMetaHeader}>
+                    <span className={styles.pendingMetaTitle}>Informasi Sesi Terkoneksi</span>
+                    <span style={{ fontSize: 10.5, fontFamily: 'var(--bx-font-mono)', color: 'var(--bx-amber)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--bx-amber)', display: 'inline-block' }} />
+                      ONLINE
+                    </span>
+                  </div>
+
+                  <div className={styles.pendingMetaGrid}>
+                    <div className={styles.pendingMetaRow}>
+                      <span className={styles.pendingMetaLabel}>Alamat IP</span>
+                      <span className={styles.pendingMetaValue}>{pendingInfo.ip || '127.0.0.1'}</span>
+                    </div>
+
+                    <div className={styles.pendingMetaRow}>
+                      <span className={styles.pendingMetaLabel}>Peramban Web</span>
+                      <span className={styles.pendingMetaValue}>{pendingInfo.browser || 'Peramban Web'}</span>
+                    </div>
+
+                    <div className={styles.pendingMetaRow}>
+                      <span className={styles.pendingMetaLabel}>Sistem Operasi</span>
+                      <span className={styles.pendingMetaValue}>
+                        {pendingInfo.os || 'Sistem Operasi'}{pendingInfo.deviceType ? ` (${pendingInfo.deviceType})` : ''}
+                      </span>
+                    </div>
+                  </div>
                 </div>
+
+                {/* Cancel / Abort Button */}
+                <button
+                  type="button"
+                  className={styles.pendingCancelBtn}
+                  onClick={async () => {
+                    const reqId = pendingRequestId;
+                    setPendingRequestId(null);
+                    setPendingInfo(null);
+                    setError("Permintaan login dibatalkan.");
+                    if (reqId) {
+                      try { await api.post(`/auth/login-requests/${reqId}/cancel`); } catch {}
+                    }
+                  }}
+                >
+                  ✕ Batalkan Permintaan
+                </button>
               </div>
             </div>
           </div>

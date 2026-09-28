@@ -97,10 +97,25 @@ class ApiClient {
         message = JSON.stringify(error.detail);
       }
 
+      const revokedHeader = res.headers.get('X-Revoked-Reason');
+      const isSessionRevoked = message.toLowerCase().includes('session revoked') || Boolean(revokedHeader);
+
+      if (isSessionRevoked && typeof window !== "undefined") {
+        cookieHelper.remove('auth_token');
+        window.dispatchEvent(new CustomEvent('concurrent-session-revoked', {
+          detail: { 
+            message: revokedHeader || message,
+            reason: revokedHeader || message
+          }
+        }));
+        throw new Error(revokedHeader || message);
+      }
+
       const noRedirect401 =
         endpoint.startsWith('/auth/login') ||
         endpoint.startsWith('/auth/login-requests') ||
-        endpoint.startsWith('/auth/refresh');
+        endpoint.startsWith('/auth/refresh') ||
+        endpoint.startsWith('/auth/session-status');
 
       if (typeof window !== "undefined") {
         if (!noRedirect401) {

@@ -36,6 +36,7 @@ interface PermissionContextType {
   menuTree: MenuPermission[];
   dataScope: string;
   loading: boolean;
+  isAdmin: boolean;
   hasPermission: (menuCode: string, action: string) => boolean;
   isMenuVisible: (menuCode: string) => boolean;
   getMenuActions: (menuCode: string) => Record<string, boolean> | null;
@@ -50,14 +51,19 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
   const [menuTree, setMenuTree] = useState<MenuPermission[]>([]);
   const [dataScope, setDataScope] = useState<string>('own');
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const fetchPermissions = useCallback(async () => {
     const token = cookieHelper.get('auth_token');
     if (!token) {
+      setIsAdmin(false);
       setPermissions([]);
       setMenuTree([]);
       setLoading(false);
       (window as any).__erp_is_admin = false;
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
+        window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+      }
       return;
     }
 
@@ -66,6 +72,7 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
       const data = await api.get('/workspace/my-permissions');
       
       if (data.is_admin) {
+        setIsAdmin(true);
         (window as any).__erp_is_admin = true;
         // Admin sees all menus, but still load permissions for action restrictions
         const permMap = data.permissions || {};
@@ -98,6 +105,7 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
         setMenuTree([]);
         setDataScope('all');
       } else {
+        setIsAdmin(false);
         (window as any).__erp_is_admin = false;
         const permMap = data.permissions || {};
         // Convert object map to array format for Sidebar
@@ -132,8 +140,15 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
       }
     } catch (err) {
       console.error('Failed to load permissions:', err);
+      setIsAdmin(false);
       setPermissions([]);
       setMenuTree([]);
+      (window as any).__erp_is_admin = false;
+      cookieHelper.remove('auth_token');
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
+        window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+        return;
+      }
     } finally {
       setLoading(false);
     }
@@ -158,18 +173,18 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
 
   const hasPermission = useCallback((menuCode: string, action: string): boolean => {
     // Admin has all permissions
-    if ((window as any).__erp_is_admin) return true;
+    if (isAdmin || (window as any).__erp_is_admin) return true;
     const menu = permissions.find(m => m.menu_code === menuCode);
     if (!menu || !menu.is_visible) return false;
     return menu.actions?.[action as keyof typeof menu.actions] || false;
-  }, [permissions]);
+  }, [permissions, isAdmin]);
 
   const isMenuVisible = useCallback((menuCode: string): boolean => {
     // Admin sees all menus
-    if ((window as any).__erp_is_admin) return true;
+    if (isAdmin || (window as any).__erp_is_admin) return true;
     const menu = permissions.find(m => m.menu_code === menuCode);
     return menu?.is_visible || false;
-  }, [permissions]);
+  }, [permissions, isAdmin]);
 
   const getMenuActions = useCallback((menuCode: string): Record<string, boolean> | null => {
     const menu = permissions.find(m => m.menu_code === menuCode);
@@ -183,7 +198,7 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
 
   return (
     <PermissionContext.Provider value={{
-      permissions, menuTree, dataScope, loading,
+      permissions, menuTree, dataScope, loading, isAdmin,
       hasPermission, isMenuVisible, getMenuActions, getFieldPermission,
       refreshPermissions: fetchPermissions,
     }}>

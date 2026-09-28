@@ -32,10 +32,13 @@ export interface ExchangeRateItem {
   base_currency_code: string;
   rate_display?: string;
   inverse_rate?: number;
+  rate_rp?: number;
   buy_rp?: number;
   sell_rp?: number;
   spread_rp?: number;
   spread_pct?: number;
+  buy_factor?: number;
+  sell_factor?: number;
 }
 
 export interface HistoryItem {
@@ -313,27 +316,22 @@ export default function ExchangeRatesPage() {
     setActiveRateTarget(item);
     const curRate = Number(item.rate_to_base);
     let initialRupiah = '';
-    if (item.inverse_rate && item.inverse_rate > 0) {
-      initialRupiah = String(Math.round(item.inverse_rate));
-    } else if (curRate > 0 && curRate < 1) {
-      initialRupiah = String(Math.round(1 / curRate));
-    } else {
-      initialRupiah = String(curRate);
-    }
+    // KONVENSI (28 Sep 2026): rate_to_base = IDR per 1 unit mata uang asing.
+    // Tidak ada lagi pembalikan 1/x — versi lama mengasumsikan "asing per IDR"
+    // sehingga kurs 16.450 tampil jadi "Rp 0,00".
+    initialRupiah = curRate > 0 ? String(Math.round(curRate)) : '0';
     setRupiahRateInput(initialRupiah);
 
-    const bRate = Number(item.buy_rate || item.rate_to_base);
-    const sRate = Number(item.sell_rate || item.rate_to_base);
-    const initialBuyRp = item.buy_rp || (bRate > 0 && bRate < 1 ? Math.round(1 / bRate) : (Number(initialRupiah) || 0));
-    const initialSellRp = item.sell_rp || (sRate > 0 && sRate < 1 ? Math.round(1 / sRate) : (Number(initialRupiah) || 0));
+    const initialBuyRp = Number(item.buy_rp || item.rate_to_base || 0);
+    const initialSellRp = Number(item.sell_rp || item.rate_to_base || 0);
 
-    setBuyRupiahInput(initialBuyRp > 0 ? String(initialBuyRp) : initialRupiah);
-    setSellRupiahInput(initialSellRp > 0 ? String(initialSellRp) : initialRupiah);
+    setBuyRupiahInput(initialBuyRp > 0 ? String(Math.round(initialBuyRp)) : initialRupiah);
+    setSellRupiahInput(initialSellRp > 0 ? String(Math.round(initialSellRp)) : initialRupiah);
 
     setRateForm({
       rate_to_base: String(item.rate_to_base),
-      buy_rate: String(item.buy_rate || item.rate_to_base),
-      sell_rate: String(item.sell_rate || item.rate_to_base),
+      buy_rate: String(item.buy_rp || item.rate_to_base),
+      sell_rate: String(item.sell_rp || item.rate_to_base),
       effective_date: new Date().toISOString().split('T')[0],
       notes: '',
     });
@@ -816,11 +814,12 @@ export default function ExchangeRatesPage() {
                   ) : (
                     filteredRates.map((item) => {
                       const isBase = item.is_base;
-                      const inv = item.inverse_rate || (item.rate_to_base > 0 ? 1 / item.rate_to_base : 0);
-                      const buy_rp = item.buy_rp || (item.buy_rate > 0 ? 1 / item.buy_rate : inv);
-                      const sell_rp = item.sell_rp || (item.sell_rate > 0 ? 1 / item.sell_rate : inv);
+                      // rate_to_base sudah IDR per 1 unit asing — tanpa pembalikan
+                      const midRp = Number(item.rate_rp || item.rate_to_base || 0);
+                      const buy_rp = Number(item.buy_rp || item.rate_to_base || 0);
+                      const sell_rp = Number(item.sell_rp || item.rate_to_base || 0);
                       const spread_rp = isBase ? 0 : Math.round(sell_rp - buy_rp);
-                      const spread_pct = isBase || inv === 0 ? 0 : ((spread_rp / inv) * 100);
+                      const spread_pct = isBase || midRp === 0 ? 0 : (spread_rp / midRp) * 100;
 
                       return (
                         <tr
@@ -866,10 +865,10 @@ export default function ExchangeRatesPage() {
                             ) : (
                               <div>
                                 <div style={{ fontWeight: 800, color: 'var(--text-main)', fontFamily: 'monospace', fontSize: 13 }}>
-                                  Rp {inv >= 100 ? inv.toLocaleString('id-ID', { maximumFractionDigits: 0 }) : inv.toLocaleString('id-ID', { maximumFractionDigits: 2 })}
+                                  Rp {midRp.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                                 </div>
                                 <div style={{ fontSize: 10, color: 'var(--text-sub)', fontFamily: 'monospace' }}>
-                                  1 IDR = {item.rate_to_base < 0.001 ? item.rate_to_base.toFixed(7) : item.rate_to_base.toFixed(4)}
+                                  1 IDR = {midRp > 0 ? (1 / midRp).toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '-'} {item.currency_code}
                                 </div>
                               </div>
                             )}
@@ -1007,7 +1006,8 @@ export default function ExchangeRatesPage() {
                   ) : (
                     filteredRates.map((item) => {
                       const isBase = item.is_base;
-                      const inv = item.inverse_rate || (item.rate_to_base > 0 ? 1 / item.rate_to_base : 0);
+                      // KONVENSI: rate_to_base = IDR per 1 unit asing (tanpa pembalikan)
+                      const midRp = Number(item.rate_rp || item.rate_to_base || 0);
                       return (
                         <tr
                           key={item.id}
@@ -1098,10 +1098,10 @@ export default function ExchangeRatesPage() {
                             ) : (
                               <div>
                                 <div style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: 13, color: 'var(--text-main)' }}>
-                                  {item.rate_display || `1 ${item.currency_code} = Rp ${inv >= 100 ? inv.toLocaleString('id-ID', { maximumFractionDigits: 0 }) : inv.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`}
+                                  {item.rate_display || `1 ${item.currency_code} = ${item.symbol || 'Rp'} ${midRp.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`}
                                 </div>
                                 <div style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 2, fontFamily: 'monospace' }}>
-                                  1 IDR = {item.is_prefix ? `${item.symbol} ` : ''}{item.rate_to_base < 0.001 ? item.rate_to_base.toFixed(7) : item.rate_to_base.toFixed(4)}{!item.is_prefix ? ` ${item.symbol}` : ''}
+                                  1 IDR = {midRp > 0 ? (1 / midRp).toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '-'} {item.currency_code}
                                 </div>
                               </div>
                             )}
@@ -1454,7 +1454,7 @@ export default function ExchangeRatesPage() {
                 {!editingItem && (
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">Nilai Kurs Awal (per 1 IDR) *</label>
+                      <label className="erp-label">Nilai Kurs Awal (1 {currencyForm.currency_code || 'USD'} = berapa Rupiah) *</label>
                       <input
                         className="erp-input"
                         type="number"
@@ -1539,7 +1539,7 @@ export default function ExchangeRatesPage() {
                     <span className="chip chip-success" style={{ fontSize: 10 }}>Acuan Profil Organisasi</span>
                   </div>
                   <div style={{ color: 'var(--text-sub)', marginTop: 4 }}>
-                    Kurs Saat Ini: <strong>1 {activeRateTarget.currency_code} = Rp {rupiahRateInput ? Number(rupiahRateInput).toLocaleString('id-ID') : '-'}</strong> &middot; 1 IDR = {activeRateTarget.symbol} {activeRateTarget.rate_to_base}
+                    Kurs Saat Ini: <strong>1 {activeRateTarget.currency_code} = Rp {rupiahRateInput ? Number(rupiahRateInput).toLocaleString('id-ID') : '-'}</strong>
                   </div>
                 </div>
 
@@ -1557,7 +1557,7 @@ export default function ExchangeRatesPage() {
                         setRupiahRateInput(val);
                         const num = parseFloat(val);
                         if (!isNaN(num) && num > 0) {
-                          setRateForm(prev => ({ ...prev, rate_to_base: (1 / num).toFixed(10) }));
+                          setRateForm(prev => ({ ...prev, rate_to_base: num.toFixed(6) }));
                         }
                       }}
                       required
@@ -1567,7 +1567,7 @@ export default function ExchangeRatesPage() {
                     </span>
                   </div>
                   <div className="erp-field">
-                    <label className="erp-label">Rate to Base (per 1 IDR) *</label>
+                    <label className="erp-label">Rate to Base (1 {activeRateTarget.currency_code} = berapa Rupiah) *</label>
                     <input
                       className="erp-input"
                       type="number"
@@ -1578,13 +1578,13 @@ export default function ExchangeRatesPage() {
                         setRateForm({ ...rateForm, rate_to_base: val });
                         const r = parseFloat(val);
                         if (!isNaN(r) && r > 0) {
-                          setRupiahRateInput(String(Math.round(1 / r)));
+                          setRupiahRateInput(String(Math.round(r)));
                         }
                       }}
                       required
                     />
                     <span style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
-                      Unit {activeRateTarget.currency_code} per 1 IDR (otomatis terhitung).
+                      Rupiah per 1 unit {activeRateTarget.currency_code} (otomatis terhitung).
                     </span>
                   </div>
                 </div>
@@ -1617,7 +1617,7 @@ export default function ExchangeRatesPage() {
                         setBuyRupiahInput(val);
                         const num = parseFloat(val);
                         if (!isNaN(num) && num > 0) {
-                          setRateForm(prev => ({ ...prev, buy_rate: (1 / num).toFixed(10) }));
+                          setRateForm(prev => ({ ...prev, buy_rate: num.toFixed(2) }));
                         } else {
                           setRateForm(prev => ({ ...prev, buy_rate: '' }));
                         }
@@ -1640,7 +1640,7 @@ export default function ExchangeRatesPage() {
                         setSellRupiahInput(val);
                         const num = parseFloat(val);
                         if (!isNaN(num) && num > 0) {
-                          setRateForm(prev => ({ ...prev, sell_rate: (1 / num).toFixed(10) }));
+                          setRateForm(prev => ({ ...prev, sell_rate: num.toFixed(2) }));
                         } else {
                           setRateForm(prev => ({ ...prev, sell_rate: '' }));
                         }
@@ -1799,9 +1799,10 @@ export default function ExchangeRatesPage() {
                     </thead>
                     <tbody>
                       {historyList.map(h => {
-                        const midRp = h.rate_rp || (h.rate_to_base > 0 && h.rate_to_base < 1 ? Math.round(1 / h.rate_to_base) : h.rate_to_base);
-                        const buyRp = h.buy_rp || (h.buy_rate && h.buy_rate > 0 && h.buy_rate < 1 ? Math.round(1 / h.buy_rate) : undefined);
-                        const sellRp = h.sell_rp || (h.sell_rate && h.sell_rate > 0 && h.sell_rate < 1 ? Math.round(1 / h.sell_rate) : undefined);
+                        // rate_to_base sudah IDR per 1 unit asing
+                        const midRp = h.rate_rp ?? h.rate_to_base ?? 0;
+                        const buyRp = h.buy_rp;
+                        const sellRp = h.sell_rp;
                         const spreadRp = h.spread_rp !== undefined && h.spread_rp !== null ? h.spread_rp : (buyRp && sellRp ? sellRp - buyRp : undefined);
                         const spreadPct = h.spread_pct !== undefined && h.spread_pct !== null ? h.spread_pct : (spreadRp && midRp > 0 ? ((spreadRp / midRp) * 100).toFixed(2) : undefined);
 
@@ -1829,7 +1830,7 @@ export default function ExchangeRatesPage() {
                                 Rp {Math.round(midRp).toLocaleString('id-ID')}
                               </div>
                               <div style={{ fontSize: 9, color: 'var(--text-faint)', fontFamily: 'monospace' }}>
-                                1 IDR = {h.rate_to_base}
+                                1 IDR = {Number(h.rate_to_base) > 0 ? (1 / Number(h.rate_to_base)).toFixed(8) : '-'} {h.currency_code}
                               </div>
                             </td>
                             <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

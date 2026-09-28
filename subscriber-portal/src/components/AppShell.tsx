@@ -232,6 +232,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   
   const handleLogout = async () => {
     try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('is_logging_out', 'true');
+      }
+    } catch {}
+    try {
       await api.post('/auth/logout');
     } catch {
       // ignore errors

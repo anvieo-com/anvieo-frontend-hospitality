@@ -42,7 +42,18 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     isOpen: boolean; title: string; message: string; onConfirm: () => void; onCancel?: () => void 
   } | null>(null);
   const [loginRequest, setLoginRequest] = useState<any | null>(null);
+  const [loginRequestSeconds, setLoginRequestSeconds] = useState<number>(60);
+  const [loginRequestFading, setLoginRequestFading] = useState<boolean>(false);
   const [loginResponding, setLoginResponding] = useState(false);
+  const [concurrentAlert, setConcurrentAlert] = useState<{
+    ip_address: string;
+    device_browser: string;
+    device_os?: string;
+    device_type?: string;
+    login_time: string;
+    message?: string;
+  } | null>(null);
+  const [alertCountdown, setAlertCountdown] = useState<number>(15);
   
   const isLoginPage = 
     pathname === '/login' || 
@@ -111,18 +122,87 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     ws.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
+
+        // Jika user sedang logout sukarela atau event berjenis logout, jangan pernah tampilkan notifikasi intrusi
+        const isLoggingOut = typeof window !== 'undefined' && (
+          sessionStorage.getItem('is_logging_out') === 'true' || 
+          window.location.pathname === '/login'
+        );
+        if (
+          isLoggingOut ||
+          data?.type === 'logout' || 
+          data?.reason?.toLowerCase().includes('logout') || 
+          data?.message?.toLowerCase().includes('logout')
+        ) {
+          removeAuthCookie();
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
+          return;
+        }
+
+        if (
+          data?.type === 'concurrent_session_revoked' || 
+          data?.type === 'concurrent_login_detected' || 
+          data?.type === 'concurrent_session_alert'
+        ) {
+          removeAuthCookie();
+          setConcurrentAlert({
+            ip_address: data.ip_address || '127.0.0.1',
+            device_browser: data.device_browser || 'Peramban Web',
+            device_os: data.device_os || 'Sistem Operasi',
+            device_type: data.device_type || 'desktop',
+            login_time: data.login_time || new Date().toLocaleTimeString('id-ID'),
+            message: data.message
+          });
+          setAlertCountdown(15);
+          return;
+        }
+        if (data?.type === 'session_revoked') {
+          const reason = data?.reason || '';
+          if (reason.toLowerCase().includes('logout')) {
+            removeAuthCookie();
+            if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+              window.location.href = '/login';
+            }
+            return;
+          }
+          const ipMatch = reason.match(/IP:\s*([^,\)]+)/i);
+          const browserMatch = reason.match(/Browser:\s*([^,\)]+)/i);
+          const osMatch = reason.match(/OS:\s*([^,\)]+)/i);
+          removeAuthCookie();
+          setConcurrentAlert({
+            ip_address: ipMatch ? ipMatch[1].trim() : 'Perangkat Lain',
+            device_browser: browserMatch ? browserMatch[1].trim() : 'Peramban Web',
+            device_os: osMatch ? osMatch[1].trim() : 'Sistem Operasi',
+            login_time: new Date().toLocaleTimeString('id-ID'),
+            message: reason || 'Akun Anda baru saja diakses dari perangkat lain.'
+          });
+          setAlertCountdown(15);
+          return;
+        }
         if (data?.type === 'login_request' && data?.request_id) {
-          setLoginRequest((prev: any) => prev || {
+          const ttl = typeof data.expires_in === 'number' ? data.expires_in : 60;
+          setLoginRequest({
             id: data.request_id,
             requester_ip_address: data.requester_ip_address,
             requester_device_os: data.requester_device_os,
             requester_device_browser: data.requester_device_browser,
-            requester_device_type: data.requester_device_type
+            requester_device_type: data.requester_device_type,
+            expires_in: ttl
           });
+          setLoginRequestSeconds(ttl);
+          setLoginRequestFading(false);
         }
-        if (data?.type === 'session_revoked') {
-          removeAuthCookie();
-          window.location.href = "/login";
+        if (
+          data?.type === 'login_request_expired' || 
+          data?.type === 'login_request_cancelled'
+        ) {
+          setLoginRequestFading(true);
+          setTimeout(() => {
+            setLoginRequest(null);
+            setLoginRequestFading(false);
+          }, 400);
         }
         if (data?.type === 'sessions_changed') {
           window.dispatchEvent(new Event('active-sessions-changed'));
@@ -137,13 +217,114 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     };
   }, [authToken]);
 
+  // Listener event khusus jika API me-return 401 Session Revoked
+  useEffect(() => {
+    const handleRevoked = (e: any) => {
+      const isLoggingOut = typeof window !== 'undefined' && (
+        sessionStorage.getItem('is_logging_out') === 'true' || 
+        window.location.pathname === '/login'
+      );
+      if (isLoggingOut) {
+        removeAuthCookie();
+        return;
+      }
+      const detailMsg = String(e.detail?.message || e.detail?.reason || '');
+      if (detailMsg.toLowerCase().includes('logout')) {
+        removeAuthCookie();
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
+        return;
+      }
+
+      removeAuthCookie();
+      const ipMatch = detailMsg.match(/IP:\s*([^,\)]+)/i);
+      const browserMatch = detailMsg.match(/Browser:\s*([^,\)]+)/i);
+      const osMatch = detailMsg.match(/OS:\s*([^,\)]+)/i);
+
+      setConcurrentAlert(prev => prev || {
+        ip_address: ipMatch ? ipMatch[1].trim() : 'Perangkat Lain',
+        device_browser: browserMatch ? browserMatch[1].trim() : 'Peramban Web',
+        device_os: osMatch ? osMatch[1].trim() : 'Sistem Operasi Lain',
+        login_time: new Date().toLocaleTimeString('id-ID'),
+        message: detailMsg.replace(/^Session revoked:\s*/i, '') || 'Akun Anda baru saja diakses dari komputer/browser lain.'
+      });
+      setAlertCountdown(15);
+    };
+
+    window.addEventListener('concurrent-session-revoked', handleRevoked);
+    return () => window.removeEventListener('concurrent-session-revoked', handleRevoked);
+  }, []);
+
+  // Heartbeat berkala mengecek status keabsahan sesi (setiap 10s)
+  useEffect(() => {
+    if (!authToken || isLoginPage) return;
+
+    const checkInterval = setInterval(async () => {
+      const token = cookieHelper.get('auth_token');
+      if (!token) return;
+      try {
+        await api.get('/auth/session-status');
+      } catch (err: any) {
+        // api.ts otomatis melempar 'concurrent-session-revoked' jika status sesi di-revoke
+      }
+    }, 10000);
+
+    return () => clearInterval(checkInterval);
+  }, [authToken, isLoginPage]);
+
+  // Countdown otomatis kembali ke halaman login saat sesi ganda terdeteksi
+  useEffect(() => {
+    if (!concurrentAlert) return;
+    const timer = setInterval(() => {
+      setAlertCountdown(prev => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          removeAuthCookie();
+          window.location.href = '/login';
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [concurrentAlert]);
+
   useEffect(() => {
     if (!authToken || isLoginPage) {
       setLoginRequest(null);
+      setLoginRequestFading(false);
       return;
     }
-    // pending-login-requests endpoint removed - no polling needed
-  }, [authToken, wsConnected]);
+  }, [authToken, wsConnected, isLoginPage]);
+
+  // Countdown otomatis menghilang/fadeout saat waktu permintaan login habis (TTL expired)
+  useEffect(() => {
+    if (!loginRequest?.id) {
+      setLoginRequestFading(false);
+      return;
+    }
+    const initialTtl = typeof loginRequest.expires_in === 'number' ? loginRequest.expires_in : 60;
+    setLoginRequestSeconds(initialTtl);
+    setLoginRequestFading(false);
+
+    const timer = setInterval(() => {
+      setLoginRequestSeconds(prev => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          setLoginRequestFading(true);
+          setTimeout(() => {
+            setLoginRequest(null);
+            setLoginRequestFading(false);
+          }, 400);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [loginRequest?.id]);
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed(prev => !prev);
@@ -189,7 +370,11 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     try {
       await api.post(`/auth/login-requests/${loginRequest.id}/respond`, { allow: false });
       showToast('Permintaan login ditolak', 'info');
-      setLoginRequest(null);
+      setLoginRequestFading(true);
+      setTimeout(() => {
+        setLoginRequest(null);
+        setLoginRequestFading(false);
+      }, 400);
     } catch (e: any) {
       showToast(e.message || 'Gagal menolak permintaan login', 'error');
     } finally {
@@ -203,7 +388,11 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     try {
       await api.post(`/auth/login-requests/${loginRequest.id}/respond`, { allow: true });
       showToast('Sesi login baru berhasil diizinkan.', 'success');
-      setLoginRequest(null);
+      setLoginRequestFading(true);
+      setTimeout(() => {
+        setLoginRequest(null);
+        setLoginRequestFading(false);
+      }, 400);
     } catch (e: any) {
       showToast(e.message || 'Gagal mengizinkan permintaan login', 'error');
     } finally {
@@ -254,79 +443,224 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
         </div>
       )}
 
-      {authToken && !isLoginPage && loginRequest?.id && (
+      {/* ── NOTIFIKASI KANAN BAWAH: 1 ORANG HANYA 1 SESI (AKUN DIAKSES DI PERANGKAT/BROWSER LAIN) ── */}
+      {concurrentAlert && (
         <div 
-          className="login-alert-container"
+          className="concurrent-alert-container"
           style={{
             position: 'fixed',
-            bottom: 60,
+            bottom: 24,
             right: 24,
-            zIndex: 100000,
+            zIndex: 100005,
             width: '100%',
-            maxWidth: 380,
+            maxWidth: 420,
             animation: 'login-alert-slide-in 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         >
           <div
             style={{
-              background: 'rgba(255, 255, 255, 0.95)',
-              backdropFilter: 'blur(16px)',
-              WebkitBackdropFilter: 'blur(16px)',
-              border: '1px solid rgba(226, 232, 240, 0.8)',
+              background: '#ffffff',
+              border: '1.5px solid #60a5fa',
+              borderTop: 'none',
               borderRadius: 16,
-              boxShadow: '0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.06)',
-              padding: 20,
-              fontFamily: '"Inter", system-ui, sans-serif'
+              boxShadow: '0 20px 35px -5px rgba(37, 99, 235, 0.28), 0 10px 15px -5px rgba(37, 99, 235, 0.1)',
+              padding: '18px 20px',
+              fontFamily: '"Inter", -apple-system, sans-serif',
+              position: 'relative',
+              overflow: 'hidden'
             }}
           >
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-              <div 
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: '#ef4444',
-                  animation: 'login-alert-pulse 1.5s infinite'
-                }}
-              />
-              <span style={{ fontSize: 13, fontWeight: 750, color: '#0f172a', letterSpacing: '-0.015em' }}>
-                Permintaan Login Baru
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div 
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    background: '#2563eb',
+                    animation: 'login-alert-pulse 1.2s infinite'
+                  }}
+                />
+                <span style={{ fontSize: 13, fontWeight: 800, color: '#1d4ed8', letterSpacing: '-0.01em', textTransform: 'uppercase' }}>
+                  Akses Sesi Baru Terdeteksi
+                </span>
+              </div>
+              <span style={{
+                fontSize: 10.5,
+                fontWeight: 750,
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                padding: '2px 8px',
+                borderRadius: 12,
+                border: '1px solid #bfdbfe'
+              }}>
+                1 Orang : 1 Sesi
               </span>
             </div>
 
             {/* Description */}
-            <p style={{ margin: '0 0 14px 0', fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
-              Ada perangkat lain mencoba mengakses akun Anda. Apakah Anda mengenali akses ini?
+            <p style={{ margin: '0 0 12px 0', fontSize: 12.5, color: '#334155', lineHeight: 1.45 }}>
+              Akun Anda baru saja dibuka pada peramban/komputer lain. Demi keamanan, sesi pada halaman ini telah dinonaktifkan:
             </p>
 
-            {/* Details Card */}
+            {/* Details Box */}
             <div 
               style={{
                 background: '#f8fafc',
-                border: '1px solid #f1f5f9',
+                border: '1px solid #e2e8f0',
                 borderRadius: 10,
                 padding: '10px 14px',
                 marginBottom: 14
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', rowGap: 6, fontSize: 11.5 }}>
-                <div style={{ color: '#64748b', fontWeight: 500 }}>IP Alamat</div>
-                <div style={{ color: '#1e293b', fontWeight: 650 }}>{loginRequest.requester_ip_address || '-'}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '95px 1fr', rowGap: 6, fontSize: 12 }}>
+                <div style={{ color: '#64748b', fontWeight: 600 }}>IP Alamat:</div>
+                <div style={{ color: '#1d4ed8', fontWeight: 750, fontFamily: 'monospace' }}>
+                  {concurrentAlert.ip_address || '127.0.0.1'}
+                </div>
                 
-                <div style={{ color: '#64748b', fontWeight: 500 }}>Browser</div>
-                <div style={{ color: '#1e293b', fontWeight: 650 }}>{loginRequest.requester_device_browser || '-'}</div>
+                <div style={{ color: '#64748b', fontWeight: 600 }}>Browser:</div>
+                <div style={{ color: '#0f172a', fontWeight: 700 }}>
+                  {concurrentAlert.device_browser || 'Peramban Web'}
+                </div>
                 
-                <div style={{ color: '#64748b', fontWeight: 500 }}>OS / Device</div>
+                <div style={{ color: '#64748b', fontWeight: 600 }}>OS / Device:</div>
+                <div style={{ color: '#0f172a', fontWeight: 600 }}>
+                  {concurrentAlert.device_os || '-'} {concurrentAlert.device_type ? `(${concurrentAlert.device_type})` : ''}
+                </div>
+
+                <div style={{ color: '#64748b', fontWeight: 600 }}>Waktu Akses:</div>
+                <div style={{ color: '#0f172a', fontWeight: 600 }}>
+                  {concurrentAlert.login_time || '-'}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer / Actions */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span style={{ fontSize: 11, color: '#64748b' }}>
+                Otomatis ke login dalam <strong>{alertCountdown}s</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  removeAuthCookie();
+                  window.location.href = '/login';
+                }}
+                style={{
+                  background: '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: 8,
+                  padding: '7px 16px',
+                  fontSize: 12,
+                  fontWeight: 750,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.3)',
+                  transition: 'background 0.2s',
+                }}
+              >
+                Login Ulang Sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {authToken && !isLoginPage && loginRequest?.id && (
+        <div 
+          className="login-alert-container"
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            zIndex: 100000,
+            width: '100%',
+            maxWidth: 390,
+            animation: loginRequestFading 
+              ? 'login-alert-fade-out 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards' 
+              : 'login-alert-slide-in 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
+            pointerEvents: loginRequestFading ? 'none' : 'auto'
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              border: '1.5px solid #93c5fd',
+              borderRadius: 16,
+              boxShadow: '0 20px 35px -5px rgba(37, 99, 235, 0.22), 0 10px 15px -5px rgba(37, 99, 235, 0.08)',
+              padding: 20,
+              fontFamily: '"Inter", system-ui, sans-serif',
+              position: 'relative',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div 
+                  style={{
+                    width: 9,
+                    height: 9,
+                    borderRadius: '50%',
+                    background: '#2563eb',
+                    animation: 'login-alert-pulse 1.4s infinite'
+                  }}
+                />
+                <span style={{ fontSize: 13, fontWeight: 750, color: '#1e3a8a', letterSpacing: '-0.015em' }}>
+                  Permintaan Login Baru
+                </span>
+              </div>
+              <span style={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                padding: '2px 8px',
+                borderRadius: 10,
+                border: '1px solid #bfdbfe'
+              }}>
+                Perlu Konfirmasi ({loginRequestSeconds}s)
+              </span>
+            </div>
+
+            {/* Description */}
+            <p style={{ margin: '0 0 12px 0', fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
+              Ada perangkat lain mencoba masuk menggunakan akun Anda. Apakah Anda mengizinkan akses ini?
+            </p>
+
+            {/* Details Card */}
+            <div 
+              style={{
+                background: '#f8faff',
+                border: '1px solid #dbeafe',
+                borderRadius: 10,
+                padding: '10px 14px',
+                marginBottom: 14
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', rowGap: 6, fontSize: 11.5 }}>
+                <div style={{ color: '#64748b', fontWeight: 500 }}>IP Alamat:</div>
+                <div style={{ color: '#1d4ed8', fontWeight: 700, fontFamily: 'monospace' }}>
+                  {loginRequest.requester_ip_address || '-'}
+                </div>
+                
+                <div style={{ color: '#64748b', fontWeight: 500 }}>Browser:</div>
+                <div style={{ color: '#1e293b', fontWeight: 650 }}>
+                  {loginRequest.requester_device_browser || '-'}
+                </div>
+                
+                <div style={{ color: '#64748b', fontWeight: 500 }}>OS / Device:</div>
                 <div style={{ color: '#1e293b', fontWeight: 650 }}>
                   {loginRequest.requester_device_os || '-'} ({loginRequest.requester_device_type || '-'})
                 </div>
               </div>
             </div>
 
-            {/* Warning Note */}
-            <div style={{ fontSize: 10.5, color: '#94a3b8', lineHeight: 1.4, marginBottom: 16 }}>
-              * Jika dibiarkan 30 detik, akses otomatis disetujui dan sesi aktif saat ini akan dikeluarkan.
+            {/* Info Note */}
+            <div style={{ fontSize: 11, color: '#64748b', lineHeight: 1.45, marginBottom: 16 }}>
+              * Sesi Anda saat ini tetap aktif. Silakan pilih <strong>Izinkan</strong> jika Anda mengenali akses ini, atau <strong>Tolak Akses</strong> untuk memblokirnya.
             </div>
 
             {/* Actions */}
@@ -337,17 +671,17 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
                 style={{
                   background: '#f1f5f9',
                   color: '#475569',
-                  border: 'none',
+                  border: '1px solid #cbd5e1',
                   borderRadius: 8,
-                  padding: '7px 16px',
+                  padding: '8px 16px',
                   fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
+                  fontWeight: 700,
+                  cursor: loginResponding ? 'not-allowed' : 'pointer',
                   transition: 'background 0.2s',
                 }}
                 className="login-alert-btn-secondary"
               >
-                Tolak Akses
+                {loginResponding ? 'Memproses...' : 'Tolak Akses'}
               </button>
               <button
                 onClick={allowLogin}
@@ -357,16 +691,16 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: 8,
-                  padding: '7px 16px',
+                  padding: '8px 18px',
                   fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
+                  fontWeight: 700,
+                  cursor: loginResponding ? 'not-allowed' : 'pointer',
                   transition: 'background 0.2s, transform 0.1s',
-                  boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
+                  boxShadow: '0 4px 10px -1px rgba(37, 99, 235, 0.35)'
                 }}
                 className="login-alert-btn-primary"
               >
-                Izinkan
+                {loginResponding ? 'Memproses...' : 'Izinkan'}
               </button>
             </div>
           </div>
@@ -427,6 +761,17 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           to {
             transform: translateY(0) scale(1);
             opacity: 1;
+          }
+        }
+
+        @keyframes login-alert-fade-out {
+          from {
+            transform: translateY(0) scale(1);
+            opacity: 1;
+          }
+          to {
+            transform: translateY(20px) scale(0.95);
+            opacity: 0;
           }
         }
         

@@ -2,10 +2,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar, Plus, Search, CheckCircle, AlertCircle, X, Save,
-  RefreshCw, Layers, User, Phone, Mail, DollarSign, Clock, ArrowRight, BedDouble
+  RefreshCw, Layers, User, Phone, Mail, DollarSign, Clock, ArrowRight, BedDouble,
+  BookmarkPlus
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
+import ReservationWizard from '@/components/hotel/ReservationWizard';
+import BookingWizard from '@/components/hotel/BookingWizard';
 
 export default function ReservationsPage() {
   const [reservations, setReservations] = useState<any[]>([]);
@@ -15,8 +18,10 @@ export default function ReservationsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  // Right Drawer State
+  // Reservation Wizard State
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isBookingWizardOpen, setIsBookingWizardOpen] = useState(false);
+  const [selectedReservationForWizard, setSelectedReservationForWizard] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
@@ -159,7 +164,15 @@ export default function ReservationsPage() {
           <button className="erp-btn" onClick={fetchData} title="Muat Ulang Data Reservasi (Refresh)">
             <RefreshCw size={14} className={loading ? 'erp-spin' : ''} /> Muat Ulang
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={() => setIsDrawerOpen(true)} title="Buat Reservasi Tamu Baru">
+          <button
+            className="erp-btn"
+            style={{ background: 'var(--brand)', color: '#ffffff', border: 'none' }}
+            onClick={() => setIsBookingWizardOpen(true)}
+            title="Buka Group Booking Wizard (Alokasi Room Type & Overbooking)"
+          >
+            <BookmarkPlus size={14} /> Group Booking
+          </button>
+          <button className="erp-btn erp-btn-primary" onClick={() => { setSelectedReservationForWizard(null); setIsDrawerOpen(true); }} title="Buat Reservasi Tamu Baru">
             <Plus size={14} /> Buat Reservasi Baru
           </button>
         </div>
@@ -254,9 +267,22 @@ export default function ReservationsPage() {
                         </span>
                       </td>
                       <td style={{ textAlign: 'center' }}>
-                        <Link href="/hotel/front-desk" className="erp-btn-icon" title="Buka di Front Desk">
-                          <ArrowRight size={13} />
-                        </Link>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="erp-btn-icon"
+                            onClick={() => {
+                              setSelectedReservationForWizard(r);
+                              setIsDrawerOpen(true);
+                            }}
+                            title="Buka / Edit di Reservation Wizard"
+                          >
+                            <Calendar size={13} />
+                          </button>
+                          <Link href="/hotel/front-desk" className="erp-btn-icon" title="Buka di Front Desk">
+                            <ArrowRight size={13} />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -273,173 +299,34 @@ export default function ReservationsPage() {
         </div>
       </div>
 
-      {/* 3. RIGHT SLIDE-OVER DRAWER (FORM RESERVASI LENGKAP) */}
-      {isDrawerOpen && (
-        <div className="erp-drawer-overlay" onClick={() => setIsDrawerOpen(false)}>
-          <div className="erp-drawer erp-drawer-half" onClick={e => e.stopPropagation()}>
-            <div className="erp-drawer-header">
-              <div className="erp-modal-title">Buat Reservasi Tamu Baru</div>
-              <button type="button" className="erp-drawer-close" onClick={() => setIsDrawerOpen(false)} title="Tutup Formulir"><X size={16} /></button>
-            </div>
+      {/* 3. RESERVATION WIZARD & 95% SLIDER DRAWER */}
+      <ReservationWizard
+        key={isDrawerOpen ? `res-page-${selectedReservationForWizard?.id || 'new'}` : 'res-page-closed'}
+        isOpen={isDrawerOpen}
+        onClose={() => {
+          setIsDrawerOpen(false);
+          setSelectedReservationForWizard(null);
+        }}
+        onSuccess={() => {
+          setIsDrawerOpen(false);
+          setSelectedReservationForWizard(null);
+          fetchData();
+        }}
+        initialReservation={selectedReservationForWizard}
+      />
 
-            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-              <div className="erp-drawer-body">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* Section: Guest Info */}
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                    1. Informasi Identitas Tamu
-                  </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Nama Lengkap Tamu *</label>
-                      <input
-                        className="erp-input"
-                        placeholder="Contoh: Bpk. Bambang Sutrisno"
-                        value={form.guest_name}
-                        onChange={e => setForm({ ...form, guest_name: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Nomor WhatsApp / HP *</label>
-                      <input
-                        className="erp-input"
-                        placeholder="081234567890"
-                        value={form.guest_phone}
-                        onChange={e => setForm({ ...form, guest_phone: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Nomor KTP / Passport</label>
-                      <input
-                        className="erp-input"
-                        placeholder="31710..."
-                        value={form.guest_id_number}
-                        onChange={e => setForm({ ...form, guest_id_number: e.target.value })}
-                      />
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Email Tamu</label>
-                      <input
-                        type="email"
-                        className="erp-input"
-                        placeholder="tamu@example.com"
-                        value={form.guest_email}
-                        onChange={e => setForm({ ...form, guest_email: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Section: Stay Dates */}
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 }}>
-                    2. Periode Menginap & Tipe Kamar
-                  </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Tanggal Check-In *</label>
-                      <input
-                        type="date"
-                        className="erp-input"
-                        value={form.check_in_date}
-                        onChange={e => setForm({ ...form, check_in_date: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Tanggal Check-Out *</label>
-                      <input
-                        type="date"
-                        className="erp-input"
-                        value={form.check_out_date}
-                        onChange={e => setForm({ ...form, check_out_date: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Pilihan Tipe Kamar *</label>
-                      <select
-                        className="erp-select"
-                        value={form.room_type_id}
-                        onChange={e => handleRoomTypeChange(e.target.value)}
-                        required
-                      >
-                        {roomTypes.map(rt => (
-                          <option key={rt.id} value={rt.id}>
-                            {rt.name} ({rt.code}) - {formatIDR(rt.base_rate)}/mlm
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Alokasi Kamar (Smart Assign)</label>
-                      <select
-                        className="erp-select"
-                        value={form.room_id}
-                        onChange={e => setForm({ ...form, room_id: e.target.value })}
-                      >
-                        <option value="">Otomatis saat Check-In</option>
-                        {rooms
-                          .filter(rm => !form.room_type_id || rm.room_type_id === form.room_type_id)
-                          .map(rm => (
-                            <option key={rm.id} value={rm.id}>Kamar {rm.room_number} ({rm.view_type})</option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Section: Pricing & Breakdown Card */}
-                  <div style={{ background: 'var(--surface-hover)', padding: 14, borderRadius: 8, marginTop: 4 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', marginBottom: 6 }}>
-                      Rincian Biaya ({nights} Malam)
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                      <span>Sewa Kamar ({nights}x {formatIDR(form.nightly_rate)})</span>
-                      <span>{formatIDR(subtotal)}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                      <span>Service Charge Hotel (5%)</span>
-                      <span>{formatIDR(serviceCharge)}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                      <span>Pajak Hotel & Resto PB1 (10%)</span>
-                      <span>{formatIDR(taxPb1)}</span>
-                    </div>
-                    <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 6, display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 800, color: 'var(--brand)' }}>
-                      <span>Grand Total</span>
-                      <span>{formatIDR(grandTotal)}</span>
-                    </div>
-                  </div>
-
-                  {/* Special Requests */}
-                  <div className="erp-field">
-                    <label className="erp-label">Permintaan Khusus (Special Requests)</label>
-                    <textarea
-                      className="erp-input"
-                      style={{ height: 60, padding: 8 }}
-                      placeholder="Contoh: Non-smoking room, high floor, extra towel"
-                      value={form.special_requests}
-                      onChange={e => setForm({ ...form, special_requests: e.target.value })}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="erp-drawer-footer">
-                <button type="button" className="erp-btn" onClick={() => setIsDrawerOpen(false)}>Batal</button>
-                <button type="submit" className="erp-btn erp-btn-primary" disabled={saving}>
-                  <Save size={14} /> {saving ? 'Memproses...' : 'Simpan & Terbitkan Reservasi'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* 4. BOOKING WIZARD (GROUP BOOKING & OVERBOOKING) */}
+      <BookingWizard
+        key={isBookingWizardOpen ? `booking-page-${Date.now()}` : 'booking-page-closed'}
+        isOpen={isBookingWizardOpen}
+        onClose={() => setIsBookingWizardOpen(false)}
+        onSuccess={() => {
+          setIsBookingWizardOpen(false);
+          fetchData();
+        }}
+        timelineReservations={reservations}
+        timelineRooms={rooms}
+      />
     </div>
   );
 }

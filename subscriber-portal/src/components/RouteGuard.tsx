@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { usePermission } from '@/components/PermissionProvider';
-import { Shield, AlertTriangle } from 'lucide-react';
+import { cookieHelper } from '@/lib/cookieHelper';
 
 interface RouteGuardProps {
   children: React.ReactNode;
@@ -13,14 +13,14 @@ interface RouteGuardProps {
 const PUBLIC_ROUTES = ['/login', '/auth/login', '/', '/dashboard', '/register', '/forgot-password'];
 
 export default function RouteGuard({ children }: RouteGuardProps) {
-  const { permissions, hasPermission, loading } = usePermission();
+  const { permissions, loading, isAdmin } = usePermission();
   const pathname = usePathname();
   const router = useRouter();
   const [isAllowed, setIsAllowed] = useState(true);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    // Skip check for public routes
+    // 1. Skip check for public routes
     if (
       PUBLIC_ROUTES.includes(pathname) || 
       pathname.startsWith('/login') || 
@@ -32,118 +32,90 @@ export default function RouteGuard({ children }: RouteGuardProps) {
       return;
     }
 
-    // Wait for permissions to load
+    // 2. Check if auth token is present
+    const token = cookieHelper.get('auth_token');
+    if (!token) {
+      setIsAllowed(false);
+      setChecking(false);
+      const target = `/login?redirect=${encodeURIComponent(pathname)}`;
+      if (typeof window !== 'undefined') {
+        window.location.href = target;
+      } else {
+        router.replace(target);
+      }
+      return;
+    }
+
+    // 3. Wait for permissions to load
     if (loading) {
       setChecking(true);
       return;
     }
 
-    // If permissions loaded, check route access
-    if (permissions.length > 0) {
-      // Find matching permission for current route
+    // 4. Admin bypass: super admin or admin-role users have full access to all routes
+    if (isAdmin || (typeof window !== 'undefined' && (window as any).__erp_is_admin)) {
+      setIsAllowed(true);
+      setChecking(false);
+      return;
+    }
+
+    // 5. If permissions loaded, check route access
+    if (permissions && permissions.length > 0) {
       const hasAccess = permissions.some(p => {
         if (!p.route) return false;
         // Exact match or prefix match (for sub-routes)
-        return pathname === p.route || pathname.startsWith(p.route + '/');
+        return (pathname === p.route || pathname.startsWith(p.route + '/')) && (p.actions?.read ?? true);
       });
-      setIsAllowed(hasAccess);
-    } else if ((window as any).__erp_is_admin) {
-      // Admin without explicit permissions - allow access
-      setIsAllowed(true);
-    } else {
-      // No permissions loaded — deny access
-      setIsAllowed(false);
-    }
-    setChecking(false);
-  }, [pathname, permissions, loading]);
 
-  // Show loading while checking or waiting for permissions
-  if (loading || checking) {
+      if (hasAccess) {
+        setIsAllowed(true);
+        setChecking(false);
+        return;
+      }
+    }
+
+    // 6. Access denied / No permissions: clear stale token and redirect to login
+    setIsAllowed(false);
+    setChecking(false);
+    cookieHelper.remove('auth_token');
+    const target = `/login?redirect=${encodeURIComponent(pathname)}`;
+    if (typeof window !== 'undefined') {
+      window.location.href = target;
+    } else {
+      router.replace(target);
+    }
+  }, [pathname, permissions, loading, isAdmin, router]);
+
+  // Show loading/redirect indicator while checking or redirecting
+  if (loading || checking || !isAllowed) {
     return (
       <div style={{ 
         display: 'flex', 
         alignItems: 'center', 
         justifyContent: 'center', 
+        minHeight: '60vh',
         height: '100%',
         flexDirection: 'column',
         gap: 16,
-        color: 'var(--text-faint)'
+        color: '#64748b'
       }}>
         <div style={{ 
-          width: 32, 
-          height: 32, 
-          border: '3px solid var(--border)', 
-          borderTopColor: 'var(--brand)', 
+          width: 36, 
+          height: 36, 
+          border: '3px solid #e2e8f0', 
+          borderTopColor: '#2563eb', 
           borderRadius: '50%', 
           animation: 'spin 0.8s linear infinite' 
         }} />
-        <span style={{ fontSize: 13 }}>Memeriksa akses...</span>
-      </div>
-    );
-  }
-
-  // Show access denied if not allowed
-  if (!isAllowed) {
-    return (
-      <div style={{ 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center', 
-        height: '100%',
-        flexDirection: 'column',
-        gap: 20,
-        padding: 40,
-        textAlign: 'center'
-      }}>
-        <div style={{ 
-          width: 80, 
-          height: 80, 
-          borderRadius: '50%', 
-          background: '#fef2f2', 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center' 
-        }}>
-          <Shield size={40} color="#ef4444" />
-        </div>
-        <div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1e293b', margin: '0 0 8px' }}>
-            Akses Ditolak
-          </h2>
-          <p style={{ fontSize: 14, color: '#64748b', margin: 0, maxWidth: 400 }}>
-            Anda tidak memiliki izin untuk mengakses halaman ini. Silakan hubungi administrator untuk mendapatkan akses.
-          </p>
-        </div>
-        <div style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          gap: 8, 
-          padding: '10px 16px', 
-          background: '#fef2f2', 
-          borderRadius: 8,
-          border: '1px solid #fecaca',
-          fontSize: 12,
-          color: '#991b1b'
-        }}>
-          <AlertTriangle size={14} />
-          <span>Route: <code style={{ fontFamily: 'monospace', background: '#fee2e2', padding: '2px 6px', borderRadius: 4 }}>{pathname}</code></span>
-        </div>
-        <button 
-          onClick={() => router.push('/')}
-          style={{
-            padding: '10px 20px',
-            background: '#2563eb',
-            color: 'white',
-            border: 'none',
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-            marginTop: 8
-          }}
-        >
-          Kembali ke Beranda
-        </button>
+        <span style={{ fontSize: 13, fontWeight: 500 }}>
+          {!isAllowed ? 'Mengarahkan ke halaman login...' : 'Memeriksa akses...'}
+        </span>
+        <style jsx>{`
+          @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+          }
+        `}</style>
       </div>
     );
   }
