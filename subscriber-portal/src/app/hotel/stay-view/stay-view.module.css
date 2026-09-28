@@ -488,6 +488,43 @@
   color: #d97706 !important;
 }
 
+/* ══════════════════════════════════════════════════════════
+   PAST DATE HEADER — Grayed Out
+   ══════════════════════════════════════════════════════════ */
+.pastDateHeader {
+  background: #f1f5f9 !important;
+  color: #94a3b8 !important;
+  opacity: 0.72;
+}
+:global([data-theme="dark"]) .pastDateHeader,
+:global(.dark) .pastDateHeader {
+  background: #0d1520 !important;
+  color: #475569 !important;
+  opacity: 0.72;
+}
+.pastSlotHeaderAm {
+  background-color: #f1f5f9 !important;
+  color: #94a3b8 !important;
+  opacity: 0.72;
+}
+.pastSlotHeaderPm {
+  background-color: #e2e8f0 !important;
+  color: #94a3b8 !important;
+  opacity: 0.72;
+}
+:global([data-theme="dark"]) .pastSlotHeaderAm,
+:global(.dark) .pastSlotHeaderAm {
+  background-color: #0d1520 !important;
+  color: #475569 !important;
+  opacity: 0.72;
+}
+:global([data-theme="dark"]) .pastSlotHeaderPm,
+:global(.dark) .pastSlotHeaderPm {
+  background-color: #091018 !important;
+  color: #475569 !important;
+  opacity: 0.72;
+}
+
 /* Date Header Badge Group (centered directly on the dividing line between month & date row) */
 .dateHeaderBadgeGroup {
   position: absolute;
@@ -1355,6 +1392,42 @@
 }
 .slotCellTodayPm {
   border-right: none !important;
+}
+
+/* ══════════════════════════════════════════════════════════
+   PAST DATE SLOT — Grayed Out, Non-Interactive
+   ══════════════════════════════════════════════════════════ */
+.slotCellPast {
+  cursor: not-allowed !important;
+  pointer-events: auto;
+  position: relative;
+}
+.slotCellPast::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    rgba(100, 116, 139, 0.07) 5px,
+    rgba(100, 116, 139, 0.07) 6px
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+.slotCellPast:hover {
+  background-color: transparent !important;
+}
+:global([data-theme="dark"]) .slotCellPast::after,
+:global(.dark) .slotCellPast::after {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    rgba(100, 116, 139, 0.12) 5px,
+    rgba(100, 116, 139, 0.12) 6px
+  );
 }
 
 /* ══════════════════════════════════════════════════════════

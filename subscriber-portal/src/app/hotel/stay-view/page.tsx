@@ -3606,9 +3606,12 @@ export default function StayViewPage() {
 
   // Shift Dates (Dari - Sampai) by Days
   const shiftDays = (offset: number) => {
+    const todayIso = getLocalDateIso();
     const cur = parseLocalDate(startDate);
     cur.setDate(cur.getDate() + offset);
-    const newStart = getLocalDateIso(cur);
+    const proposed = getLocalDateIso(cur);
+    // Jangan izinkan geser ke sebelum hari ini (kecuali timeline sedang di past dan kita geser maju)
+    const newStart = (offset < 0 && proposed < todayIso) ? todayIso : proposed;
     setStartDate(newStart);
 
     const endD = parseLocalDate(newStart);
@@ -3618,9 +3621,11 @@ export default function StayViewPage() {
 
   // Shift Dates by Month
   const shiftMonth = (offset: number) => {
+    const todayIso = getLocalDateIso();
     const cur = parseLocalDate(startDate);
     cur.setMonth(cur.getMonth() + offset);
-    const newStart = getLocalDateIso(cur);
+    const proposed = getLocalDateIso(cur);
+    const newStart = (offset < 0 && proposed < todayIso) ? todayIso : proposed;
     setStartDate(newStart);
 
     const endD = parseLocalDate(newStart);
@@ -3643,9 +3648,12 @@ export default function StayViewPage() {
 
   const handleStartDateChange = (newStart: string) => {
     if (!newStart) return;
-    setStartDate(newStart);
+    const todayIso = getLocalDateIso();
+    // Clamp: tidak boleh sebelum hari ini
+    const clamped = newStart < todayIso ? todayIso : newStart;
+    setStartDate(clamped);
     // Automatically keep the timeline window duration synchronized
-    const endD = parseLocalDate(newStart);
+    const endD = parseLocalDate(clamped);
     endD.setDate(endD.getDate() + daysCount - 1);
     setEndDate(getLocalDateIso(endD));
   };
@@ -3826,6 +3834,8 @@ export default function StayViewPage() {
         monthName: d.toLocaleDateString('id-ID', { month: 'short' }).toUpperCase(),
         year: d.getFullYear(),
         isToday: isoStr === todayIso,
+        isPast: isoStr < todayIso,
+
         isWeekend,
         isHoliday: Boolean(holidayInfo),
         holidayName: holidayInfo ? holidayInfo.title : null,
@@ -5734,7 +5744,8 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  min={getLocalDateIso()}
+                  onChange={(e) => setStartDate(e.target.value < getLocalDateIso() ? getLocalDateIso() : e.target.value)}
                   title="Pilih tanggal status kamar pada denah"
                 />
                 <button
@@ -5850,6 +5861,7 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
+                  min={getLocalDateIso()}
                   onChange={(e) => handleStartDateChange(e.target.value)}
                   title="Tanggal Mulai"
                 />
@@ -6031,7 +6043,8 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  min={getLocalDateIso()}
+                  onChange={(e) => setStartDate(e.target.value < getLocalDateIso() ? getLocalDateIso() : e.target.value)}
                   title="Tanggal untuk status kamar pada tabel"
                 />
                 <button
@@ -6166,7 +6179,7 @@ export default function StayViewPage() {
                     <th
                       key={d.dateStr}
                       colSpan={2}
-                      className={`${d.isToday ? styles.todayDateHeader : ''} ${dateClass}`}
+                      className={`${d.isToday ? styles.todayDateHeader : ''} ${d.isPast ? styles.pastDateHeader : ''} ${dateClass}`}
                       style={(d.isToday || (showSeasonBadges && d.hasEvents)) ? { zIndex: 65, overflow: 'visible' } : undefined}
                       title={d.badgeTooltip || (d.holidayName ? `Libur Nasional: ${d.holidayName}` : d.dateStr)}
                     >
@@ -6236,13 +6249,13 @@ export default function StayViewPage() {
                   return (
                     <React.Fragment key={`slot-header-${d.dateStr}`}>
                       <th
-                        className={`${amHeaderClass} ${d.isToday ? styles.todaySlotHeaderAm : ''}`}
+                        className={`${amHeaderClass} ${d.isToday ? styles.todaySlotHeaderAm : ''} ${d.isPast ? styles.pastSlotHeaderAm : ''}`}
                         title={`${d.dateStr} - Pagi (AM: 00:00 - 12:00)`}
                       >
                         AM
                       </th>
                       <th
-                        className={`${pmHeaderClass} ${d.isToday ? styles.todaySlotHeaderPm : ''}`}
+                        className={`${pmHeaderClass} ${d.isToday ? styles.todaySlotHeaderPm : ''} ${d.isPast ? styles.pastSlotHeaderPm : ''}`}
                         title={`${d.dateStr} - Sore (PM: 12:00 - 24:00)`}
                       >
                         PM
@@ -6832,7 +6845,7 @@ export default function StayViewPage() {
                                             isAmOccupied ? styles.slotCellOccupied : ''
                                           } ${isAmDropTarget ? styles.slotCellDropTarget : ''} ${
                                             isAmSelecting ? styles.slotCellDragSelecting : ''
-                                          }`}
+                                          } ${d.isPast ? styles.slotCellPast : ''}`}
                                           /* eslint-disable-next-line react-hooks/refs --
                                              FALSE POSITIVE: `handleSlotClick` membaca `justSelectedRef.current`
                                              HANYA saat event click benar-benar terjadi (bukan saat render).
@@ -6840,8 +6853,8 @@ export default function StayViewPage() {
                                              dipicu tepat setelah selection terprogram (drag-select).
                                              Alternatifnya event-delegation via data-* attribute, namun
                                              kode drag-select multi-hari tidak punya test coverage. */
-                                          onClick={!isAmOccupied ? () => handleSlotClick(room, d.dateStr, 'AM') : undefined}
-                                          onMouseDown={(e) => !isAmOccupied && handleSlotMouseDown(e, room, dIdx)}
+                                          onClick={!isAmOccupied && !d.isPast ? () => handleSlotClick(room, d.dateStr, 'AM') : undefined}
+                                          onMouseDown={(e) => !isAmOccupied && !d.isPast && handleSlotMouseDown(e, room, dIdx)}
                                           onMouseEnter={() => handleSlotMouseEnter(room, dIdx)}
                                           onDragOver={(e) => handleDragOverCell(e, room, d.dateStr, 'AM')}
                                           onDragLeave={() => {
@@ -6851,7 +6864,9 @@ export default function StayViewPage() {
                                           }}
                                           onDrop={(e) => handleDropOnCell(e, room, d.dateStr, 'AM')}
                                           title={
-                                            isAmOccupied
+                                            d.isPast
+                                              ? `Tanggal lampau — tidak dapat membuat reservasi baru (${d.dateStr})`
+                                              : isAmOccupied
                                               ? undefined
                                               : `Klik atau drag untuk reservasi Kamar ${room.room_number} - ${d.dateStr} (Pagi AM)`
                                           }
@@ -7123,9 +7138,9 @@ export default function StayViewPage() {
                                             isPmOccupied ? styles.slotCellOccupied : ''
                                           } ${isPmDropTarget ? styles.slotCellDropTarget : ''} ${
                                             isPmSelecting ? styles.slotCellDragSelecting : ''
-                                          }`}
-                                          onClick={!isPmOccupied ? () => handleSlotClick(room, d.dateStr, 'PM') : undefined}
-                                          onMouseDown={(e) => !isPmOccupied && handleSlotMouseDown(e, room, dIdx)}
+                                          } ${d.isPast ? styles.slotCellPast : ''}`}
+                                          onClick={!isPmOccupied && !d.isPast ? () => handleSlotClick(room, d.dateStr, 'PM') : undefined}
+                                          onMouseDown={(e) => !isPmOccupied && !d.isPast && handleSlotMouseDown(e, room, dIdx)}
                                           onMouseEnter={() => handleSlotMouseEnter(room, dIdx)}
                                           onDragOver={(e) => handleDragOverCell(e, room, d.dateStr, 'PM')}
                                           onDragLeave={() => {
@@ -7135,7 +7150,9 @@ export default function StayViewPage() {
                                           }}
                                           onDrop={(e) => handleDropOnCell(e, room, d.dateStr, 'PM')}
                                           title={
-                                            isPmOccupied
+                                            d.isPast
+                                              ? `Tanggal lampau — tidak dapat membuat reservasi baru (${d.dateStr})`
+                                              : isPmOccupied
                                               ? undefined
                                               : `Klik atau drag untuk reservasi Kamar ${room.room_number} - ${d.dateStr} (Sore PM)`
                                           }
@@ -10952,6 +10969,7 @@ export default function StayViewPage() {
                             type="date"
                             className="erp-input"
                             value={reinstateForm.checkInDate}
+                            min={getLocalDateIso()}
                             onChange={(e) => setReinstateForm({ ...reinstateForm, checkInDate: e.target.value })}
                             required
                           />
@@ -10962,6 +10980,7 @@ export default function StayViewPage() {
                             type="date"
                             className="erp-input"
                             value={reinstateForm.checkOutDate}
+                            min={reinstateForm.checkInDate || getLocalDateIso()}
                             onChange={(e) => setReinstateForm({ ...reinstateForm, checkOutDate: e.target.value })}
                             required
                           />
