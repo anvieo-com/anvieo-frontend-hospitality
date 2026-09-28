@@ -3606,12 +3606,9 @@ export default function StayViewPage() {
 
   // Shift Dates (Dari - Sampai) by Days
   const shiftDays = (offset: number) => {
-    const todayIso = getLocalDateIso();
     const cur = parseLocalDate(startDate);
     cur.setDate(cur.getDate() + offset);
-    const proposed = getLocalDateIso(cur);
-    // Jangan izinkan geser ke sebelum hari ini (kecuali timeline sedang di past dan kita geser maju)
-    const newStart = (offset < 0 && proposed < todayIso) ? todayIso : proposed;
+    const newStart = getLocalDateIso(cur);
     setStartDate(newStart);
 
     const endD = parseLocalDate(newStart);
@@ -3621,11 +3618,9 @@ export default function StayViewPage() {
 
   // Shift Dates by Month
   const shiftMonth = (offset: number) => {
-    const todayIso = getLocalDateIso();
     const cur = parseLocalDate(startDate);
     cur.setMonth(cur.getMonth() + offset);
-    const proposed = getLocalDateIso(cur);
-    const newStart = (offset < 0 && proposed < todayIso) ? todayIso : proposed;
+    const newStart = getLocalDateIso(cur);
     setStartDate(newStart);
 
     const endD = parseLocalDate(newStart);
@@ -3648,12 +3643,9 @@ export default function StayViewPage() {
 
   const handleStartDateChange = (newStart: string) => {
     if (!newStart) return;
-    const todayIso = getLocalDateIso();
-    // Clamp: tidak boleh sebelum hari ini
-    const clamped = newStart < todayIso ? todayIso : newStart;
-    setStartDate(clamped);
+    setStartDate(newStart);
     // Automatically keep the timeline window duration synchronized
-    const endD = parseLocalDate(clamped);
+    const endD = parseLocalDate(newStart);
     endD.setDate(endD.getDate() + daysCount - 1);
     setEndDate(getLocalDateIso(endD));
   };
@@ -5744,8 +5736,7 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  min={getLocalDateIso()}
-                  onChange={(e) => setStartDate(e.target.value < getLocalDateIso() ? getLocalDateIso() : e.target.value)}
+                  onChange={(e) => setStartDate(e.target.value)}
                   title="Pilih tanggal status kamar pada denah"
                 />
                 <button
@@ -5861,7 +5852,6 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  min={getLocalDateIso()}
                   onChange={(e) => handleStartDateChange(e.target.value)}
                   title="Tanggal Mulai"
                 />
@@ -6043,8 +6033,7 @@ export default function StayViewPage() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  min={getLocalDateIso()}
-                  onChange={(e) => setStartDate(e.target.value < getLocalDateIso() ? getLocalDateIso() : e.target.value)}
+                  onChange={(e) => setStartDate(e.target.value)}
                   title="Tanggal untuk status kamar pada tabel"
                 />
                 <button
