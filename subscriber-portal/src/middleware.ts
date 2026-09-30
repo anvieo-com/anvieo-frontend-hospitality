@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 
 // Public routes that don't need authentication
 const PUBLIC_PATHS = [
+  '/',
   '/login',
   '/register',
   '/forgot-password',
