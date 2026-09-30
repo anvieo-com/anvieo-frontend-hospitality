@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
-const API_URL = process.env.NEXT_PUBLIC_BASE_URL || "http://127.0.0.1:8001";
+let rawApi = process.env.NEXT_PUBLIC_BASE_URL || process.env.BACKEND_URL || "http://127.0.0.1:8001";
+if (rawApi && !rawApi.startsWith('http://') && !rawApi.startsWith('https://')) {
+  rawApi = `https://${rawApi}`;
+}
+const API_URL = rawApi;
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ['127.0.2.2', '192.168.0.187', 'localhost'],
