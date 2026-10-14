@@ -15,8 +15,8 @@ export function useBackendHealth() {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), TIMEOUT);
 
-      const res = await fetch('/api/proxy/auth/refresh', {
-        method: 'POST',
+      const res = await fetch('/api/proxy/health', {
+        method: 'GET',
         signal: controller.signal,
         cache: 'no-store',
       });

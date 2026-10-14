@@ -2787,52 +2787,81 @@ export default function WalkInCheckInWizard({
   }, []);
 
   const fetchFollowUps = useCallback(async () => {
-    if (!activeReservationId) {
+    const targetRoomNo = initialReservation?.room_number || initialRoomNumber;
+    if (!activeReservationId && !targetRoomNo) {
       setFollowUpList([]);
       return;
     }
     try {
-      const res: any = await api.get(
-        `/hotel/follow-ups?reservation_id=${activeReservationId}&status=ALL`
-      );
-      const list: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      let list: any[] = [];
+      if (activeReservationId) {
+        const res: any = await api.get(
+          `/hotel/follow-ups?reservation_id=${activeReservationId}&status=ALL`
+        );
+        list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      }
+      if (list.length === 0 && targetRoomNo) {
+        const resRoom: any = await api.get(
+          `/hotel/follow-ups?room_number=${targetRoomNo}&status=ALL`
+        );
+        list = Array.isArray(resRoom) ? resRoom : Array.isArray(resRoom?.data) ? resRoom.data : [];
+      }
+
       if (list.length === 0) {
         setFollowUpList([]);
-        return;
+      } else {
+        setFollowUpList(
+          list.map((f) => {
+            // Backend memakai status PENDING / IN_PROGRESS / RESOLVED / DISMISSED,
+            // UI memakai PENDING / DONE / VOID.
+            const raw = String(f.status || 'PENDING').toUpperCase();
+            const uiStatus: 'PENDING' | 'DONE' | 'VOID' =
+              raw === 'RESOLVED' || raw === 'DONE' ? 'DONE'
+              : raw === 'DISMISSED' || raw === 'VOID' ? 'VOID'
+              : 'PENDING';
+            const due = f.due_date ? String(f.due_date).slice(0, 10) : todayStr;
+            // Nama field di respons API (bukan nama kolom di database):
+            //   type / triggers / created_by — bukan type_name / trigger_events / created_by_staff
+            const shift = String(f.target_shift || '').toUpperCase();
+            return {
+              id: String(f.id),
+              type: f.type || f.type_name || 'Follow Up',
+              note: f.instruction || '',
+              event: Array.isArray(f.triggers) && f.triggers.length ? f.triggers.join(', ') : 'During Stay',
+              user: f.created_by || f.created_by_staff || 'Front Office',
+              showToAll: !f.is_blocking,
+              status: uiStatus,
+              date: due,
+              time: shift === 'PAGI' || shift === 'MORNING' ? 'Pagi'
+                : shift === 'SORE' || shift === 'EVENING' ? 'Sore'
+                : 'Malam',
+            };
+          })
+        );
+
+        // Sync guestMessages from list if guestMessages is empty
+        const msgItems = list.filter((f) => {
+          const t = String(f.type || f.type_name || '').toLowerCase();
+          return t.includes('pesan') || t.includes('message') || t.includes('paket') || t.includes('titipan');
+        });
+        if (msgItems.length > 0) {
+          setGuestMessages((prev) => {
+            if (prev.length > 0) return prev;
+            return msgItems.map((m) => ({
+              id: String(m.id),
+              sender: m.created_by || m.created_by_staff || 'Front Desk Duty',
+              text: m.instruction || '',
+              time: m.created_at ? new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Hari ini',
+              unread: m.status !== 'RESOLVED' && m.status !== 'DONE',
+            }));
+          });
+        }
       }
-      setFollowUpList(
-        list.map((f) => {
-          // Backend memakai status PENDING / IN_PROGRESS / RESOLVED / DISMISSED,
-          // UI memakai PENDING / DONE / VOID.
-          const raw = String(f.status || 'PENDING').toUpperCase();
-          const uiStatus: 'PENDING' | 'DONE' | 'VOID' =
-            raw === 'RESOLVED' || raw === 'DONE' ? 'DONE'
-            : raw === 'DISMISSED' || raw === 'VOID' ? 'VOID'
-            : 'PENDING';
-          const due = f.due_date ? String(f.due_date).slice(0, 10) : todayStr;
-          // Nama field di respons API (bukan nama kolom di database):
-          //   type / triggers / created_by — bukan type_name / trigger_events / created_by_staff
-          const shift = String(f.target_shift || '').toUpperCase();
-          return {
-            id: String(f.id),
-            type: f.type || f.type_name || 'Follow Up',
-            note: f.instruction || '',
-            event: Array.isArray(f.triggers) && f.triggers.length ? f.triggers.join(', ') : 'During Stay',
-            user: f.created_by || f.created_by_staff || 'Front Office',
-            showToAll: !f.is_blocking,
-            status: uiStatus,
-            date: due,
-            time: shift === 'PAGI' || shift === 'MORNING' ? 'Pagi'
-              : shift === 'SORE' || shift === 'EVENING' ? 'Sore'
-              : 'Malam',
-          };
-        })
-      );
     } catch (e) {
       console.warn('Gagal memuat follow-up:', e);
       setFollowUpList([]);
     }
-  }, [activeReservationId, todayStr]);
+  }, [activeReservationId, initialReservation?.room_number, initialRoomNumber, todayStr]);
 
   const runOp = async (key: string, fn: () => Promise<void>) => {
     setOpBusy(key);
@@ -9269,7 +9298,7 @@ export default function WalkInCheckInWizard({
                         {(() => {
                           const hasMsg = guestMessages.length > 0;
                           const hasUnread = guestMessages.some(m => m.unread);
-                          const isMsgDisabled = !hasMsg || readOnly;
+                          const isMsgDisabled = readOnly;
 
                           return (
                             <button
@@ -9285,18 +9314,17 @@ export default function WalkInCheckInWizard({
                                 gap: 3,
                                 padding: '5px 2px',
                                 borderRadius: 6,
-                                border: hasMsg ? '1px solid rgba(37, 99, 235, 0.35)' : '1px dashed var(--border)',
+                                border: hasMsg ? '1px solid rgba(37, 99, 235, 0.45)' : '1px dashed var(--border)',
                                 background: hasMsg
-                                  ? (hasUnread ? 'rgba(37, 99, 235, 0.09)' : 'rgba(37, 99, 235, 0.04)')
+                                  ? (hasUnread ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.05)')
                                   : 'rgba(148, 163, 184, 0.06)',
                                 opacity: isMsgDisabled ? 0.35 : 1,
                                 filter: hasMsg ? 'none' : 'grayscale(1)',
                                 cursor: isMsgDisabled ? 'not-allowed' : 'pointer',
-                                pointerEvents: isMsgDisabled ? 'none' : 'auto',
                                 transition: 'all 0.15s ease',
                                 animation: (hasUnread || hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
-                              title={isMsgDisabled ? 'Tidak ada pesan tamu (Disabled)' : `${guestMessages.length} Pesan Tamu (${guestMessages.filter(m => m.unread).length} belum dibaca)`}
+                              title={hasMsg ? `${guestMessages.length} Pesan Tamu (${guestMessages.filter(m => m.unread).length} belum dibaca)` : 'Klik untuk kelola / tulis pesan tamu'}
                             >
                               {hasMsg && (
                                 <span
@@ -9335,7 +9363,7 @@ export default function WalkInCheckInWizard({
                         {(() => {
                           const hasFu = followUpList.some(f => f.status !== 'VOID');
                           const pendingCount = followUpList.filter(f => f.status === 'PENDING').length;
-                          const isFuDisabled = !hasFu || readOnly;
+                          const isFuDisabled = readOnly;
 
                           return (
                             <button
@@ -9354,7 +9382,7 @@ export default function WalkInCheckInWizard({
                                 border: hasHariHWakeUp
                                   ? '1.5px solid #f59e0b'
                                   : hasFu
-                                  ? '1px solid rgba(245, 158, 11, 0.4)'
+                                  ? '1px solid rgba(245, 158, 11, 0.45)'
                                   : '1px dashed var(--border)',
                                 background: hasHariHWakeUp
                                   ? 'linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(245, 158, 11, 0.14) 100%)'
@@ -9364,16 +9392,15 @@ export default function WalkInCheckInWizard({
                                 opacity: isFuDisabled ? 0.35 : 1,
                                 filter: hasFu ? 'none' : 'grayscale(1)',
                                 cursor: isFuDisabled ? 'not-allowed' : 'pointer',
-                                pointerEvents: isFuDisabled ? 'none' : 'auto',
                                 transition: 'all 0.15s ease',
                                 animation: (hasHariHWakeUp || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
                               title={
-                                isFuDisabled
-                                  ? 'Tidak ada jadwal follow up / wake-up call (Disabled)'
-                                  : hasHariHWakeUp
+                                hasHariHWakeUp
                                   ? `⚠️ PERINGATAN HARI H: ${todayWakeUpAlert?.type} (${todayWakeUpAlert?.time || '04:00 WIB'}) — ${todayWakeUpAlert?.note || 'Minta dibangunkan'} (Klik untuk kelola)`
-                                  : `${followUpList.length} Jadwal Follow Up (${pendingCount} pending, ${followUpDeletionLogs.length} log hapus)`
+                                  : hasFu
+                                  ? `${followUpList.length} Jadwal Follow Up (${pendingCount} pending, ${followUpDeletionLogs.length} log hapus)`
+                                  : 'Klik untuk kelola / tambah jadwal follow up'
                               }
                             >
                               {hasHariHWakeUp ? (
@@ -9432,8 +9459,15 @@ export default function WalkInCheckInWizard({
 
                         {/* Icon 3: Group Booking Indicator */}
                         {(() => {
-                          const hasGrp = Boolean(isGroupBooking);
-                          const isGrpDisabled = !hasGrp || readOnly;
+                          const hasGrp = Boolean(
+                            isGroupBooking ||
+                            groupData?.groupCode ||
+                            groupData?.groupName ||
+                            initialReservation?.is_group ||
+                            initialReservation?.group_code ||
+                            initialReservation?.group_name
+                          );
+                          const isGrpDisabled = readOnly;
 
                           return (
                             <button
@@ -9449,16 +9483,15 @@ export default function WalkInCheckInWizard({
                                 gap: 3,
                                 padding: '5px 2px',
                                 borderRadius: 6,
-                                border: hasGrp ? '1px solid rgba(16, 185, 129, 0.4)' : '1px dashed var(--border)',
+                                border: hasGrp ? '1px solid rgba(16, 185, 129, 0.45)' : '1px dashed var(--border)',
                                 background: hasGrp ? 'rgba(16, 185, 129, 0.08)' : 'rgba(148, 163, 184, 0.06)',
                                 opacity: isGrpDisabled ? 0.35 : 1,
                                 filter: hasGrp ? 'none' : 'grayscale(1)',
                                 cursor: isGrpDisabled ? 'not-allowed' : 'pointer',
-                                pointerEvents: isGrpDisabled ? 'none' : 'auto',
                                 transition: 'all 0.15s ease',
                                 animation: hasGrp ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
-                              title={isGrpDisabled ? 'Bukan rombongan / group (Disabled)' : `Group: ${groupData.groupName} (${groupData.groupCode})`}
+                              title={hasGrp ? `Group: ${groupData.groupName || 'Rombongan'} (${groupData.groupCode || 'GRP'})` : 'Klik untuk kelola / jadikan rombongan'}
                             >
                               {hasGrp && (
                                 <span
@@ -9494,8 +9527,14 @@ export default function WalkInCheckInWizard({
 
                         {/* Icon 4: Housekeeping Note/Status */}
                         {(() => {
-                          const hasHk = Boolean(remarks.hk && remarks.hk.trim());
-                          const isHkDisabled = !hasHk || readOnly;
+                          const hasHk = Boolean(
+                            (remarks.hk && remarks.hk.trim()) ||
+                            (otherInfo?.pref_special_notes && otherInfo.pref_special_notes.trim()) ||
+                            ((selectedRoom as any)?.remark && (selectedRoom as any).remark.trim()) ||
+                            (initialReservation?.hk_notes && String(initialReservation.hk_notes).trim()) ||
+                            (initialReservation?.housekeeping_notes && String(initialReservation.housekeeping_notes).trim())
+                          );
+                          const isHkDisabled = readOnly;
 
                           return (
                             <button
@@ -9514,16 +9553,15 @@ export default function WalkInCheckInWizard({
                                 gap: 3,
                                 padding: '5px 2px',
                                 borderRadius: 6,
-                                border: hasHk ? '1px solid rgba(168, 85, 247, 0.4)' : '1px dashed var(--border)',
+                                border: hasHk ? '1px solid rgba(168, 85, 247, 0.45)' : '1px dashed var(--border)',
                                 background: hasHk ? 'rgba(168, 85, 247, 0.08)' : 'rgba(148, 163, 184, 0.06)',
                                 opacity: isHkDisabled ? 0.35 : 1,
                                 filter: hasHk ? 'none' : 'grayscale(1)',
                                 cursor: isHkDisabled ? 'not-allowed' : 'pointer',
-                                pointerEvents: isHkDisabled ? 'none' : 'auto',
                                 transition: 'all 0.15s ease',
                                 animation: hasHk ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
-                              title={isHkDisabled ? 'Tidak ada catatan housekeeping (Disabled)' : `Catatan Housekeeping: ${remarks.hk}`}
+                              title={hasHk ? `Catatan Housekeeping: ${remarks.hk || otherInfo?.pref_special_notes || (selectedRoom as any)?.remark || initialReservation?.hk_notes}` : 'Klik untuk buka / tambah catatan housekeeping'}
                             >
                               {hasHk && (
                                 <span
@@ -11446,20 +11484,44 @@ export default function WalkInCheckInWizard({
                   <button
                     type="button"
                     className="erp-btn erp-btn-primary"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!newMessageText.trim()) return;
-                      setGuestMessages([
-                        ...guestMessages,
+                      const textVal = newMessageText.trim();
+                      const tempId = `msg-${Date.now()}`;
+                      setGuestMessages((prev) => [
+                        ...prev,
                         {
-                          id: `msg-${Date.now()}`,
+                          id: tempId,
                           sender: 'Front Desk Duty',
-                          text: newMessageText.trim(),
+                          text: textVal,
                           time: 'Baru saja',
                           unread: true
                         }
                       ]);
                       setNewMessageText('');
                       notify('Pesan tamu ditambahkan!');
+
+                      try {
+                        const targetRoom = selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '-';
+                        const resId = activeReservationId || (targetRoom !== '-' ? `ROOM-${targetRoom}` : undefined);
+                        await api.post('/hotel/follow-ups', {
+                          reservation_id: resId,
+                          guest_name: `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu',
+                          room_number: targetRoom,
+                          type_name: 'Pesan Tamu / FO Message',
+                          priority: 'NORMAL',
+                          instruction: textVal,
+                          trigger_events: ['CHECK_OUT'],
+                          is_blocking: false,
+                          created_by_staff: 'Front Desk Duty'
+                        });
+                        if (typeof window !== 'undefined') {
+                          window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
+                        }
+                        void fetchFollowUps();
+                      } catch (err) {
+                        console.warn('Failed to save message to backend:', err);
+                      }
                     }}
                   >
                     Kirim
@@ -11472,9 +11534,19 @@ export default function WalkInCheckInWizard({
               <button
                 type="button"
                 className="erp-btn"
-                onClick={() => {
+                onClick={async () => {
                   setGuestMessages(guestMessages.map(m => ({ ...m, unread: false })));
                   notify('Semua pesan telah ditandai sudah dibaca.');
+                  for (const msg of guestMessages) {
+                    if (msg.unread && msg.id && !msg.id.startsWith('msg-')) {
+                      try {
+                        await api.put(`/hotel/follow-ups/${msg.id}/resolve`, { resolution_notes: 'Dibaca oleh staf front desk' });
+                      } catch {}
+                    }
+                  }
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
+                  }
                 }}
               >
                 Tandai Sudah Dibaca

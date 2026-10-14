@@ -16935,7 +16935,33 @@ export default function StayViewPage() {
           setActiveModal(null);
           fetchTimeline();
         }}
-        initialReservation={selectedRes ? { ...selectedRes, is_vip: isResVip(selectedRes) } : null}
+        initialReservation={
+          selectedRes
+            ? {
+                ...selectedRes,
+                is_vip: isResVip(selectedRes),
+                guest_messages: guestMessagesList
+                  .filter(
+                    (m) =>
+                      (m.reservation_id && (m.reservation_id === selectedRes.id || m.reservation_id === selectedRes.reservation_no)) ||
+                      (m.room_number && m.room_number === selectedRes.room_number)
+                  )
+                  .map((m) => ({
+                    id: m.id,
+                    sender: m.created_by || 'FO Staff',
+                    text: m.message,
+                    time: m.created_at,
+                    unread: m.status === 'active',
+                  })),
+                hk_notes:
+                  (selectedRes as any).hk_notes ||
+                  (selectedRes as any).housekeeping_notes ||
+                  (selectedRes as any).remarks?.hk ||
+                  timelineData.rooms.find((r) => r.room_number === selectedRes.room_number)?.remark ||
+                  '',
+              }
+            : null
+        }
         initialDrawerOpen={true}
         initialRoomNumber={selectedRes?.room_number}
         initialCheckInDate={selectedRes?.check_in_date}

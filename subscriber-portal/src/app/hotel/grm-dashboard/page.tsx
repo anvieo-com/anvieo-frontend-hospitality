@@ -216,12 +216,21 @@ export default function GRMDashboardPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <Link href="/hotel/guests" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <User size={13} /> Direktori Tamu 360
+            <User size={13} /> Tamu 360
           </Link>
-          <Link href="/hotel/incidents" className="erp-btn erp-btn-primary" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <Plus size={13} /> Tiket Insiden Baru
+          <Link href="/hotel/incidents" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <AlertTriangle size={13} /> Tiket Insiden
+          </Link>
+          <Link href="/hotel/follow-up" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Clock size={13} /> Follow-Up
+          </Link>
+          <Link href="/hotel/feedbacks" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Star size={13} /> Feedback Tamu
+          </Link>
+          <Link href="/hotel/letters" className="erp-btn erp-btn-secondary" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Send size={13} /> Surat Tamu
           </Link>
         </div>
       </div>

@@ -27,6 +27,7 @@ import {
   Sparkles,
   Database
 } from 'lucide-react';
+import { api } from '@/lib/api';
 
 interface StayHistoryRecord {
   id: string;
@@ -122,8 +123,7 @@ export default function RoomScheduleHistoryPage() {
   useEffect(() => {
     const initDates = async () => {
       try {
-        const bdRes = await fetch('/api/v1/hotel/business-date');
-        const bdData = await bdRes.json();
+        const bdData: any = await api.get('/hotel/business-date');
         if (bdData?.current_business_date) {
           const bdate = bdData.current_business_date;
           const baseDate = new Date(bdate + 'T00:00:00');
@@ -158,13 +158,11 @@ export default function RoomScheduleHistoryPage() {
       const params = new URLSearchParams();
       if (startDate) params.set('start_date', startDate);
       if (endDate) params.set('end_date', endDate);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (searchTerm) params.set('search', searchTerm);
+      if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
+      if (searchTerm && searchTerm.trim()) params.set('search', searchTerm.trim());
 
-      const res = await fetch(`/api/v1/hotel/rooms/schedule-history?${params.toString()}`);
-      if (!res.ok) throw new Error('Gagal memuat riwayat dan jadwal kamar');
-      const data = await res.json();
-      if (data.ok) {
+      const data: any = await api.get(`/hotel/rooms/schedule-history?${params.toString()}`);
+      if (data && data.ok) {
         setSummary(data.summary || {});
         setRooms(data.rooms || []);
         setHistory(data.history || []);
@@ -184,13 +182,12 @@ export default function RoomScheduleHistoryPage() {
   const handleSyncExisting = async () => {
     setSyncing(true);
     try {
-      const res = await fetch('/api/v1/hotel/rooms/history/sync-existing', { method: 'POST' });
-      const data = await res.json();
-      if (data.ok) {
+      const data: any = await api.post('/hotel/rooms/history/sync-existing', {});
+      if (data && data.ok) {
         showToast(data.message || 'Sinkronisasi riwayat kamar berhasil!', true);
         fetchData();
       } else {
-        showToast(data.detail || 'Gagal sinkronisasi', false);
+        showToast(data?.detail || 'Gagal sinkronisasi', false);
       }
     } catch (err: any) {
       showToast(err.message || 'Gagal sinkronisasi data', false);

@@ -1,16 +1,17 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   FileText, Calendar, Download, Printer, Filter, Search, RefreshCw,
-  TrendingUp, DollarSign, Users, ShieldAlert, CheckCircle2, BedDouble,
+  TrendingUp, DollarSign, Users, ShieldAlert, CheckCircle2, AlertTriangle, BedDouble,
   BarChart2, CreditCard, Heart, ArrowUpRight
 } from 'lucide-react';
 
 import { api } from '@/lib/api';
 
-export default function HotelReportsPage() {
+function HotelReportsContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get('tab') || 'daily';
   const [activeTab, setActiveTab] = useState<string>(initialTab);
@@ -23,7 +24,9 @@ export default function HotelReportsPage() {
 
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab) setActiveTab(tab);
+    if (tab && tab !== activeTab) {
+      setActiveTab(tab);
+    }
   }, [searchParams]);
 
   // Fetch business date and set default filter dates
@@ -61,13 +64,18 @@ export default function HotelReportsPage() {
         setLiveReport(data);
       }
     } catch (e) {
-      console.error(e);
+      console.error('Failed to fetch reports summary:', e);
     }
   };
 
   useEffect(() => {
     fetchLiveSummary();
   }, [startDate, endDate]);
+
+  const handleTabChange = (tabId: string) => {
+    setActiveTab(tabId);
+    router.replace(`/hotel/reports?tab=${tabId}`, { scroll: false });
+  };
 
   const notify = (msg: string, ok = true) => {
     setToast({ msg, ok });
@@ -84,12 +92,11 @@ export default function HotelReportsPage() {
 
   return (
     <div className="erp-page" style={{ background: 'var(--bg-main)', minHeight: '100vh' }}>
+      {/* Toast Notification (Standard Anvieo UI) */}
       {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 10100 }}
-        >
-          {toast.msg}
+        <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`}>
+          {toast.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+          <span>{toast.msg}</span>
         </div>
       )}
 
@@ -154,7 +161,7 @@ export default function HotelReportsPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 8, overflowX: 'auto' }}>
+        <div className="erp-tabs-slider" style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 8, overflowX: 'auto' }}>
           {[
             { id: 'daily', label: 'Laporan Harian (Daily Flash)', icon: TrendingUp },
             { id: 'arrivals-departures', label: 'Kedatangan & Keberangkatan', icon: Users },
@@ -169,8 +176,8 @@ export default function HotelReportsPage() {
               <button
                 key={tab.id}
                 className={`erp-btn ${isActive ? 'erp-btn-primary' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
-                style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}
+                onClick={() => handleTabChange(tab.id)}
+                style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
               >
                 <Icon size={13} /> {tab.label}
               </button>
@@ -189,22 +196,65 @@ export default function HotelReportsPage() {
               <span className="chip chip-green" style={{ fontSize: 11 }}>Audit Status: Balanced</span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 20 }}>
-              <div style={{ padding: 14, background: 'var(--bg-main)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Pendapatan Kamar (Room Revenue)</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--brand)', marginTop: 2 }}>Rp 384.500.000</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginBottom: 16 }}>
+              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
+                    Pendapatan Kamar
+                  </span>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--brand)', marginTop: 1, lineHeight: 1.2 }}>
+                    {liveReport?.summary?.total_revenue != null
+                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.total_revenue)
+                      : 'Rp 384.500.000'}
+                  </div>
+                </div>
+                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <DollarSign size={14} color="var(--brand)" />
+                </div>
               </div>
-              <div style={{ padding: 14, background: 'var(--bg-main)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Pendapatan F&B & Lainnya</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: '#10b981', marginTop: 2 }}>Rp 94.200.000</div>
+
+              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
+                    Pendapatan F&B & Lainnya
+                  </span>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', marginTop: 1, lineHeight: 1.2 }}>
+                    Rp 94.200.000
+                  </div>
+                </div>
+                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <TrendingUp size={14} color="#10b981" />
+                </div>
               </div>
-              <div style={{ padding: 14, background: 'var(--bg-main)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Rata-Rata Okupansi</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-main)', marginTop: 2 }}>84.2%</div>
+
+              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
+                    Rata-Rata Okupansi
+                  </span>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)', marginTop: 1, lineHeight: 1.2 }}>
+                    {liveReport?.summary?.occupancy_rate != null ? `${liveReport.summary.occupancy_rate}%` : '84.2%'}
+                  </div>
+                </div>
+                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <BedDouble size={14} color="var(--brand)" />
+                </div>
               </div>
-              <div style={{ padding: 14, background: 'var(--bg-main)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Rata-Rata Tarif (ADR)</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-main)', marginTop: 2 }}>Rp 650.000</div>
+
+              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
+                    Rata-Rata Tarif (ADR)
+                  </span>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)', marginTop: 1, lineHeight: 1.2 }}>
+                    {liveReport?.summary?.adr != null
+                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.adr)
+                      : 'Rp 650.000'}
+                  </div>
+                </div>
+                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <BarChart2 size={14} color="var(--text-sub)" />
+                </div>
               </div>
             </div>
 
@@ -222,9 +272,22 @@ export default function HotelReportsPage() {
               </thead>
               <tbody>
                 {[
-                  { date: '19 Sep 2026', sold: 42, total: 48, occ: '87.5%', rev: 'Rp 28.450.000', adr: 'Rp 677.380', revpar: 'Rp 592.708' },
-                  { date: '18 Sep 2026', sold: 40, total: 48, occ: '83.3%', rev: 'Rp 26.000.000', adr: 'Rp 650.000', revpar: 'Rp 541.666' },
-                  { date: '17 Sep 2026', sold: 39, total: 48, occ: '81.2%', rev: 'Rp 25.100.000', adr: 'Rp 643.589', revpar: 'Rp 522.916' }
+                  {
+                    date: businessDateLabel || 'Hari ini',
+                    sold: liveReport?.summary?.occupied_rooms ?? 42,
+                    total: liveReport?.summary?.total_rooms ?? 48,
+                    occ: `${liveReport?.summary?.occupancy_rate ?? 87.5}%`,
+                    rev: liveReport?.summary?.total_revenue != null
+                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.total_revenue)
+                      : 'Rp 28.450.000',
+                    adr: liveReport?.summary?.adr != null
+                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.adr)
+                      : 'Rp 677.380',
+                    revpar: liveReport?.summary?.revpar != null
+                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.revpar)
+                      : 'Rp 592.708'
+                  },
+                  { date: 'Kemarin', sold: 40, total: 48, occ: '83.3%', rev: 'Rp 26.000.000', adr: 'Rp 650.000', revpar: 'Rp 541.666' }
                 ].map((row, idx) => (
                   <tr key={idx}>
                     <td style={{ fontWeight: 600 }}>{row.date}</td>
@@ -449,3 +512,12 @@ export default function HotelReportsPage() {
     </div>
   );
 }
+
+export default function HotelReportsPage() {
+  return (
+    <Suspense fallback={<div className="erp-page" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Memuat Laporan Hotel...</div>}>
+      <HotelReportsContent />
+    </Suspense>
+  );
+}
+

@@ -111,8 +111,17 @@ async function proxyRequest(
       } catch {}
     }
 
-    // Forward request to backend
-    const response = await fetch(backendUrl.toString(), fetchOptions);
+    // Forward request to backend with 25s timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    fetchOptions.signal = controller.signal;
+
+    let response: Response;
+    try {
+      response = await fetch(backendUrl.toString(), fetchOptions);
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     // Binary-safe pass-through: file downloads (xlsx/pdf/image/dll) HARUS dialirkan
     // apa adanya sebagai stream. Mengubahnya ke teks akan merusak byte biner
@@ -175,6 +184,13 @@ async function proxyRequest(
 
     return proxyResponse;
   } catch (error: any) {
+    if (error?.name === 'AbortError') {
+      console.warn('Proxy request timed out after 25s');
+      return NextResponse.json(
+        { detail: 'Koneksi ke server timeout (backend sedang memuat atau cold-start).' },
+        { status: 504 }
+      );
+    }
     console.error('Proxy error:', error);
     return NextResponse.json(
       { detail: 'Internal proxy error' },

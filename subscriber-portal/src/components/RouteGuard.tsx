@@ -18,6 +18,21 @@ export default function RouteGuard({ children }: RouteGuardProps) {
   const router = useRouter();
   const [isAllowed, setIsAllowed] = useState(true);
   const [checking, setChecking] = useState(true);
+  const [takingLonger, setTakingLonger] = useState(false);
+
+  useEffect(() => {
+    let timer: NodeJS.Timeout | null = null;
+    if (loading || checking) {
+      timer = setTimeout(() => {
+        setTakingLonger(true);
+      }, 7000);
+    } else {
+      setTakingLonger(false);
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [loading, checking]);
 
   useEffect(() => {
     // 1. Skip check for public routes
@@ -97,6 +112,8 @@ export default function RouteGuard({ children }: RouteGuardProps) {
         height: '100%',
         flexDirection: 'column',
         gap: 16,
+        padding: '24px',
+        textAlign: 'center',
         color: '#64748b'
       }}>
         <div style={{ 
@@ -107,9 +124,53 @@ export default function RouteGuard({ children }: RouteGuardProps) {
           borderRadius: '50%', 
           animation: 'spin 0.8s linear infinite' 
         }} />
-        <span style={{ fontSize: 13, fontWeight: 500 }}>
-          {!isAllowed ? 'Mengarahkan ke halaman login...' : 'Memeriksa akses...'}
+        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-main, #334155)' }}>
+          {!isAllowed ? 'Mengarahkan ke halaman login...' : 'Memeriksa akses & memuat data...'}
         </span>
+        {takingLonger && (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, marginTop: 4 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-sub, #64748b)', maxWidth: 360, lineHeight: 1.5 }}>
+              Koneksi server membutuhkan waktu lebih lama (backend mungkin sedang bangun dari mode cold-start).
+            </span>
+            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+              <button 
+                type="button"
+                onClick={() => window.location.reload()}
+                style={{
+                  padding: '7px 16px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderRadius: 6,
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                Muat Ulang Halaman
+              </button>
+              <button 
+                type="button"
+                onClick={() => {
+                  cookieHelper.remove('auth_token');
+                  window.location.href = '/login';
+                }}
+                style={{
+                  padding: '7px 16px',
+                  fontSize: 12,
+                  fontWeight: 500,
+                  borderRadius: 6,
+                  backgroundColor: 'transparent',
+                  color: 'var(--text-sub, #64748b)',
+                  border: '1px solid #cbd5e1',
+                  cursor: 'pointer'
+                }}
+              >
+                Login Ulang
+              </button>
+            </div>
+          </div>
+        )}
         <style jsx>{`
           @keyframes spin {
             from { transform: rotate(0deg); }

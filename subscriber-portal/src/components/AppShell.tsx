@@ -249,10 +249,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     window.location.href = '/login';
   };
 
+  // 1. Initial client-side mount: restore cached tenant/user from local storage safely
   useEffect(() => {
-    setTimeout(() => {
-      setMounted(true);
-    }, 0);
+    try {
+      const cached = localStorage.getItem('anvieo_cached_tenant');
+      if (cached) setTenant(JSON.parse(cached));
+    } catch {}
+    try {
+      const cachedUser = cookieHelper.get('user');
+      if (cachedUser) setUser(JSON.parse(cachedUser));
+    } catch {}
+    setMounted(true);
+  }, []);
+
+  // 2. Navigation sync: check session & sync workspace config when pathname changes
+  useEffect(() => {
+    if (isPublicStandalonePage) return;
+    if (!cookieHelper.get('auth_token')) return;
 
     const checkSession = () => {
       const loginTime = cookieHelper.get('login_time');
@@ -267,24 +280,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return true;
     };
 
-    if (isPublicStandalonePage) return;
-    if (!cookieHelper.get('auth_token')) return;
     if (!checkSession()) return;
     
     const fetchData = async () => {
       try {
-        // Always sync Workspace Config on navigation to catch deactivated modules
         const config = await api.get('/workspace/config');
-        
-        // Deep compare or just set state (React bails out if primitive, but for object we should stringify)
-        if (!tenant || JSON.stringify(tenant.active_modules) !== JSON.stringify(config.tenant.active_modules)) {
-            setTenant(config.tenant);
-        }
-        setUser(config.user);
-        cookieHelper.set('user', JSON.stringify(config.user), 7);
+        if (!config) return;
 
-        // Dispatch event for PermissionProvider to pick up admin status
-        window.dispatchEvent(new CustomEvent('user-data-updated', { detail: config.user }));
+        if (config.tenant) {
+          setTenant(prev => {
+            if (
+              prev &&
+              prev.name === config.tenant.name &&
+              JSON.stringify(prev.active_modules) === JSON.stringify(config.tenant.active_modules) &&
+              prev.logo_url === config.tenant.logo_url &&
+              prev.logo_base64 === config.tenant.logo_base64
+            ) {
+              return prev;
+            }
+            return config.tenant;
+          });
+          try {
+            localStorage.setItem('anvieo_cached_tenant', JSON.stringify(config.tenant));
+          } catch {}
+        }
+
+        if (config.user) {
+          setUser(prev => {
+            if (JSON.stringify(prev) === JSON.stringify(config.user)) {
+              return prev;
+            }
+            return config.user;
+          });
+          cookieHelper.set('user', JSON.stringify(config.user), 7);
+          window.dispatchEvent(new CustomEvent('user-data-updated', { detail: config.user }));
+        }
 
         // --- Rolling Session (Sliding Expiration) ---
         const loginTime = cookieHelper.get('login_time');
@@ -301,7 +331,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               }
               cookieHelper.set('user', JSON.stringify(refreshData.user), 7);
               cookieHelper.set('login_time', Date.now().toString(), 7);
-              console.log("Sesi pengguna berhasil diperbarui secara otomatis (Sliding Session).");
             } catch (refreshErr) {
               console.error("Gagal melakukan pembaruan sesi otomatis:", refreshErr);
             }
@@ -315,7 +344,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
 
     fetchData();
-  }, [pathname, tenant]);
+  }, [pathname]);
 
   // Route Guard: Block access if module is inactive
   useEffect(() => {
@@ -340,8 +369,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname, tenant, showToast]);
 
   const activeBranch = user.allowed_branches?.find(b => b.id === user.active_branch_id) || user.allowed_branches?.[0];
-  const activeWilayah = activeBranch ? resolveWilayah(activeBranch as any).name : 'Wilayah Bali';
-  const activeCabang = activeBranch ? resolveCabang(activeBranch as any).name : 'Cabang Ubud';
+  const activeWilayah = activeBranch ? resolveWilayah(activeBranch as any).name : '';
+  const activeCabang = activeBranch ? resolveCabang(activeBranch as any).name : '';
 
   if (isPublicStandalonePage) return <>{children}</>;
 
@@ -379,17 +408,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             )}
             
             <div className={styles.tenantBranding}>
-              <span className={styles.tenantName}>
-                {tenant?.name || 'Royal Heritage Hotel & Resort'}
+              <span className={styles.tenantName} suppressHydrationWarning>
+                {mounted ? (tenant?.name || 'Memuat Properti...') : 'Memuat Properti...'}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
-                <span className={styles.brandSubText} style={{ fontWeight: 700, color: 'var(--text-sub)' }}>
-                  {activeWilayah}
+                <span className={styles.brandSubText} style={{ fontWeight: 700, color: 'var(--text-sub)' }} suppressHydrationWarning>
+                  {mounted ? (activeWilayah || 'Menyiapkan unit...') : 'Menyiapkan unit...'}
                 </span>
-                <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>•</span>
-                <span className={styles.brandSubText} style={{ fontWeight: 500 }}>
-                  {activeCabang}
-                </span>
+                {mounted && activeCabang ? (
+                  <>
+                    <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>•</span>
+                    <span className={styles.brandSubText} style={{ fontWeight: 500 }} suppressHydrationWarning>
+                      {activeCabang}
+                    </span>
+                  </>
+                ) : null}
               </div>
             </div>
           </div>
