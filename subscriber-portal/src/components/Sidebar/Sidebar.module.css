@@ -170,6 +170,13 @@
 
 :global([data-theme="dark"]) .navItem {
   color: #cbd5e1;
+  background: transparent;
+}
+
+:global([data-theme="dark"]) .navItem:not(:hover):not(.active) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
 }
 
 :global([data-theme="dark"]) .navItem:hover {
@@ -188,6 +195,86 @@
 
 :global([data-theme="dark"]) .navItem.active .icon {
   color: #60a5fa;
+}
+
+/* Module Header (Level 0 menu modul: Hotel, POS, Akuntansi, etc.) */
+.moduleHeader {
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f172a;
+  margin-top: 4px;
+  margin-bottom: 2px;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.moduleHeader .title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+:global([data-theme="dark"]) .moduleHeader {
+  color: #f1f5f9 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+}
+
+:global([data-theme="dark"]) .moduleHeader .title {
+  color: #f1f5f9 !important;
+}
+
+:global([data-theme="dark"]) .moduleHeader:hover {
+  background: #171717 !important;
+  background-color: #171717 !important;
+  color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .moduleHeader.active {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #ffffff !important;
+}
+
+/* Group Header (Level 1 group: Transaksi, Master Data, Laporan, etc.) */
+.groupHeader {
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #334155;
+  margin-top: 2px;
+  margin-bottom: 1px;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.groupHeader .title {
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+:global([data-theme="dark"]) .groupHeader {
+  color: #e2e8f0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+}
+
+:global([data-theme="dark"]) .groupHeader .title {
+  color: #e2e8f0 !important;
+}
+
+:global([data-theme="dark"]) .groupHeader:hover {
+  background: #171717 !important;
+  background-color: #171717 !important;
+  color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .groupHeader.active {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #ffffff !important;
 }
 
 .navItemLeft {
@@ -288,4 +375,36 @@
   background: #0a0a0a;
   border-top-color: #262626;
 }
+
+/* Sidebar Badges */
+.badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+  min-width: 18px;
+  text-align: center;
+  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.parentBadge {
+  background: #ef4444 !important;
+  background-color: #ef4444 !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 1px 3px rgba(239, 68, 68, 0.4) !important;
+}
+
+:global([data-theme="dark"]) .parentBadge,
+:global(.dark) .parentBadge {
+  background: #ef4444 !important;
+  background-color: #ef4444 !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 1px 4px rgba(239, 68, 68, 0.5) !important;
+}
+
 

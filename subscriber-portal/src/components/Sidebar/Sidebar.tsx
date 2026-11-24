@@ -1,21 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { 
   Home, Clock, Search, User, UserPlus, Award, BarChart2, Briefcase, ShieldCheck, ShoppingBag, Package, Truck, FileText, LayoutGrid, Video, Activity, FolderClosed, FolderOpen, Warehouse,
   Users, Wallet, Settings, ChevronDown, ChevronRight, MessageSquare, Wrench, Bell, X, Box, Building2, Calendar, Database, Globe, Heart, Layers, Map, Monitor, PieChart, Shield, Star, Zap,
-  ShoppingCart, Target, Handshake, Megaphone, Ticket, RotateCcw, CreditCard, PiggyBank, FileQuestion, HelpCircle, Puzzle, History,
-  LogIn, LogOut, BedDouble, AlertTriangle, Moon
+  ShoppingCart, Target, Handshake, Megaphone, Ticket, RotateCcw, CreditCard, PiggyBank, FileQuestion, HelpCircle, History,
+  LogIn, LogOut, BedDouble, AlertTriangle, Moon, Shirt, Sparkles, Building, GlassWater, Utensils, Flame
 } from 'lucide-react';
 import styles from './Sidebar.module.css';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper } from '@/lib/cookieHelper';
 import { useLayout } from '@/components/LayoutProvider';
 import { usePermission } from '@/components/PermissionProvider';
-import { useBadge } from '@/components/BadgeProvider';
-import { useWebSocket } from '@/hooks/useWebSocket';
+import { useBadge, BadgeMeta } from '@/components/BadgeProvider';
 import { useTheme } from '@/components/ThemeProvider';
 
 // Badge counts cache
@@ -36,7 +35,8 @@ const darkIconColors: Record<string, string> = {
   Handshake: '#a78bfa', Megaphone: '#f472b6', Ticket: '#fbbf24', CreditCard: '#34d399',
   HelpCircle: '#38bdf8', User: '#a78bfa', History: '#fb7185', Receipt: '#2dd4bf',
   Lock: '#94a3b8', ClipboardCheck: '#2dd4bf',
-  LogIn: '#10b981', LogOut: '#f43f5e', BedDouble: '#6366f1', AlertTriangle: '#f59e0b', Moon: '#818cf8'
+  LogIn: '#10b981', LogOut: '#f43f5e', BedDouble: '#6366f1', AlertTriangle: '#f59e0b', Moon: '#818cf8',
+  Shirt: '#38bdf8', Laundry: '#38bdf8', Utensils: '#f97316', Flame: '#ef4444'
 };
 
 const IconMap: Record<string, React.ReactNode> = {
@@ -92,8 +92,12 @@ const IconMap: Record<string, React.ReactNode> = {
   LogIn:       <LogIn size={15} />,
   LogOut:      <LogOut size={15} />,
   BedDouble:   <BedDouble size={15} />,
+  Utensils:    <Utensils size={15} />,
+  Flame:       <Flame size={15} />,
   AlertTriangle: <AlertTriangle size={15} />,
   Moon:        <Moon size={15} />,
+  Shirt:       <Shirt size={15} />,
+  Laundry:     <Shirt size={15} />,
 };
 
 const isUrlActive = (itemUrl?: string, currentFullUrl?: string, currentPathname?: string) => {
@@ -132,19 +136,21 @@ const hasAnyPermission = (item: any, hasPermission: (path: string) => boolean): 
 // Filter menu tree based on permissions
 const filterMenuByPermissions = (items: any[], hasPermission: (path: string) => boolean): any[] => {
   return items.reduce((acc: any[], item: any) => {
-    // Public items bypass permission checks
-    if (item.isPublic) {
-      acc.push(item);
-      return acc;
-    }
-    // If has subItems, filter recursively
+    // If has subItems, filter recursively first
     if (item.subItems && item.subItems.length > 0) {
       const filteredSubs = filterMenuByPermissions(item.subItems, hasPermission);
       // Only include parent if it has visible children
       if (filteredSubs.length > 0) {
         acc.push({ ...item, subItems: filteredSubs });
       }
-    } else if (item.href) {
+      return acc;
+    }
+    // Public items bypass permission checks
+    if (item.isPublic) {
+      acc.push(item);
+      return acc;
+    }
+    if (item.href) {
       // Leaf item - check permission
       if (hasPermission(item.href)) {
         acc.push(item);
@@ -162,6 +168,8 @@ const NavItem = ({
   level = 0, 
   badgeCount, 
   getBadgeCount,
+  getBadgeMeta,
+  getBadgeColor,
   currentFullUrl,
   currentPathname
 }: { 
@@ -169,6 +177,8 @@ const NavItem = ({
   level?: number, 
   badgeCount?: number, 
   getBadgeCount?: (item: any) => number | undefined,
+  getBadgeMeta?: (item: any) => BadgeMeta | undefined,
+  getBadgeColor?: (item: any) => string | undefined,
   currentFullUrl: string,
   currentPathname: string
 }) => {
@@ -178,23 +188,58 @@ const NavItem = ({
   const isDark = theme === 'dark';
   
   const hasSubItems = item.subItems && item.subItems.length > 0;
+  const isParent = Boolean(hasSubItems || level === 0);
   const isActive = isUrlActive(item.href, currentFullUrl, currentPathname);
 
-  // Calculate effective badge: direct match + recursive sum from all descendants
-  const effectiveBadge = useMemo(() => {
-    if (badgeCount && badgeCount > 0) return badgeCount;
-    if (!hasSubItems || !getBadgeCount) return badgeCount;
+  // Calculate effective badge & color: direct match + recursive sum from all descendants (with key deduplication)
+  const { effectiveBadge, effectiveColor } = useMemo(() => {
+    // If it's a leaf item (no subItems)
+    if (!hasSubItems) {
+      const meta = getBadgeMeta ? getBadgeMeta(item) : undefined;
+      const count = badgeCount || (meta?.count);
+      return {
+        effectiveBadge: count && count > 0 ? count : undefined,
+        effectiveColor: meta?.color || '#ef4444'
+      };
+    }
+
+    if (!getBadgeCount && !getBadgeMeta) {
+      return { effectiveBadge: badgeCount, effectiveColor: '#ef4444' };
+    }
+
     let total = 0;
+    let highestColor = '#3b82f6';
+    const countedKeys = new Set<string>();
+
     const countBadges = (items: any[]) => {
       items.forEach(sub => {
-        const c = getBadgeCount(sub);
-        if (c) total += c;
+        const meta = getBadgeMeta ? getBadgeMeta(sub) : undefined;
+        if (meta && meta.count > 0) {
+          if (!countedKeys.has(meta.key)) {
+            countedKeys.add(meta.key);
+            total += meta.count;
+            if (meta.color === '#ef4444' || meta.color === '#dc2626') {
+              highestColor = '#ef4444';
+            } else if (highestColor !== '#ef4444' && (meta.color === '#f97316' || meta.color === '#f59e0b')) {
+              highestColor = meta.color;
+            }
+          }
+        } else if (getBadgeCount) {
+          const count = getBadgeCount(sub);
+          if (count) total += count;
+        }
         if (sub.subItems) countBadges(sub.subItems);
       });
     };
+
     countBadges(item.subItems);
-    return total > 0 ? total : badgeCount;
-  }, [badgeCount, item, hasSubItems, getBadgeCount]);
+
+    const resultCount = total > 0 ? total : badgeCount;
+    return {
+      effectiveBadge: resultCount && resultCount > 0 ? resultCount : undefined,
+      effectiveColor: isParent ? '#ef4444' : highestColor
+    };
+  }, [badgeCount, item, hasSubItems, isParent, getBadgeCount, getBadgeMeta, level]);
 
   const [isOpen, setIsOpen] = useState(() => {
     return hasActiveDescendant(item, currentFullUrl, currentPathname);
@@ -246,18 +291,53 @@ const NavItem = ({
   // Level 0 module header (e.g., "Akuntansi", "Payroll", "Human Resource")
   const isModuleHeader = level === 0 && hasSubItems;
 
-  // Level 1 group header (e.g., "Dashboard", "Transaksi", "Master Data", "Laporan")
-  const isGroupHeader = level === 1 && hasSubItems && ['Dashboard', 'Transaksi', 'Master Data', 'Laporan'].includes(item.title);
+  // Level 1 group header (e.g., "Dashboard", "Transaksi", "Master Data", "Laporan", "Front Office", "Back Office", "Tools & Utility", "Maintenance", "Banquet", "Minibar", "Housekeeping")
+  const isGroupHeader = level === 1 && hasSubItems && [
+    'Dashboard', 'Transaksi', 'Master Data', 'Laporan',
+    'Front Office', 'Back Office', 'Tools & Utility', 'Tools & Utilities', 'Guest Relationship Management (GRM)', 'Guest Relationship Management', 'GRM', 'Laundry', 'Maintenance', 'Housekeeping', 'Banquet & Events', 'Banquet', 'Minibar'
+  ].includes(item.title);
 
   const groupIcons: Record<string, React.ReactNode> = {
     'Dashboard': <LayoutGrid size={13} />,
     'Transaksi': <Activity size={13} />,
     'Master Data': <Database size={13} />,
     'Laporan': <BarChart2 size={13} />,
+    'Front Office': <BedDouble size={13} />,
+    'Back Office': <Wallet size={13} />,
+    'Tools & Utility': <Wrench size={13} />,
+    'Tools & Utilities': <Wrench size={13} />,
+    'Tools': <Wrench size={13} />,
+    'Utilities': <Layers size={13} />,
+    'Transport': <Truck size={13} />,
+    'Guest Relationship Management (GRM)': <Heart size={13} />,
+    'Guest Relationship Management': <Heart size={13} />,
+    'GRM': <Heart size={13} />,
+    'Laundry': <Shirt size={13} />,
+    'Banquet & Events': <Building size={13} />,
+    'Banquet': <Building size={13} />,
+    'Minibar': <GlassWater size={13} />,
+    'Housekeeping': <Sparkles size={13} />,
+    'Maintenance': <ShieldCheck size={13} />,
   };
 
   // Sub-group icons by title — each gets a unique icon
   const subGroupIcons: Record<string, React.ReactNode> = {
+    'Front Office':        <BedDouble size={14} />,
+    'Back Office':         <Wallet size={14} />,
+    'Tools & Utility':     <Wrench size={14} />,
+    'Tools & Utilities':   <Wrench size={14} />,
+    'Tools':               <Wrench size={14} />,
+    'Utilities':           <Layers size={14} />,
+    'Transport':           <Truck size={14} />,
+    'Guest Relationship Management (GRM)': <Heart size={14} />,
+    'Guest Relationship Management': <Heart size={14} />,
+    'GRM':                 <Heart size={14} />,
+    'Laundry':             <Shirt size={14} />,
+    'Banquet & Events':    <Building size={14} />,
+    'Banquet':             <Building size={14} />,
+    'Minibar':             <GlassWater size={14} />,
+    'Housekeeping':        <Sparkles size={14} />,
+    'Maintenance':         <ShieldCheck size={14} />,
     'Jurnal & Kas':        <Wallet size={14} />,
     'Piutang & Hutang':    <CreditCard size={14} />,
     'Saldo Awal':          <Layers size={14} />,
@@ -317,6 +397,11 @@ const NavItem = ({
     'Laporan Marketing & Kampanye': <Megaphone size={14} />,
     'Laporan Target & Budget': <Wallet size={14} />,
     'Laporan Support Desk':<Ticket size={14} />,
+    // Laundry Sub-groups
+    'Transaksi Tamu':      <Sparkles size={14} />,
+    'Transaksi Hotel':     <Building2 size={14} />,
+    'Daily Linen':         <Layers size={14} />,
+    'Master & Konfigurasi':<Settings size={14} />,
   };
 
   // Resolve icon for any sub-group item
@@ -329,14 +414,13 @@ const NavItem = ({
     return fallbacks[Math.abs(hash) % fallbacks.length];
   };
 
-  const navItemClass = `${styles.navItem} ${isActive ? styles.active : ''} ${level > 0 ? styles.subItem : ''}`;
+  const navItemClass = `${styles.navItem} ${isActive ? styles.active : ''} ${level > 0 ? styles.subItem : ''} ${isModuleHeader ? styles.moduleHeader : ''} ${isGroupHeader ? styles.groupHeader : ''}`;
   const navItemStyle: React.CSSProperties = { paddingLeft: `${16 + (level * 12)}px` };
 
   // Module header style
   if (isModuleHeader) {
     navItemStyle.fontWeight = 700;
     navItemStyle.fontSize = 13;
-    navItemStyle.color = isDark ? '#f1f5f9' : '#0f172a';
     navItemStyle.marginTop = 4;
     navItemStyle.marginBottom = 2;
   }
@@ -345,7 +429,6 @@ const NavItem = ({
   if (isGroupHeader) {
     navItemStyle.fontWeight = 600;
     navItemStyle.fontSize = 11.5;
-    navItemStyle.color = isDark ? '#e2e8f0' : '#334155';
     navItemStyle.marginTop = 2;
     navItemStyle.marginBottom = 1;
   }
@@ -362,8 +445,33 @@ const NavItem = ({
       <div className={styles.navItemLeft} style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '0' : '' }}>
         {/* Module header: icon from manifest. Group: unique icon. Sub-group: unique icon. Leaf: bullet dot */}
         {isModuleHeader ? (
-          <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: iconColor(item.icon) }}>
+          <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: iconColor(item.icon), position: 'relative' }}>
             {item.icon ? (IconMap[item.icon] || <Box size={15} />) : <Box size={15} />}
+            {sidebarCollapsed && effectiveBadge && effectiveBadge > 0 && (
+              <span 
+                className={`${styles.badge} ${styles.parentBadge}`}
+                data-keep-color="true"
+                style={{
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  minWidth: 14,
+                  height: 14,
+                  borderRadius: 7,
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  fontSize: 8.5,
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '0 2px',
+                  border: isDark ? '1.5px solid #0a0a0a' : '1.5px solid #ffffff'
+                }}
+              >
+                {effectiveBadge > 9 ? '9+' : effectiveBadge}
+              </span>
+            )}
           </span>
         ) : isGroupHeader ? (
           <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: isActive ? (isDark ? '#60a5fa' : '#2563eb') : (isDark ? '#94a3b8' : '#94a3b8') }}>{groupIcons[item.title]}</span>
@@ -375,24 +483,34 @@ const NavItem = ({
           <span className={styles.bullet} />
         ) : null}
         {!sidebarCollapsed && (
-          <span className={styles.title} style={isModuleHeader ? { fontWeight: 700, color: isDark ? '#f1f5f9' : '#0f172a', fontSize: 13 } : isGroupHeader ? { fontWeight: 600, color: isDark ? '#e2e8f0' : '#334155', fontSize: 11.5 } : undefined}>
+          <span className={styles.title}>
             {item.title}
           </span>
         )}
       </div>
       
       {!sidebarCollapsed && effectiveBadge && effectiveBadge > 0 && (
-        <span style={{
-          background: level === 0 ? '#ef4444' : '#94a3b8',
-          color: 'white',
-          fontSize: 10,
-          fontWeight: 700,
-          padding: '1px 6px',
-          borderRadius: 10,
-          minWidth: 18,
-          textAlign: 'center',
-          lineHeight: '16px'
-        }}>
+        <span 
+          className={`${styles.badge} ${isParent ? styles.parentBadge : ''}`}
+          data-keep-color="true"
+          title={`${effectiveBadge} transaksi / perhatian`}
+          style={{
+            background: isParent ? '#ef4444' : (effectiveColor || (isDark ? '#334155' : '#f1f5f9')),
+            color: isParent ? '#ffffff' : (effectiveColor ? '#ffffff' : (isDark ? '#cbd5e1' : '#475569')),
+            border: isParent || effectiveColor ? 'none' : (isDark ? '1px solid #475569' : '1px solid #cbd5e1'),
+            fontSize: 10,
+            fontWeight: 700,
+            padding: '1px 6px',
+            borderRadius: 10,
+            minWidth: 18,
+            textAlign: 'center',
+            lineHeight: '16px',
+            boxShadow: isParent ? '0 1px 3px rgba(239, 68, 68, 0.4)' : 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
           {effectiveBadge > 99 ? '99+' : effectiveBadge}
         </span>
       )}
@@ -417,6 +535,7 @@ const NavItem = ({
             rel="noopener noreferrer"
             className={navItemClass}
             style={navItemStyle}
+            data-keep-color="true"
           >
             {content}
           </a>
@@ -425,6 +544,7 @@ const NavItem = ({
             href={item.href}
             className={navItemClass}
             style={navItemStyle}
+            data-keep-color="true"
             scroll={false}
             onClick={() => {
               if (item.href && item.href.includes('/hotel/stay-view')) {
@@ -445,6 +565,7 @@ const NavItem = ({
           className={navItemClass}
           onClick={handleClick}
           style={navItemStyle}
+          data-keep-color="true"
         >
           {content}
         </div>
@@ -461,6 +582,8 @@ const NavItem = ({
                 level={level + 1} 
                 badgeCount={subBadge} 
                 getBadgeCount={getBadgeCount} 
+                getBadgeMeta={getBadgeMeta}
+                getBadgeColor={getBadgeColor}
                 currentFullUrl={currentFullUrl}
                 currentPathname={currentPathname}
               />
@@ -476,34 +599,47 @@ const NavItemWithBadge = ({
   item, 
   level = 0, 
   getBadgeCount,
+  getBadgeMeta,
+  getBadgeColor,
   currentFullUrl,
   currentPathname
 }: { 
   item: any, 
   level?: number, 
   getBadgeCount: (item: any) => number | undefined,
+  getBadgeMeta?: (item: any) => BadgeMeta | undefined,
+  getBadgeColor?: (item: any) => string | undefined,
   currentFullUrl: string,
   currentPathname: string
 }) => {
   const badgeCount = getBadgeCount(item);
   const hasSubItems = item.subItems && item.subItems.length > 0;
   
-  // Calculate total badge count from sub-items
+  // Calculate total badge count from sub-items with key deduplication
   const totalBadgeCount = useMemo(() => {
     if (badgeCount) return badgeCount;
     if (!hasSubItems) return undefined;
     
     let total = 0;
+    const countedKeys = new Set<string>();
     const countBadges = (items: any[]) => {
       items.forEach(sub => {
-        const count = getBadgeCount(sub);
-        if (count) total += count;
+        const meta = getBadgeMeta ? getBadgeMeta(sub) : undefined;
+        if (meta && meta.count > 0) {
+          if (!countedKeys.has(meta.key)) {
+            countedKeys.add(meta.key);
+            total += meta.count;
+          }
+        } else if (getBadgeCount) {
+          const count = getBadgeCount(sub);
+          if (count) total += count;
+        }
         if (sub.subItems) countBadges(sub.subItems);
       });
     };
     countBadges(item.subItems);
     return total > 0 ? total : undefined;
-  }, [item, badgeCount, hasSubItems, getBadgeCount]);
+  }, [item, badgeCount, hasSubItems, getBadgeCount, getBadgeMeta]);
 
   return (
     <NavItem 
@@ -511,6 +647,8 @@ const NavItemWithBadge = ({
       level={level} 
       badgeCount={totalBadgeCount} 
       getBadgeCount={getBadgeCount} 
+      getBadgeMeta={getBadgeMeta}
+      getBadgeColor={getBadgeColor}
       currentFullUrl={currentFullUrl}
       currentPathname={currentPathname}
     />
@@ -532,7 +670,12 @@ function SearchParamSidebarWatcher({ onChange }: { onChange: (fullUrl: string, t
 function SidebarContent() {
   const { sidebarCollapsed } = useLayout();
   const pathname = usePathname();
-  const [currentFullUrl, setCurrentFullUrl] = useState<string>(pathname);
+  const searchParams = useSearchParams();
+  const fullPath = useMemo(() => {
+    const q = searchParams ? searchParams.toString() : '';
+    return q ? `${pathname}?${q}` : pathname;
+  }, [pathname, searchParams]);
+  const [currentFullUrl, setCurrentFullUrl] = useState<string>(fullPath);
   const [activeTabOverride, setActiveTabOverride] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState<boolean>(false);
 
@@ -560,69 +703,78 @@ function SidebarContent() {
 
   useEffect(() => {
     setActiveTabOverride(null);
-    setCurrentFullUrl(pathname);
-  }, [pathname]);
+    setCurrentFullUrl(fullPath);
+  }, [fullPath]);
   const { permissions, hasPermission, loading: permLoading } = usePermission();
   const [menuData, setMenuData] = useState<any[]>([]);
   const [filter, setFilter] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isPrimaryContact, setIsPrimaryContact] = useState(false);
-  const { getBadgeCount } = useBadge();
+  const { getBadgeCount, getBadgeMeta, getBadgeColor } = useBadge();
+  const hasFetchedMenuRef = useRef(false);
+  const isFetchingMenuRef = useRef(false);
 
-  // WebSocket for real-time badge updates
-  const [tenantId, setTenantId] = useState<string | null>(null);
-  const { connected, on } = useWebSocket(tenantId);
-
-  // Get tenant ID
-  useEffect(() => {
-    const fetchUser = async () => {
-      if (!cookieHelper.get('auth_token')) return;
-      try {
-        const res = await api.get('/auth/me');
-        if (res.tenant_id) setTenantId(res.tenant_id);
-      } catch {}
-    };
-    fetchUser();
+  const fetchMenu = useCallback(async () => {
+    if (isFetchingMenuRef.current) return;
+    const token = cookieHelper.get('auth_token');
+    if (!token) {
+      setIsLoading(false);
+      hasFetchedMenuRef.current = true;
+      return;
+    }
+    try {
+      isFetchingMenuRef.current = true;
+      setIsLoading(true);
+      const data = await api.get('/workspace/config');
+      hasFetchedMenuRef.current = true;
+      setMenuData(data.menu || []);
+      setIsPrimaryContact(data.user?.is_primary_contact || false);
+    } catch (err: any) {
+      if (!err?.message?.includes("Unauthorized") && !err?.message?.includes("Could not validate credentials")) {
+        console.error("Failed to load menu", err);
+      }
+    } finally {
+      isFetchingMenuRef.current = false;
+      setIsLoading(false);
+    }
   }, []);
 
-  // Listen for real-time updates
   useEffect(() => {
-    if (!on) return;
-    // Service module removed - no real-time listeners needed
-    return () => {};
-  }, [on]);
-
-  useEffect(() => {
-    const fetchMenu = async () => {
-      if (!cookieHelper.get('auth_token')) {
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const data = await api.get('/workspace/config');
-        setMenuData(data.menu || []);
-        setIsPrimaryContact(data.user?.is_primary_contact || false);
-      } catch (err: any) {
-        if (!err?.message?.includes("Unauthorized") && !err?.message?.includes("Could not validate credentials")) {
-          console.error("Failed to load menu", err);
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
     fetchMenu();
-  }, []);
+
+    const handleAuthChange = () => {
+      hasFetchedMenuRef.current = false;
+      fetchMenu();
+    };
+    window.addEventListener('auth-changed', handleAuthChange);
+    return () => {
+      window.removeEventListener('auth-changed', handleAuthChange);
+    };
+  }, [fetchMenu]);
+
+  // Ensure menu is fetched if user enters workspace with token and menu hasn't been fetched yet
+  useEffect(() => {
+    const isPublic = pathname?.startsWith('/login') || pathname?.startsWith('/register') || pathname?.startsWith('/forgot-password');
+    if (pathname && !isPublic && !hasFetchedMenuRef.current && cookieHelper.get('auth_token')) {
+      fetchMenu();
+    }
+  }, [pathname, fetchMenu]);
 
   // Filter menu based on permissions
   const permissionFilteredMenu = useMemo(() => {
     if (permLoading) return [];
     // Admin & Primary Contact sees all menus
     if ((window as any).__erp_is_admin || isPrimaryContact) return menuData;
-    if (!permissions || permissions.length === 0) return menuData;
-    // Filter menu items based on permission visibility
+    if (!permissions || permissions.length === 0) return [];
+    // Filter menu items based on permission visibility (strict deny by default)
     return filterMenuByPermissions(menuData, (path: string) => {
-      const menu = permissions.find(p => p.route === path);
-      return menu?.is_visible || false;
+      const cleanPath = path.split('?')[0];
+      const menu = permissions.find(p => p.route === path) ||
+                   permissions.find(p => p.menu_code === path) ||
+                   permissions.find(p => p.route && p.route.split('?')[0] === cleanPath) ||
+                   permissions.find(p => p.menu_code && p.menu_code.split('?')[0] === cleanPath);
+      if (menu) return Boolean(menu.is_visible);
+      return hasPermission(path, 'read');
     });
   }, [menuData, permissions, hasPermission, permLoading, isPrimaryContact]);
 
@@ -698,34 +850,25 @@ function SidebarContent() {
               key={index} 
               item={item} 
               getBadgeCount={getBadgeCount} 
+              getBadgeMeta={getBadgeMeta}
+              getBadgeColor={getBadgeColor}
               currentFullUrl={currentFullUrl}
               currentPathname={pathname}
             />
           ))
         ) : (
-          <div className={styles.noResults}>Menu tidak ditemukan</div>
+          <div className={filter ? styles.noResults : styles.loading}>
+            {filter ? 'Menu tidak ditemukan' : 'Memuat menu...'}
+          </div>
         )}
       </nav>
 
       <div className={styles.sidebarFooter}>
-        {isPrimaryContact && (
-          <Link
-            href="/marketplace"
-            className={pathname === '/marketplace' ? `${styles.navItem} ${styles.active}` : styles.navItem}
-            style={{ paddingLeft: '16px' }}
-          >
-            <div className={styles.navItemLeft} style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '0' : '' }}>
-              <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '' }}>
-                <Puzzle size={18} color="#8b5cf6" />
-              </span>
-              {!sidebarCollapsed && <span className={styles.title}>Marketplace</span>}
-            </div>
-          </Link>
-        )}
         <Link
           href="/help"
           className={pathname === '/help' ? `${styles.navItem} ${styles.active}` : styles.navItem}
           style={{ paddingLeft: '16px' }}
+          data-keep-color="true"
         >
           <div className={styles.navItemLeft} style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '0' : '' }}>
             <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '' }}>
