@@ -47,6 +47,7 @@ interface ActiveContract {
   customer_name: string;
   customer_phone?: string;
   status: 'draft' | 'active' | 'ended' | 'cancelled';
+  rental_item_id: string;
   item_name: string;
   item_code: string;
   category: string;
@@ -77,6 +78,7 @@ const FALLBACK_ACTIVE_CONTRACTS: ActiveContract[] = [
     customer_name: 'Bpk. Hendra Gunawan',
     customer_phone: '0812-9876-5432',
     status: 'active',
+    rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988941',
     item_name: 'Ruang Karaoke VIP 1 (12 Pax)',
     item_code: 'KRK-VIP-01',
     category: 'Karaoke',
@@ -93,6 +95,7 @@ const FALLBACK_ACTIVE_CONTRACTS: ActiveContract[] = [
     customer_name: 'Ibu Sarah Paramitha',
     customer_phone: '0813-1122-3344',
     status: 'active',
+    rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988942',
     item_name: 'Studio Gym & Private Fitness',
     item_code: 'GYM-STD-01',
     category: 'Gym & Fitness',
@@ -109,6 +112,7 @@ const FALLBACK_ACTIVE_CONTRACTS: ActiveContract[] = [
     customer_name: 'PT Media Kreasi Nusantara',
     customer_phone: '0821-5566-7788',
     status: 'draft',
+    rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988943',
     item_name: 'Sound System JBL 1000W + Proyektor Epson 4K',
     item_code: 'SND-JBL-01',
     category: 'Peralatan & Audio',
@@ -125,6 +129,7 @@ const FALLBACK_ACTIVE_CONTRACTS: ActiveContract[] = [
     customer_name: 'Bpk. Donny Setiawan',
     customer_phone: '0856-7890-1234',
     status: 'active',
+    rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988944',
     item_name: 'Ruang Karaoke Standar 2 (6 Pax)',
     item_code: 'KRK-STD-02',
     category: 'Karaoke',
@@ -142,6 +147,7 @@ export default function RentalDashboardPage() {
   const [contracts, setContracts] = useState<ActiveContract[]>(FALLBACK_ACTIVE_CONTRACTS);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   // Modals state
   const [isReservationOpen, setIsReservationOpen] = useState(false);
@@ -196,6 +202,7 @@ export default function RentalDashboardPage() {
           customer_name: c.customer_name,
           customer_phone: c.customer_phone,
           status: c.status,
+          rental_item_id: c.items?.[0]?.rental_item_id || 'b8180631-ec7b-4040-97f4-d53fbe988941',
           item_name: c.items?.[0]?.item_name || 'Unit Sewa',
           item_code: c.items?.[0]?.item_code || '',
           category: c.category || 'Fasilitas',
@@ -209,6 +216,7 @@ export default function RentalDashboardPage() {
         }));
         setContracts(mapped);
       }
+      setHasLoaded(true);
     } catch {
       // Fallback kept on error
     } finally {
@@ -372,7 +380,7 @@ export default function RentalDashboardPage() {
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold font-mono text-sky-600 dark:text-sky-400">
-                {contracts.filter(c => c.category === 'Karaoke' && c.status === 'active').length || 4} <span className="text-xs font-normal text-slate-500">ruang</span>
+                {hasLoaded ? contracts.filter(c => c.category === 'Karaoke' && c.status === 'active').length : 4} <span className="text-xs font-normal text-slate-500">ruang</span>
               </div>
               <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                 <span>Rata-rata 2.5 jam/sesi</span>
@@ -392,7 +400,7 @@ export default function RentalDashboardPage() {
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold font-mono text-indigo-600 dark:text-indigo-400">
-                {contracts.filter(c => c.category.includes('Gym') && c.status === 'active').length || 3} <span className="text-xs font-normal text-slate-500">terisi</span>
+                {hasLoaded ? contracts.filter(c => c.category.includes('Gym') && c.status === 'active').length : 3} <span className="text-xs font-normal text-slate-500">terisi</span>
               </div>
               <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                 <span>Okupansi 65% hari ini</span>
@@ -477,7 +485,7 @@ export default function RentalDashboardPage() {
                       contract_number: target.contract_number,
                       customer_name: target.customer_name,
                       deposit_amount: target.deposit_amount,
-                      items: [{ rental_item_id: 'item-1', item_name: target.item_name, item_code: target.item_code }],
+                      items: [{ rental_item_id: target.rental_item_id, item_name: target.item_name, item_code: target.item_code }],
                     },
                     mode: 'checkout',
                   });
@@ -501,7 +509,7 @@ export default function RentalDashboardPage() {
                       contract_number: target.contract_number,
                       customer_name: target.customer_name,
                       deposit_amount: target.deposit_amount,
-                      items: [{ rental_item_id: 'item-1', item_name: target.item_name, item_code: target.item_code }],
+                      items: [{ rental_item_id: target.rental_item_id, item_name: target.item_name, item_code: target.item_code }],
                     },
                     mode: 'checkin',
                   });
@@ -682,7 +690,7 @@ export default function RentalDashboardPage() {
                                     deposit_amount: contract.deposit_amount,
                                     items: [
                                       {
-                                        rental_item_id: 'it-1',
+                                        rental_item_id: contract.rental_item_id,
                                         item_name: contract.item_name,
                                         item_code: contract.item_code,
                                       },
@@ -712,7 +720,7 @@ export default function RentalDashboardPage() {
                                     deposit_amount: contract.deposit_amount,
                                     items: [
                                       {
-                                        rental_item_id: 'it-1',
+                                        rental_item_id: contract.rental_item_id,
                                         item_name: contract.item_name,
                                         item_code: contract.item_code,
                                       },

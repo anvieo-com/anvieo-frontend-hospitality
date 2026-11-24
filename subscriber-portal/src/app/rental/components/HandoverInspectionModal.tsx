@@ -99,7 +99,7 @@ export default function HandoverInspectionModal({
       // Fallback if contract has no explicit items
       if (initialItems.length === 0) {
         initialItems.push({
-          rental_item_id: 'default-item',
+          rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988940',
           item_name: 'Fasilitas / Unit Tersewa',
           item_code: 'FAS-01',
           condition: 'good',
