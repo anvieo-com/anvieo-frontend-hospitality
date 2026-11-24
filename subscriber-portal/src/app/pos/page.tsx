@@ -246,7 +246,11 @@ export default function POSMinimarketPage() {
   // Lookup product dynamically from backend by barcode/sku
   const lookupAndAddByBarcode = async (code: string) => {
     try {
-      const res = await api.get(`/pos/products?warehouse_id=${selectedWarehouseId}&search_term=${encodeURIComponent(code)}&limit=1`);
+      const params = new URLSearchParams();
+      if (selectedWarehouseId) params.set('warehouse_id', selectedWarehouseId);
+      params.set('search_term', code.trim());
+      params.set('limit', '1');
+      const res = await api.get(`/pos/products?${params.toString()}`);
       const list = res?.data || (Array.isArray(res) ? res : []);
       if (list && list.length > 0) {
         addToCart(list[0]);
@@ -264,6 +268,12 @@ export default function POSMinimarketPage() {
 
   // 3. Cart Management
   const addToCart = (product: ProductItem) => {
+    const qtyAvail = Number(product.qty_available ?? product.qty_on_hand ?? 0);
+    if (product.manage_stock && qtyAvail <= 0) {
+      notify(`Produk "${product.name}" sedang habis stok`, 'error');
+      return;
+    }
+
     setCartItems((prev) => {
       const existingIndex = prev.findIndex((item) => item.product_id === product.id);
       if (existingIndex >= 0) {
@@ -406,6 +416,21 @@ export default function POSMinimarketPage() {
   // 6. Global Keyboard Shortcuts: F2 (Scanner), F4 (Hold), F8 (Held List), F9 (Shift), F12 (Pay), Esc (Close modal)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Escape key always closes any active modal
+      if (e.key === 'Escape') {
+        setShowShiftModal(false);
+        setShowPaymentModal(false);
+        setShowHoldModal(false);
+        setShowReceiptModal(false);
+        return;
+      }
+
+      // If any modal is currently open, ignore all F-key triggers
+      const isAnyModalOpen = showShiftModal || showPaymentModal || showHoldModal || showReceiptModal;
+      if (isAnyModalOpen) {
+        return;
+      }
+
       if (e.key === 'F2') {
         e.preventDefault();
         barcodeInputRef.current?.focus();
@@ -425,17 +450,15 @@ export default function POSMinimarketPage() {
         } else {
           notify('Keranjang belanja kosong', 'error');
         }
-      } else if (e.key === 'Escape') {
-        setShowShiftModal(false);
-        setShowPaymentModal(false);
-        setShowHoldModal(false);
-        setShowReceiptModal(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cartItems, customerName, subtotal, selectedWarehouseId, activeRegister]);
+  }, [
+    cartItems, customerName, subtotal, selectedWarehouseId, activeRegister,
+    showShiftModal, showPaymentModal, showHoldModal, showReceiptModal
+  ]);
 
   // On Successful Checkout
   const handleCheckoutSuccess = (saleData: any) => {
@@ -696,8 +719,14 @@ export default function POSMinimarketPage() {
                     <div
                       key={p.id}
                       className={`${styles.productCard} ${isOutOfStock ? styles.productCardOutOfStock : ''}`}
-                      onClick={() => addToCart(p)}
-                      title={`Klik untuk menambahkan ${p.name} ke keranjang`}
+                      onClick={() => {
+                        if (isOutOfStock) {
+                          notify(`Produk "${p.name}" sedang habis stok`, 'error');
+                          return;
+                        }
+                        addToCart(p);
+                      }}
+                      title={isOutOfStock ? 'Stok habis' : `Klik untuk menambahkan ${p.name} ke keranjang`}
                     >
                       <div>
                         <div className={styles.productSku}>{p.sku || p.barcode || 'NO-SKU'}</div>
@@ -970,6 +999,7 @@ export default function POSMinimarketPage() {
         onClose={() => setShowHoldModal(false)}
         warehouseId={selectedWarehouseId}
         onRecallOrder={handleRecallOrder}
+        onDraftsUpdated={() => fetchHeldDraftsCount(selectedWarehouseId)}
       />
 
       {/* 4. Thermal Receipt Modal */}

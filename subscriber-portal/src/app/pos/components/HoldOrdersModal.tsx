@@ -23,6 +23,7 @@ interface HoldOrdersModalProps {
   onClose: () => void;
   warehouseId?: string;
   onRecallOrder: (draftData: any) => void;
+  onDraftsUpdated?: () => void;
 }
 
 export default function HoldOrdersModal({
@@ -30,6 +31,7 @@ export default function HoldOrdersModal({
   onClose,
   warehouseId,
   onRecallOrder,
+  onDraftsUpdated,
 }: HoldOrdersModalProps) {
   const [drafts, setDrafts] = useState<DraftOrderItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -70,6 +72,7 @@ export default function HoldOrdersModal({
       const res = await api.post(`/pos/drafts/${draftId}/recall`);
       const draftData = res?.data || res;
       onRecallOrder(draftData);
+      onDraftsUpdated?.();
       onClose();
     } catch (err: any) {
       setErrorMsg(err.message || 'Gagal mengambil kembali pesanan ditahan');
@@ -88,6 +91,7 @@ export default function HoldOrdersModal({
     try {
       await api.delete(`/pos/drafts/${draftId}`);
       await fetchDrafts();
+      onDraftsUpdated?.();
     } catch (err: any) {
       setErrorMsg(err.message || 'Gagal menghapus pesanan ditahan');
     } finally {
