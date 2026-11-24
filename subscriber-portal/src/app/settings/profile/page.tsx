@@ -397,8 +397,8 @@ export default function OrganizationProfilePage() {
         </div>
       </div>
 
-      <div className="erp-scroll">
-        <div style={{ display: 'flex', gap: 24, maxWidth: 1200, margin: '0 auto', alignItems: 'flex-start' }}>
+      <div className="erp-scroll" style={{ padding: '20px 24px', width: '100%', boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', gap: 24, width: '100%', alignItems: 'flex-start' }}>
           
           {/* Left Navigation Menu */}
           <div style={{ width: 260, flexShrink: 0 }}>
@@ -474,9 +474,9 @@ export default function OrganizationProfilePage() {
           </div>
 
           {/* Right Content Area */}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: 1, minWidth: 0, width: '100%' }}>
             {activeTab === 'profile' ? (
-              <form onSubmit={save}>
+              <form onSubmit={save} style={{ width: '100%' }}>
                 <Section icon={Building2} title="Identitas Perusahaan">
                   <div className="erp-form-row">
                     <div className="erp-field">
@@ -743,7 +743,7 @@ export default function OrganizationProfilePage() {
               </form>
             ) : (
               /* Accounting & Fiscal Settings & Onboarding Form */
-              <form onSubmit={handleSaveAccountingConfig} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <form onSubmit={handleSaveAccountingConfig} style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
                 
                 {/* Readiness Banner */}
                 <div
@@ -766,7 +766,7 @@ export default function OrganizationProfilePage() {
                       <h2 style={{ fontSize: 18, fontWeight: 800, margin: '4px 0', color: 'var(--text-main)' }}>
                         Konfigurasi Onboarding Akuntansi, Perpajakan & Periode Fiskal
                       </h2>
-                      <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0, maxWidth: 640 }}>
+                      <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0 }}>
                         Atur template bagan akun (COA), regulasi perpajakan Indonesia (PPN 11%, PB1 10%, DJP Coretax), kebijakan tutup buku, dan pemetaan akun otomatis ke operasional kasir & reservasi.
                       </p>
                     </div>
