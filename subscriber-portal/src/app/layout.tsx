@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter, Outfit } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import LayoutProvider from "@/components/LayoutProvider";
@@ -9,9 +8,6 @@ import { NotificationProvider } from "@/components/NotificationProvider";
 import { BadgeProvider } from "@/components/BadgeProvider";
 import { ToastProvider } from "@/components/ToastProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
-
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
 
 export const metadata: Metadata = {
   title: "ANVIEO ERP — ERP & AI dalam Satu Platform, Kendali Penuh Bisnis Anda",
@@ -46,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className={`${inter.variable} ${outfit.variable}`} suppressHydrationWarning>
+      <body className="antialiased" suppressHydrationWarning>
         <ThemeProvider>
           <LayoutProvider>
             <PermissionProvider>
