@@ -1,721 +1,482 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import LoadingOverlay from '@/components/LoadingOverlay';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
-import { useToast } from '@/components/ToastProvider';
-import CrmConfirmModal from '@/components/crm/CrmConfirmModal';
-import CrmImportModal from '@/components/crm/CrmImportModal';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import KanbanBoard, { KanbanLeadItem, KanbanStage } from '@/components/crm/KanbanBoard';
 import {
-  Plus, Search, Upload, Download, Trash2, UserCheck, RefreshCw, Edit,
-  ChevronLeft, ChevronRight, Users, UserPlus, TrendingUp, Target, X,
-  Mail, Phone, Building2, CheckCircle2, ArrowRight
+  UserPlus,
+  LayoutGrid,
+  List,
+  Search,
+  Filter,
+  Layers,
+  Building,
+  User,
+  Plus,
+  RefreshCw,
+  AlertCircle,
+  Calendar,
+  DollarSign,
+  CheckCircle2,
 } from 'lucide-react';
 
-interface Lead {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  company_name: string | null;
-  source_id: string | null;
-  source_name?: string | null;
-  status: string;
-  score: number;
-  assigned_to: string | null;
-  assigned_to_name?: string | null;
-  last_activity_at?: string | null;
-  created_at: string;
-}
-
-interface Summary {
-  total: number;
-  new_this_week: number;
-  unassigned: number;
-  avg_score: number;
-}
-
-const STATUS_BADGES: Record<string, { bg: string; color: string; label: string }> = {
-  new: { bg: '#dbeafe', color: '#1d4ed8', label: 'Baru' },
-  contacted: { bg: '#fef3c7', color: '#b45309', label: 'Dihubungi' },
-  qualified: { bg: '#d1fae5', color: '#059669', label: 'Qualified' },
-  unqualified: { bg: '#fee2e2', color: '#dc2626', label: 'Unqualified' },
-  converted: { bg: '#ede9fe', color: '#7c3aed', label: 'Terconversi' },
+const fmtIDR = (val?: number | string | null) => {
+  if (val === null || val === undefined) return 'Rp 0';
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Number(val));
 };
 
-const STATUSES = Object.keys(STATUS_BADGES);
+export default function LeadsPipelinePage() {
+  const router = useRouter();
+  const { canCreate, canUpdate, canConvert } = useCrmPerm('leads');
 
-const fmt = (n: number | string) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(Number(n));
-const fmtDate = (s?: string | null) =>
-  s ? new Date(s).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
-
-function ScoreGauge({ score }: { score: number }) {
-  const s = Math.max(0, Math.min(100, Number(score) || 0));
-  const color = s >= 70 ? '#059669' : s >= 40 ? '#d97706' : '#dc2626';
-  const r = 9;
-  const c = 2 * Math.PI * r;
-  return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <svg width="26" height="26" viewBox="0 0 26 26" style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx="13" cy="13" r={r} fill="none" stroke="#e2e8f0" strokeWidth="3" />
-        <circle
-          cx="13" cy="13" r={r} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round"
-          strokeDasharray={`${(s / 100) * c} ${c}`}
-        />
-      </svg>
-      <span style={{ fontSize: 11, fontWeight: 700, color, minWidth: 26 }}>{s}</span>
-    </div>
-  );
-}
-
-const SAMPLE_COLUMNS = [
-  { key: 'name', label: 'Nama Lengkap', example: 'Budi Santoso', required: true },
-  { key: 'email', label: 'Email', example: 'budi@perusahaan.co.id' },
-  { key: 'phone', label: 'No Telepon', example: '081234567890' },
-  { key: 'company_name', label: 'Nama Perusahaan', example: 'PT Maju Bersama' },
-  { key: 'status', label: 'Status', example: 'new' },
-];
-
-export default function CrmLeadsPage() {
-  const { can } = useCrmPerm('leads');
-  const canCreate = can('create');
-  const canUpdate = can('update');
-  const canDelete = can('delete');
-  const canExport = can('export');
-
-  const { showToast } = useToast();
-  const notify = (msg: string, ok = true) => showToast(msg, ok ? 'success' : 'error');
-
-  const [items, setItems] = useState<Lead[]>([]);
-  const [summary, setSummary] = useState<Summary>({ total: 0, new_this_week: 0, unassigned: 0, avg_score: 0 });
-  const [sources, setSources] = useState<any[]>([]);
-  const [reps, setReps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-
-  // filters
+  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  const [pipelines, setPipelines] = useState<any[]>([]);
+  const [selectedPipelineId, setSelectedPipelineId] = useState<string>('');
+  const [stages, setStages] = useState<KanbanStage[]>([]);
+  const [leads, setLeads] = useState<KanbanLeadItem[]>([]);
   const [search, setSearch] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [fSource, setFSource] = useState('');
-  const [fStatus, setFStatus] = useState('');
-  const [fAssigned, setFAssigned] = useState('');
-  const [fScoreMin, setFScoreMin] = useState('');
-  const [fScoreMax, setFScoreMax] = useState('');
-  const [fDateFrom, setFDateFrom] = useState('');
-  const [fDateTo, setFDateTo] = useState('');
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [filterRottenOnly, setFilterRottenOnly] = useState(false);
 
-  // selection & bulk
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkStatus, setBulkStatus] = useState('');
-  const [bulkAssignee, setBulkAssignee] = useState('');
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
-
-  // Modals & Drawers
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isImportOpen, setIsImportOpen] = useState(false);
-  const [isConvertOpen, setIsConvertOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Lead | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
-  const [editingLead, setEditingLead] = useState<Lead | null>(null);
-
-  // Form State
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    company_name: '',
-    source_id: '',
-    status: 'new',
-    assigned_to: '',
-    score: 0,
+  // New Lead Drawer
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [savingLead, setSavingLead] = useState(false);
+  const [newLead, setNewLead] = useState({
+    title: '',
+    lead_value: '50000000',
+    business_unit: 'banquet',
+    expected_close_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+    organization_name: '',
+    person_name: '',
+    lead_pipeline_stage_id: '',
   });
-  const [formSaving, setFormSaving] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  // Convert Modal
+  const [convertingLead, setConvertingLead] = useState<KanbanLeadItem | null>(null);
+  const [dpAmount, setDpAmount] = useState('10000000');
+  const [converting, setConverting] = useState(false);
+
+  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const notify = (msg: string, ok = true) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  // 1. Fetch Pipelines
+  const fetchPipelines = useCallback(async () => {
+    try {
+      const res = await api.get('/crm/pipelines');
+      const list = res?.data || res || [];
+      setPipelines(list);
+      if (list.length > 0 && !selectedPipelineId) {
+        setSelectedPipelineId(list[0].id);
+      }
+    } catch (err: any) {
+      notify(err?.message || 'Gagal memuat pipeline', false);
+    }
+  }, [selectedPipelineId]);
+
+  // 2. Fetch Stages and Leads for Selected Pipeline
+  const fetchLeadsAndStages = useCallback(async () => {
+    if (!selectedPipelineId) return;
     setLoading(true);
     try {
-      const p = new URLSearchParams();
-      p.set('page', String(page));
-      p.set('limit', '20');
-      if (search) p.set('search', search);
-      if (fSource) p.set('source_id', fSource);
-      if (fStatus) p.set('status', fStatus);
-      if (fAssigned) p.set('assigned_to', fAssigned);
-      if (fScoreMin) p.set('score_min', fScoreMin);
-      if (fScoreMax) p.set('score_max', fScoreMax);
-      if (fDateFrom) p.set('date_from', fDateFrom);
-      if (fDateTo) p.set('date_to', fDateTo);
-      const res = await api.get(`/crm/leads?${p}`);
-      const rows: Lead[] = res.data || [];
-      setItems(rows);
-      setTotal(res.total || rows.length);
-      setTotalPages(res.total_pages || 1);
-      setSelected(new Set());
-      try {
-        const sm = await api.get(`/crm/leads/summary?${p}`);
-        if (sm?.data) setSummary(sm.data);
-        else throw new Error('no summary');
-      } catch {
-        const now = Date.now();
-        const weekAgo = now - 7 * 86400000;
-        const scores = rows.map(r => Number(r.score) || 0);
-        setSummary({
-          total: res.total ?? rows.length,
-          new_this_week: rows.filter(r => r.created_at && new Date(r.created_at).getTime() >= weekAgo).length,
-          unassigned: rows.filter(r => !r.assigned_to).length,
-          avg_score: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
-        });
-      }
-    } catch (e: any) { notify(e?.message || 'Gagal memuat leads', false); }
-    finally { setLoading(false); }
-  }, [page, search, fSource, fStatus, fAssigned, fScoreMin, fScoreMax, fDateFrom, fDateTo]);
+      const [stagesRes, leadsRes] = await Promise.all([
+        api.get(`/crm/pipelines/${selectedPipelineId}/stages`),
+        api.get(`/crm/leads?lead_pipeline_id=${selectedPipelineId}`),
+      ]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+      const stgList: KanbanStage[] = stagesRes?.data || stagesRes || [];
+      const ldList: KanbanLeadItem[] = (leadsRes?.data || leadsRes?.items || leadsRes || []).map((l: any) => ({
+        id: l.id,
+        title: l.title,
+        lead_value: l.lead_value,
+        lead_pipeline_stage_id: l.lead_pipeline_stage_id,
+        organization_name: l.organization?.name || l.organization_name,
+        person_name: l.person?.name || l.person_name,
+        expected_close_date: l.expected_close_date,
+        stage_entered_at: l.stage_entered_at,
+        is_rotten: !!l.is_rotten,
+        business_unit: l.business_unit,
+        status: l.status,
+      }));
+
+      setStages(stgList);
+      setLeads(ldList);
+      if (stgList.length > 0) {
+        setNewLead((prev) => ({ ...prev, lead_pipeline_stage_id: stgList[0].id }));
+      }
+    } catch (err: any) {
+      notify(err?.message || 'Gagal memuat tahapan dan leads', false);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedPipelineId]);
 
   useEffect(() => {
-    api.get('/crm/masters/lead-sources').then(r => setSources(r.data || [])).catch(() => setSources([]));
-    api.get('/crm/masters/sales-reps').then(r => setReps(r.data || [])).catch(() => setReps([]));
-  }, []);
+    fetchPipelines();
+  }, [fetchPipelines]);
 
-  const openCreateModal = () => {
-    setEditingLead(null);
-    setFormData({
-      name: '',
-      email: '',
-      phone: '',
-      company_name: '',
-      source_id: sources[0]?.id || '',
-      status: 'new',
-      assigned_to: '',
-      score: 0,
-    });
-    setIsFormOpen(true);
+  useEffect(() => {
+    fetchLeadsAndStages();
+  }, [fetchLeadsAndStages]);
+
+  // Move Stage Handler
+  const handleMoveStage = async (leadId: string, targetStageId: string) => {
+    try {
+      await api.put(`/crm/leads/${leadId}/stage`, {
+        lead_pipeline_stage_id: targetStageId,
+      });
+      // Optimistic update
+      setLeads((prev) =>
+        prev.map((l) => (l.id === leadId ? { ...l, lead_pipeline_stage_id: targetStageId } : l))
+      );
+      notify('Tahapan deal berhasil dipindahkan');
+    } catch (err: any) {
+      notify(err?.message || 'Gagal memindahkan tahapan deal', false);
+      fetchLeadsAndStages();
+    }
   };
 
-  const openEditModal = (lead: Lead) => {
-    setEditingLead(lead);
-    setFormData({
-      name: lead.name || '',
-      email: lead.email || '',
-      phone: lead.phone || '',
-      company_name: lead.company_name || '',
-      source_id: lead.source_id || '',
-      status: lead.status || 'new',
-      assigned_to: lead.assigned_to || '',
-      score: lead.score || 0,
-    });
-    setIsFormOpen(true);
-  };
-
-  const handleSaveLead = async (e: React.FormEvent) => {
+  // Create Lead Submit
+  const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim()) return notify('Nama lead wajib diisi', false);
-    setFormSaving(true);
+    setSavingLead(true);
+    try {
+      await api.post('/crm/leads', {
+        ...newLead,
+        lead_pipeline_id: selectedPipelineId,
+        lead_value: Number(newLead.lead_value),
+        base_lead_value: Number(newLead.lead_value),
+      });
+      notify('Lead baru berhasil ditambahkan');
+      setShowCreateModal(false);
+      fetchLeadsAndStages();
+    } catch (err: any) {
+      notify(err?.message || 'Gagal membuat lead', false);
+    } finally {
+      setSavingLead(false);
+    }
+  };
+
+  // Convert Won Lead
+  const handleConfirmConvert = async () => {
+    if (!convertingLead) return;
+    setConverting(true);
     try {
       const payload = {
-        ...formData,
-        source_id: formData.source_id || undefined,
-        assigned_to: formData.assigned_to || undefined,
-        score: Number(formData.score) || 0,
+        dp_amount: dpAmount,
+        status_target: 'CONFIRMED',
+        minimum_deposit: '10000000',
+        subtotal: convertingLead.lead_value || 40000000,
+        service_charge: 4000000,
+        tax_pb1: 4400000,
+        grand_total: 48400000,
+        payment_mode: 'BANK_TRANSFER',
       };
-      if (editingLead) {
-        await api.put(`/crm/leads/${editingLead.id}`, payload);
-        notify('Lead berhasil diperbarui');
+
+      if (convertingLead.business_unit === 'banquet') {
+        await api.post(`/crm/leads/${convertingLead.id}/convert-banquet`, payload);
+        notify('Berhasil mengonversi lead ke Reservasi Banquet & Function Hall!');
       } else {
-        await api.post('/crm/leads', payload);
-        notify('Lead baru berhasil ditambahkan');
+        await api.post(`/crm/leads/${convertingLead.id}/convert-frontdesk`, payload);
+        notify('Berhasil mengonversi lead ke Front Desk Reservation Folio!');
       }
-      setIsFormOpen(false);
-      fetchData();
+
+      setConvertingLead(null);
+      fetchLeadsAndStages();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan lead', false);
+      notify(err?.message || 'Gagal melakukan konversi lead', false);
     } finally {
-      setFormSaving(false);
+      setConverting(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleteLoading(true);
-    try {
-      await api.delete(`/crm/leads/${deleteTarget.id}`);
-      notify('Lead berhasil dihapus');
-      setDeleteTarget(null);
-      fetchData();
-    } catch (e: any) {
-      notify(e?.message || 'Gagal menghapus lead', false);
-    } finally {
-      setDeleteLoading(false);
+  const filteredLeads = leads.filter((l) => {
+    if (filterRottenOnly && !l.is_rotten) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const matchTitle = l.title.toLowerCase().includes(q);
+      const matchOrg = l.organization_name?.toLowerCase().includes(q);
+      const matchPerson = l.person_name?.toLowerCase().includes(q);
+      return matchTitle || matchOrg || matchPerson;
     }
-  };
-
-  const handleBulkDeleteConfirm = async () => {
-    setBulkBusy(true);
-    try {
-      await api.post('/crm/leads/bulk', {
-        action: 'delete',
-        ids: Array.from(selected),
-      });
-      notify(`Berhasil menghapus ${selected.size} lead`);
-      setIsBulkDeleteOpen(false);
-      setSelected(new Set());
-      fetchData();
-    } catch (e: any) {
-      notify(e?.message || 'Gagal menghapus lead terpilih', false);
-    } finally {
-      setBulkBusy(false);
-    }
-  };
-
-  const handleConvert = async (lead: Lead) => {
-    try {
-      await api.post(`/crm/leads/${lead.id}/convert`, {
-        create_opportunity: true,
-        deal_name: `Deal - ${lead.company_name || lead.name}`,
-      });
-      notify('Lead berhasil dikonversi menjadi Kontak & Opportunity');
-      setIsConvertOpen(false);
-      setConvertTarget(null);
-      fetchData();
-    } catch (e: any) {
-      notify(e?.message || 'Gagal mengonversi lead', false);
-    }
-  };
-
-  const handleImportRows = async (rows: Record<string, string>[]) => {
-    const leadsToImport = rows.map(r => ({
-      name: r.name || r['Nama Lengkap'] || '',
-      email: r.email || r['Email'] || null,
-      phone: r.phone || r['No Telepon'] || null,
-      company_name: r.company_name || r['Nama Perusahaan'] || null,
-      status: r.status || 'new',
-    })).filter(l => l.name);
-
-    if (leadsToImport.length === 0) throw new Error('Tidak ada data dengan nama valid');
-    await api.post('/crm/leads/import', { leads: leadsToImport });
-    notify(`Berhasil mengimpor ${leadsToImport.length} lead`);
-    fetchData();
-  };
-
-  const applySearch = () => { setPage(1); setSearch(searchInput); };
-
-  const resetFilters = () => {
-    setSearchInput(''); setSearch(''); setFSource(''); setFStatus(''); setFAssigned('');
-    setFScoreMin(''); setFScoreMax(''); setFDateFrom(''); setFDateTo(''); setPage(1);
-  };
-
-  const toggleSelect = (id: string) => {
-    setSelected(prev => {
-      const n = new Set(prev);
-      n.has(id) ? n.delete(id) : n.add(id);
-      return n;
-    });
-  };
-  const toggleAll = () => {
-    setSelected(prev => (prev.size === items.length ? new Set() : new Set(items.map(i => i.id))));
-  };
-
-  const runBulk = async (action: 'delete' | 'assign' | 'status') => {
-    if (selected.size === 0) return;
-    if (action === 'delete') {
-      setIsBulkDeleteOpen(true);
-      return;
-    }
-    if (action === 'assign' && !bulkAssignee) return notify('Pilih penanggung jawab terlebih dahulu', false);
-    if (action === 'status' && !bulkStatus) return notify('Pilih status terlebih dahulu', false);
-    setBulkBusy(true);
-    try {
-      await api.post('/crm/leads/bulk', {
-        action,
-        ids: Array.from(selected),
-        status: bulkStatus || undefined,
-        assigned_to: bulkAssignee || undefined,
-      });
-      notify(`Berhasil memproses ${selected.size} lead`);
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal memproses aksi massal', false); }
-    finally { setBulkBusy(false); }
-  };
-
-  const handleExport = async () => {
-    try {
-      const p = new URLSearchParams();
-      if (search) p.set('search', search);
-      if (fSource) p.set('source_id', fSource);
-      if (fStatus) p.set('status', fStatus);
-      if (fDateFrom) p.set('date_from', fDateFrom);
-      if (fDateTo) p.set('date_to', fDateTo);
-      const res = await api.get(`/crm/leads/export?${p}`);
-      const rows: any[] = res.data || items;
-      const header = 'Nama,Email,Telepon,Perusahaan,Sumber,Status,Skor,PIC,Dibuat\n';
-      const csv = rows.map((r: any) =>
-        [r.name, r.email, r.phone, r.company_name, r.source_name, STATUS_BADGES[r.status]?.label || r.status, r.score, r.assigned_to_name, r.created_at]
-          .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
-      ).join('\n');
-      const blob = new Blob(['\ufeff' + header + csv], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `Leads_${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    } catch (e: any) { notify(e?.message || 'Gagal mengekspor', false); }
-  };
-
-  const hasFilters = search || fSource || fStatus || fAssigned || fScoreMin || fScoreMax || fDateFrom || fDateTo;
-
-  const summaryCards = useMemo(() => [
-    { label: 'Total Leads', value: fmt(summary.total), icon: Users, bg: '#dbeafe', color: '#1d4ed8' },
-    { label: 'Baru Minggu Ini', value: fmt(summary.new_this_week), icon: UserPlus, bg: '#d1fae5', color: '#059669' },
-    { label: 'Belum Ditugaskan', value: fmt(summary.unassigned), icon: Target, bg: '#fef3c7', color: '#b45309' },
-    { label: 'Rata-rata Skor', value: String(summary.avg_score), icon: TrendingUp, bg: '#ede9fe', color: '#7c3aed' },
-  ], [summary]);
+    return true;
+  });
 
   return (
     <div className="erp-page">
+      <LoadingOverlay loading={loading} text="Memuat Pipeline & Prospek..." />
+      {toast && (
+        <div
+          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
+          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
+        >
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Topbar */}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Leads</div>
-          <div className="erp-topbar-sub">Kelola prospek penjualan & pipeline awal — {total} data</div>
+          <div className="erp-topbar-title">Sales Pipeline & Deals</div>
+          <div className="erp-topbar-sub">
+            Kanban visual interaktif, deteksi rotten deal otomatis, dan integrasi konversi perhotelan
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 10 }}>
           {canCreate && (
-            <button className="erp-btn erp-btn-primary" onClick={openCreateModal}>
-              <Plus size={14} /> Tambah Lead
-            </button>
-          )}
-          {canCreate && (
-            <button className="erp-btn" onClick={() => setIsImportOpen(true)}>
-              <Upload size={14} /> Import
-            </button>
-          )}
-          {canExport && (
-            <button className="erp-btn" onClick={handleExport}>
-              <Download size={14} /> Export
+            <button
+              type="button"
+              className="erp-btn erp-btn-primary"
+              onClick={() => setShowCreateModal(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Plus size={14} /> Tambah Prospek / Lead
             </button>
           )}
         </div>
       </div>
 
       <div className="erp-scroll">
-        {/* Summary cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 20 }}>
-          {summaryCards.map(c => (
-            <div key={c.label} className="erp-card" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 40, height: 40, borderRadius: 10, background: c.bg, color: c.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }} className="dark-keep-bg">
-                <c.icon size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-sub)' }}>{c.label}</div>
-                <div style={{ fontSize: 20, fontWeight: 800 }}>{c.value}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Filter bar */}
-        <div className="erp-card" style={{ padding: 16, marginBottom: 16 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
-            <div className="erp-field" style={{ minWidth: 220, flex: 1 }}>
-              <label className="erp-label">Cari</label>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input className="erp-input" placeholder="Nama, email, telepon, perusahaan..."
-                  value={searchInput}
-                  onChange={e => setSearchInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && applySearch()} />
-                <button className="erp-btn erp-btn-primary" onClick={applySearch}><Search size={14} /></button>
-                {hasFilters && (
-                  <button className="erp-btn" onClick={resetFilters} title="Reset filter"><RefreshCw size={14} /></button>
-                )}
-              </div>
-            </div>
-            <div className="erp-field" style={{ minWidth: 140 }}>
-              <label className="erp-label">Sumber</label>
-              <select className="erp-select" value={fSource} onChange={e => { setFSource(e.target.value); setPage(1); }}>
-                <option value="">Semua</option>
-                {sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </div>
-            <div className="erp-field" style={{ minWidth: 130 }}>
-              <label className="erp-label">Status</label>
-              <select className="erp-select" value={fStatus} onChange={e => { setFStatus(e.target.value); setPage(1); }}>
-                <option value="">Semua</option>
-                {STATUSES.map(s => <option key={s} value={s}>{STATUS_BADGES[s].label}</option>)}
-              </select>
-            </div>
-            <div className="erp-field" style={{ minWidth: 150 }}>
-              <label className="erp-label">PIC</label>
-              <select className="erp-select" value={fAssigned} onChange={e => { setFAssigned(e.target.value); setPage(1); }}>
-                <option value="">Semua</option>
-                <option value="__unassigned__">Belum ditugaskan</option>
-                {reps.map(r => <option key={r.id} value={r.id}>{r.name || r.full_name}</option>)}
-              </select>
-            </div>
-            <div className="erp-field" style={{ width: 160 }}>
-              <label className="erp-label">Rentang Skor</label>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input className="erp-input" type="number" min={0} max={100} placeholder="Min"
-                  value={fScoreMin} onChange={e => { setFScoreMin(e.target.value); setPage(1); }} />
-                <span style={{ color: '#94a3b8' }}>–</span>
-                <input className="erp-input" type="number" min={0} max={100} placeholder="Maks"
-                  value={fScoreMax} onChange={e => { setFScoreMax(e.target.value); setPage(1); }} />
-              </div>
-            </div>
-            <div className="erp-field" style={{ width: 230 }}>
-              <label className="erp-label">Tanggal Dibuat</label>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input className="erp-input" type="date" value={fDateFrom} onChange={e => { setFDateFrom(e.target.value); setPage(1); }} />
-                <span style={{ color: '#94a3b8' }}>–</span>
-                <input className="erp-input" type="date" value={fDateTo} onChange={e => { setFDateTo(e.target.value); setPage(1); }} />
-              </div>
-            </div>
+        {/* Controls Bar: Pipeline Selector, View Toggle, Search */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          {/* Pipeline Switcher */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Layers size={16} style={{ color: 'var(--brand, #2563eb)' }} />
+            <select
+              className="erp-select"
+              value={selectedPipelineId}
+              onChange={(e) => setSelectedPipelineId(e.target.value)}
+              style={{ fontWeight: 600, minWidth: 220 }}
+            >
+              {pipelines.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} {p.is_default ? '(Default)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
 
-        {/* Bulk actions */}
-        {selected.size > 0 && (
-          <div className="erp-card" style={{ padding: 12, marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', border: '1px solid #3b82f6' }}>
-            <span style={{ fontSize: 12, fontWeight: 700 }}>{selected.size} dipilih</span>
-            {canUpdate && (
-              <>
-                <select className="erp-select" style={{ width: 150 }} value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}>
-                  <option value="">Ubah status ke...</option>
-                  {STATUSES.map(s => <option key={s} value={s}>{STATUS_BADGES[s].label}</option>)}
-                </select>
-                <button className="erp-btn" disabled={bulkBusy} onClick={() => runBulk('status')}>Terapkan Status</button>
-                <select className="erp-select" style={{ width: 170 }} value={bulkAssignee} onChange={e => setBulkAssignee(e.target.value)}>
-                  <option value="">Tugaskan ke...</option>
-                  {reps.map(r => <option key={r.id} value={r.id}>{r.name || r.full_name}</option>)}
-                </select>
-                <button className="erp-btn" disabled={bulkBusy} onClick={() => runBulk('assign')}>Tugaskan</button>
-              </>
-            )}
-            {canDelete && (
-              <button className="erp-btn" disabled={bulkBusy}
-                style={{ color: '#dc2626', borderColor: '#fecaca' }}
-                onClick={() => runBulk('delete')}>
-                <Trash2 size={14} /> Hapus
+          {/* Search & Filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ position: 'relative' }}>
+              <input
+                className="erp-input"
+                placeholder="Cari lead, perusahaan, kontak..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ paddingLeft: 30, width: 260 }}
+              />
+              <Search size={14} style={{ position: 'absolute', left: 9, top: 10, color: 'var(--text-faint)' }} />
+            </div>
+
+            <button
+              type="button"
+              className={`erp-btn ${filterRottenOnly ? 'erp-btn-primary' : ''}`}
+              onClick={() => setFilterRottenOnly(!filterRottenOnly)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+            >
+              <AlertCircle size={14} /> Rotten Deals
+            </button>
+
+            {/* View Mode Toggle */}
+            <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
+              <button
+                type="button"
+                className="erp-btn-icon"
+                onClick={() => setViewMode('kanban')}
+                style={{
+                  background: viewMode === 'kanban' ? 'var(--brand-light, #eff6ff)' : 'transparent',
+                  color: viewMode === 'kanban' ? 'var(--brand, #2563eb)' : 'var(--text-sub)',
+                  borderRadius: 0,
+                  padding: '6px 10px',
+                }}
+                title="Tampilan Kanban"
+              >
+                <LayoutGrid size={15} />
               </button>
-            )}
-            <button className="erp-btn erp-btn-icon" onClick={() => setSelected(new Set())}><X size={14} /></button>
+              <button
+                type="button"
+                className="erp-btn-icon"
+                onClick={() => setViewMode('list')}
+                style={{
+                  background: viewMode === 'list' ? 'var(--brand-light, #eff6ff)' : 'transparent',
+                  color: viewMode === 'list' ? 'var(--brand, #2563eb)' : 'var(--text-sub)',
+                  borderRadius: 0,
+                  padding: '6px 10px',
+                }}
+                title="Tampilan List / Tabel"
+              >
+                <List size={15} />
+              </button>
+            </div>
           </div>
-        )}
+        </div>
 
-        {/* Table */}
-        <div className="erp-card" style={{ position: 'relative', overflow: 'hidden' }}>
-          <LoadingOverlay loading={loading} />
-          <div style={{ overflowX: 'auto' }}>
+        {/* View Mode Component */}
+        {viewMode === 'kanban' ? (
+          <KanbanBoard
+            stages={stages}
+            leads={filteredLeads}
+            onMoveStage={canUpdate ? handleMoveStage : undefined}
+            onLeadClick={(lead) => router.push(`/crm/leads/${lead.id}`)}
+            onConvertClick={canConvert ? (lead) => setConvertingLead(lead) : undefined}
+            loading={loading}
+          />
+        ) : (
+          <div className="erp-card" style={{ padding: 16 }}>
             <table className="erp-table">
               <thead>
                 <tr>
-                  <th style={{ width: 36 }}>
-                    <input type="checkbox" checked={items.length > 0 && selected.size === items.length} onChange={toggleAll} />
-                  </th>
-                  <th>Nama Lead</th>
-                  <th>Perusahaan</th>
-                  <th>Sumber</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: 'center' }}>Skor</th>
-                  <th>PIC</th>
-                  <th>Aktivitas Terakhir</th>
-                  <th>Dibuat</th>
-                  <th style={{ textAlign: 'right', width: 120 }}>Aksi</th>
+                  <th>Judul Lead / Deals</th>
+                  <th>Perusahaan / Tamu</th>
+                  <th>Unit Bisnis</th>
+                  <th>Tahapan Pipeline</th>
+                  <th style={{ textAlign: 'right' }}>Nilai Deals</th>
+                  <th>Target Closing</th>
+                  <th style={{ textAlign: 'center' }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 && !loading ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32, color: 'var(--text-sub)' }}>Tidak ada data lead</td></tr>
-                ) : items.map(lead => {
-                  const badge = STATUS_BADGES[lead.status] || { bg: '#f1f5f9', color: '#475569', label: lead.status };
-                  return (
-                    <tr key={lead.id}>
-                      <td>
-                        <input type="checkbox" checked={selected.has(lead.id)} onChange={() => toggleSelect(lead.id)} />
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>{lead.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{lead.email || lead.phone || '-'}</div>
-                      </td>
-                      <td>{lead.company_name || '-'}</td>
-                      <td>{lead.source_name || '-'}</td>
-                      <td>
-                        <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: badge.bg, color: badge.color }} className="dark-keep-bg">
-                          {badge.label}
+                {filteredLeads.map((l) => (
+                  <tr key={l.id}>
+                    <td>
+                      <Link href={`/crm/leads/${l.id}`} style={{ fontWeight: 600, color: 'var(--brand, #2563eb)' }}>
+                        {l.title}
+                      </Link>
+                      {l.is_rotten && (
+                        <span style={{ marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 3, background: '#fee2e2', color: '#dc2626', fontWeight: 600 }}>
+                          Rotten
                         </span>
-                      </td>
-                      <td style={{ textAlign: 'center' }}><ScoreGauge score={lead.score} /></td>
-                      <td>{lead.assigned_to_name || <span style={{ color: '#f59e0b', fontSize: 11, fontWeight: 700 }}>Belum</span>}</td>
-                      <td style={{ fontSize: 12 }}>{lead.last_activity_at ? fmtDate(lead.last_activity_at) : '-'}</td>
-                      <td style={{ fontSize: 12 }}>{fmtDate(lead.created_at)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 4 }}>
-                          {lead.status !== 'converted' && (
-                            <button
-                              className="erp-btn-icon"
-                              title="Konversi Lead"
-                              onClick={() => { setConvertTarget(lead); setIsConvertOpen(true); }}
-                              style={{ color: '#16a34a' }}
-                            >
-                              <UserCheck size={14} />
-                            </button>
-                          )}
-                          {canUpdate && (
-                            <button
-                              className="erp-btn-icon"
-                              title="Edit Lead"
-                              onClick={() => openEditModal(lead)}
-                            >
-                              <Edit size={14} />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              className="erp-btn-icon"
-                              title="Hapus Lead"
-                              onClick={() => setDeleteTarget(lead)}
-                              style={{ color: '#dc2626' }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      )}
+                    </td>
+                    <td>{l.organization_name || l.person_name || '-'}</td>
+                    <td style={{ textTransform: 'capitalize' }}>{l.business_unit || 'Umum'}</td>
+                    <td>
+                      {stages.find((s) => s.id === l.lead_pipeline_stage_id)?.name || '-'}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>
+                      {fmtIDR(l.lead_value)}
+                    </td>
+                    <td>{l.expected_close_date || '-'}</td>
+                    <td style={{ textAlign: 'center' }}>
+                      <Link href={`/crm/leads/${l.id}`} className="erp-btn-icon">
+                        Detail
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+                {filteredLeads.length === 0 && !loading && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--text-faint)' }}>
+                      Tidak ada prospek yang sesuai filter.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderTop: '1px solid var(--border)' }}>
-              <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>Halaman {page} dari {totalPages}</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="erp-btn erp-btn-icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={14} /></button>
-                <button className="erp-btn erp-btn-icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight size={14} /></button>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* CREATE / EDIT DRAWER */}
-      {isFormOpen && (
-        <div className="erp-drawer-overlay" onClick={() => setIsFormOpen(false)}>
-          <div className="erp-drawer erp-drawer-half" onClick={e => e.stopPropagation()}>
-            <div className="erp-drawer-header">
-              <div style={{ fontSize: 16, fontWeight: 700 }}>
-                {editingLead ? 'Edit Lead' : 'Tambah Lead Baru'}
-              </div>
-              <button className="erp-btn-icon" onClick={() => setIsFormOpen(false)}><X size={16} /></button>
+      {/* Modal Tambah Lead */}
+      {showCreateModal && (
+        <div className="erp-overlay" onClick={(e) => e.target === e.currentTarget && !savingLead && setShowCreateModal(false)}>
+          <div className="erp-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <div className="erp-modal-title">Tambah Prospek / Lead Baru</div>
+              <button className="erp-btn-icon" onClick={() => setShowCreateModal(false)} disabled={savingLead}>
+                &times;
+              </button>
             </div>
-            <form onSubmit={handleSaveLead} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-              <div className="erp-drawer-body">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Prospek / Kontak *</label>
+            <form onSubmit={handleCreateLead}>
+              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div>
+                  <label className="erp-label">Judul Acara / Deals *</label>
+                  <input
+                    className="erp-input"
+                    placeholder="Contoh: Gala Dinner Bank Mandiri 2026"
+                    value={newLead.title}
+                    onChange={(e) => setNewLead({ ...newLead, title: e.target.value })}
+                    required
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label className="erp-label">Unit Bisnis</label>
+                    <select
+                      className="erp-select"
+                      value={newLead.business_unit}
+                      onChange={(e) => setNewLead({ ...newLead, business_unit: e.target.value })}
+                    >
+                      <option value="banquet">Banquet & MICE</option>
+                      <option value="hotel">Rooms / Front Desk</option>
+                      <option value="fnb">Food & Beverage</option>
+                      <option value="corporate">Corporate Contract</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="erp-label">Tahapan Awal</label>
+                    <select
+                      className="erp-select"
+                      value={newLead.lead_pipeline_stage_id}
+                      onChange={(e) => setNewLead({ ...newLead, lead_pipeline_stage_id: e.target.value })}
+                    >
+                      {stages.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.probability}%)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label className="erp-label">Estimasi Nilai Deals (IDR) *</label>
                     <input
+                      type="number"
                       className="erp-input"
-                      placeholder="e.g. John Doe"
-                      value={formData.name}
-                      onChange={e => setFormData({ ...formData, name: e.target.value })}
+                      value={newLead.lead_value}
+                      onChange={(e) => setNewLead({ ...newLead, lead_value: e.target.value })}
                       required
                     />
                   </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Email</label>
-                      <input
-                        type="email"
-                        className="erp-input"
-                        placeholder="john@example.com"
-                        value={formData.email}
-                        onChange={e => setFormData({ ...formData, email: e.target.value })}
-                      />
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">No. Telepon / WhatsApp</label>
-                      <input
-                        className="erp-input"
-                        placeholder="+62 812 3456 7890"
-                        value={formData.phone}
-                        onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Perusahaan / Instansi</label>
+                  <div>
+                    <label className="erp-label">Target Tanggal Closing</label>
                     <input
+                      type="date"
                       className="erp-input"
-                      placeholder="e.g. PT Maju Bersama Sejahtera"
-                      value={formData.company_name}
-                      onChange={e => setFormData({ ...formData, company_name: e.target.value })}
+                      value={newLead.expected_close_date}
+                      onChange={(e) => setNewLead({ ...newLead, expected_close_date: e.target.value })}
                     />
-                  </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Sumber Lead</label>
-                      <select
-                        className="erp-select"
-                        value={formData.source_id}
-                        onChange={e => setFormData({ ...formData, source_id: e.target.value })}
-                      >
-                        <option value="">Pilih Sumber...</option>
-                        {sources.map(s => (
-                          <option key={s.id} value={s.id}>{s.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Status</label>
-                      <select
-                        className="erp-select"
-                        value={formData.status}
-                        onChange={e => setFormData({ ...formData, status: e.target.value })}
-                      >
-                        {STATUSES.map(s => (
-                          <option key={s} value={s}>{STATUS_BADGES[s].label}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="erp-form-row">
-                    <div className="erp-field">
-                      <label className="erp-label">Penanggung Jawab (PIC Sales)</label>
-                      <select
-                        className="erp-select"
-                        value={formData.assigned_to}
-                        onChange={e => setFormData({ ...formData, assigned_to: e.target.value })}
-                      >
-                        <option value="">Belum Ditugaskan</option>
-                        {reps.map(r => (
-                          <option key={r.id} value={r.id}>{r.name || r.full_name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="erp-field">
-                      <label className="erp-label">Skor Kualifikasi (0 - 100)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        className="erp-input"
-                        value={formData.score}
-                        onChange={e => setFormData({ ...formData, score: Number(e.target.value) })}
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
-              <div className="erp-drawer-footer">
-                <button type="button" className="erp-btn" onClick={() => setIsFormOpen(false)}>Batal</button>
-                <button type="submit" className="erp-btn erp-btn-primary" disabled={formSaving}>
-                  {formSaving ? 'Menyimpan...' : (editingLead ? 'Simpan Perubahan' : 'Tambah Lead')}
+              <div className="erp-modal-footer">
+                <button type="button" className="erp-btn" onClick={() => setShowCreateModal(false)} disabled={savingLead}>
+                  Batal
+                </button>
+                <button type="submit" className="erp-btn erp-btn-primary" disabled={savingLead}>
+                  {savingLead ? 'Menyimpan...' : 'Simpan Lead'}
                 </button>
               </div>
             </form>
@@ -723,74 +484,55 @@ export default function CrmLeadsPage() {
         </div>
       )}
 
-      {/* CONVERT MODAL */}
-      {isConvertOpen && convertTarget && (
-        <div className="erp-overlay" onClick={() => setIsConvertOpen(false)}>
-          <div className="erp-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
+      {/* Modal Konversi Lead ke Operasional Folio / Banquet */}
+      {convertingLead && (
+        <div className="erp-overlay" onClick={(e) => e.target === e.currentTarget && !converting && setConvertingLead(null)}>
+          <div className="erp-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="erp-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
-                <span className="erp-modal-title">Konversi Lead ke Opportunity</span>
+                <span className="erp-modal-title">Konversi Lead ke Operasional Hotel</span>
               </div>
-              <button className="erp-btn-icon" onClick={() => setIsConvertOpen(false)}><X size={16} /></button>
+              <button className="erp-btn-icon" onClick={() => setConvertingLead(null)} disabled={converting}>
+                &times;
+              </button>
             </div>
-            <div className="erp-modal-body">
-              <p style={{ fontSize: 13, marginBottom: 12 }}>
-                Konversi prospek <strong>{convertTarget.name}</strong> ({convertTarget.company_name || 'Individual'}) menjadi Kontak resmi dan buat Opportunity baru di Pipeline.
-              </p>
-              <div style={{ padding: 12, background: 'var(--surface-hover)', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
-                <div><strong>Kontak:</strong> {convertTarget.name} ({convertTarget.email || convertTarget.phone || '-'})</div>
-                <div style={{ marginTop: 4 }}><strong>Perusahaan:</strong> {convertTarget.company_name || 'Individual'}</div>
-                <div style={{ marginTop: 4 }}><strong>Opportunity Baru:</strong> Deal - {convertTarget.company_name || convertTarget.name}</div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ padding: 10, borderRadius: 6, background: 'var(--surface-hover)', border: '1px solid var(--border)' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-main)' }}>{convertingLead.title}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>
+                  Unit: <strong>{convertingLead.business_unit}</strong> &bull; Nilai:{' '}
+                  <strong style={{ color: '#16a34a' }}>{fmtIDR(convertingLead.lead_value)}</strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="erp-label">Uang Muka / Down Payment (DP) yang Diterima *</label>
+                <input
+                  type="number"
+                  className="erp-input"
+                  value={dpAmount}
+                  onChange={(e) => setDpAmount(e.target.value)}
+                  placeholder="10000000"
+                  required
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4, display: 'block' }}>
+                  Banquet status CONFIRMED mewajibkan DP &ge; minimum deposit (Rp 10.000.000). Jika DP = 0, status
+                  dibuat TENTATIVE.
+                </span>
               </div>
             </div>
             <div className="erp-modal-footer">
-              <button className="erp-btn" onClick={() => setIsConvertOpen(false)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={() => handleConvert(convertTarget)}>
-                <ArrowRight size={14} /> Konversi Sekarang
+              <button type="button" className="erp-btn" onClick={() => setConvertingLead(null)} disabled={converting}>
+                Batal
+              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleConfirmConvert} disabled={converting}>
+                {converting ? 'Memproses Konversi...' : 'Konfirmasi & Terbitkan Folio'}
               </button>
             </div>
           </div>
         </div>
       )}
-
-      {/* IMPORT MODAL */}
-      <CrmImportModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        title="Impor Data Leads"
-        entityName="Leads"
-        sampleColumns={SAMPLE_COLUMNS}
-        onImport={handleImportRows}
-      />
-
-      {/* DELETE CONFIRMATION */}
-      <CrmConfirmModal
-        isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={handleDelete}
-        title="Hapus Lead"
-        message={
-          deleteTarget ? (
-            <span>Apakah Anda yakin ingin menghapus lead <strong>{deleteTarget.name}</strong>? Data yang dihapus tidak dapat dikembalikan.</span>
-          ) : ''
-        }
-        confirmText="Hapus"
-        type="danger"
-        loading={deleteLoading}
-      />
-
-      {/* BULK DELETE CONFIRMATION */}
-      <CrmConfirmModal
-        isOpen={isBulkDeleteOpen}
-        onClose={() => setIsBulkDeleteOpen(false)}
-        onConfirm={handleBulkDeleteConfirm}
-        title="Hapus Lead Terpilih"
-        message={`Apakah Anda yakin ingin menghapus ${selected.size} lead terpilih? Data yang dihapus tidak dapat dikembalikan.`}
-        confirmText="Hapus Semua"
-        type="danger"
-        loading={bulkBusy}
-      />
     </div>
   );
 }

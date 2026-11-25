@@ -1,519 +1,498 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { api } from '@/lib/api';
-import LoadingOverlay from '@/components/LoadingOverlay';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
-import { useToast } from '@/components/ToastProvider';
-import CrmConfirmModal from '@/components/crm/CrmConfirmModal';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import ActivityQuickDrawer, { ActivityItem } from '@/components/crm/ActivityQuickDrawer';
+import DocumentHubPanel, { DocumentRecord } from '@/components/crm/DocumentHubPanel';
 import {
-  ArrowLeft, Pencil, Phone, Mail, CalendarClock, Repeat, UserCheck,
-  Plus, Activity as ActivityIcon, StickyNote, History, LayoutGrid,
+  ArrowLeft,
+  Building,
+  User,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  FileText,
+  DollarSign,
+  Plus,
+  RefreshCw,
+  Layers,
+  ChevronRight,
+  ShieldAlert,
 } from 'lucide-react';
 
-interface Lead {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  company_name: string | null;
-  job_title: string | null;
-  source_id: string | null;
-  source_name?: string | null;
-  industry_id?: string | null;
-  industry_name?: string | null;
-  territory_id?: string | null;
-  territory_name?: string | null;
-  status: string;
-  score: number;
-  assigned_to: string | null;
-  assigned_to_name?: string | null;
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface LeadActivity {
-  id: string;
-  type: string;
-  subject: string;
-  description: string | null;
-  status: string;
-  due_date: string | null;
-  created_at: string;
-  created_by_name?: string | null;
-}
-
-interface TimelineEntry {
-  type: string;
-  date: string | null;
-  title: string;
-  description?: string | null;
-}
-
-const STATUS_BADGES: Record<string, { bg: string; color: string; label: string }> = {
-  new: { bg: '#dbeafe', color: '#1d4ed8', label: 'Baru' },
-  contacted: { bg: '#fef3c7', color: '#b45309', label: 'Dihubungi' },
-  qualified: { bg: '#d1fae5', color: '#059669', label: 'Qualified' },
-  unqualified: { bg: '#fee2e2', color: '#dc2626', label: 'Unqualified' },
-  converted: { bg: '#ede9fe', color: '#7c3aed', label: 'Terconversi' },
+const fmtIDR = (val?: number | string | null) => {
+  if (val === null || val === undefined) return 'Rp 0';
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Number(val));
 };
 
-const ACTIVITY_TYPES = [
-  { value: 'call', label: 'Telepon' },
-  { value: 'email', label: 'Email' },
-  { value: 'meeting', label: 'Rapat' },
-  { value: 'demo', label: 'Demo' },
-  { value: 'note', label: 'Catatan' },
-  { value: 'task', label: 'Tugas' },
-  { value: 'follow_up', label: 'Follow Up' },
-];
+export default function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const unwrappedParams = React.use(params);
+  const leadId = unwrappedParams.id;
 
-const fmtDate = (s?: string | null) =>
-  s ? new Date(s).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+  const { can, canUpdate, canConvert, canDelete } = useCrmPerm('leads');
 
-function ScoreGauge({ score, size = 92 }: { score: number; size?: number }) {
-  const s = Math.max(0, Math.min(100, Number(score) || 0));
-  const color = s >= 70 ? '#059669' : s >= 40 ? '#d97706' : '#dc2626';
-  const stroke = 8;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  return (
-    <div style={{ position: 'relative', width: size, height: size }} data-keep-color>
-      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e2e8f0" strokeWidth={stroke} />
-        <circle
-          cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={`${(s / 100) * c} ${c}`}
-        />
-      </svg>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-        <span style={{ fontSize: size / 4.2, fontWeight: 800, color }}>{s}</span>
-        <span style={{ fontSize: 9, fontWeight: 600, color: '#94a3b8' }}>SKOR</span>
-      </div>
-    </div>
-  );
-}
-
-export default function LeadDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const router = useRouter();
-  const { can } = useCrmPerm('leads');
-  const canUpdate = can('update');
-  const { showToast } = useToast();
-  const notify = (msg: string, ok = true) => showToast(msg, ok ? 'success' : 'error');
-
-  const [lead, setLead] = useState<Lead | null>(null);
-  const [activities, setActivities] = useState<LeadActivity[]>([]);
-  const [notes, setNotes] = useState<any[]>([]);
-  const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'overview' | 'activities' | 'notes' | 'timeline'>('overview');
+  const [lead, setLead] = useState<any>(null);
+  const [stages, setStages] = useState<any[]>([]);
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [activeTab, setActiveTab] = useState<'overview' | 'activities' | 'documents'>('overview');
 
+  // Activity Drawer
+  const [showActivityDrawer, setShowActivityDrawer] = useState(false);
+  const [selectedActivity, setSelectedActivity] = useState<ActivityItem | null>(null);
+
+  // Convert Modal
   const [showConvertModal, setShowConvertModal] = useState(false);
+  const [dpAmount, setDpAmount] = useState('15000000');
   const [converting, setConverting] = useState(false);
-  const [showEdit, setShowEdit] = useState(false);
-  const [editForm, setEditForm] = useState<Partial<Lead>>({});
-  const [savingEdit, setSavingEdit] = useState(false);
 
-  // add activity
-  const [showAddActivity, setShowAddActivity] = useState(false);
-  const [actForm, setActForm] = useState({ type: 'call', subject: '', description: '', due_date: '' });
-  const [savingActivity, setSavingActivity] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const notify = (msg: string, ok = true) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 3500);
+  };
 
-  const fetchAll = useCallback(async () => {
-    if (!id) return;
+  const fetchLeadDetail = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/crm/leads/${id}`);
-      const l: Lead = res.data || res;
-      setLead(l);
-      setEditForm({ name: l.name, email: l.email || '', phone: l.phone || '', company_name: l.company_name || '', job_title: l.job_title || '', notes: l.notes || '' });
-      const [acts, tms, nts] = await Promise.all([
-        api.get(`/crm/activities?lead_id=${id}`).catch(() => ({ data: [] })),
-        api.get(`/crm/leads/${id}/timeline`).catch(() => ({ data: [] })),
-        api.get(`/crm/leads/${id}/notes`).catch(() => ({ data: [] })),
+      const res = await api.get(`/crm/leads/${leadId}`);
+      const data = res?.data || res || {};
+      setLead(data);
+
+      // Fetch stages for this lead's pipeline
+      if (data.lead_pipeline_id) {
+        const stgRes = await api.get(`/crm/pipelines/${data.lead_pipeline_id}/stages`);
+        setStages(stgRes?.data || stgRes || []);
+      }
+
+      // Fetch activities & documents linked to this lead
+      const [actRes, docRes] = await Promise.all([
+        api.get(`/crm/activities?lead_id=${leadId}`),
+        api.get(`/crm/documents?entity_type=crm_leads&entity_id=${leadId}`),
       ]);
-      setActivities(acts.data || []);
-      setTimeline(tms.data || []);
-      setNotes(nts.data || []);
-    } catch (e: any) { notify(e?.message || 'Gagal memuat detail lead', false); }
-    finally { setLoading(false); }
-  }, [id]);
+      setActivities(actRes?.data || actRes?.items || actRes || []);
+      setDocuments(docRes?.data || docRes?.items || docRes || []);
+    } catch (err: any) {
+      notify(err?.message || 'Gagal memuat rincian lead', false);
+    } finally {
+      setLoading(false);
+    }
+  }, [leadId]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    fetchLeadDetail();
+  }, [fetchLeadDetail]);
 
-  const convert = () => {
-    if (!lead) return;
-    setShowConvertModal(true);
+  const handleStageChange = async (targetStageId: string) => {
+    try {
+      await api.put(`/crm/leads/${leadId}/stage`, { lead_pipeline_stage_id: targetStageId });
+      notify('Tahapan deal berhasil diperbarui');
+      fetchLeadDetail();
+    } catch (err: any) {
+      notify(err?.message || 'Gagal mengubah tahapan deal', false);
+    }
   };
 
-  const handleConfirmConvert = async () => {
-    if (!lead) return;
+  const handleConvert = async () => {
     setConverting(true);
     try {
-      const res = await api.post(`/crm/leads/${id}/convert`, {});
-      notify('Lead berhasil dikonversi');
+      const payload = {
+        dp_amount: dpAmount,
+        status_target: 'CONFIRMED',
+        minimum_deposit: '10000000',
+        subtotal: lead?.lead_value || 40000000,
+        service_charge: 4000000,
+        tax_pb1: 4400000,
+        grand_total: 48400000,
+        payment_mode: 'BANK_TRANSFER',
+      };
+
+      if (lead?.business_unit === 'banquet') {
+        await api.post(`/crm/leads/${leadId}/convert-banquet`, payload);
+        notify('Lead berhasil dikonversi ke Reservasi Banquet!');
+      } else {
+        await api.post(`/crm/leads/${leadId}/convert-frontdesk`, payload);
+        notify('Lead berhasil dikonversi ke Front Desk Folio!');
+      }
+
       setShowConvertModal(false);
-      if (res.data?.contact_id) router.push(`/crm/contacts/${res.data.contact_id}`);
-      else fetchAll();
-    } catch (e: any) { notify(e?.message || 'Gagal mengonversi lead', false); }
-    finally { setConverting(false); }
+      fetchLeadDetail();
+    } catch (err: any) {
+      notify(err?.message || 'Gagal melakukan konversi lead', false);
+    } finally {
+      setConverting(false);
+    }
   };
 
-  const changeStatus = async (status: string) => {
-    if (!lead) return;
-    try {
-      await api.put(`/crm/leads/${id}`, { status });
-      setLead({ ...lead, status });
-      notify('Status diperbarui');
-    } catch (e: any) { notify(e?.message || 'Gagal mengubah status', false); }
-  };
-
-  const quickActivity = async (type: string) => {
-    const labels: Record<string, string> = { call: 'Telepon', email: 'Email', meeting: 'Rapat' };
-    const subject = `${labels[type] || type} — ${lead?.name || ''}`;
-    try {
-      await api.post('/crm/activities', { lead_id: id, type, subject, status: 'completed', completed_at: new Date().toISOString() });
-      notify(`Aktivitas "${labels[type]}" tercatat`);
-      fetchAll();
-    } catch (e: any) { notify(e?.message || 'Gagal mencatat aktivitas', false); }
-  };
-
-  const saveEdit = async () => {
-    setSavingEdit(true);
-    try {
-      await api.put(`/crm/leads/${id}`, editForm);
-      notify('Data lead diperbarui');
-      setShowEdit(false);
-      fetchAll();
-    } catch (e: any) { notify(e?.message || 'Gagal menyimpan perubahan', false); }
-    finally { setSavingEdit(false); }
-  };
-
-  const addActivity = async () => {
-    if (!actForm.subject.trim()) return notify('Subjek aktivitas wajib diisi', false);
-    setSavingActivity(true);
-    try {
-      await api.post('/crm/activities', {
-        lead_id: id,
-        type: actForm.type,
-        subject: actForm.subject.trim(),
-        description: actForm.description.trim() || null,
-        due_date: actForm.due_date || null,
-        status: 'planned',
-      });
-      notify('Aktivitas ditambahkan');
-      setShowAddActivity(false);
-      setActForm({ type: 'call', subject: '', description: '', due_date: '' });
-      fetchAll();
-    } catch (e: any) { notify(e?.message || 'Gagal menambah aktivitas', false); }
-    finally { setSavingActivity(false); }
-  };
-
-  if (loading && !lead) {
-    return <div className="erp-page"><div className="erp-scroll"><LoadingOverlay loading /></div></div>;
-  }
-  if (!lead) {
-    return (
-      <div className="erp-page"><div className="erp-scroll">
-        <div className="erp-card" style={{ padding: 32, textAlign: 'center', color: '#dc2626', fontWeight: 700 }}>Lead tidak ditemukan.</div>
-      </div></div>
-    );
-  }
-
-  const badge = STATUS_BADGES[lead.status] || { bg: '#f1f5f9', color: '#475569', label: lead.status };
-  const canConvert = lead.status === 'qualified' && can('update');
-
-  const TABS = [
-    { key: 'overview', label: 'Overview', icon: LayoutGrid },
-    { key: 'activities', label: `Aktivitas (${activities.length})`, icon: ActivityIcon },
-    { key: 'notes', label: `Catatan (${notes.length})`, icon: StickyNote },
-    { key: 'timeline', label: 'Timeline', icon: History },
-  ] as const;
+  const currentStage = stages.find((s) => s.id === lead?.lead_pipeline_stage_id);
 
   return (
     <div className="erp-page">
+      <LoadingOverlay loading={loading} text="Memuat Rincian Deals..." />
+      {toast && (
+        <div
+          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
+          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
+        >
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Topbar */}
       <div className="erp-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button className="erp-btn erp-btn-icon" onClick={() => router.push('/crm/leads')}><ArrowLeft size={14} /></button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Link href="/crm/leads" className="erp-btn-icon" aria-label="Kembali ke Kanban">
+            <ArrowLeft size={16} />
+          </Link>
           <div>
-            <div className="erp-topbar-title">{lead.name}</div>
-            <div className="erp-topbar-sub">{lead.company_name || 'Tanpa perusahaan'} · Dibuat {fmtDate(lead.created_at)}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="erp-topbar-title">{lead?.title || 'Detail Prospek'}</span>
+              {lead?.is_rotten && (
+                <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: '#fee2e2', color: '#dc2626', fontWeight: 600 }}>
+                  Rotten Deal
+                </span>
+              )}
+              {lead?.status === true && (
+                <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: '#dcfce7', color: '#15803d', fontWeight: 600 }}>
+                  Won / Selesai
+                </span>
+              )}
+              {lead?.status === false && (
+                <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: '#fee2e2', color: '#dc2626', fontWeight: 600 }}>
+                  Lost / Gagal
+                </span>
+              )}
+            </div>
+            <div className="erp-topbar-sub">
+              Nilai: <strong style={{ color: '#16a34a' }}>{fmtIDR(lead?.lead_value)}</strong> &bull; Unit:{' '}
+              <strong style={{ textTransform: 'capitalize' }}>{lead?.business_unit || 'Umum'}</strong> &bull; Close:{' '}
+              {lead?.expected_close_date || '-'}
+            </div>
           </div>
         </div>
+
         <div style={{ display: 'flex', gap: 8 }}>
-          {canUpdate && <button className="erp-btn" onClick={() => setShowEdit(true)}><Pencil size={14} /> Edit</button>}
-          {canConvert && (
-            <button className="erp-btn erp-btn-primary" onClick={convert} disabled={converting}>
-              <Repeat size={14} /> {converting ? 'Mengonversi...' : 'Konversi'}
+          {canConvert && lead?.status !== true && (
+            <button
+              type="button"
+              className="erp-btn erp-btn-primary"
+              onClick={() => setShowConvertModal(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <CheckCircle2 size={14} /> Konversi ke Folio / Banquet
             </button>
           )}
         </div>
       </div>
 
-      <div className="erp-scroll" style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
-        {/* Main column */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Header card */}
-          <div className="erp-card" style={{ padding: 20, marginBottom: 16, display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-            <ScoreGauge score={lead.score} />
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <span style={{ fontSize: 18, fontWeight: 800 }}>{lead.name}</span>
-                <span style={{ padding: '2px 10px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: badge.bg, color: badge.color }}>
-                  {badge.label}
-                </span>
+      <div className="erp-scroll">
+        {/* Pipeline Stage Progression Breadcrumb */}
+        <div className="erp-card" style={{ padding: 12, marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', overflowX: 'auto', gap: 6 }}>
+            {stages.map((stg, idx) => {
+              const isCurrent = stg.id === lead?.lead_pipeline_stage_id;
+              const isPast = stages.findIndex((s) => s.id === lead?.lead_pipeline_stage_id) > idx;
+
+              return (
+                <React.Fragment key={stg.id}>
+                  <button
+                    type="button"
+                    onClick={() => canUpdate && handleStageChange(stg.id)}
+                    disabled={!canUpdate || isCurrent}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      fontWeight: isCurrent ? 700 : 500,
+                      background: isCurrent
+                        ? 'var(--brand, #2563eb)'
+                        : isPast
+                        ? 'var(--brand-light, #eff6ff)'
+                        : 'var(--surface-hover)',
+                      color: isCurrent
+                        ? '#ffffff'
+                        : isPast
+                        ? 'var(--brand, #2563eb)'
+                        : 'var(--text-sub)',
+                      border: '1px solid var(--border)',
+                      cursor: canUpdate && !isCurrent ? 'pointer' : 'default',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {stg.name} ({stg.probability}%)
+                  </button>
+                  {idx < stages.length - 1 && <ChevronRight size={14} style={{ color: 'var(--text-faint)' }} />}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tab Navigation */}
+        <div style={{ display: 'flex', gap: 12, borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            style={{
+              padding: '8px 16px',
+              fontSize: 13,
+              fontWeight: 600,
+              color: activeTab === 'overview' ? 'var(--brand, #2563eb)' : 'var(--text-sub)',
+              borderBottom: activeTab === 'overview' ? '2px solid var(--brand, #2563eb)' : '2px solid transparent',
+              background: 'transparent',
+              borderTop: 'none',
+              borderLeft: 'none',
+              borderRight: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            Ringkasan & Kontak
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('activities')}
+            style={{
+              padding: '8px 16px',
+              fontSize: 13,
+              fontWeight: 600,
+              color: activeTab === 'activities' ? 'var(--brand, #2563eb)' : 'var(--text-sub)',
+              borderBottom: activeTab === 'activities' ? '2px solid var(--brand, #2563eb)' : '2px solid transparent',
+              background: 'transparent',
+              borderTop: 'none',
+              borderLeft: 'none',
+              borderRight: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            Aktivitas & Log ({activities.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('documents')}
+            style={{
+              padding: '8px 16px',
+              fontSize: 13,
+              fontWeight: 600,
+              color: activeTab === 'documents' ? 'var(--brand, #2563eb)' : 'var(--text-sub)',
+              borderBottom: activeTab === 'documents' ? '2px solid var(--brand, #2563eb)' : '2px solid transparent',
+              background: 'transparent',
+              borderTop: 'none',
+              borderLeft: 'none',
+              borderRight: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            Dokumen & Berkas ({documents.length})
+          </button>
+        </div>
+
+        {/* Tab Content */}
+        {activeTab === 'overview' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            {/* Info Card */}
+            <div className="erp-card" style={{ padding: 16 }}>
+              <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)', marginBottom: 12 }}>
+                Informasi Prospek & Acara
               </div>
-              {canUpdate && (
-                <div className="erp-field" style={{ maxWidth: 220 }}>
-                  <label className="erp-label">Ubah Status</label>
-                  <select className="erp-select" value={lead.status} onChange={e => changeStatus(e.target.value)}>
-                    {Object.entries(STATUS_BADGES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-                  </select>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+                <div>
+                  <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Judul Deals:</span>
+                  <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{lead?.title}</div>
                 </div>
-              )}
+                <div>
+                  <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Unit Bisnis:</span>
+                  <div style={{ textTransform: 'capitalize' }}>{lead?.business_unit || 'Umum'}</div>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Estimasi Tamu / Pax:</span>
+                  <div>{lead?.expected_pax || '-'} Orang</div>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Tanggal Acara:</span>
+                  <div>
+                    {lead?.event_start_date || '-'} s/d {lead?.event_end_date || '-'}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Status Integrasi Operasional:</span>
+                  <div>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 4,
+                        fontSize: 11,
+                        background: lead?.sync_status === 'synced' ? '#dcfce7' : '#f1f5f9',
+                        color: lead?.sync_status === 'synced' ? '#15803d' : '#475569',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {lead?.sync_status || 'Belum Terkonversi'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Contact Card */}
+            <div className="erp-card" style={{ padding: 16 }}>
+              <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)', marginBottom: 12 }}>
+                Kontak & Perusahaan Terkait
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Building size={16} style={{ color: 'var(--brand, #2563eb)' }} />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{lead?.organization?.name || lead?.organization_name || 'Tidak ada organisasi'}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Perusahaan / Instansi</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <User size={16} style={{ color: 'var(--brand, #2563eb)' }} />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{lead?.person?.name || lead?.person_name || 'Tidak ada PIC'}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Person in Charge (PIC)</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+        )}
 
-          {/* Tabs */}
-          <div style={{ display: 'flex', gap: 4, marginBottom: 0, borderBottom: '1px solid var(--erp-border, #e2e8f0)' }}>
-            {TABS.map(t => (
-              <button key={t.key}
-                onClick={() => setTab(t.key)}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 14px',
-                  fontSize: 12.5, fontWeight: 700, cursor: 'pointer', border: 'none', background: 'none',
-                  color: tab === t.key ? 'var(--erp-brand, #2563eb)' : '#64748b',
-                  borderBottom: tab === t.key ? '2px solid var(--erp-brand, #2563eb)' : '2px solid transparent',
-                }}>
-                <t.icon size={14} /> {t.label}
+        {activeTab === 'activities' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+              <button
+                type="button"
+                className="erp-btn erp-btn-primary"
+                onClick={() => {
+                  setSelectedActivity(null);
+                  setShowActivityDrawer(true);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+              >
+                <Plus size={14} /> Catat Aktivitas Baru
               </button>
-            ))}
-          </div>
-
-          <div className="erp-card" style={{ padding: 20, borderTopLeftRadius: 0 }}>
-            {tab === 'overview' && (
-              <div className="erp-form-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-                {[
-                  ['Email', lead.email || '-'],
-                  ['Telepon', lead.phone || '-'],
-                  ['Perusahaan', lead.company_name || '-'],
-                  ['Jabatan', lead.job_title || '-'],
-                  ['Sumber', lead.source_name || '-'],
-                  ['Industri', lead.industry_name || '-'],
-                  ['Territori', lead.territory_name || '-'],
-                  ['Ditugaskan Kepada', lead.assigned_to_name || 'Belum ditugaskan'],
-                  ['Dibuat', fmtDate(lead.created_at)],
-                  ['Diperbarui', fmtDate(lead.updated_at)],
-                ].map(([label, value]) => (
-                  <div key={label} className="erp-field">
-                    <label className="erp-label">{label}</label>
-                    <div style={{ fontSize: 13, fontWeight: 600, padding: '8px 0' }}>{value}</div>
-                  </div>
-                ))}
-                {lead.notes && (
-                  <div className="erp-field" style={{ gridColumn: '1 / -1' }}>
-                    <label className="erp-label">Catatan</label>
-                    <div style={{ fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{lead.notes}</div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === 'activities' && (
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
-                  {canUpdate && (
-                    <button className="erp-btn erp-btn-primary" onClick={() => setShowAddActivity(true)}>
-                      <Plus size={14} /> Tambah Aktivitas
-                    </button>
-                  )}
-                </div>
-                {activities.length === 0 ? (
-                  <div style={{ textAlign: 'center', color: '#94a3b8', padding: 24 }}>Belum ada aktivitas</div>
-                ) : (
-                  <div style={{ position: 'relative', paddingLeft: 20 }}>
-                    <div style={{ position: 'absolute', left: 5, top: 4, bottom: 4, width: 2, background: 'var(--erp-border, #e2e8f0)' }} />
-                    {activities.map(a => (
-                      <div key={a.id} style={{ position: 'relative', paddingBottom: 16 }}>
-                        <div style={{ position: 'absolute', left: -19, top: 4, width: 10, height: 10, borderRadius: 5, background: 'var(--erp-brand, #2563eb)' }} className="dark-keep-bg" />
-                        <div style={{ fontSize: 13, fontWeight: 700 }}>{a.subject}</div>
-                        <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 2 }}>
-                          {a.type} · {fmtDate(a.due_date || a.created_at)} {a.created_by_name ? `· oleh ${a.created_by_name}` : ''}
-                        </div>
-                        {a.description && <div style={{ fontSize: 12.5, lineHeight: 1.5 }}>{a.description}</div>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === 'notes' && (
-              notes.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 24 }}>Belum ada catatan</div>
-              ) : (
-                notes.map((n: any) => (
-                  <div key={n.id} className="erp-card" style={{ padding: 14, marginBottom: 10 }}>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>
-                      {n.created_by_name || 'Sistem'} · {fmtDate(n.created_at)}
-                    </div>
-                    <div style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>{n.content || n.body}</div>
-                  </div>
-                ))
-              )
-            )}
-
-            {tab === 'timeline' && (
-              timeline.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 24 }}>Belum ada riwayat</div>
-              ) : (
-                <div style={{ position: 'relative', paddingLeft: 20 }}>
-                  <div style={{ position: 'absolute', left: 5, top: 4, bottom: 4, width: 2, background: 'var(--erp-border, #e2e8f0)' }} />
-                  {timeline.map((t, i) => (
-                    <div key={i} style={{ position: 'relative', paddingBottom: 16 }}>
-                      <div style={{ position: 'absolute', left: -19, top: 4, width: 10, height: 10, borderRadius: 5, background: '#94a3b8' }} className="dark-keep-bg" />
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>{t.title}</div>
-                      <div style={{ fontSize: 11, color: '#94a3b8' }}>{t.type} · {fmtDate(t.date)}</div>
-                      {t.description && <div style={{ fontSize: 12.5, marginTop: 2 }}>{t.description}</div>}
-                    </div>
+            </div>
+            <div className="erp-card" style={{ padding: 16 }}>
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>Tipe</th>
+                    <th>Judul Aktivitas</th>
+                    <th>Jadwal</th>
+                    <th>Lokasi</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activities.map((a: any) => (
+                    <tr key={a.id}>
+                      <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{a.type}</td>
+                      <td style={{ fontWeight: 600 }}>{a.title}</td>
+                      <td>{a.schedule_from ? new Date(a.schedule_from).toLocaleString('id-ID') : '-'}</td>
+                      <td>{a.location || '-'}</td>
+                      <td>
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 4,
+                            fontSize: 11,
+                            background: a.is_done ? '#dcfce7' : '#fef3c7',
+                            color: a.is_done ? '#15803d' : '#b45309',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {a.is_done ? 'Selesai' : 'Terjadwal'}
+                        </span>
+                      </td>
+                    </tr>
                   ))}
-                </div>
-              )
-            )}
-          </div>
-        </div>
-
-        {/* Sidebar — quick actions */}
-        <div style={{ width: 240, flexShrink: 0 }}>
-          <div className="erp-card" style={{ padding: 16 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#64748b', marginBottom: 10, textTransform: 'uppercase' }}>Aksi Cepat</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button className="erp-btn" onClick={() => quickActivity('call')} disabled={!canUpdate}>
-                <Phone size={14} /> Catat Telepon
-              </button>
-              <button className="erp-btn" onClick={() => quickActivity('email')} disabled={!canUpdate}>
-                <Mail size={14} /> Catat Email
-              </button>
-              <button className="erp-btn" onClick={() => quickActivity('meeting')} disabled={!canUpdate}>
-                <CalendarClock size={14} /> Catat Rapat
-              </button>
-              {lead.email && (
-                <a className="erp-btn" href={`mailto:${lead.email}`} style={{ textDecoration: 'none', justifyContent: 'center' }}>
-                  <Mail size={14} /> Kirim Email
-                </a>
-              )}
-              {lead.status === 'qualified' ? (
-                <button className="erp-btn erp-btn-primary" onClick={convert} disabled={converting || !canUpdate}>
-                  <Repeat size={14} /> Konversi Lead
-                </button>
-              ) : (
-                <button className="erp-btn" onClick={() => changeStatus('qualified')} disabled={!canUpdate}>
-                  <UserCheck size={14} /> Tandai Qualified
-                </button>
-              )}
+                  {activities.length === 0 && (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--text-faint)' }}>
+                        Belum ada aktivitas yang dicatat untuk prospek ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
-        </div>
+        )}
+
+        {activeTab === 'documents' && (
+          <DocumentHubPanel
+            documents={documents}
+            onUploadSuccess={fetchLeadDetail}
+            entityType="crm_leads"
+            entityId={leadId}
+            canUpload={true}
+            canDelete={canDelete}
+          />
+        )}
       </div>
 
-      {/* Edit drawer */}
-      {showEdit && (
-        <div className="erp-drawer-overlay" onClick={e => e.target === e.currentTarget && setShowEdit(false)}>
-          <div className="erp-drawer" style={{ width: 560 }}>
-            <div className="erp-drawer-header">
-              <span className="erp-drawer-title">Edit Lead</span>
-              <button className="erp-btn-icon" onClick={() => setShowEdit(false)}>×</button>
-            </div>
-            <div className="erp-drawer-body">
-              <div className="erp-form-row">
-                <div className="erp-field">
-                  <label className="erp-label">Nama</label>
-                  <input className="erp-input" value={editForm.name || ''} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} />
-                </div>
-                <div className="erp-field">
-                  <label className="erp-label">Jabatan</label>
-                  <input className="erp-input" value={editForm.job_title || ''} onChange={e => setEditForm(f => ({ ...f, job_title: e.target.value }))} />
-                </div>
-              </div>
-              <div className="erp-form-row">
-                <div className="erp-field">
-                  <label className="erp-label">Email</label>
-                  <input className="erp-input" value={editForm.email || ''} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} />
-                </div>
-                <div className="erp-field">
-                  <label className="erp-label">Telepon</label>
-                  <input className="erp-input" value={editForm.phone || ''} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
-                </div>
-              </div>
-              <div className="erp-form-row">
-                <div className="erp-field">
-                  <label className="erp-label">Perusahaan</label>
-                  <input className="erp-input" value={editForm.company_name || ''} onChange={e => setEditForm(f => ({ ...f, company_name: e.target.value }))} />
-                </div>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label">Catatan</label>
-                <textarea className="erp-textarea" rows={4} value={editForm.notes || ''} onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))} />
-              </div>
-            </div>
-            <div className="erp-drawer-footer">
-              <button className="erp-btn" onClick={() => setShowEdit(false)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={saveEdit} disabled={savingEdit}>
-                {savingEdit ? 'Menyimpan...' : 'Simpan'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add activity modal */}
-      {showAddActivity && (
-        <div className="erp-overlay" onClick={e => e.target === e.currentTarget && setShowAddActivity(false)}>
-          <div className="erp-modal" style={{ width: 480, padding: 20 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 16 }}>Tambah Aktivitas</div>
-            <div className="erp-form-row">
-              <div className="erp-field">
-                <label className="erp-label">Jenis</label>
-                <select className="erp-select" value={actForm.type} onChange={e => setActForm(f => ({ ...f, type: e.target.value }))}>
-                  {ACTIVITY_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label">Jatuh Tempo</label>
-                <input className="erp-input" type="datetime-local" value={actForm.due_date} onChange={e => setActForm(f => ({ ...f, due_date: e.target.value }))} />
-              </div>
-            </div>
-            <div className="erp-field" style={{ marginBottom: 12 }}>
-              <label className="erp-label">Subjek *</label>
-              <input className="erp-input" value={actForm.subject} onChange={e => setActForm(f => ({ ...f, subject: e.target.value }))} />
-            </div>
-            <div className="erp-field" style={{ marginBottom: 16 }}>
-              <label className="erp-label">Deskripsi</label>
-              <textarea className="erp-textarea" rows={3} value={actForm.description} onChange={e => setActForm(f => ({ ...f, description: e.target.value }))} />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="erp-btn" onClick={() => setShowAddActivity(false)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={addActivity} disabled={savingActivity}>
-                {savingActivity ? 'Menyimpan...' : 'Simpan Aktivitas'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <CrmConfirmModal
-        isOpen={showConvertModal}
-        onClose={() => setShowConvertModal(false)}
-        onConfirm={handleConfirmConvert}
-        title="Konversi Lead"
-        message={`Konversi lead "${lead?.name}" menjadi kontak & peluang?`}
-        confirmText="Konversi Sekarang"
-        type="primary"
-        loading={converting}
+      {/* Activity Drawer */}
+      <ActivityQuickDrawer
+        open={showActivityDrawer}
+        onClose={() => setShowActivityDrawer(false)}
+        onSaved={fetchLeadDetail}
+        activity={selectedActivity}
+        defaultLeadId={leadId}
+        defaultOrgId={lead?.organization_id}
+        defaultPersonId={lead?.person_id}
       />
+
+      {/* Convert Modal */}
+      {showConvertModal && (
+        <div className="erp-overlay" onClick={(e) => e.target === e.currentTarget && !converting && setShowConvertModal(false)}>
+          <div className="erp-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
+                <span className="erp-modal-title">Konversi ke Folio Operasional</span>
+              </div>
+              <button className="erp-btn-icon" onClick={() => setShowConvertModal(false)} disabled={converting}>
+                &times;
+              </button>
+            </div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label className="erp-label">Uang Muka / Down Payment (DP) yang Disetor (IDR) *</label>
+                <input
+                  type="number"
+                  className="erp-input"
+                  value={dpAmount}
+                  onChange={(e) => setDpAmount(e.target.value)}
+                  placeholder="15000000"
+                  required
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4, display: 'block' }}>
+                  Banquet status CONFIRMED mewajibkan DP &ge; minimum deposit (Rp 10.000.000).
+                </span>
+              </div>
+            </div>
+            <div className="erp-modal-footer">
+              <button type="button" className="erp-btn" onClick={() => setShowConvertModal(false)} disabled={converting}>
+                Batal
+              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleConvert} disabled={converting}>
+                {converting ? 'Memproses...' : 'Konfirmasi Konversi'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

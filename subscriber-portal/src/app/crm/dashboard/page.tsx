@@ -1,301 +1,306 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
-import LoadingOverlay from '@/components/LoadingOverlay';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
-import { ArrowDown, ArrowUp, Target, RefreshCw } from 'lucide-react';
+import LoadingOverlay from '@/components/LoadingOverlay';
 import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  LineElement,
-  PointElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler,
-} from 'chart.js';
-import { Bar, Line, Pie, Doughnut } from 'react-chartjs-2';
-import { useToast } from '@/components/ToastProvider';
+  TrendingUp,
+  Target,
+  Briefcase,
+  Building,
+  Download,
+  AlertCircle,
+  BarChart2,
+  Calendar,
+  CheckCircle2,
+  PieChart,
+} from 'lucide-react';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Title, Tooltip, Legend, Filler);
-
-const fmt = (n: number | string) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(Number(n) || 0);
-const fmtRp = (n: number | string | null | undefined) => `Rp ${fmt(Number(n) || 0)}`;
-const fmtPct = (n: number | null | undefined) => `${(Number(n) || 0).toFixed(1)}%`;
-
-const PERIODS = [
-  { value: 'MTD', label: 'MTD' },
-  { value: 'QTD', label: 'QTD' },
-  { value: 'YTD', label: 'YTD' },
-  { value: 'custom', label: 'Custom' },
-];
-
-const CHART_DEFAULTS = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 10, font: { size: 11 } } } },
-  scales: {
-    x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } },
-    y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } },
-  },
-} as const;
+const fmtIDR = (val?: number | string | null) => {
+  if (val === null || val === undefined) return 'Rp 0';
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Number(val));
+};
 
 export default function CrmDashboardPage() {
-  const router = useRouter();
-  const { can } = useCrmPerm('dashboard');
-  const [period, setPeriod] = useState('MTD');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-  const [team, setTeam] = useState('');
-  const [territory, setTerritory] = useState('');
-  const [rep, setRep] = useState('');
-  const [teams, setTeams] = useState<any[]>([]);
-  const [territories, setTerritories] = useState<any[]>([]);
-  const [reps, setReps] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { showToast } = useToast();
-  const notify = (msg: string, ok = true) => showToast(msg, ok ? 'success' : 'error');
-const [data, setData] = useState<any>(null);
+  const { can, hasCode } = useCrmPerm('leads');
+  const canExportReport = hasCode('crm.reports.export');
 
-  const fetchData = useCallback(async () => {
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(null);
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+
+  const notify = (msg: string, ok = true) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const fetchDashboard = useCallback(async () => {
     setLoading(true);
     try {
-      const p = new URLSearchParams();
-      p.set('period', period);
-      if (period === 'custom') {
-        if (customFrom) p.set('date_from', customFrom);
-        if (customTo) p.set('date_to', customTo);
-      }
-      if (team) p.set('team_id', team);
-      if (territory) p.set('territory_id', territory);
-      if (rep) p.set('rep_id', rep);
-      const res = await api.get(`/crm/dashboard/main?${p}`);
-      setData(res.data || res);
-    } catch (e: any) { notify(e?.message || 'Gagal memuat dashboard', false); }
-    finally { setLoading(false); }
-  }, [period, customFrom, customTo, team, territory, rep]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
-  useEffect(() => {
-    api.get('/crm/masters/sales-teams').then(r => setTeams(r.data || [])).catch(() => setTeams([]));
-    api.get('/crm/masters/territories').then(r => setTerritories(r.data || [])).catch(() => setTerritories([]));
-    api.get('/crm/masters/sales-reps').then(r => setReps(r.data || [])).catch(() => setReps([]));
+      const res = await api.get('/crm/dashboard');
+      setData(res?.data || res || {});
+    } catch (err: any) {
+      notify(err?.message || 'Gagal memuat dashboard CRM', false);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const kpi = (label: string, value: string, change?: number, target?: number, color = '#2563eb') => (
-    <div className="erp-card" style={{ padding: 18 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 6 }}>{label}</div>
-      <div style={{ fontSize: 24, fontWeight: 800, color }} className="dark-keep-color">{value}</div>
-      {change != null && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: change >= 0 ? '#059669' : '#dc2626', marginTop: 4 }}>
-          {change >= 0 ? <ArrowUp size={12} /> : <ArrowDown size={12} />} {Math.abs(change)}% vs periode lalu
-        </div>
-      )}
-      {target != null && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#94a3b8', marginBottom: 4 }}>
-            <span>Target</span><span>{fmtRp(target)}</span>
-          </div>
-          <div style={{ height: 6, background: 'var(--erp-border, #e2e8f0)', borderRadius: 3, overflow: 'hidden' }}>
-            <div className="dark-keep-bg" style={{ height: '100%', width: `${Math.min(100, Math.max(0, (Number(value.replace(/[^0-9]/g,'')) / Number(target || 1)) * 100))}%`, background: color, borderRadius: 3 }} />
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  useEffect(() => {
+    fetchDashboard();
+  }, [fetchDashboard]);
 
-  const d = data || {};
-  const row1 = [
-    { label: 'Pendapatan', value: fmtRp(d.revenue), change: d.revenue_change, target: d.revenue_target, color: '#2563eb' },
-    { label: 'Pipeline', value: fmtRp(d.pipeline_value), change: d.pipeline_change, target: d.pipeline_target, color: '#7c3aed' },
-    { label: 'Win Rate', value: fmtPct(d.win_rate), change: d.win_rate_change, target: undefined, color: '#059669' },
-    { label: 'Avg Deal Size', value: fmtRp(d.avg_deal_size), change: d.avg_deal_size_change, target: undefined, color: '#d97706' },
-  ];
-  const row2 = [
-    { label: 'Pelanggan Baru', value: fmt(d.new_customers), change: d.new_customers_change, target: undefined, color: '#0891b2' },
-    { label: 'Cycle Days', value: fmt(d.cycle_days), change: d.cycle_days_change, target: d.cycle_days_target, color: '#db2777' },
-    { label: 'Activity Score', value: fmt(d.activity_score), change: d.activity_score_change, target: d.activity_score_target, color: '#65a30d' },
-    { label: 'CAC', value: fmtRp(d.cac), change: d.cac_change, target: undefined, color: '#dc2626' },
-  ];
-
-  const revenueTrendData = {
-    labels: d.revenue_trend?.labels || [],
-    datasets: [
-      { label: 'Actual', data: d.revenue_trend?.actual || [], borderColor: '#2563eb', backgroundColor: '#2563eb22', fill: true, tension: 0.3 },
-      { label: 'Target', data: d.revenue_trend?.target || [], borderColor: '#94a3b8', borderDash: [4, 4], fill: false, tension: 0.3 },
-    ],
-  };
-  const funnelData = {
-    labels: d.funnel?.labels || ['Leads', 'Qualified', 'Proposal', 'Negotiation', 'Won'],
-    datasets: [{ data: d.funnel?.values || [], backgroundColor: ['#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#059669'] }],
+  const handleExportGMReport = async () => {
+    setExporting(true);
+    try {
+      // In browser, navigate or window.open export stream
+      window.open('/api/v1/crm/gm-report/export', '_blank');
+      notify('Laporan GM berhasil diunduh');
+    } catch (err: any) {
+      notify(err?.message || 'Gagal mengekspor laporan GM', false);
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const actualVsTargetData = {
-    labels: d.actual_vs_target?.labels || [],
-    datasets: [
-      { label: 'Actual', data: d.actual_vs_target?.actual || [], backgroundColor: '#2563eb' },
-      { label: 'Target', data: d.actual_vs_target?.target || [], backgroundColor: '#e2e8f0' },
-    ],
-  };
-
-  const leaderboardData = {
-    labels: d.leaderboard?.labels || [],
-    datasets: [{ label: 'Revenue', data: d.leaderboard?.values || [], backgroundColor: '#7c3aed' }],
-  };
-
-  const pipelineByStageData = {
-    labels: d.pipeline_by_stage?.labels || [],
-    datasets: [{ label: 'Value', data: d.pipeline_by_stage?.values || [], backgroundColor: '#2563eb' }],
-  };
-
-  const activityMetricsData = {
-    labels: d.activity_metrics?.labels || ['Call', 'Email', 'Meeting', 'Task'],
-    datasets: [{ label: 'Count', data: d.activity_metrics?.values || [], backgroundColor: '#0891b2' }],
-  };
-
-  const winLossData = {
-    labels: ['Won', 'Lost'],
-    datasets: [{ data: d.win_loss?.values || [0, 0], backgroundColor: ['#059669', '#dc2626'] }],
-  };
-
-  const forecastData = {
-    labels: d.forecast?.labels || [],
-    datasets: [
-      { label: 'Committed', data: d.forecast?.committed || [], backgroundColor: '#059669' },
-      { label: 'Best Case', data: d.forecast?.best_case || [], backgroundColor: '#2563eb' },
-      { label: 'Pipeline', data: d.forecast?.pipeline || [], backgroundColor: '#94a3b8' },
-    ],
-  };
-
-  const revenueBySegmentData = {
-    labels: d.revenue_by_segment?.labels || [],
-    datasets: [{ data: d.revenue_by_segment?.values || [], backgroundColor: ['#2563eb', '#059669', '#d97706', '#7c3aed', '#dc2626', '#0891b2', '#65a30d', '#db2777'] }],
-  };
-
-  const revenueByTerritoryData = {
-    labels: d.revenue_by_territory?.labels || [],
-    datasets: [{ label: 'Revenue', data: d.revenue_by_territory?.values || [], backgroundColor: '#7c3aed' }],
-  };
+  const kpis = data?.kpi || {};
+  const pacing = data?.hospitality_pacing || [];
+  const stages = data?.by_stage || [];
+  const businessUnits = data?.by_business_unit || [];
 
   return (
     <div className="erp-page">
+      <LoadingOverlay loading={loading} text="Memuat Executive Dashboard..." />
+      {toast && (
+        <div
+          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
+          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
+        >
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Topbar */}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Dashboard CRM</div>
-          <div className="erp-topbar-sub">Ringkasan performa penjualan</div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {PERIODS.map(p => (
-              <button key={p.value} className={`erp-btn ${period === p.value ? 'erp-btn-primary' : ''}`}
-                onClick={() => setPeriod(p.value)} style={{ minWidth: 70 }}>
-                {p.label}
-              </button>
-            ))}
+          <div className="erp-topbar-title">CRM Executive Dashboard</div>
+          <div className="erp-topbar-sub">
+            Pemantauan performa penjualan hospitality, target tahunan, dan pacing realisasi folio
           </div>
-          {period === 'custom' && (
-            <>
-              <input className="erp-input" type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
-              <input className="erp-input" type="date" value={customTo} onChange={e => setCustomTo(e.target.value)} />
-            </>
+        </div>
+        <div style={{ display: 'flex', gap: 10 }}>
+          {canExportReport && (
+            <button
+              type="button"
+              className="erp-btn"
+              onClick={handleExportGMReport}
+              disabled={exporting}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Download size={14} />
+              {exporting ? 'Mengekspor...' : 'Ekspor GM Report (Excel)'}
+            </button>
           )}
-          <select className="erp-select" value={team} onChange={e => setTeam(e.target.value)}>
-            <option value="">Semua Tim</option>
-            {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select className="erp-select" value={territory} onChange={e => setTerritory(e.target.value)}>
-            <option value="">Semua Territori</option>
-            {territories.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select className="erp-select" value={rep} onChange={e => setRep(e.target.value)}>
-            <option value="">Semua Sales</option>
-            {reps.map(r => <option key={r.id} value={r.id}>{r.name || r.full_name}</option>)}
-          </select>
-          <button className="erp-btn erp-btn-icon" onClick={fetchData}><RefreshCw size={14} /></button>
         </div>
       </div>
 
       <div className="erp-scroll">
-        <LoadingOverlay loading={loading} />
-        {!loading && !data && (
-          <div className="erp-card" style={{ padding: 32, textAlign: 'center', color: '#dc2626' }}>Gagal memuat data dashboard.</div>
-        )}
+        {/* KPI Cards Grid */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 16,
+            marginBottom: 20,
+          }}
+        >
+          {/* Annual Target */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', fontWeight: 600 }}>
+                Target Tahunan
+              </span>
+              <Target size={18} style={{ color: 'var(--brand, #2563eb)' }} />
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-main)', marginTop: 8 }}>
+              {fmtIDR(kpis.annual_target)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              Target revenue konsolidasi {new Date().getFullYear()}
+            </div>
+          </div>
 
-        {/* Row 1 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 16 }}>
-          {row1.map(k => kpi(k.label, k.value, k.change, k.target, k.color))}
+          {/* CRM Won Deals */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', fontWeight: 600 }}>
+                CRM Won Revenue
+              </span>
+              <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#16a34a', marginTop: 8 }}>
+              {fmtIDR(kpis.total_won_revenue)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              Pencapaian: <strong>{Number(kpis.target_achievement_percent || 0).toFixed(1)}%</strong>
+            </div>
+          </div>
+
+          {/* Hospitality Realized */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', fontWeight: 600 }}>
+                Hospitality Realized
+              </span>
+              <Building size={18} style={{ color: '#0891b2' }} />
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#0891b2', marginTop: 8 }}>
+              {fmtIDR(kpis.total_realized_revenue)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              Realisasi operasional Front Desk & Banquet
+            </div>
+          </div>
+
+          {/* Active Pipeline */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', fontWeight: 600 }}>
+                Active Deals Pipeline
+              </span>
+              <Briefcase size={18} style={{ color: '#d97706' }} />
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-main)', marginTop: 8 }}>
+              {fmtIDR(kpis.active_pipeline_value)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              {kpis.total_open_leads || 0} prospek aktif sedang berjalan
+            </div>
+          </div>
         </div>
 
-        {/* Row 2 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 16 }}>
-          {row2.map(k => kpi(k.label, k.value, k.change, k.target, k.color))}
+        {/* Realization Pacing & Discrepancy Warnings */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, marginBottom: 20 }}>
+          {/* Hospitality Realized Pacing */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <BarChart2 size={18} style={{ color: 'var(--brand, #2563eb)' }} />
+              <div style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-main)' }}>
+                Realisasi Bulanan vs Target
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {pacing.slice(0, 6).map((p: any) => {
+                const target = Number(p.target || 0);
+                const won = Number(p.won || 0);
+                const pct = target > 0 ? (won / target) * 100 : 0;
+                return (
+                  <div key={p.month} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>Bulan {p.month}</span>
+                      <span style={{ color: 'var(--text-sub)' }}>
+                        {fmtIDR(won)} / {fmtIDR(target)} ({pct.toFixed(0)}%)
+                      </span>
+                    </div>
+                    <div style={{ width: '100%', height: 6, background: 'var(--border, #e2e8f0)', borderRadius: 3, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, pct)}%`,
+                          height: '100%',
+                          background: pct >= 100 ? '#16a34a' : pct >= 70 ? '#d97706' : '#2563eb',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+              {pacing.length === 0 && (
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>
+                  Belum ada data target pacing tahun ini.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Breakdown by Business Unit */}
+          <div className="erp-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <PieChart size={18} style={{ color: '#7c3aed' }} />
+              <div style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-main)' }}>
+                Distribusi Nilai Pipeline per Unit Bisnis
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {businessUnits.map((bu: any) => (
+                <div
+                  key={bu.business_unit}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '8px 12px',
+                    borderRadius: 6,
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface-hover)',
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontSize: 13, textTransform: 'capitalize' }}>
+                    {bu.business_unit || 'Umum'}
+                  </span>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>
+                      {fmtIDR(bu.total_value)}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{bu.count} prospek</div>
+                  </div>
+                </div>
+              ))}
+              {businessUnits.length === 0 && (
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>
+                  Tidak ada prospek aktif untuk ditampilkan.
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Row 3 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
-          <div className="erp-card" style={{ padding: 20, height: 320 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Revenue Trend</div>
-            <div style={{ height: 240 }}><Line data={revenueTrendData} options={{ ...CHART_DEFAULTS, plugins: { ...CHART_DEFAULTS.plugins, title: { display: false } } }} /></div>
+        {/* Deals by Pipeline Stage */}
+        <div className="erp-card" style={{ padding: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-main)', marginBottom: 12 }}>
+            Progres Deals Menurut Tahapan Pipeline
           </div>
-          <div className="erp-card" style={{ padding: 20, height: 320 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Sales Funnel</div>
-            <div style={{ height: 240 }}><Bar data={funnelData} options={{ ...CHART_DEFAULTS, plugins: { ...CHART_DEFAULTS.plugins, legend: { display: false } } }} /></div>
-          </div>
-        </div>
-
-        {/* Row 4 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Actual vs Target</div>
-            <div style={{ height: 260 }}><Bar data={actualVsTargetData} options={CHART_DEFAULTS} /></div>
-          </div>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Leaderboard</div>
-            <div style={{ height: 260 }}><Bar data={leaderboardData} options={CHART_DEFAULTS} /></div>
-          </div>
-        </div>
-
-        {/* Row 5 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Pipeline by Stage</div>
-            <div style={{ height: 260 }}><Bar data={pipelineByStageData} options={CHART_DEFAULTS} /></div>
-          </div>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Activity Metrics</div>
-            <div style={{ height: 260 }}><Bar data={activityMetricsData} options={CHART_DEFAULTS} /></div>
-          </div>
-        </div>
-
-        {/* Row 6 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Win / Loss Analysis</div>
-            <div style={{ height: 260 }}><Doughnut data={winLossData} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } } }} /></div>
-          </div>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Forecast</div>
-            <div style={{ height: 260 }}><Bar data={forecastData} options={CHART_DEFAULTS} /></div>
-          </div>
-        </div>
-
-        {/* Row 7 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Revenue by Segment</div>
-            <div style={{ height: 260 }}><Pie data={revenueBySegmentData} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 10, font: { size: 11 } } } } }} /></div>
-          </div>
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 12 }}>Revenue by Territory</div>
-            <div style={{ height: 260 }}><Bar data={revenueByTerritoryData} options={CHART_DEFAULTS} /></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+            {stages.map((st: any) => (
+              <div
+                key={st.stage_id || st.stage_name}
+                style={{
+                  padding: 12,
+                  borderRadius: 6,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface)',
+                }}
+              >
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{st.stage_name}</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-main)', marginTop: 4 }}>
+                  {st.count}
+                </div>
+                <div style={{ fontSize: 12, color: '#16a34a', fontWeight: 600, marginTop: 2 }}>
+                  {fmtIDR(st.total_value)}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
-</div>
+    </div>
   );
 }
