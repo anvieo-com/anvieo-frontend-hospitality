@@ -4,21 +4,13 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Wrench, 
   Calendar, 
-  Clock, 
-  AlertTriangle, 
   Plus, 
   RefreshCw, 
   Search, 
-  Filter, 
   CheckCircle2, 
-  Building2, 
   X, 
   Loader2, 
-  DollarSign, 
-  FileText, 
-  Layers, 
-  ShieldAlert,
-  ArrowRight
+  DollarSign
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import RentalNavTabs from '../components/RentalNavTabs';
@@ -58,47 +50,47 @@ const FALLBACK_TICKETS: MaintenanceTicket[] = [
   {
     id: 'mnt-002',
     rental_item_id: 'item-krk-02',
-    item_name: 'Ruang Karaoke Standar 2 (6 Pax)',
+    item_name: 'Ruang Karaoke Standar 2',
     item_code: 'KRK-STD-02',
-    title: 'Servis Rutin AC & Sterilisasi Spons Mic',
-    description: 'Pembersihan filter AC split 2 PK, pembersihan kisi ducting, dan sterilisasi UV spons pelindung mikrofon.',
+    title: 'Pembersihan Filter Udara AC & Deep Cleaning Sofa',
+    description: 'Jadwal preventive maintenance bulanan untuk menjaga kebersihan dan sirkulasi udara ruang karaoke.',
     maintenance_type: 'preventive',
     priority: 'medium',
     status: 'scheduled',
     start_date: new Date(Date.now() + 86400000).toISOString(),
-    end_date: new Date(Date.now() + 93600000).toISOString(),
-    cost: 200000,
-    created_at: new Date(Date.now() - 3600000).toISOString(),
+    end_date: new Date(Date.now() + 86400000 + 10800000).toISOString(),
+    cost: 75000,
+    created_at: new Date(Date.now() - 43200000).toISOString(),
   },
   {
     id: 'mnt-003',
     rental_item_id: 'item-gym-01',
     item_name: 'Studio Gym & Yoga Private',
     item_code: 'GYM-STD-01',
-    title: 'Pelumasan Mekanisme Kabel Treadmill & Cek Baut Dumbbell',
-    description: 'Pengecekan belt treadmill LifeFitness, pengencangan baut rak dumbbell, dan disinfeksi permukaan matras vinyl.',
-    maintenance_type: 'inspection',
-    priority: 'low',
-    status: 'completed',
-    start_date: new Date(Date.now() - 172800000).toISOString(),
-    end_date: new Date(Date.now() - 165600000).toISOString(),
-    cost: 100000,
-    created_at: new Date(Date.now() - 259200000).toISOString(),
-  },
-  {
-    id: 'mnt-004',
-    rental_item_id: 'item-snd-01',
-    item_name: 'Sound System JBL PartyBox 1000W',
-    item_code: 'SND-JBL-01',
-    title: 'Pengecekan Jack Audio & Baterai Backup',
-    description: 'Pemeriksaan impedansi woofer dan jack audio 6.5mm sebelum penyewaan event akhir pekan.',
+    title: 'Pelumasan Belt Treadmill & Kalibrasi Display Console',
+    description: 'Kalibrasi rutin sensor detak jantung dan sabuk lari treadmill guna mencegah aus.',
     maintenance_type: 'preventive',
     priority: 'medium',
     status: 'completed',
-    start_date: new Date(Date.now() - 86400000).toISOString(),
-    end_date: new Date(Date.now() - 79200000).toISOString(),
+    start_date: new Date(Date.now() - 259200000).toISOString(),
+    end_date: new Date(Date.now() - 248400000).toISOString(),
+    cost: 120000,
+    created_at: new Date(Date.now() - 345600000).toISOString(),
+  },
+  {
+    id: 'mnt-004',
+    rental_item_id: 'item-krk-01',
+    item_name: 'Ruang Karaoke VIP 1',
+    item_code: 'KRK-VIP-01',
+    title: 'Audit Sistem Audio & Penggantian Kabel HDMI 4K',
+    description: 'Pemeriksaan berkala impedansi subwoofer dan jack connector layar proyektor.',
+    maintenance_type: 'inspection',
+    priority: 'low',
+    status: 'completed',
+    start_date: new Date(Date.now() - 432000000).toISOString(),
+    end_date: new Date(Date.now() - 421200000).toISOString(),
     cost: 50000,
-    created_at: new Date(Date.now() - 90000000).toISOString(),
+    created_at: new Date(Date.now() - 518400000).toISOString(),
   },
 ];
 
@@ -109,16 +101,16 @@ export default function RentalMaintenancePage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Modal Create state
+  // Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [itemCodeInput, setItemCodeInput] = useState<string>('KRK-STD-02');
-  const [itemNameInput, setItemNameInput] = useState<string>('Ruang Karaoke Standar 2');
+  const [itemCodeInput, setItemCodeInput] = useState<string>('KRK-VIP-01');
+  const [itemNameInput, setItemNameInput] = useState<string>('Ruang Karaoke VIP 1');
   const [titleInput, setTitleInput] = useState<string>('');
   const [descInput, setDescInput] = useState<string>('');
-  const [typeInput, setTypeInput] = useState<'preventive' | 'corrective' | 'inspection'>('preventive');
-  const [priorityInput, setPriorityInput] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
-  const [costInput, setCostInput] = useState<number>(150000);
-  const [startDateInput, setStartDateInput] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [typeInput, setTypeInput] = useState<MaintenanceTicket['maintenance_type']>('preventive');
+  const [priorityInput, setPriorityInput] = useState<MaintenanceTicket['priority']>('medium');
+  const [startDateInput, setStartDateInput] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [costInput, setCostInput] = useState<number>(50000);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -230,136 +222,140 @@ export default function RentalMaintenancePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white pb-16">
+    <div className="erp-page">
       {/* Top Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Facility & Asset Maintenance
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Preventive Servicing & Repair Operations
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-              Pemeliharaan & Servis Fasilitas
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Jadwal pembersihan berkala, kalibrasi sistem karaoke, servis berkala alat fitness gym, dan perbaikan perangkat rusak.
-            </p>
+      <div className="erp-topbar">
+        <div>
+          <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Wrench size={18} color="var(--brand, #2563eb)" />
+            <span>Pemeliharaan &amp; Servis Fasilitas</span>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              onClick={() => fetchTickets()}
-              disabled={isLoading}
-              title="Perbarui Tiket"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
-            >
-              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-
-            <button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-            >
-              <Plus size={16} />
-              <span>Jadwalkan Servis Baru</span>
-            </button>
+          <div className="erp-topbar-sub">
+            Facility Operations &middot; Preventive Servicing, Kalibrasi Perangkat Audio &amp; Perbaikan Aset Fasilitas
           </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary"
+            onClick={() => fetchTickets()}
+            disabled={isLoading}
+            title="Perbarui Tiket"
+          >
+            <RefreshCw size={14} className={isLoading ? 'erp-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            className="erp-btn erp-btn-primary"
+            onClick={() => setIsCreateModalOpen(true)}
+          >
+            <Plus size={14} />
+            <span>Jadwalkan Servis Baru</span>
+          </button>
         </div>
       </div>
 
-      {/* Nav Tabs Bar */}
-      <RentalNavTabs />
+      {/* Main Content Area */}
+      <div className="erp-scroll">
+        <RentalNavTabs />
 
-      {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         {/* KPI Cards Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Sedang Dikerjakan (In Progress)
               </span>
-              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-                <Wrench size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b' }}>
+                <Wrench size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
-                {metrics.inProgress} <span className="text-xs font-normal text-slate-500">unit</span>
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#f59e0b' }}>
+                {metrics.inProgress} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-sub)' }}>unit</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
                 Fasilitas ditutup sementara untuk servis
               </div>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Servis Terjadwal Mendatang
               </span>
-              <div className="p-2 rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400">
-                <Calendar size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                <Calendar size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400">
-                {metrics.scheduled} <span className="text-xs font-normal text-slate-500">jadwal</span>
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#3b82f6' }}>
+                {metrics.scheduled} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-sub)' }}>jadwal</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
                 Perawatan preventif terjadwal
               </div>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Selesai Diperbaiki
               </span>
-              <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                <CheckCircle2 size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
+                <CheckCircle2 size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                {metrics.completed} <span className="text-xs font-normal text-slate-500">tiket</span>
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#10b981' }}>
+                {metrics.completed} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-sub)' }}>tiket</span>
               </div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
+              <div style={{ fontSize: 11, color: '#10b981', marginTop: 2, fontWeight: 600 }}>
                 Unit telah siap disewa kembali
               </div>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Total Biaya Perbaikan
               </span>
-              <div className="p-2 rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                <DollarSign size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(100, 116, 139, 0.1)', color: 'var(--text-sub)' }}>
+                <DollarSign size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: 'var(--text-main)' }}>
                 {formatRupiah(metrics.totalCost)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Akumulasi biaya suku cadang & teknisi
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
+                Akumulasi suku cadang &amp; teknisi
               </div>
             </div>
           </div>
         </div>
 
         {/* Filters Toolbar */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div 
+          className="erp-card" 
+          style={{ 
+            padding: '12px 16px', 
+            display: 'flex', 
+            flexWrap: 'wrap', 
+            gap: 12, 
+            justifyContent: 'space-between', 
+            alignItems: 'center', 
+            marginBottom: 16 
+          }}
+        >
           {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
             {[
               { id: 'all', label: 'Semua Status' },
               { id: 'in_progress', label: 'Sedang Pengerjaan' },
@@ -370,11 +366,8 @@ export default function RentalMaintenancePage() {
                 key={st.id}
                 type="button"
                 onClick={() => setStatusFilter(st.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  statusFilter === st.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={statusFilter === st.id ? 'erp-btn erp-btn-primary erp-btn-sm' : 'erp-btn erp-btn-secondary erp-btn-sm'}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 {st.label}
               </button>
@@ -382,87 +375,84 @@ export default function RentalMaintenancePage() {
           </div>
 
           {/* Search Box */}
-          <div className="relative w-full md:w-80">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <div style={{ position: 'relative', minWidth: 260, maxWidth: 360, flex: 1 }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-sub)' }} />
             <input
               type="text"
               placeholder="Cari tiket, nama unit, atau keluhan..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="erp-input"
+              style={{ paddingLeft: 32 }}
             />
           </div>
         </div>
 
         {/* Maintenance Tickets Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+        <div className="erp-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-3">Unit Fasilitas</th>
-                  <th className="px-4 py-3">Judul Pemeliharaan & Deskripsi</th>
-                  <th className="px-4 py-3">Tipe & Prioritas</th>
-                  <th className="px-4 py-3">Jadwal Servis</th>
-                  <th className="px-4 py-3">Estimasi Biaya</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Ubah Status</th>
+                  <th style={{ width: 180 }}>Unit Fasilitas</th>
+                  <th>Judul Pemeliharaan &amp; Deskripsi</th>
+                  <th style={{ width: 140 }}>Tipe &amp; Prioritas</th>
+                  <th style={{ width: 140 }}>Jadwal Servis</th>
+                  <th style={{ width: 130 }}>Estimasi Biaya</th>
+                  <th style={{ width: 130 }}>Status</th>
+                  <th style={{ width: 140, textAlign: 'right' }}>Ubah Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody>
                 {filteredTickets.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <Wrench size={32} className="text-slate-300 dark:text-slate-600" />
-                        <span className="text-sm font-medium">Tidak ada tiket pemeliharaan.</span>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-sub)' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                        <Wrench size={32} style={{ opacity: 0.4 }} />
+                        <span style={{ fontSize: 13, fontWeight: 500 }}>Tidak ada tiket pemeliharaan.</span>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   filteredTickets.map((ticket) => (
-                    <tr
-                      key={ticket.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
+                    <tr key={ticket.id}>
                       {/* Unit Item */}
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-slate-900 dark:text-white">
+                      <td>
+                        <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                           {ticket.item_name || 'Unit Fasilitas'}
                         </div>
-                        <div className="font-mono text-[10px] text-slate-400 mt-0.5">
+                        <div style={{ fontFamily: 'monospace', fontSize: 10, color: 'var(--brand)', marginTop: 2 }}>
                           {ticket.item_code || 'FAS-ITEM'}
                         </div>
                       </td>
 
                       {/* Title & Desc */}
-                      <td className="px-4 py-3.5 max-w-xs">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                           {ticket.title}
                         </div>
                         {ticket.description && (
-                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2, maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {ticket.description}
                           </div>
                         )}
                       </td>
 
                       {/* Type & Priority */}
-                      <td className="px-4 py-3.5 space-y-1">
-                        <div>
-                          <span className="inline-block text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span className="chip" style={{ fontSize: 10, textTransform: 'uppercase', width: 'fit-content' }}>
                             {ticket.maintenance_type}
                           </span>
-                        </div>
-                        <div>
                           <span
-                            className={`inline-block text-[9px] uppercase font-bold px-1.5 py-0.2 rounded ${
+                            className={
                               ticket.priority === 'urgent'
-                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                ? 'chip chip-danger'
                                 : ticket.priority === 'high'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                            }`}
+                                ? 'chip chip-warning'
+                                : 'chip'
+                            }
+                            style={{ fontSize: 10, textTransform: 'uppercase', width: 'fit-content' }}
                           >
                             Prio: {ticket.priority}
                           </span>
@@ -470,26 +460,27 @@ export default function RentalMaintenancePage() {
                       </td>
 
                       {/* Schedule */}
-                      <td className="px-4 py-3.5 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                      <td style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>
                         {ticket.start_date ? new Date(ticket.start_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) : '-'}
                         {ticket.end_date && ` - ${new Date(ticket.end_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}`}
                       </td>
 
                       {/* Cost */}
-                      <td className="px-4 py-3.5 font-mono font-bold text-slate-900 dark:text-white">
+                      <td style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-main)' }}>
                         {formatRupiah(ticket.cost || 0)}
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-3.5">
+                      <td>
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                          className={
                             ticket.status === 'completed'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              ? 'chip chip-success'
                               : ticket.status === 'in_progress'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 animate-pulse'
-                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                          }`}
+                              ? 'chip chip-warning'
+                              : 'chip chip-info'
+                          }
+                          style={{ textTransform: 'uppercase', fontSize: 10 }}
                         >
                           {ticket.status === 'completed'
                             ? 'Selesai'
@@ -500,13 +491,14 @@ export default function RentalMaintenancePage() {
                       </td>
 
                       {/* Actions */}
-                      <td className="px-4 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
                           {ticket.status === 'scheduled' && (
                             <button
                               type="button"
                               onClick={() => handleUpdateStatus(ticket.id, 'in_progress')}
-                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-400 border border-amber-200 dark:border-amber-900 transition-colors"
+                              className="erp-btn erp-btn-secondary erp-btn-sm"
+                              style={{ color: '#f59e0b', borderColor: '#f59e0b', fontSize: 11, padding: '2px 8px' }}
                             >
                               Mulai Servis
                             </button>
@@ -515,7 +507,8 @@ export default function RentalMaintenancePage() {
                             <button
                               type="button"
                               onClick={() => handleUpdateStatus(ticket.id, 'completed')}
-                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 transition-colors"
+                              className="erp-btn erp-btn-primary erp-btn-sm"
+                              style={{ background: '#10b981', borderColor: '#10b981', fontSize: 11, padding: '2px 8px' }}
                             >
                               Tandai Selesai
                             </button>
@@ -533,154 +526,157 @@ export default function RentalMaintenancePage() {
 
       {/* Create Maintenance Modal */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-              <div className="flex items-center gap-2">
-                <Wrench size={18} className="text-emerald-600" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" style={{ maxWidth: 520 }}>
+            <div className="erp-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Wrench size={18} color="var(--brand)" />
+                <span className="erp-modal-title">
                   Jadwalkan Pemeliharaan Fasilitas Baru
-                </h3>
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                className="erp-modal-close"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTicket} className="p-6 space-y-4 text-xs">
-              {errorMessage && (
-                <div className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-900 text-xs">
-                  {errorMessage}
-                </div>
-              )}
+            <form onSubmit={handleCreateTicket}>
+              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {errorMessage && (
+                  <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', fontSize: 12 }}>
+                    {errorMessage}
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Pilih Fasilitas yang Diservis
-                </label>
-                <select
-                  value={itemCodeInput}
-                  onChange={(e) => {
-                    setItemCodeInput(e.target.value);
-                    if (e.target.value === 'KRK-VIP-01') setItemNameInput('Ruang Karaoke VIP 1');
-                    else if (e.target.value === 'KRK-STD-02') setItemNameInput('Ruang Karaoke Standar 2');
-                    else if (e.target.value === 'GYM-STD-01') setItemNameInput('Studio Gym & Yoga Private');
-                    else setItemNameInput('Sound System JBL');
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                >
-                  <option value="KRK-VIP-01">Ruang Karaoke VIP 1 (KRK-VIP-01)</option>
-                  <option value="KRK-STD-02">Ruang Karaoke Standar 2 (KRK-STD-02)</option>
-                  <option value="GYM-STD-01">Studio Gym & Yoga Private (GYM-STD-01)</option>
-                  <option value="SND-JBL-01">Sound System JBL PartyBox (SND-JBL-01)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Judul Pemeliharaan / Keluhan
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={titleInput}
-                  onChange={(e) => setTitleInput(e.target.value)}
-                  placeholder="Contoh: Pembersihan filter AC & cek remote"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                    Jenis Servis
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Pilih Fasilitas yang Diservis *
                   </label>
                   <select
-                    value={typeInput}
-                    onChange={(e) => setTypeInput(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    value={itemCodeInput}
+                    onChange={(e) => {
+                      setItemCodeInput(e.target.value);
+                      if (e.target.value === 'KRK-VIP-01') setItemNameInput('Ruang Karaoke VIP 1');
+                      else if (e.target.value === 'KRK-STD-02') setItemNameInput('Ruang Karaoke Standar 2');
+                      else if (e.target.value === 'GYM-STD-01') setItemNameInput('Studio Gym & Yoga Private');
+                      else setItemNameInput('Sound System JBL');
+                    }}
+                    className="erp-select"
                   >
-                    <option value="preventive">Preventive (Perawatan Rutin)</option>
-                    <option value="corrective">Corrective (Perbaikan Rusak)</option>
-                    <option value="inspection">Inspection (Audit Berkala)</option>
+                    <option value="KRK-VIP-01">Ruang Karaoke VIP 1 (KRK-VIP-01)</option>
+                    <option value="KRK-STD-02">Ruang Karaoke Standar 2 (KRK-STD-02)</option>
+                    <option value="GYM-STD-01">Studio Gym &amp; Yoga Private (GYM-STD-01)</option>
+                    <option value="SND-JBL-01">Sound System JBL PartyBox (SND-JBL-01)</option>
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                    Prioritas
-                  </label>
-                  <select
-                    value={priorityInput}
-                    onChange={(e) => setPriorityInput(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="low">Rendah (Low)</option>
-                    <option value="medium">Sedang (Medium)</option>
-                    <option value="high">Tinggi (High)</option>
-                    <option value="urgent">Mendesak (Urgent)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                    Tanggal Pengerjaan
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Judul Pemeliharaan / Keluhan *
                   </label>
                   <input
-                    type="date"
-                    value={startDateInput}
-                    onChange={(e) => setStartDateInput(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    type="text"
+                    required
+                    value={titleInput}
+                    onChange={(e) => setTitleInput(e.target.value)}
+                    placeholder="Contoh: Pembersihan filter AC & cek remote"
+                    className="erp-input"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                    Estimasi Biaya (Rp)
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="erp-field">
+                    <label className="erp-label">
+                      Jenis Servis *
+                    </label>
+                    <select
+                      value={typeInput}
+                      onChange={(e) => setTypeInput(e.target.value as any)}
+                      className="erp-select"
+                    >
+                      <option value="preventive">Preventive (Perawatan Rutin)</option>
+                      <option value="corrective">Corrective (Perbaikan Rusak)</option>
+                      <option value="inspection">Inspection (Audit Berkala)</option>
+                    </select>
+                  </div>
+
+                  <div className="erp-field">
+                    <label className="erp-label">
+                      Prioritas *
+                    </label>
+                    <select
+                      value={priorityInput}
+                      onChange={(e) => setPriorityInput(e.target.value as any)}
+                      className="erp-select"
+                    >
+                      <option value="low">Rendah (Low)</option>
+                      <option value="medium">Sedang (Medium)</option>
+                      <option value="high">Tinggi (High)</option>
+                      <option value="urgent">Mendesak (Urgent)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="erp-field">
+                    <label className="erp-label">
+                      Tanggal Pengerjaan *
+                    </label>
+                    <input
+                      type="date"
+                      value={startDateInput}
+                      onChange={(e) => setStartDateInput(e.target.value)}
+                      className="erp-input"
+                    />
+                  </div>
+
+                  <div className="erp-field">
+                    <label className="erp-label">
+                      Estimasi Biaya (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      step="10000"
+                      value={costInput}
+                      onChange={(e) => setCostInput(Number(e.target.value))}
+                      className="erp-input"
+                      style={{ fontFamily: 'monospace' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Catatan Tambahan
                   </label>
-                  <input
-                    type="number"
-                    step="10000"
-                    value={costInput}
-                    onChange={(e) => setCostInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                  <textarea
+                    rows={2}
+                    value={descInput}
+                    onChange={(e) => setDescInput(e.target.value)}
+                    placeholder="Keterangan keluhan atau teknisi vendor yang ditugaskan..."
+                    className="erp-textarea"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Catatan Tambahan
-                </label>
-                <textarea
-                  rows={2}
-                  value={descInput}
-                  onChange={(e) => setDescInput(e.target.value)}
-                  placeholder="Keterangan keluhan atau teknisi vendor yang ditugaskan..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="erp-modal-footer">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                  className="erp-btn erp-btn-secondary"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                  className="erp-btn erp-btn-primary"
                 >
-                  {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : null}
+                  {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : null}
                   <span>Simpan Jadwal Servis</span>
                 </button>
               </div>

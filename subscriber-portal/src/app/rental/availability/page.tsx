@@ -27,7 +27,7 @@ import RentalNavTabs from '../components/RentalNavTabs';
 import ReservationModal from '../components/ReservationModal';
 
 interface SlotData {
-  slot_time: string; // e.g. "08:00", "09:00"
+  slot_time: string;
   start_time: string;
   end_time: string;
   status: 'available' | 'reserved' | 'rented' | 'maintenance';
@@ -51,7 +51,6 @@ const HOURS = [
   '20:00', '21:00', '22:00', '23:00'
 ];
 
-// Fallback timeline generator
 const generateFallbackTimeline = (targetDate: string): ItemTimeline[] => {
   const items = [
     { id: 'item-krk-01', code: 'KRK-VIP-01', name: 'Ruang Karaoke VIP 1 (12 Pax)', category: 'Karaoke', rate: 250000 },
@@ -134,7 +133,6 @@ export default function AvailabilitySchedulerPage() {
   );
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Reservation modal trigger state
   const [reservationModal, setReservationModal] = useState<{
     isOpen: boolean;
     itemId?: string;
@@ -144,13 +142,11 @@ export default function AvailabilitySchedulerPage() {
     isOpen: false,
   });
 
-  // Selected slot info drawer/tooltip popover
   const [activeSlotInfo, setActiveSlotInfo] = useState<{
     item: ItemTimeline;
     slot: SlotData;
   } | null>(null);
 
-  // Fetch timeline from backend
   const fetchTimeline = useCallback(async (dateStr: string) => {
     setIsLoading(true);
     try {
@@ -172,7 +168,6 @@ export default function AvailabilitySchedulerPage() {
     fetchTimeline(selectedDate);
   }, [selectedDate, fetchTimeline]);
 
-  // Date navigation handlers
   const handlePrevDay = () => {
     const cur = new Date(selectedDate);
     cur.setDate(cur.getDate() - 1);
@@ -189,7 +184,6 @@ export default function AvailabilitySchedulerPage() {
     setSelectedDate(new Date().toISOString().split('T')[0]);
   };
 
-  // Filter items by category
   const filteredTimelines = useMemo(() => {
     if (selectedCategory === 'all') return timelines;
     return timelines.filter((t) => {
@@ -218,101 +212,100 @@ export default function AvailabilitySchedulerPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white pb-16">
-      {/* Top Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Hourly Timeline Grid
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                08:00 – 24:00 Real-time Slot Availability
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-              Jadwal & Ketersediaan Slot Waktu
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Visual grid jam-jaman persewaan ruang karaoke, studio yoga, fitness loker, dan sound system. Klik slot hijau untuk reservasi langsung.
-            </p>
+    <div className="erp-page">
+      {/* Topbar */}
+      <div className="erp-topbar">
+        <div>
+          <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CalendarRange size={18} color="var(--brand, #2563eb)" />
+            <span>Jadwal &amp; Ketersediaan Slot Waktu</span>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              onClick={() => fetchTimeline(selectedDate)}
-              disabled={isLoading}
-              title="Perbarui Timeline"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
-            >
-              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-
-            <button
-              onClick={() =>
-                setReservationModal({
-                  isOpen: true,
-                  date: selectedDate,
-                })
-              }
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-            >
-              <Plus size={16} />
-              <span>Reservasi di Tanggal Ini</span>
-            </button>
+          <div className="erp-topbar-sub">
+            Timeline Ketersediaan Persewaan Ruang Karaoke, Studio Gym &amp; Peralatan Jam 08:00 - 24:00
           </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary"
+            onClick={() => fetchTimeline(selectedDate)}
+            disabled={isLoading}
+            title="Refresh Timeline"
+          >
+            <RefreshCw size={14} className={isLoading ? 'erp-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            className="erp-btn erp-btn-primary"
+            onClick={() => setReservationModal({ isOpen: true, date: selectedDate })}
+          >
+            <Plus size={14} />
+            <span>Reservasi di Tanggal Ini</span>
+          </button>
         </div>
       </div>
 
-      {/* Nav Tabs Bar */}
-      <RentalNavTabs />
+      {/* Scrollable Body */}
+      <div className="erp-scroll">
+        <RentalNavTabs />
 
-      {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
-        {/* Date Selector & Category Filters Bar */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Date Navigator */}
-          <div className="flex items-center gap-2 flex-wrap">
+        {/* Date Navigator & Category Filter Toolbar */}
+        <div 
+          className="erp-card" 
+          style={{
+            padding: '12px 16px',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          {/* Date Selector */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
               type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
               onClick={handlePrevDay}
               title="Hari Sebelumnya"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={14} />
             </button>
 
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 shadow-inner">
-              <Calendar size={15} className="text-emerald-600 dark:text-emerald-400" />
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 type="date"
+                className="erp-input font-mono"
+                style={{ height: 28, fontSize: 12, width: 145, padding: '0 8px', cursor: 'pointer' }}
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
               />
             </div>
 
             <button
               type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
               onClick={handleNextDay}
               title="Hari Berikutnya"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={14} />
             </button>
 
             <button
               type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
               onClick={handleToday}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Hari Ini
             </button>
           </div>
 
           {/* Category Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {[
               { id: 'all', label: 'Semua Fasilitas' },
               { id: 'karaoke', label: 'Ruang Karaoke' },
@@ -323,11 +316,7 @@ export default function AvailabilitySchedulerPage() {
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  selectedCategory === cat.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={`erp-btn erp-btn-sm ${selectedCategory === cat.id ? 'erp-btn-primary' : 'erp-btn-secondary'}`}
               >
                 {cat.label}
               </button>
@@ -335,158 +324,188 @@ export default function AvailabilitySchedulerPage() {
           </div>
         </div>
 
-        {/* Legend Bar */}
-        <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
-          <div className="flex items-center gap-4 flex-wrap">
-            <span className="font-semibold text-slate-900 dark:text-white">Status Slot:</span>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-md bg-emerald-500 inline-block"></span>
-              <span>Tersedia (Bisa Reservasi)</span>
+        {/* Legend Toolbar */}
+        <div 
+          className="erp-card" 
+          style={{
+            padding: '8px 14px',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            fontSize: 12,
+            color: 'var(--text-sub)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <strong style={{ color: 'var(--text-main)' }}>Status Slot:</strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: '#10b981' }} />
+              <span>Tersedia (Klik untuk Sewa)</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-md bg-amber-500 inline-block"></span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: '#f59e0b' }} />
               <span>Dipesan (Reserved)</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-md bg-sky-500 inline-block"></span>
-              <span>Sedang Disewa (Rented)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: '#0284c7' }} />
+              <span>Sedang Disewa (Active)</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-md bg-rose-500 inline-block"></span>
-              <span>Pemeliharaan (Maintenance)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: '#ef4444' }} />
+              <span>Pemeliharaan (Servis)</span>
             </div>
           </div>
-          <span className="text-[11px] text-slate-400">💡 Klik slot hijau untuk langsung buat reservasi</span>
+          <span style={{ fontSize: 11, color: 'var(--brand)', fontWeight: 600 }}>
+            💡 Klik slot hijau untuk reservasi langsung
+          </span>
         </div>
 
-        {/* Selected Occupied Slot Info Banner */}
+        {/* Selected Slot Drawer Banner */}
         {activeSlotInfo && (
-          <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 flex items-start justify-between gap-4 animate-in fade-in">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-                  Rincian Slot Terisi:
-                </span>
-                <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {activeSlotInfo.item.item_name} [{activeSlotInfo.slot.slot_time}]
-                </span>
-                <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                    activeSlotInfo.slot.status === 'rented'
-                      ? 'bg-sky-200 text-sky-800 dark:bg-sky-900 dark:text-sky-200'
-                      : activeSlotInfo.slot.status === 'reserved'
-                      ? 'bg-amber-200 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
-                      : 'bg-rose-200 text-rose-800 dark:bg-rose-900 dark:text-rose-200'
-                  }`}
-                >
-                  {activeSlotInfo.slot.status}
-                </span>
+          <div 
+            className="erp-card" 
+            style={{
+              padding: 12,
+              marginBottom: 14,
+              border: '1px solid var(--brand)',
+              background: 'var(--brand-light, rgba(37,99,235,0.06))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              fontSize: 12
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                Slot {activeSlotInfo.slot.slot_time} &bull; {activeSlotInfo.item.item_name}
               </div>
-              <p className="text-xs text-slate-700 dark:text-slate-300">
-                Penyewa / Keterangan: <strong>{activeSlotInfo.slot.reference_title || 'Tidak ada rincian keterangan'}</strong>
-              </p>
+              <div style={{ color: 'var(--text-sub)', marginTop: 2 }}>
+                Penyewa / Rincian: <strong>{activeSlotInfo.slot.reference_title || 'Tidak ada catatan'}</strong>
+              </div>
             </div>
             <button
+              type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
               onClick={() => setActiveSlotInfo(null)}
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
             >
-              <X size={16} />
+              Tutup
             </button>
           </div>
         )}
 
         {/* Horizontal Timeline Grid Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <div className="min-w-[1020px]">
-              {/* Timeline Header Row (Hours) */}
+        <div className="erp-card" style={{ overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <div style={{ minWidth: 1020 }}>
+              {/* Header Hours Row */}
               <div 
-                className="grid bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
-                style={{ gridTemplateColumns: 'minmax(220px, 2fr) repeat(16, minmax(56px, 1fr))' }}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(220px, 1.8fr) repeat(16, minmax(52px, 1fr))',
+                  background: 'var(--surface-hover)',
+                  borderBottom: '1px solid var(--border)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: 'var(--text-sub)',
+                }}
               >
-                {/* 1 Col for Unit Info */}
-                <div className="p-3 border-r border-slate-200 dark:border-slate-800 uppercase tracking-wider">
-                  Unit & Fasilitas
+                <div style={{ padding: '10px 14px', borderRight: '1px solid var(--border)', textTransform: 'uppercase' }}>
+                  Unit / Fasilitas
                 </div>
-                {/* 16 Cols for Hours 08:00 to 23:00 */}
                 {HOURS.map((hr) => (
                   <div
                     key={hr}
-                    className="p-3 text-center border-r border-slate-200 dark:border-slate-800/60 font-mono last:border-r-0"
+                    style={{
+                      padding: '10px 4px',
+                      textAlign: 'center',
+                      fontFamily: 'monospace',
+                      borderRight: '1px solid var(--border)',
+                    }}
                   >
                     {hr}
                   </div>
                 ))}
               </div>
 
-              {/* Timeline Item Rows */}
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              {/* Item Rows */}
+              <div>
                 {filteredTimelines.map((item) => (
                   <div
                     key={item.item_id}
-                    className="grid items-stretch hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors"
-                    style={{ gridTemplateColumns: 'minmax(220px, 2fr) repeat(16, minmax(56px, 1fr))' }}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(220px, 1.8fr) repeat(16, minmax(52px, 1fr))',
+                      borderBottom: '1px solid var(--border)',
+                      alignItems: 'stretch',
+                    }}
                   >
-                    {/* Unit Info Column */}
-                    <div className="p-3 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-center">
-                      <div className="font-semibold text-xs text-slate-900 dark:text-white leading-tight">
+                    {/* Unit Info */}
+                    <div style={{ padding: '10px 14px', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-main)' }}>
                         {item.item_name}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className="text-[10px] font-mono text-slate-400">
-                          {item.item_code}
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
-                          {item.category_name}
-                        </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                        <span style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--text-faint)' }}>{item.item_code}</span>
+                        <span className="chip" style={{ fontSize: 8, padding: '1px 4px', background: 'var(--surface-hover)', color: 'var(--text-sub)' }}>{item.category_name}</span>
                       </div>
-                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono mt-0.5">
+                      <div style={{ fontSize: 10, fontWeight: 700, color: '#10b981', marginTop: 2 }}>
                         {formatRupiah(item.rate_per_hour)}/jam
                       </div>
                     </div>
 
-                    {/* 16 Hour Slot Cells */}
+                    {/* 16 Slots */}
                     {item.slots.map((slot) => {
                       const isAvail = slot.status === 'available';
                       const isRented = slot.status === 'rented';
                       const isRes = slot.status === 'reserved';
-                      const isMaint = slot.status === 'maintenance';
 
                       return (
                         <div
                           key={slot.slot_time}
                           onClick={() => handleSlotClick(item, slot)}
                           title={`${item.item_name} @ ${slot.slot_time} (${slot.status}${slot.reference_title ? `: ${slot.reference_title}` : ''})`}
-                          className={`p-1.5 border-r border-slate-200 dark:border-slate-800/60 last:border-r-0 flex items-center justify-center cursor-pointer transition-all ${
-                            isAvail
-                              ? 'bg-emerald-500/10 hover:bg-emerald-500/25 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40'
+                          style={{
+                            padding: 3,
+                            borderRight: '1px solid var(--border)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            background: isAvail
+                              ? 'rgba(16, 185, 129, 0.08)'
                               : isRented
-                              ? 'bg-sky-500/20 hover:bg-sky-500/35 dark:bg-sky-950/40'
+                              ? 'rgba(2, 132, 199, 0.18)'
                               : isRes
-                              ? 'bg-amber-500/20 hover:bg-amber-500/35 dark:bg-amber-950/40'
-                              : 'bg-rose-500/20 hover:bg-rose-500/35 dark:bg-rose-950/40'
-                          }`}
+                              ? 'rgba(245, 158, 11, 0.18)'
+                              : 'rgba(239, 68, 68, 0.18)',
+                            transition: 'all 0.15s ease',
+                          }}
                         >
                           <div
-                            className={`w-full h-8 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-transform ${
-                              isAvail
-                                ? 'text-emerald-700 dark:text-emerald-400 hover:scale-105'
+                            style={{
+                              width: '100%',
+                              height: 28,
+                              borderRadius: 4,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 9,
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              color: isAvail
+                                ? '#10b981'
                                 : isRented
-                                ? 'text-sky-800 dark:text-sky-300 font-bold'
+                                ? '#0284c7'
                                 : isRes
-                                ? 'text-amber-800 dark:text-amber-300'
-                                : 'text-rose-800 dark:text-rose-300'
-                            }`}
+                                ? '#d97706'
+                                : '#ef4444',
+                            }}
                           >
-                            {isAvail ? (
-                              <span className="opacity-0 hover:opacity-100 text-[9px] font-mono">+ Sewa</span>
-                            ) : isRented ? (
-                              <span className="text-[9px] uppercase font-mono">SEWA</span>
-                            ) : isRes ? (
-                              <span className="text-[9px] uppercase font-mono">BOOK</span>
-                            ) : (
-                              <span className="text-[9px] uppercase font-mono">SRVS</span>
-                            )}
+                            {isAvail ? '+SEWA' : isRented ? 'SEWA' : isRes ? 'BOOK' : 'SRVS'}
                           </div>
                         </div>
                       );
@@ -502,17 +521,11 @@ export default function AvailabilitySchedulerPage() {
       {/* Reservation Modal */}
       <ReservationModal
         isOpen={reservationModal.isOpen}
-        onClose={() =>
-          setReservationModal({
-            isOpen: false,
-          })
-        }
+        onClose={() => setReservationModal({ isOpen: false })}
         initialItemId={reservationModal.itemId}
         initialDate={reservationModal.date}
         initialStartTime={reservationModal.startTime}
-        onSuccess={() => {
-          fetchTimeline(selectedDate);
-        }}
+        onSuccess={() => fetchTimeline(selectedDate)}
       />
     </div>
   );

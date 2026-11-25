@@ -20,8 +20,7 @@ import {
   X,
   FileCheck2,
   Printer,
-  ChevronRight,
-  PrinterIcon
+  ChevronRight
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import RentalNavTabs from '../components/RentalNavTabs';
@@ -239,10 +238,8 @@ export default function RentalContractsPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Selected contract for detail modal
   const [selectedDetail, setSelectedDetail] = useState<ContractRecord | null>(null);
 
-  // Modals state
   const [isReservationOpen, setIsReservationOpen] = useState(false);
   const [signatureModalState, setSignatureModalState] = useState<{
     isOpen: boolean;
@@ -289,11 +286,9 @@ export default function RentalContractsPage() {
 
   const filteredContracts = useMemo(() => {
     return contracts.filter((c) => {
-      // Status filter
       if (statusFilter !== 'all' && c.status !== statusFilter) {
         return false;
       }
-      // Search filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchNumber = c.contract_number.toLowerCase().includes(q);
@@ -309,57 +304,61 @@ export default function RentalContractsPage() {
   }, [contracts, statusFilter, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white pb-16">
-      {/* Top Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Legal & Contract Center
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Digital Agreement & Signature Pad
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-              Daftar Kontrak Sewa & Perjanjian Fasilitas
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Monitoring kontrak persewaan, pembubuhan tanda tangan digital penyewa, serah terima unit, dan rekonsiliasi deposit.
-            </p>
+    <div className="erp-page">
+      {/* Topbar */}
+      <div className="erp-topbar">
+        <div>
+          <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <FileText size={18} color="var(--brand, #2563eb)" />
+            <span>Daftar Kontrak Sewa &amp; Perjanjian Fasilitas</span>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              onClick={() => fetchContracts()}
-              disabled={isLoading}
-              title="Perbarui Data Kontrak"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
-            >
-              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-
-            <button
-              onClick={() => setIsReservationOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-            >
-              <Plus size={16} />
-              <span>Buat Kontrak Sewa Baru</span>
-            </button>
+          <div className="erp-topbar-sub">
+            Front Desk &middot; Monitoring Kontrak, Digital Signature Penyewa, Serah Terima &amp; Jaminan Deposit
           </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary"
+            onClick={() => fetchContracts()}
+            disabled={isLoading}
+            title="Refresh Data"
+          >
+            <RefreshCw size={14} className={isLoading ? 'erp-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            className="erp-btn erp-btn-primary"
+            onClick={() => setIsReservationOpen(true)}
+          >
+            <Plus size={14} />
+            <span>Buat Kontrak Sewa Baru</span>
+          </button>
         </div>
       </div>
 
-      {/* Nav Tabs Bar */}
-      <RentalNavTabs />
+      {/* Scrollable Body */}
+      <div className="erp-scroll">
+        <RentalNavTabs />
 
-      {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
-        {/* Filters & Search Toolbar */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        {/* Toolbar: Status Filter Tabs & Search */}
+        <div 
+          className="erp-card" 
+          style={{
+            padding: '12px 16px',
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          {/* Status Pills */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {[
               { id: 'all', label: 'Semua Status' },
               { id: 'draft', label: 'Draft (Belum TTD)' },
@@ -371,11 +370,7 @@ export default function RentalContractsPage() {
                 key={st.id}
                 type="button"
                 onClick={() => setStatusFilter(st.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  statusFilter === st.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={`erp-btn erp-btn-sm ${statusFilter === st.id ? 'erp-btn-primary' : 'erp-btn-secondary'}`}
               >
                 {st.label}
               </button>
@@ -383,151 +378,119 @@ export default function RentalContractsPage() {
           </div>
 
           {/* Search Box */}
-          <div className="relative w-full md:w-80">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <div style={{ position: 'relative', minWidth: 260, flex: 1, maxWidth: 360 }}>
+            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)' }} />
             <input
               type="text"
+              className="erp-input"
+              style={{ paddingLeft: 34, height: 32, fontSize: 12 }}
               placeholder="Cari no. kontrak, penyewa, atau KTP..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
         </div>
 
-        {/* Contracts Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+        {/* Table Card */}
+        <div className="erp-card" style={{ overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-3">No. Kontrak</th>
-                  <th className="px-4 py-3">Penyewa & Identitas</th>
-                  <th className="px-4 py-3">Fasilitas / Item</th>
-                  <th className="px-4 py-3">Periode Waktu</th>
-                  <th className="px-4 py-3">Biaya & Deposit</th>
-                  <th className="px-4 py-3">Status Kontrak</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
+                  <th>No. Kontrak</th>
+                  <th>Penyewa &amp; Identitas</th>
+                  <th>Fasilitas / Unit</th>
+                  <th>Periode Sewa</th>
+                  <th>Biaya &amp; Deposit</th>
+                  <th>Status Kontrak</th>
+                  <th style={{ textAlign: 'right' }}>Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody>
                 {filteredContracts.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <FileText size={32} className="text-slate-300 dark:text-slate-600" />
-                        <span className="text-sm font-medium">Tidak ada kontrak sewa ditemukan.</span>
-                      </div>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-faint)' }}>
+                      <FileText size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>Tidak ada kontrak sewa ditemukan.</div>
                     </td>
                   </tr>
                 ) : (
                   filteredContracts.map((contract) => (
-                    <tr
-                      key={contract.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      {/* Contract Number */}
-                      <td className="px-4 py-3.5 font-mono font-medium text-slate-900 dark:text-slate-200">
+                    <tr key={contract.id}>
+                      {/* Contract No */}
+                      <td>
                         <button
                           type="button"
                           onClick={() => setSelectedDetail(contract)}
-                          className="hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline text-left block"
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', fontWeight: 700, fontFamily: 'monospace', cursor: 'pointer' }}
                         >
                           {contract.contract_number}
                         </button>
-                        {contract.signed_at ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-sans mt-0.5">
-                            <CheckCircle2 size={11} />
-                            Digital Signed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-500 font-sans mt-0.5">
-                            <PenLine size={11} />
-                            Belum TTD
-                          </span>
-                        )}
+                        <div>
+                          {contract.signed_at ? (
+                            <span className="chip chip-success" style={{ fontSize: 9, padding: '1px 5px', marginTop: 2 }}>
+                              Digital Signed
+                            </span>
+                          ) : (
+                            <span className="chip chip-warning" style={{ fontSize: 9, padding: '1px 5px', marginTop: 2 }}>
+                              Belum TTD
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Customer */}
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {contract.customer_name}
-                        </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                          <User size={12} className="text-slate-400" />
-                          <span>KTP: {contract.customer_id_card || '-'}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {contract.customer_phone || '-'}
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{contract.customer_name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
+                          KTP: {contract.customer_id_card || '-'} &bull; {contract.customer_phone || '-'}
                         </div>
                       </td>
 
                       {/* Items */}
-                      <td className="px-4 py-3.5">
-                        <div className="space-y-1">
-                          {contract.items.map((it) => (
-                            <div key={it.id} className="flex items-center gap-1.5">
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
-                                {it.item_name}
-                              </span>
-                              <span className="text-[10px] font-mono text-slate-400">
-                                ({it.item_code})
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                      <td>
+                        {contract.items.map((it) => (
+                          <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{it.item_name}</span>
+                            <span style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--text-faint)' }}>({it.item_code})</span>
+                          </div>
+                        ))}
                       </td>
 
                       {/* Schedule */}
-                      <td className="px-4 py-3.5">
-                        <div className="text-slate-800 dark:text-slate-200 font-mono text-[11px]">
+                      <td>
+                        <div style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-main)' }}>
                           {new Date(contract.start_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(contract.start_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                         </div>
-                        <div className="text-slate-500 text-[10px] font-mono">
+                        <div style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--text-sub)' }}>
                           s/d {new Date(contract.end_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(contract.end_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </td>
 
                       {/* Financial */}
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-slate-900 dark:text-white font-mono">
+                      <td>
+                        <div style={{ fontWeight: 700, fontFamily: 'monospace', color: 'var(--text-main)' }}>
                           {formatRupiah(contract.total_amount)}
                         </div>
-                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                          Escrow Dep: {formatRupiah(contract.deposit_amount)}
+                        <div style={{ fontSize: 10, color: '#d97706', fontWeight: 600 }}>
+                          Escrow: {formatRupiah(contract.deposit_amount)}
                         </div>
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
-                            contract.status === 'active'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : contract.status === 'draft'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                              : contract.status === 'ended'
-                              ? 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                          }`}
-                        >
-                          {contract.status === 'active'
-                            ? 'Sedang Sewa'
-                            : contract.status === 'draft'
-                            ? 'Draft Belum TTD'
-                            : contract.status === 'ended'
-                            ? 'Selesai'
-                            : 'Dibatalkan'}
+                      <td>
+                        <span className={`chip ${contract.status === 'active' ? 'chip-success' : contract.status === 'draft' ? 'chip-warning' : 'chip-info'}`}>
+                          {contract.status === 'active' ? 'Sedang Sewa' : contract.status === 'draft' ? 'Draft Belum TTD' : 'Selesai'}
                         </span>
                       </td>
 
                       {/* Actions */}
-                      <td className="px-4 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Sign button */}
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                           {!contract.signed_at && (
                             <button
                               type="button"
+                              className="erp-btn erp-btn-sm erp-btn-secondary"
                               onClick={() =>
                                 setSignatureModalState({
                                   isOpen: true,
@@ -537,16 +500,16 @@ export default function RentalContractsPage() {
                                 })
                               }
                               title="Tanda Tangan Digital"
-                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors shadow-xs"
                             >
-                              <PenLine size={14} />
+                              <PenLine size={13} />
+                              <span>TTD</span>
                             </button>
                           )}
 
-                          {/* Handover Checkout button */}
                           {!contract.checked_out_at && (
                             <button
                               type="button"
+                              className="erp-btn erp-btn-sm erp-btn-primary"
                               onClick={() =>
                                 setHandoverModalState({
                                   isOpen: true,
@@ -565,17 +528,15 @@ export default function RentalContractsPage() {
                                   mode: 'checkout',
                                 })
                               }
-                              title="Serah Terima Keluar"
-                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-400 border border-blue-200 dark:border-blue-900 transition-colors shadow-xs"
                             >
                               Checkout
                             </button>
                           )}
 
-                          {/* Handover Checkin button */}
                           {contract.checked_out_at && contract.status === 'active' && (
                             <button
                               type="button"
+                              className="erp-btn erp-btn-sm erp-btn-secondary"
                               onClick={() =>
                                 setHandoverModalState({
                                   isOpen: true,
@@ -594,19 +555,16 @@ export default function RentalContractsPage() {
                                   mode: 'checkin',
                                 })
                               }
-                              title="Pengembalian & Inspeksi"
-                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 transition-colors shadow-xs"
                             >
                               Checkin
                             </button>
                           )}
 
-                          {/* Detail button */}
                           <button
                             type="button"
+                            className="erp-btn-icon erp-btn-icon-sm"
                             onClick={() => setSelectedDetail(contract)}
-                            title="Rincian Dokumen Kontrak"
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shadow-xs"
+                            title="Rincian Dokumen"
                           >
                             <Eye size={14} />
                           </button>
@@ -621,186 +579,93 @@ export default function RentalContractsPage() {
         </div>
       </div>
 
-      {/* Contract Detail & Print Drawer Modal */}
+      {/* Contract Detail Modal */}
       {selectedDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
-            {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                  <FileText size={18} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    Dokumen Kontrak #{selectedDetail.contract_number}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Perjanjian Sewa Ruang & Fasilitas Operasional
-                  </p>
-                </div>
+        <div className="erp-modal-overlay" onClick={() => setSelectedDetail(null)}>
+          <div className="erp-modal" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <div className="erp-modal-title">
+                Dokumen Kontrak #{selectedDetail.contract_number}
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDetail(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-              >
-                <X size={18} />
+              <button type="button" className="erp-modal-close" onClick={() => setSelectedDetail(null)}>
+                <X size={16} />
               </button>
             </div>
-
-            {/* Body */}
-            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto text-xs">
-              {/* Customer & Status Banner */}
-              <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Nama Penyewa:</span>
-                  <span className="font-bold text-slate-900 dark:text-white text-sm block">
-                    {selectedDetail.customer_name}
-                  </span>
-                  <span className="text-slate-500 font-mono text-[11px] block mt-0.5">
-                    KTP/Identitas: {selectedDetail.customer_id_card || 'Tidak dicatat'}
-                  </span>
-                  <span className="text-slate-500 text-[11px] block">
-                    No. Handphone: {selectedDetail.customer_phone || '-'}
-                  </span>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12 }}>
+              <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-hover)' }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{selectedDetail.customer_name}</div>
+                <div style={{ color: 'var(--text-sub)', marginTop: 2 }}>
+                  KTP: {selectedDetail.customer_id_card || 'Tidak dicatat'} &bull; HP: {selectedDetail.customer_phone || '-'}
                 </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Status Kontrak:</span>
-                  <span className="font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 text-sm block">
-                    {selectedDetail.status}
-                  </span>
-                  <span className="text-slate-500 text-[11px] block mt-0.5">
-                    Mulai: {new Date(selectedDetail.start_date).toLocaleString('id-ID')}
-                  </span>
-                  <span className="text-slate-500 text-[11px] block">
-                    Selesai: {new Date(selectedDetail.end_date).toLocaleString('id-ID')}
-                  </span>
+                <div style={{ marginTop: 6, color: 'var(--text-sub)' }}>
+                  Waktu: {new Date(selectedDetail.start_date).toLocaleString('id-ID')} s/d {new Date(selectedDetail.end_date).toLocaleString('id-ID')}
                 </div>
               </div>
 
-              {/* Items List */}
-              <div className="space-y-2">
-                <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
-                  Daftar Fasilitas / Unit Tersewa
-                </h4>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-100 dark:bg-slate-800 text-slate-500 uppercase">
-                      <tr>
-                        <th className="p-2.5">Item / Fasilitas</th>
-                        <th className="p-2.5">Kode</th>
-                        <th className="p-2.5 text-right">Tarif</th>
-                        <th className="p-2.5 text-right">Subtotal</th>
+              {/* Items Table */}
+              <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                <table className="erp-table erp-table-compact">
+                  <thead>
+                    <tr>
+                      <th>Fasilitas</th>
+                      <th>Kode</th>
+                      <th style={{ textAlign: 'right' }}>Tarif</th>
+                      <th style={{ textAlign: 'right' }}>Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedDetail.items.map((it) => (
+                      <tr key={it.id}>
+                        <td>{it.item_name}</td>
+                        <td style={{ fontFamily: 'monospace' }}>{it.item_code}</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{formatRupiah(it.rate)}</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>{formatRupiah(it.amount)}</td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {selectedDetail.items.map((it) => (
-                        <tr key={it.id}>
-                          <td className="p-2.5 font-medium text-slate-800 dark:text-slate-200">{it.item_name}</td>
-                          <td className="p-2.5 font-mono text-slate-400">{it.item_code}</td>
-                          <td className="p-2.5 text-right font-mono">{formatRupiah(it.rate)}</td>
-                          <td className="p-2.5 text-right font-mono font-semibold">{formatRupiah(it.amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
-              {/* Pricing Breakdown */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Biaya Sewa Pokok:</span>
-                  <span className="font-mono font-semibold">{formatRupiah(selectedDetail.rent_amount)}</span>
+              {/* Pricing breakdown */}
+              <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-sub)' }}>Biaya Sewa Pokok:</span>
+                  <span style={{ fontWeight: 600 }}>{formatRupiah(selectedDetail.rent_amount)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Pajak (PB1/PPN 10%):</span>
-                  <span className="font-mono font-semibold">{formatRupiah(selectedDetail.tax_amount)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-sub)' }}>Pajak (PB1/PPN 10%):</span>
+                  <span style={{ fontWeight: 600 }}>{formatRupiah(selectedDetail.tax_amount)}</span>
                 </div>
-                <div className="flex justify-between text-amber-600 dark:text-amber-400">
-                  <span className="font-medium">Uang Jaminan (Security Deposit Escrow):</span>
-                  <span className="font-mono font-bold">{formatRupiah(selectedDetail.deposit_amount)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d97706' }}>
+                  <span style={{ fontWeight: 600 }}>Uang Jaminan (Escrow Deposit):</span>
+                  <span style={{ fontWeight: 700 }}>{formatRupiah(selectedDetail.deposit_amount)}</span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 800, fontSize: 13, color: 'var(--brand)' }}>
                   <span>Total Tagihan di Muka:</span>
-                  <span className="font-mono">{formatRupiah(selectedDetail.total_amount)}</span>
+                  <span>{formatRupiah(selectedDetail.total_amount)}</span>
                 </div>
               </div>
 
-              {/* Terms & Notes */}
-              {selectedDetail.terms && (
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
-                  <strong className="block text-slate-800 dark:text-slate-200 mb-0.5">Syarat & Ketentuan Sewa:</strong>
-                  {selectedDetail.terms}
+              {selectedDetail.signed_at && (
+                <div style={{ padding: 10, borderRadius: 8, border: '1px solid #10b981', background: 'rgba(16,185,129,0.06)', color: '#10b981', fontWeight: 600 }}>
+                  <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: '-2px' }} />
+                  Telah ditandatangani secara elektronik oleh {selectedDetail.signed_name || selectedDetail.customer_name} pada {new Date(selectedDetail.signed_at).toLocaleString('id-ID')}
                 </div>
               )}
-
-              {/* Digital Signature Preview */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2">
-                <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
-                  Tanda Tangan Digital Persetujuan
-                </h4>
-                {selectedDetail.signed_at ? (
-                  <div className="space-y-2">
-                    {selectedDetail.signature ? (
-                      <div className="p-2 bg-white rounded-lg border border-slate-200 inline-block shadow-xs">
-                        <img
-                          src={selectedDetail.signature}
-                          alt="Signature"
-                          className="h-20 w-auto object-contain"
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium">
-                        <CheckCircle2 size={16} />
-                        <span>Dokumen telah ditandatangani secara elektronik.</span>
-                      </div>
-                    )}
-                    <div className="text-[11px] text-slate-500">
-                      Tertanda secara sah oleh: <strong>{selectedDetail.signed_name || selectedDetail.customer_name}</strong>
-                      {selectedDetail.signed_at && ` pada ${new Date(selectedDetail.signed_at).toLocaleString('id-ID')}`}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400 italic">Belum ditandatangani oleh penyewa.</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = selectedDetail;
-                        setSelectedDetail(null);
-                        setSignatureModalState({
-                          isOpen: true,
-                          contractId: target.id,
-                          contractNumber: target.contract_number,
-                          customerName: target.customer_name,
-                        });
-                      }}
-                      className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl shadow-xs"
-                    >
-                      Buka Pad TTD
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+            <div className="erp-modal-footer">
               <button
                 type="button"
+                className="erp-btn erp-btn-secondary"
                 onClick={() => window.print()}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <Printer size={14} />
                 <span>Cetak Perjanjian</span>
               </button>
-
               <button
                 type="button"
+                className="erp-btn erp-btn-secondary"
                 onClick={() => setSelectedDetail(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-colors"
               >
                 Tutup
               </button>
@@ -813,36 +678,26 @@ export default function RentalContractsPage() {
       <ReservationModal
         isOpen={isReservationOpen}
         onClose={() => setIsReservationOpen(false)}
-        onSuccess={() => {
-          fetchContracts();
-        }}
+        onSuccess={() => fetchContracts()}
       />
 
       {/* Signature Pad Modal */}
       <SignaturePadModal
         isOpen={signatureModalState.isOpen}
-        onClose={() =>
-          setSignatureModalState((prev) => ({ ...prev, isOpen: false }))
-        }
+        onClose={() => setSignatureModalState((prev) => ({ ...prev, isOpen: false }))}
         contractId={signatureModalState.contractId}
         contractNumber={signatureModalState.contractNumber}
         customerName={signatureModalState.customerName}
-        onSuccess={() => {
-          fetchContracts();
-        }}
+        onSuccess={() => fetchContracts()}
       />
 
       {/* Handover Inspection Modal */}
       <HandoverInspectionModal
         isOpen={handoverModalState.isOpen}
-        onClose={() =>
-          setHandoverModalState((prev) => ({ ...prev, isOpen: false, contract: null }))
-        }
+        onClose={() => setHandoverModalState((prev) => ({ ...prev, isOpen: false, contract: null }))}
         contract={handoverModalState.contract}
         mode={handoverModalState.mode}
-        onSuccess={() => {
-          fetchContracts();
-        }}
+        onSuccess={() => fetchContracts()}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'link';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, 
@@ -64,30 +64,56 @@ export default function RentalNavTabs() {
   };
 
   return (
-    <div className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 sm:px-6 mb-6">
-      <div className="flex space-x-1 sm:space-x-2 overflow-x-auto scrollbar-none py-2">
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+        padding: '8px 12px',
+        marginBottom: 16,
+        background: 'var(--surface, #ffffff)',
+        border: '1px solid var(--border, #e2e8f0)',
+        borderRadius: 10,
+        boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
         {NAV_TABS.map((tab) => {
           const active = isActive(tab.href);
           const Icon = tab.icon;
+
           return (
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap ${
-                active
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/80 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent'
-              }`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 14px',
+                borderRadius: 7,
+                fontSize: 12,
+                fontWeight: active ? 700 : 500,
+                textDecoration: 'none',
+                color: active ? '#ffffff' : 'var(--text-sub, #64748b)',
+                background: active ? 'var(--brand, #2563eb)' : 'transparent',
+                transition: 'all 0.15s ease',
+              }}
             >
-              <Icon size={16} className={active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'} />
+              <Icon size={14} />
               <span>{tab.label}</span>
               {tab.badge && (
                 <span
-                  className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-full ${
-                    active
-                      ? 'bg-emerald-200 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200'
-                      : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
+                  style={{
+                    fontSize: 9,
+                    fontWeight: 800,
+                    padding: '1px 6px',
+                    borderRadius: 10,
+                    background: active ? 'rgba(255,255,255,0.25)' : 'var(--bg-secondary, #f1f5f9)',
+                    color: active ? '#ffffff' : 'var(--text-main, #0f172a)',
+                    textTransform: 'uppercase',
+                  }}
                 >
                   {tab.badge}
                 </span>

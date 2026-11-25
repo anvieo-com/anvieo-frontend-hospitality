@@ -121,102 +121,95 @@ export default function ReservationModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Fetch items from backend
   useEffect(() => {
-    if (isOpen) {
-      loadRentalItems();
+    const today = new Date().toISOString().split('T')[0];
+    setStartDateStr(initialDate || today);
+    if (initialStartTime) {
+      setStartTimeStr(initialStartTime);
     }
-  }, [isOpen]);
+  }, [initialDate, initialStartTime]);
 
-  const loadRentalItems = async () => {
-    try {
-      const res = await api.get('/rental/items');
-      const list = Array.isArray(res) ? res : res?.data || [];
-      if (list.length > 0) {
-        const mapped: RentalItemOption[] = list.map((i: any) => ({
-          id: i.id,
-          code: i.code || '',
-          name: i.name,
-          category_name: i.category?.name || i.category_name || 'Umum',
-          type: i.type || 'property',
-          rate_per_hour: Number(i.rate_per_hour || 150000),
-          rate_per_day: Number(i.rate_per_day || 1200000),
-          deposit_amount: Number(i.deposit_amount || 200000),
-          status: i.status || 'available',
-        }));
-        setItems(mapped);
-      }
-    } catch {
-      // Fallback already prefilled
-    }
-  };
-
-  // Set default initial values on open
   useEffect(() => {
-    if (isOpen) {
-      setErrorMessage(null);
-      const todayStr = initialDate || new Date().toISOString().split('T')[0];
-      setStartDateStr(todayStr);
-      setStartTimeStr(initialStartTime || '10:00');
-      setDuration(2);
-      setRatePeriod('hour');
-      setCustomerName('');
-      setCustomerPhone('');
-      setCustomerIdCard('');
-      setCustomDeposit(null);
-      setNotes('');
-
-      if (initialItemId && items.some((i) => i.id === initialItemId)) {
-        setSelectedItemId(initialItemId);
-      } else if (items.length > 0) {
-        setSelectedItemId(items[0].id);
+    async function loadItems() {
+      try {
+        const res = await api.get('/rental/items');
+        const list = Array.isArray(res) ? res : res?.data || [];
+        if (list.length > 0) {
+          const mapped: RentalItemOption[] = list.map((it: any) => ({
+            id: it.id,
+            code: it.code,
+            name: it.name,
+            category_name: it.category?.name || it.category_name || 'Fasilitas',
+            type: it.type || 'property',
+            rate_per_hour: Number(it.rate_per_hour || 0),
+            rate_per_day: Number(it.rate_per_day || 0),
+            deposit_amount: Number(it.deposit_amount || 0),
+            status: it.status || 'available',
+          }));
+          setItems(mapped);
+          if (!selectedItemId) {
+            setSelectedItemId(initialItemId || mapped[0]?.id || '');
+          }
+        }
+      } catch {
+        // Fallback
+        if (!selectedItemId) {
+          setSelectedItemId(initialItemId || FALLBACK_RENTAL_ITEMS[0].id);
+        }
       }
     }
-  }, [isOpen, initialItemId, initialDate, initialStartTime, items]);
+    if (isOpen) {
+      loadItems();
+    }
+  }, [isOpen, initialItemId, selectedItemId]);
 
   const selectedItem = useMemo(() => {
-    return items.find((i) => i.id === selectedItemId) || items[0] || null;
+    return items.find((i) => i.id === selectedItemId) || items[0];
   }, [items, selectedItemId]);
 
-  // Unit rate based on period
   const unitRate = useMemo(() => {
     if (!selectedItem) return 0;
     if (ratePeriod === 'hour') return selectedItem.rate_per_hour;
     if (ratePeriod === 'day') return selectedItem.rate_per_day;
     if (ratePeriod === 'week') return selectedItem.rate_per_day * 6;
-    if (ratePeriod === 'month') return selectedItem.rate_per_day * 25;
-    return selectedItem.rate_per_hour;
+    return selectedItem.rate_per_day * 25;
   }, [selectedItem, ratePeriod]);
 
-  // Calculate rent amount, deposit, tax & total
-  const rentAmount = unitRate * duration;
-  const depositAmount = customDeposit !== null ? customDeposit : (selectedItem?.deposit_amount || 0);
-  const taxRate = 0.10; // 10% PB1 pajak hiburan/sewa fasilitas
-  const taxAmount = rentAmount * taxRate;
-  const grandTotal = rentAmount + taxAmount + depositAmount;
+  const rentSubtotal = useMemo(() => {
+    return unitRate * duration;
+  }, [unitRate, duration]);
 
-  // Format currency
+  const taxRate = 0.10;
+  const taxAmount = useMemo(() => {
+    return Math.round(rentSubtotal * taxRate);
+  }, [rentSubtotal, taxRate]);
+
+  const depositAmount = useMemo(() => {
+    if (customDeposit !== null) return customDeposit;
+    return selectedItem ? selectedItem.deposit_amount : 0;
+  }, [customDeposit, selectedItem]);
+
+  const totalBilling = useMemo(() => {
+    return rentSubtotal + taxAmount + depositAmount;
+  }, [rentSubtotal, taxAmount, depositAmount]);
+
   const formatRupiah = (val: number) => `Rp ${Math.round(val || 0).toLocaleString('id-ID')}`;
 
-  // Calculate start & end ISO date strings
   const { startIso, endIso } = useMemo(() => {
-    if (!startDateStr) {
-      const now = new Date();
-      return { startIso: now.toISOString(), endIso: now.toISOString() };
-    }
-    const [hours, minutes] = startTimeStr.split(':').map(Number);
-    const start = new Date(startDateStr);
-    start.setHours(hours || 0, minutes || 0, 0, 0);
+    const baseDate = startDateStr || new Date().toISOString().split('T')[0];
+    const [h, m] = (startTimeStr || '09:00').split(':').map(Number);
+    const start = new Date(baseDate);
+    start.setHours(h, m, 0, 0);
 
     const end = new Date(start);
     if (ratePeriod === 'hour') {
-      end.setHours(end.getHours() + Number(duration));
+      end.setHours(start.getHours() + duration);
     } else if (ratePeriod === 'day') {
-      end.setDate(end.getDate() + Number(duration));
+      end.setDate(start.getDate() + duration);
     } else if (ratePeriod === 'week') {
-      end.setDate(end.getDate() + Number(duration) * 7);
-    } else if (ratePeriod === 'month') {
-      end.setMonth(end.getMonth() + Number(duration));
+      end.setDate(start.getDate() + duration * 7);
+    } else {
+      end.setMonth(start.getMonth() + duration);
     }
 
     return {
@@ -227,7 +220,6 @@ export default function ReservationModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     if (!customerName.trim()) {
       setErrorMessage('Nama pemesan / penyewa wajib diisi.');
       return;
@@ -259,14 +251,10 @@ export default function ReservationModal({
         ],
       };
 
-      // Try reservation endpoint first
       const res = await api.post('/rental/reservations', payload);
-      const data = res?.data || res;
-      onSuccess(data);
+      onSuccess(res?.data || res);
       onClose();
-    } catch (err: any) {
-      console.error('Reservation creation failed:', err);
-      // Fallback try contract creation if reservations endpoint fails
+    } catch {
       try {
         const contractPayload = {
           customer_name: customerName.trim(),
@@ -288,11 +276,10 @@ export default function ReservationModal({
           ],
         };
         const contractRes = await api.post('/rental/contracts', contractPayload);
-        const data = contractRes?.data || contractRes;
-        onSuccess(data);
+        onSuccess(contractRes?.data || contractRes);
         onClose();
       } catch (innerErr: any) {
-        setErrorMessage(innerErr?.message || err?.message || 'Gagal menyimpan reservasi sewa.');
+        setErrorMessage(innerErr?.message || 'Gagal menyimpan reservasi sewa.');
       }
     } finally {
       setIsSubmitting(false);
@@ -302,260 +289,230 @@ export default function ReservationModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+    <div className="erp-modal-overlay" onClick={onClose}>
       <div 
-        className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col my-8"
+        className="erp-modal" 
+        style={{ maxWidth: 640 }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-              <Sparkles size={20} />
+        <div className="erp-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(37,99,235,0.1)', color: 'var(--brand, #2563eb)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Sparkles size={18} />
             </div>
             <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white text-base">
+              <div className="erp-modal-title" style={{ fontSize: 15 }}>
                 Buat Reservasi Sewa & Fasilitas Baru
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Pemesanan Ruang Karaoke, Studio Gym, Loker, atau Peralatan
-              </p>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
+                Karaoke, Studio Gym, Loker, atau Peralatan
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X size={18} />
+          <button type="button" className="erp-modal-close" onClick={onClose}>
+            <X size={16} />
           </button>
         </div>
 
-        {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-          {errorMessage && (
-            <div className="flex items-start gap-2 p-3 text-xs rounded-xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300">
-              <AlertCircle size={16} className="shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {errorMessage && (
+              <div className="chip chip-danger" style={{ padding: '8px 12px', borderRadius: 8, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertCircle size={14} />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
-          {/* Unit / Item Selector */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Pilih Ruangan / Fasilitas Sewa <span className="text-rose-500">*</span>
-            </label>
-            <select
-              value={selectedItemId}
-              onChange={(e) => setSelectedItemId(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {items.map((it) => (
-                <option key={it.id} value={it.id}>
-                  [{it.code}] {it.name} — {it.category_name} ({formatRupiah(it.rate_per_hour)}/jam)
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Customer Details Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Nama Lengkap Tamu <span className="text-rose-500">*</span>
+            <div className="erp-field">
+              <label className="erp-label">
+                Pilih Ruangan / Fasilitas Sewa <span style={{ color: '#ef4444' }}>*</span>
               </label>
-              <div className="relative">
-                <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
+              <select
+                className="erp-select"
+                value={selectedItemId}
+                onChange={(e) => setSelectedItemId(e.target.value)}
+              >
+                {items.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    [{it.code}] {it.name} — {it.category_name} ({formatRupiah(it.rate_per_hour)}/jam)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="erp-two-col-grid">
+              <div className="erp-field">
+                <label className="erp-label">
+                  Nama Tamu / Pemesan <span style={{ color: '#ef4444' }}>*</span>
+                </label>
                 <input
                   type="text"
                   required
+                  className="erp-input"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Contoh: Bpk. Hendra Gunawan"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Nomor WhatsApp / HP
-              </label>
-              <div className="relative">
-                <Phone size={15} className="absolute left-3 top-2.5 text-slate-400" />
+              <div className="erp-field">
+                <label className="erp-label">
+                  No. Telepon / WhatsApp
+                </label>
                 <input
                   type="text"
+                  className="erp-input"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="0812-xxxx-xxxx"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Nomor KTP / Paspor Tamu
-            </label>
-            <input
-              type="text"
-              value={customerIdCard}
-              onChange={(e) => setCustomerIdCard(e.target.value)}
-              placeholder="327xxxxxxxxxxxx (Identitas Jaminan)"
-              className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          {/* Time & Duration Scheduling */}
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-3">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">
-              Jadwal & Durasi Penggunaan
-            </span>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-                  Tanggal Mulai
+            <div className="erp-two-col-grid">
+              <div className="erp-field">
+                <label className="erp-label">
+                  No. KTP / Identitas Tamu
                 </label>
+                <input
+                  type="text"
+                  className="erp-input font-mono"
+                  value={customerIdCard}
+                  onChange={(e) => setCustomerIdCard(e.target.value)}
+                  placeholder="16 digit NIK KTP / Paspor"
+                />
+              </div>
+
+              <div className="erp-field">
+                <label className="erp-label">
+                  Metode Pembayaran
+                </label>
+                <select
+                  className="erp-select"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                >
+                  <option value="cash">Tunai (Cash)</option>
+                  <option value="qris">QRIS</option>
+                  <option value="transfer">Transfer Bank</option>
+                  <option value="room_bill">Post to Room Folio</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="erp-two-col-grid">
+              <div className="erp-field">
+                <label className="erp-label">Tanggal Sewa Mulai</label>
                 <input
                   type="date"
                   required
+                  className="erp-input cursor-pointer"
                   value={startDateStr}
                   onChange={(e) => setStartDateStr(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-                  Jam Mulai (Slot)
-                </label>
+              <div className="erp-field">
+                <label className="erp-label">Jam Mulai</label>
                 <input
                   type="time"
                   required
+                  className="erp-input cursor-pointer"
                   value={startTimeStr}
                   onChange={(e) => setStartTimeStr(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-                  Durasi Sewa
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
-                    value={duration}
-                    onChange={(e) => setDuration(Math.max(1, Number(e.target.value)))}
-                    className="w-16 px-2 py-1.5 text-xs text-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                  <select
-                    value={ratePeriod}
-                    onChange={(e) => setRatePeriod(e.target.value as any)}
-                    className="grow px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  >
-                    <option value="hour">Jam</option>
-                    <option value="day">Hari</option>
-                    <option value="week">Minggu</option>
-                    <option value="month">Bulan</option>
-                  </select>
-                </div>
+            <div className="erp-two-col-grid">
+              <div className="erp-field">
+                <label className="erp-label">Satuan Waktu Sewa</label>
+                <select
+                  className="erp-select"
+                  value={ratePeriod}
+                  onChange={(e) => setRatePeriod(e.target.value as any)}
+                >
+                  <option value="hour">Per Jam (Hourly)</option>
+                  <option value="day">Harian (Full Day)</option>
+                  <option value="week">Mingguan</option>
+                  <option value="month">Bulanan</option>
+                </select>
+              </div>
+
+              <div className="erp-field">
+                <label className="erp-label">Durasi ({ratePeriod === 'hour' ? 'Jam' : ratePeriod === 'day' ? 'Hari' : 'Periode'})</label>
+                <input
+                  type="number"
+                  min="1"
+                  className="erp-input font-mono"
+                  value={duration}
+                  onChange={(e) => setDuration(Math.max(1, parseInt(e.target.value) || 1))}
+                />
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-700/60">
-              <span>Tarif Satuan: <strong className="text-slate-700 dark:text-slate-200 font-mono">{formatRupiah(unitRate)}/{ratePeriod === 'hour' ? 'jam' : ratePeriod === 'day' ? 'hari' : ratePeriod}</strong></span>
-              <span>Estimasi Selesai: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{new Date(endIso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ({new Date(endIso).toLocaleDateString('id-ID')})</strong></span>
+            {/* Financial Summary Card */}
+            <div 
+              style={{
+                padding: 14,
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-hover)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 12,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-sub)' }}>Tarif Sewa Pokok:</span>
+                <span style={{ fontWeight: 600 }}>{formatRupiah(rentSubtotal)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-sub)' }}>Pajak (PB1/PPN 10%):</span>
+                <span style={{ fontWeight: 600 }}>{formatRupiah(taxAmount)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d97706' }}>
+                <span style={{ fontWeight: 600 }}>Uang Jaminan Escrow (Deposit):</span>
+                <span style={{ fontWeight: 700 }}>{formatRupiah(depositAmount)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, borderTop: '1px solid var(--border)', fontWeight: 800, fontSize: 14, color: 'var(--brand, #2563eb)' }}>
+                <span>Total Estimasi Billing:</span>
+                <span>{formatRupiah(totalBilling)}</span>
+              </div>
             </div>
-          </div>
 
-          {/* Pricing & Deposit Summary Banner */}
-          <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/30 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-600 dark:text-slate-400">Total Biaya Sewa ({duration} {ratePeriod}):</span>
-              <span className="font-semibold text-slate-900 dark:text-white font-mono">{formatRupiah(rentAmount)}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-600 dark:text-slate-400">Pajak Hiburan & Fasilitas (10%):</span>
-              <span className="font-semibold text-slate-900 dark:text-white font-mono">{formatRupiah(taxAmount)}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                <ShieldAlert size={14} className="text-amber-500" />
-                <span>Uang Jaminan / Deposit Ditahan:</span>
-              </span>
-              <span className="font-semibold text-amber-600 dark:text-amber-400 font-mono">
-                {formatRupiah(depositAmount)}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-emerald-200 dark:border-emerald-800 text-sm font-bold">
-              <span className="text-slate-900 dark:text-white">Total Tagihan Awal (Termasuk Deposit):</span>
-              <span className="text-emerald-700 dark:text-emerald-400 font-mono text-base">{formatRupiah(grandTotal)}</span>
-            </div>
-          </div>
-
-          {/* Payment Method & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Metode Pembayaran
-              </label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="cash">Tunai (Cash)</option>
-                <option value="transfer">Transfer Bank</option>
-                <option value="qris">QRIS / E-Wallet</option>
-                <option value="room_charge">Beban Kamar Tamu (Room Charge)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Catatan Permintaan Khusus
-              </label>
-              <input
-                type="text"
+            <div className="erp-field">
+              <label className="erp-label">Catatan Tambahan</label>
+              <textarea
+                className="erp-textarea"
+                rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Misal: Tambahan 2 mic wireless, setting suhu dingin"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                placeholder="Permintaan mikrofon tambahan, lagu anak, dsb..."
               />
             </div>
           </div>
 
-          {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+          {/* Footer */}
+          <div className="erp-modal-footer">
             <button
               type="button"
+              className="erp-btn erp-btn-secondary"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
             >
               Batal
             </button>
             <button
               type="submit"
+              className="erp-btn erp-btn-primary"
               disabled={isSubmitting}
-              className="flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl shadow-xs transition-colors"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Menyimpan Reservasi...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 size={16} />
-                  <span>Konfirmasi Reservasi & Slot</span>
-                </>
-              )}
+              {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : <Sparkles size={14} />}
+              <span>Konfirmasi & Simpan Reservasi</span>
             </button>
           </div>
         </form>

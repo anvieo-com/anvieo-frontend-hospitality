@@ -212,7 +212,6 @@ export default function RentalHandoversPage() {
     });
   }, [logs, typeFilter, searchQuery]);
 
-  // Summary Metrics
   const metrics = useMemo(() => {
     const total = logs.length;
     const damagedCount = logs.filter((l) => l.items.some((i) => i.condition === 'damaged')).length;
@@ -231,132 +230,87 @@ export default function RentalHandoversPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white pb-16">
-      {/* Top Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Asset Protection & Inspection Log
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Audit Trail Serah Terima Fisik
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-              Riwayat Serah Terima & Inspeksi Fisik
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Log riwayat pemeriksaan checklist saat serah terima keluar (checkout) dan pengembalian (checkin) beserta denda kerusakan.
-            </p>
+    <div className="erp-page">
+      {/* Topbar */}
+      <div className="erp-topbar">
+        <div>
+          <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ClipboardCheck size={18} color="var(--brand, #2563eb)" />
+            <span>Riwayat Serah Terima &amp; Inspeksi Fisik</span>
           </div>
+          <div className="erp-topbar-sub">
+            Front Desk &middot; Audit Trail Checklist Kondisi Unit Sewa, Denda Kerusakan &amp; Kesiapan Fasilitas
+          </div>
+        </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => fetchHandovers()}
-              disabled={isLoading}
-              title="Perbarui Riwayat Handover"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
-            >
-              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary"
+            onClick={() => fetchHandovers()}
+            disabled={isLoading}
+            title="Refresh Data"
+          >
+            <RefreshCw size={14} className={isLoading ? 'erp-spin' : ''} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
-      {/* Nav Tabs Bar */}
-      <RentalNavTabs />
+      {/* Scrollable Body */}
+      <div className="erp-scroll">
+        <RentalNavTabs />
 
-      {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
-        {/* KPI Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1 */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Total Inspeksi Dilakukan
-              </span>
-              <div className="p-2 rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400">
-                <ClipboardCheck size={18} />
-              </div>
+        {/* KPI Mini Stats Cards */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
+          <div className="erp-card" style={{ padding: '14px 16px' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Total Inspeksi</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
+              {metrics.total} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>kali</span>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-                {metrics.total} <span className="text-xs font-normal text-slate-500">kali</span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Checkout & Checkin terdokumentasi
-              </div>
-            </div>
+            <div style={{ fontSize: 11, color: 'var(--brand)', marginTop: 2, fontWeight: 600 }}>Checkout &amp; Checkin terdata</div>
           </div>
 
-          {/* Card 2 */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Kondisi Unit Bebas Rusak
-              </span>
-              <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                <CheckCircle2 size={18} />
-              </div>
+          <div className="erp-card" style={{ padding: '14px 16px' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Kondisi Bebas Rusak</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#10b981', marginTop: 4 }}>
+              {metrics.goodRate}%
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                {metrics.goodRate}%
-              </div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
-                Aset kembali dalam keadaan prima
-              </div>
-            </div>
+            <div style={{ fontSize: 11, color: '#10b981', marginTop: 2, fontWeight: 600 }}>Unit kembali dalam keadaan prima</div>
           </div>
 
-          {/* Card 3 */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Total Denda Kerusakan
-              </span>
-              <div className="p-2 rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400">
-                <ShieldAlert size={18} />
-              </div>
+          <div className="erp-card" style={{ padding: '14px 16px' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Total Denda Kerusakan</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: '#ef4444', marginTop: 4 }}>
+              {formatRupiah(metrics.totalCharges)}
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400">
-                {formatRupiah(metrics.totalCharges)}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Dipotong dari uang jaminan deposit
-              </div>
-            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>Dipotong dari uang jaminan</div>
           </div>
 
-          {/* Card 4 */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Aset Butuh Pemeliharaan
-              </span>
-              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-                <Wrench size={18} />
-              </div>
+          <div className="erp-card" style={{ padding: '14px 16px' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Aset Butuh Servis</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#f59e0b', marginTop: 4 }}>
+              {metrics.maintenanceCount} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>item</span>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
-                {metrics.maintenanceCount} <span className="text-xs font-normal text-slate-500">item</span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Memerlukan servis teknisi
-              </div>
-            </div>
+            <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 2, fontWeight: 600 }}>Masuk antrian pemeliharaan</div>
           </div>
         </div>
 
-        {/* Filters & Search Toolbar */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Type Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        {/* Filter Toolbar */}
+        <div 
+          className="erp-card" 
+          style={{
+            padding: '12px 16px',
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          {/* Type Filter Buttons */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {[
               { id: 'all', label: 'Semua Serah Terima' },
               { id: 'checkout', label: 'Serah Terima Keluar (Checkout)' },
@@ -366,11 +320,7 @@ export default function RentalHandoversPage() {
                 key={tp.id}
                 type="button"
                 onClick={() => setTypeFilter(tp.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  typeFilter === tp.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={`erp-btn erp-btn-sm ${typeFilter === tp.id ? 'erp-btn-primary' : 'erp-btn-secondary'}`}
               >
                 {tp.label}
               </button>
@@ -378,41 +328,40 @@ export default function RentalHandoversPage() {
           </div>
 
           {/* Search Box */}
-          <div className="relative w-full md:w-80">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <div style={{ position: 'relative', minWidth: 260, flex: 1, maxWidth: 360 }}>
+            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)' }} />
             <input
               type="text"
+              className="erp-input"
+              style={{ paddingLeft: 34, height: 32, fontSize: 12 }}
               placeholder="Cari kontrak, tamu, atau staf..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
         </div>
 
-        {/* Handover Logs Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+        {/* Table Card */}
+        <div className="erp-card" style={{ overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-3">No. Kontrak</th>
-                  <th className="px-4 py-3">Tamu Penyewa</th>
-                  <th className="px-4 py-3">Tipe Serah Terima</th>
-                  <th className="px-4 py-3">Waktu Kejadian</th>
-                  <th className="px-4 py-3">Petugas Penanggungjawab</th>
-                  <th className="px-4 py-3">Denda Kerusakan</th>
-                  <th className="px-4 py-3 text-right">Rincian Checklist</th>
+                  <th>No. Kontrak</th>
+                  <th>Tamu Penyewa</th>
+                  <th>Jenis Serah Terima</th>
+                  <th>Waktu Kejadian</th>
+                  <th>Petugas Staf</th>
+                  <th>Denda Kerusakan</th>
+                  <th style={{ textAlign: 'right' }}>Checklist</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody>
                 {filteredLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <ClipboardCheck size={32} className="text-slate-300 dark:text-slate-600" />
-                        <span className="text-sm font-medium">Tidak ada data riwayat inspeksi.</span>
-                      </div>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-faint)' }}>
+                      <ClipboardCheck size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>Tidak ada riwayat inspeksi ditemukan.</div>
                     </td>
                   </tr>
                 ) : (
@@ -424,94 +373,66 @@ export default function RentalHandoversPage() {
                       <React.Fragment key={log.id}>
                         <tr
                           onClick={() => toggleExpand(log.id)}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                          style={{ cursor: 'pointer' }}
                         >
-                          {/* Contract Number */}
-                          <td className="px-4 py-3.5 font-mono font-bold text-slate-900 dark:text-slate-200">
+                          <td style={{ fontWeight: 700, fontFamily: 'monospace' }}>
                             {log.contract_number}
                           </td>
-
-                          {/* Customer */}
-                          <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-white">
-                            {log.customer_name}
-                          </td>
-
-                          {/* Type */}
-                          <td className="px-4 py-3.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
-                                isCheckout
-                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              }`}
-                            >
-                              {isCheckout ? <ArrowUpRight size={12} /> : <ArrowDownLeft size={12} />}
-                              {isCheckout ? 'Serah Terima Keluar' : 'Pengembalian'}
+                          <td style={{ fontWeight: 600 }}>{log.customer_name}</td>
+                          <td>
+                            <span className={`chip ${isCheckout ? 'chip-info' : 'chip-success'}`}>
+                              {isCheckout ? <ArrowUpRight size={11} style={{ marginRight: 3 }} /> : <ArrowDownLeft size={11} style={{ marginRight: 3 }} />}
+                              {isCheckout ? 'Checkout Keluar' : 'Checkin Kembali'}
                             </span>
                           </td>
-
-                          {/* Date Time */}
-                          <td className="px-4 py-3.5 text-slate-600 dark:text-slate-400 font-mono text-[11px]">
+                          <td style={{ fontSize: 11, fontFamily: 'monospace' }}>
                             {new Date(log.happened_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(log.happened_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                           </td>
-
-                          {/* Staff */}
-                          <td className="px-4 py-3.5 text-slate-700 dark:text-slate-300">
-                            {log.signed_name}
-                          </td>
-
-                          {/* Charges */}
-                          <td className="px-4 py-3.5">
+                          <td style={{ color: 'var(--text-sub)' }}>{log.signed_name}</td>
+                          <td>
                             {log.charges_total > 0 ? (
-                              <span className="font-bold text-rose-600 dark:text-rose-400 font-mono">
+                              <span style={{ fontWeight: 700, color: '#ef4444', fontFamily: 'monospace' }}>
                                 {formatRupiah(log.charges_total)}
                               </span>
                             ) : (
-                              <span className="text-slate-400 font-mono">-</span>
+                              <span style={{ color: 'var(--text-faint)' }}>-</span>
                             )}
                           </td>
-
-                          {/* Expand Trigger */}
-                          <td className="px-4 py-3.5 text-right">
+                          <td style={{ textAlign: 'right' }}>
                             <button
                               type="button"
-                              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              className="erp-btn-icon erp-btn-icon-sm"
+                              title="Buka rincian"
                             >
-                              {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                             </button>
                           </td>
                         </tr>
 
-                        {/* Expanded Checklist Details Row */}
                         {isExpanded && (
-                          <tr className="bg-slate-50/60 dark:bg-slate-800/30">
-                            <td colSpan={7} className="p-4 sm:p-5">
-                              <div className="space-y-4">
-                                {/* Notes */}
+                          <tr style={{ background: 'var(--surface-hover)' }}>
+                            <td colSpan={7} style={{ padding: 16 }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                 {log.notes && (
-                                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300">
-                                    <strong className="block text-slate-900 dark:text-white mb-0.5">Catatan Petugas:</strong>
-                                    {log.notes}
+                                  <div style={{ padding: 10, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--border)', fontSize: 12 }}>
+                                    <strong style={{ display: 'block', marginBottom: 2 }}>Catatan Petugas:</strong>
+                                    <span style={{ color: 'var(--text-sub)' }}>{log.notes}</span>
                                   </div>
                                 )}
 
-                                {/* Checklist Items Grid */}
                                 {log.checklist && log.checklist.length > 0 && (
                                   <div>
-                                    <h4 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
-                                      Hasil Verifikasi Checklist Fisik
-                                    </h4>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                    <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-sub)', marginBottom: 6 }}>
+                                      Hasil Verifikasi Checklist Fisik:
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 6 }}>
                                       {log.checklist.map((c) => (
                                         <div
                                           key={c.id}
-                                          className={`flex items-center gap-2 p-2 rounded-lg border text-xs ${
-                                            c.passed
-                                              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-300'
-                                              : 'bg-rose-50/70 border-rose-200 text-rose-800 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-300'
-                                          }`}
+                                          className={`chip ${c.passed ? 'chip-success' : 'chip-danger'}`}
+                                          style={{ padding: '6px 10px', fontSize: 11, borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6 }}
                                         >
-                                          {c.passed ? <CheckCircle2 size={14} className="text-emerald-600 shrink-0" /> : <XCircle size={14} className="text-rose-600 shrink-0" />}
+                                          {c.passed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                                           <span>{c.label}</span>
                                         </div>
                                       ))}
@@ -519,55 +440,45 @@ export default function RentalHandoversPage() {
                                   </div>
                                 )}
 
-                                {/* Items Inspected */}
                                 <div>
-                                  <h4 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
-                                    Status Kondisi Item Fasilitas
-                                  </h4>
-                                  <div className="space-y-2">
+                                  <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-sub)', marginBottom: 6 }}>
+                                    Status Kondisi Item:
+                                  </div>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                                     {log.items.map((it) => (
                                       <div
                                         key={it.id}
-                                        className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                                        style={{
+                                          padding: 10,
+                                          borderRadius: 8,
+                                          background: 'var(--surface)',
+                                          border: '1px solid var(--border)',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          fontSize: 12,
+                                        }}
                                       >
                                         <div>
-                                          <span className="font-bold text-slate-900 dark:text-white">
-                                            {it.item_name}
-                                          </span>
-                                          <span className="font-mono text-slate-400 ml-1.5">
-                                            ({it.item_code})
-                                          </span>
+                                          <strong>{it.item_name}</strong>
+                                          <span style={{ color: 'var(--text-faint)', marginLeft: 6 }}>({it.item_code})</span>
                                           {it.damage_notes && (
-                                            <p className="text-rose-600 dark:text-rose-400 text-[11px] mt-0.5">
-                                              Catatan Kerusakan: {it.damage_notes}
-                                            </p>
+                                            <div style={{ color: '#ef4444', fontSize: 11, marginTop: 2 }}>
+                                              Kerusakan: {it.damage_notes}
+                                            </div>
                                           )}
                                         </div>
-
-                                        <div className="flex items-center gap-3">
-                                          <span
-                                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
-                                              it.condition === 'good'
-                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                                : it.condition === 'fair'
-                                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                            }`}
-                                          >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                          <span className={`chip ${it.condition === 'good' ? 'chip-success' : it.condition === 'fair' ? 'chip-warning' : 'chip-danger'}`}>
                                             Kondisi: {it.condition}
                                           </span>
-
                                           {it.damage_charge > 0 && (
-                                            <span className="font-bold font-mono text-rose-600">
+                                            <strong style={{ color: '#ef4444', fontFamily: 'monospace' }}>
                                               Denda: {formatRupiah(it.damage_charge)}
-                                            </span>
+                                            </strong>
                                           )}
-
                                           {it.needs_maintenance && (
-                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-100 dark:bg-amber-950 dark:text-amber-300 px-2 py-0.5 rounded-full">
-                                              <Wrench size={10} />
-                                              Perlu Servis
-                                            </span>
+                                            <span className="chip chip-warning">Perlu Servis</span>
                                           )}
                                         </div>
                                       </div>

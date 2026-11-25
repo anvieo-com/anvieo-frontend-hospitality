@@ -10,16 +10,8 @@ import {
   Plus, 
   RefreshCw, 
   Search, 
-  Filter, 
-  DollarSign, 
-  Calendar, 
-  FileText, 
-  CheckCircle2, 
-  Building2,
   X,
-  Loader2,
-  TrendingUp,
-  Receipt
+  Loader2
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import RentalNavTabs from '../components/RentalNavTabs';
@@ -58,70 +50,70 @@ const FALLBACK_TRANSACTIONS: DepositTransaction[] = [
     contract_number: 'RNT-202611-0081',
     customer_name: 'Bpk. Hendra Gunawan',
     type: 'collected',
-    amount: 300000,
-    transaction_date: new Date(Date.now() - 3700000).toISOString(),
-    payment_method: 'qris',
-    reference: 'QRIS-99214',
-    notes: 'Deposit jaminan karaoke VIP 1',
+    amount: 500000,
+    transaction_date: new Date(Date.now() - 3600000 * 5).toISOString(),
+    payment_method: 'transfer',
+    reference: 'TRF-BCA-88912',
+    notes: 'Deposit jaminan sewa Ruang Karaoke VIP 1 (4 Jam)',
   },
   {
     id: 'tx-002',
     rental_contract_id: 'cnt-002',
-    contract_number: 'RNT-202611-0082',
-    customer_name: 'Ibu Sarah Paramitha',
-    type: 'collected',
-    amount: 250000,
-    transaction_date: new Date(Date.now() - 1900000).toISOString(),
-    payment_method: 'transfer',
-    reference: 'TRF-BCA-8812',
-    notes: 'Deposit jaminan studio gym yoga',
+    contract_number: 'RNT-202611-0080',
+    customer_name: 'Ibu Shinta Maharani',
+    type: 'refunded',
+    amount: 300000,
+    transaction_date: new Date(Date.now() - 3600000 * 20).toISOString(),
+    payment_method: 'cash',
+    reference: 'CSH-REF-0012',
+    notes: 'Pengembalian uang jaminan penuh saat check-in selesai tanpa kerusakan',
   },
   {
     id: 'tx-003',
-    rental_contract_id: 'cnt-004',
-    contract_number: 'RNT-202611-0080',
-    customer_name: 'Bpk. Ahmad Fauzi',
-    type: 'refunded',
-    amount: 200000,
-    transaction_date: new Date(Date.now() - 79000000).toISOString(),
-    payment_method: 'cash',
-    reference: 'CSH-REF-01',
-    notes: 'Pengembalian penuh uang jaminan setelah ruangan bersih',
-  },
-  {
-    id: 'tx-004',
-    rental_contract_id: 'cnt-000',
+    rental_contract_id: 'cnt-003',
     contract_number: 'RNT-202611-0078',
     customer_name: 'Bpk. Rizal Pratama',
     type: 'applied',
     amount: 150000,
-    transaction_date: new Date(Date.now() - 172000000).toISOString(),
+    transaction_date: new Date(Date.now() - 3600000 * 48).toISOString(),
     payment_method: 'deposit_deduction',
-    reference: 'DED-KERUSAKAN-01',
-    notes: 'Pemotongan denda kerusakan mic wireless retak',
+    reference: 'DED-DMG-003',
+    notes: 'Denda kerusakan mikrofon nirkabel dipotong langsung dari saldo deposit',
   },
   {
-    id: 'tx-005',
-    rental_contract_id: 'cnt-000',
+    id: 'tx-004',
+    rental_contract_id: 'cnt-003',
     contract_number: 'RNT-202611-0078',
     customer_name: 'Bpk. Rizal Pratama',
     type: 'refunded',
-    amount: 50000,
-    transaction_date: new Date(Date.now() - 171900000).toISOString(),
+    amount: 150000,
+    transaction_date: new Date(Date.now() - 3600000 * 47).toISOString(),
     payment_method: 'cash',
-    reference: 'REF-CSH-08',
-    notes: 'Sisa uang jaminan dikembalikan ke tamu setelah potongan denda',
+    reference: 'CSH-REF-0011',
+    notes: 'Pengembalian sisa uang jaminan setelah pemotongan denda kerusakan mic',
+  },
+  {
+    id: 'tx-005',
+    rental_contract_id: 'cnt-004',
+    contract_number: 'RNT-202611-0075',
+    customer_name: 'Ibu Cindy Aurelia',
+    type: 'collected',
+    amount: 1000000,
+    transaction_date: new Date(Date.now() - 3600000 * 72).toISOString(),
+    payment_method: 'qris',
+    reference: 'QRS-NMD-7712',
+    notes: 'Deposit jaminan sewa Studio Gym & Wellness Day Pass',
   },
 ];
 
 export default function RentalDepositsPage() {
-  const [kpi, setKpi] = useState<EscrowKPI>(FALLBACK_KPI);
   const [transactions, setTransactions] = useState<DepositTransaction[]>(FALLBACK_TRANSACTIONS);
+  const [kpi, setKpi] = useState<EscrowKPI>(FALLBACK_KPI);
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Manual transaction record modal state
+  // Modal State
   const [isRecordModalOpen, setIsRecordModalOpen] = useState<boolean>(false);
   const [contractIdInput, setContractIdInput] = useState<string>('');
   const [txTypeInput, setTxTypeInput] = useState<'collected' | 'refunded' | 'applied'>('refunded');
@@ -218,133 +210,126 @@ export default function RentalDepositsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white pb-16">
+    <div className="erp-page">
       {/* Top Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Deposit Escrow Ledger
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Rekonsiliasi Uang Jaminan & Denda Kerusakan
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-              Buku Besar Escrow & Deposit Jaminan
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Pantau mutasi penerimaan uang jaminan tamu, pengembalian saat check-in, dan pemotongan denda kerusakan unit secara aman.
-            </p>
+      <div className="erp-topbar">
+        <div>
+          <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Wallet size={18} color="var(--brand, #2563eb)" />
+            <span>Buku Besar Escrow &amp; Deposit Jaminan</span>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              onClick={() => fetchDepositData()}
-              disabled={isLoading}
-              title="Perbarui Data Deposit"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
-            >
-              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-
-            <button
-              onClick={() => {
-                setContractIdInput(transactions[0]?.rental_contract_id || '');
-                setIsRecordModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-            >
-              <Plus size={16} />
-              <span>Catat Mutasi Deposit</span>
-            </button>
+          <div className="erp-topbar-sub">
+            Finance &middot; Rekonsiliasi Penerimaan Uang Jaminan, Pengembalian (Refund), dan Pemotongan Denda
           </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary"
+            onClick={() => fetchDepositData()}
+            disabled={isLoading}
+            title="Perbarui Data Deposit"
+          >
+            <RefreshCw size={14} className={isLoading ? 'erp-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            className="erp-btn erp-btn-primary"
+            onClick={() => {
+              setContractIdInput(transactions[0]?.rental_contract_id || '');
+              setIsRecordModalOpen(true);
+            }}
+          >
+            <Plus size={14} />
+            <span>Catat Mutasi Deposit</span>
+          </button>
         </div>
       </div>
 
-      {/* Nav Tabs Bar */}
-      <RentalNavTabs />
+      {/* Main Content Area */}
+      <div className="erp-scroll">
+        <RentalNavTabs />
 
-      {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         {/* KPI Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
           {/* Card 1: Total Deposit Diterima */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Total Uang Jaminan Masuk
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
+                Total Jaminan Masuk
               </span>
-              <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                <ArrowDownLeft size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
+                <ArrowDownLeft size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#10b981' }}>
                 {formatRupiah(kpi.total_collected)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Penerimaan jaminan saat booking & checkout
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
+                Penerimaan jaminan saat booking &amp; checkout
               </div>
             </div>
           </div>
 
           {/* Card 2: Total Dikembalikan */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Total Jaminan Dikembalikan
               </span>
-              <div className="p-2 rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400">
-                <ArrowUpRight size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                <ArrowUpRight size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400">
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#3b82f6' }}>
                 {formatRupiah(kpi.total_refunded)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
                 Refund aman saat unit selesai inspeksi
               </div>
             </div>
           </div>
 
           {/* Card 3: Terpakai Denda */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Terpakai Denda / Ganti Rugi
               </span>
-              <div className="p-2 rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400">
-                <AlertTriangle size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
+                <AlertTriangle size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400">
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#ef4444' }}>
                 {formatRupiah(kpi.total_applied)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
                 Pemotongan kompensasi kerusakan aset
               </div>
             </div>
           </div>
 
           {/* Card 4: Sisa Saldo Escrow */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="erp-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>
                 Saldo Escrow Tersimpan
               </span>
-              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-                <ShieldCheck size={18} />
+              <div style={{ padding: 6, borderRadius: 8, background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b' }}>
+                <ShieldCheck size={16} />
               </div>
             </div>
-            <div className="mt-3">
-              <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'monospace', color: '#f59e0b' }}>
                 {formatRupiah(kpi.held_balance)}
               </div>
-              <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+              <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 2, fontWeight: 600 }}>
                 Dana jaminan aktif saat ini
               </div>
             </div>
@@ -352,9 +337,20 @@ export default function RentalDepositsPage() {
         </div>
 
         {/* Filters & Search Toolbar */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div 
+          className="erp-card" 
+          style={{ 
+            padding: '12px 16px', 
+            display: 'flex', 
+            flexWrap: 'wrap', 
+            gap: 12, 
+            justifyContent: 'space-between', 
+            alignItems: 'center', 
+            marginBottom: 16 
+          }}
+        >
           {/* Mutasi Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
             {[
               { id: 'all', label: 'Semua Mutasi' },
               { id: 'collected', label: 'Penerimaan (Collected)' },
@@ -365,11 +361,8 @@ export default function RentalDepositsPage() {
                 key={st.id}
                 type="button"
                 onClick={() => setTypeFilter(st.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  typeFilter === st.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={typeFilter === st.id ? 'erp-btn erp-btn-primary erp-btn-sm' : 'erp-btn erp-btn-secondary erp-btn-sm'}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 {st.label}
               </button>
@@ -377,120 +370,109 @@ export default function RentalDepositsPage() {
           </div>
 
           {/* Search Box */}
-          <div className="relative w-full md:w-80">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <div style={{ position: 'relative', minWidth: 260, maxWidth: 360, flex: 1 }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-sub)' }} />
             <input
               type="text"
-              placeholder="Cari no. kontrak, penyewa, atau referensi..."
+              placeholder="Cari kontrak, penyewa, ref..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="erp-input"
+              style={{ paddingLeft: 32 }}
             />
           </div>
         </div>
 
         {/* Ledger Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+        <div className="erp-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-3">Waktu Mutasi</th>
-                  <th className="px-4 py-3">No. Kontrak</th>
-                  <th className="px-4 py-3">Tamu Penyewa</th>
-                  <th className="px-4 py-3">Jenis Mutasi</th>
-                  <th className="px-4 py-3">Metode Bayar</th>
-                  <th className="px-4 py-3">Nominal (Rp)</th>
-                  <th className="px-4 py-3">Referensi & Keterangan</th>
+                  <th style={{ width: 140 }}>Waktu Mutasi</th>
+                  <th style={{ width: 150 }}>No. Kontrak</th>
+                  <th>Tamu Penyewa</th>
+                  <th style={{ width: 150 }}>Jenis Mutasi</th>
+                  <th style={{ width: 120 }}>Metode Bayar</th>
+                  <th style={{ width: 150 }}>Nominal (Rp)</th>
+                  <th>Referensi &amp; Keterangan</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody>
                 {filteredTransactions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <Wallet size={32} className="text-slate-300 dark:text-slate-600" />
-                        <span className="text-sm font-medium">Belum ada transaksi deposit yang tercatat.</span>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-sub)' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                        <Wallet size={32} style={{ opacity: 0.4 }} />
+                        <span style={{ fontSize: 13, fontWeight: 500 }}>Belum ada transaksi deposit yang tercatat.</span>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   filteredTransactions.map((tx) => (
-                    <tr
-                      key={tx.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
+                    <tr key={tx.id}>
                       {/* Date */}
-                      <td className="px-4 py-3.5 text-slate-600 dark:text-slate-400 font-mono text-[11px]">
-                        {new Date(tx.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(tx.transaction_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                      <td style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-sub)' }}>
+                        {new Date(tx.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} &middot; {new Date(tx.transaction_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                       </td>
 
                       {/* Contract */}
-                      <td className="px-4 py-3.5 font-mono font-bold text-slate-900 dark:text-slate-200">
+                      <td style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>
                         {tx.contract_number}
                       </td>
 
                       {/* Customer */}
-                      <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-white">
+                      <td style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                         {tx.customer_name}
                       </td>
 
                       {/* Type Badge */}
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
-                            tx.type === 'collected'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : tx.type === 'refunded'
-                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                          }`}
-                        >
-                          {tx.type === 'collected' ? (
-                            <>
-                              <ArrowDownLeft size={12} />
-                              <span>Penerimaan</span>
-                            </>
-                          ) : tx.type === 'refunded' ? (
-                            <>
-                              <ArrowUpRight size={12} />
-                              <span>Refund Tamu</span>
-                            </>
-                          ) : (
-                            <>
-                              <AlertTriangle size={12} />
-                              <span>Potong Denda</span>
-                            </>
-                          )}
-                        </span>
+                      <td>
+                        {tx.type === 'collected' ? (
+                          <span className="chip chip-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <ArrowDownLeft size={11} />
+                            <span>Penerimaan</span>
+                          </span>
+                        ) : tx.type === 'refunded' ? (
+                          <span className="chip chip-info" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <ArrowUpRight size={11} />
+                            <span>Refund Tamu</span>
+                          </span>
+                        ) : (
+                          <span className="chip chip-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <AlertTriangle size={11} />
+                            <span>Potong Denda</span>
+                          </span>
+                        )}
                       </td>
 
                       {/* Payment Method */}
-                      <td className="px-4 py-3.5 uppercase font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                      <td style={{ textTransform: 'uppercase', fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>
                         {tx.payment_method || 'cash'}
                       </td>
 
                       {/* Amount */}
-                      <td className="px-4 py-3.5 font-bold font-mono text-sm">
+                      <td style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: 13 }}>
                         <span
-                          className={
-                            tx.type === 'collected'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : tx.type === 'refunded'
-                              ? 'text-blue-600 dark:text-blue-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }
+                          style={{
+                            color:
+                              tx.type === 'collected'
+                                ? '#10b981'
+                                : tx.type === 'refunded'
+                                ? '#3b82f6'
+                                : '#ef4444',
+                          }}
                         >
                           {tx.type === 'collected' ? '+ ' : '- '}{formatRupiah(tx.amount)}
                         </span>
                       </td>
 
                       {/* Reference & Notes */}
-                      <td className="px-4 py-3.5 text-slate-600 dark:text-slate-400">
-                        <div className="font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                      <td>
+                        <div style={{ fontFamily: 'monospace', fontSize: 11, fontWeight: 600, color: 'var(--text-main)' }}>
                           {tx.reference || '-'}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-xs">
+                        <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
                           {tx.notes || '-'}
                         </div>
                       </td>
@@ -505,131 +487,136 @@ export default function RentalDepositsPage() {
 
       {/* Manual Deposit Record Modal */}
       {isRecordModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-              <div className="flex items-center gap-2">
-                <ShieldCheck size={18} className="text-emerald-600" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" style={{ maxWidth: 480 }}>
+            <div className="erp-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShieldCheck size={18} color="var(--brand)" />
+                <span className="erp-modal-title">
                   Catat Mutasi Uang Jaminan (Escrow)
-                </h3>
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsRecordModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                className="erp-modal-close"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleRecordTransaction} className="p-6 space-y-4 text-xs">
-              {modalError && (
-                <div className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-900 text-xs flex items-center gap-2">
-                  <AlertTriangle size={15} className="shrink-0" />
-                  <span>{modalError}</span>
+            <form onSubmit={handleRecordTransaction}>
+              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {modalError && (
+                  <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
+                <div className="erp-field">
+                  <label className="erp-label">
+                    ID atau No. Kontrak Sewa *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={contractIdInput}
+                    onChange={(e) => setContractIdInput(e.target.value)}
+                    placeholder="Contoh: cnt-001 atau RNT-202611-0081"
+                    className="erp-input"
+                    style={{ fontFamily: 'monospace' }}
+                  />
                 </div>
-              )}
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  ID atau No. Kontrak Sewa
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={contractIdInput}
-                  onChange={(e) => setContractIdInput(e.target.value)}
-                  placeholder="Contoh: cnt-001 atau RNT-202611-0081"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                />
-              </div>
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Jenis Mutasi *
+                  </label>
+                  <select
+                    value={txTypeInput}
+                    onChange={(e) => setTxTypeInput(e.target.value as any)}
+                    className="erp-select"
+                  >
+                    <option value="refunded">Pengembalian Uang Jaminan ke Tamu (Refund)</option>
+                    <option value="collected">Penerimaan Uang Jaminan Baru (Collected)</option>
+                    <option value="applied">Pemotongan Denda / Ganti Rugi (Applied)</option>
+                  </select>
+                </div>
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Jenis Mutasi
-                </label>
-                <select
-                  value={txTypeInput}
-                  onChange={(e) => setTxTypeInput(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                >
-                  <option value="refunded">Pengembalian Uang Jaminan ke Tamu (Refund)</option>
-                  <option value="collected">Penerimaan Uang Jaminan Baru (Collected)</option>
-                  <option value="applied">Pemotongan Denda / Ganti Rugi (Applied)</option>
-                </select>
-              </div>
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Nominal Transaksi (Rp) *
+                  </label>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    required
+                    value={txAmountInput}
+                    onChange={(e) => setTxAmountInput(Number(e.target.value))}
+                    className="erp-input"
+                    style={{ fontFamily: 'monospace', fontSize: 14, fontWeight: 700 }}
+                  />
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                    {[50000, 100000, 200000, 300000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setTxAmountInput(amt)}
+                        className="erp-btn erp-btn-secondary erp-btn-sm"
+                        style={{ fontSize: 11, padding: '2px 8px' }}
+                      >
+                        +{amt / 1000}rb
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Nominal Transaksi (Rp)
-                </label>
-                <input
-                  type="number"
-                  min="1000"
-                  step="1000"
-                  required
-                  value={txAmountInput}
-                  onChange={(e) => setTxAmountInput(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono text-sm"
-                />
-                <div className="flex gap-2 mt-1.5">
-                  {[50000, 100000, 200000, 300000].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setTxAmountInput(amt)}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] hover:bg-slate-200"
-                    >
-                      +{amt / 1000}rb
-                    </button>
-                  ))}
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Metode Pembayaran *
+                  </label>
+                  <select
+                    value={txMethodInput}
+                    onChange={(e) => setTxMethodInput(e.target.value)}
+                    className="erp-select"
+                  >
+                    <option value="cash">Tunai (Cash)</option>
+                    <option value="transfer">Transfer Bank</option>
+                    <option value="qris">QRIS</option>
+                    <option value="deposit_deduction">Kompensasi Deposit</option>
+                  </select>
+                </div>
+
+                <div className="erp-field">
+                  <label className="erp-label">
+                    Catatan / Keterangan Mutasi
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={txNotesInput}
+                    onChange={(e) => setTxNotesInput(e.target.value)}
+                    placeholder="Keterangan kondisi atau nomor tanda terima kasir..."
+                    className="erp-textarea"
+                  />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Metode Pembayaran
-                </label>
-                <select
-                  value={txMethodInput}
-                  onChange={(e) => setTxMethodInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                >
-                  <option value="cash">Tunai (Cash)</option>
-                  <option value="transfer">Transfer Bank</option>
-                  <option value="qris">QRIS</option>
-                  <option value="deposit_deduction">Kompensasi Deposit</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                  Catatan / Keterangan Mutasi
-                </label>
-                <textarea
-                  rows={2}
-                  value={txNotesInput}
-                  onChange={(e) => setTxNotesInput(e.target.value)}
-                  placeholder="Keterangan kondisi atau nomor tanda terima kasir..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="erp-modal-footer">
                 <button
                   type="button"
                   onClick={() => setIsRecordModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                  className="erp-btn erp-btn-secondary"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                  className="erp-btn erp-btn-primary"
                 >
-                  {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : null}
+                  {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : null}
                   <span>Simpan Mutasi</span>
                 </button>
               </div>

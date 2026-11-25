@@ -28,13 +28,11 @@ export default function SignaturePadModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Synchronize signer name when modal opens
   useEffect(() => {
     if (isOpen) {
       setSignerName(customerName);
       setErrorMessage(null);
       setHasDrawn(false);
-      // Wait for DOM paint then initialize canvas
       setTimeout(() => {
         initCanvas();
       }, 60);
@@ -48,7 +46,6 @@ export default function SignaturePadModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Support High-DPI screens
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     canvas.width = rect.width * dpr;
@@ -58,9 +55,8 @@ export default function SignaturePadModal({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#0f172a'; // Crisp Navy/Slate ink
+    ctx.strokeStyle = '#0f172a';
 
-    // Fill white paper background
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, rect.width, rect.height);
     setHasDrawn(false);
@@ -158,9 +154,7 @@ export default function SignaturePadModal({
     setErrorMessage(null);
 
     try {
-      // Export as Base64 PNG
       const signatureBase64 = canvas.toDataURL('image/png');
-
       const payload = {
         signature: signatureBase64,
         signed_name: signerName.trim(),
@@ -181,85 +175,90 @@ export default function SignaturePadModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="erp-modal-overlay" onClick={onClose}>
       <div 
-        className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col"
+        className="erp-modal" 
+        style={{ maxWidth: 520 }} 
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400">
+        <div className="erp-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(37,99,235,0.1)', color: 'var(--brand, #2563eb)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <PenLine size={18} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
+              <div className="erp-modal-title" style={{ fontSize: 15 }}>
                 Tanda Tangan Digital Penyewa
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                 {contractNumber ? `Kontrak: ${contractNumber}` : 'Persetujuan Perjanjian Sewa'}
-              </p>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X size={18} />
+          <button type="button" className="erp-modal-close" onClick={onClose}>
+            <X size={16} />
           </button>
         </div>
 
-        {/* Form Body */}
-        <div className="p-6 space-y-4">
+        {/* Body */}
+        <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {errorMessage && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-xs">
-              <AlertCircle size={16} className="shrink-0" />
+            <div className="chip chip-danger" style={{ padding: '8px 12px', borderRadius: 8, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AlertCircle size={14} />
               <span>{errorMessage}</span>
             </div>
           )}
 
-          {/* Signer Full Name */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+          <div className="erp-field">
+            <label className="erp-label">
               Nama Lengkap Penandatangan (Sesuai KTP)
             </label>
             <input
               type="text"
+              className="erp-input"
               value={signerName}
               onChange={(e) => setSignerName(e.target.value)}
               placeholder="Contoh: Bpk. Hendra Gunawan"
-              className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
-          {/* Canvas Signature Pad Container */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Goreskan Tanda Tangan di Kolom Bawah
+          <div className="erp-field">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+              <label className="erp-label">
+                Goreskan Tanda Tangan di Bawah
               </label>
               <button
                 type="button"
                 onClick={clearCanvas}
-                className="flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition-colors"
+                className="erp-btn erp-btn-secondary erp-btn-sm"
+                style={{ height: 24, padding: '0 8px', fontSize: 11 }}
               >
-                <Eraser size={13} />
-                <span>Bersihkan Kanvas</span>
+                <Eraser size={12} />
+                <span>Bersihkan</span>
               </button>
             </div>
 
-            <div className="relative w-full h-52 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-white overflow-hidden shadow-inner cursor-crosshair">
-              {/* Watermark text when canvas is pristine */}
+            <div 
+              style={{
+                position: 'relative',
+                width: '100%',
+                height: 200,
+                borderRadius: 8,
+                border: '1px dashed var(--border)',
+                background: '#ffffff',
+                overflow: 'hidden',
+                cursor: 'crosshair',
+              }}
+            >
               {!hasDrawn && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-slate-300 select-none">
-                  <PenLine size={24} className="mb-1 opacity-40" />
-                  <span className="text-xs font-medium">Sentuh / Gunakan mouse untuk tanda tangan di sini</span>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: '#cbd5e1' }}>
+                  <PenLine size={24} style={{ opacity: 0.5, marginBottom: 4 }} />
+                  <span style={{ fontSize: 11 }}>Sentuh / Gunakan mouse untuk tanda tangan di sini</span>
                 </div>
               )}
 
-              {/* Dotted Signing Base Line */}
-              <div className="absolute bottom-8 left-8 right-8 border-b border-dashed border-slate-200 pointer-events-none" />
+              <div style={{ position: 'absolute', bottom: 30, left: 24, right: 24, borderBottom: '1px dashed #e2e8f0', pointerEvents: 'none' }} />
 
               <canvas
                 ref={canvasRef}
@@ -270,51 +269,38 @@ export default function SignaturePadModal({
                 onTouchStart={startDrawing}
                 onTouchMove={draw}
                 onTouchEnd={stopDrawing}
-                className="relative z-10 w-full h-full block"
+                style={{ width: '100%', height: '100%', display: 'block' }}
               />
             </div>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500">
-              Mendukung sentuhan layar HP, tablet, maupun trackpad/mouse komputer.
-            </p>
+            <span className="erp-hint">Mendukung sentuhan layar HP, tablet, maupun trackpad/mouse komputer.</span>
           </div>
 
-          {/* Legal Compliance Disclaimer */}
-          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
-            <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: 10, background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--text-sub)' }}>
+            <ShieldCheck size={16} color="var(--brand)" style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
-              Dengan menandatangani secara digital, penyewa menyetujui seluruh syarat sewa, pemeliharaan unit, dan kewenangan penahanan jaminan deposit jika terjadi kerusakan.
+              Dengan menandatangani secara digital, penyewa menyetujui seluruh syarat sewa fasilitas dan kewenangan penahanan jaminan deposit jika terjadi kerusakan.
             </span>
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
+        {/* Footer */}
+        <div className="erp-modal-footer">
           <button
             type="button"
+            className="erp-btn erp-btn-secondary"
             onClick={onClose}
             disabled={isSubmitting}
-            className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-colors"
           >
             Batal
           </button>
-
           <button
             type="button"
+            className="erp-btn erp-btn-primary"
             onClick={handleSaveSignature}
             disabled={isSubmitting || !hasDrawn}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isSubmitting ? (
-              <>
-                <Loader2 size={14} className="animate-spin" />
-                <span>Menyimpan...</span>
-              </>
-            ) : (
-              <>
-                <Check size={14} />
-                <span>Simpan Tanda Tangan</span>
-              </>
-            )}
+            {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : <Check size={14} />}
+            <span>Simpan Tanda Tangan</span>
           </button>
         </div>
       </div>

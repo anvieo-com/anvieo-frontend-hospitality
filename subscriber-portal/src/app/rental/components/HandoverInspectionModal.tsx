@@ -67,36 +67,31 @@ export default function HandoverInspectionModal({
 }: HandoverInspectionModalProps) {
   const [checklist, setChecklist] = useState<ChecklistItemState[]>([]);
   const [inspections, setInspections] = useState<ItemInspectionState[]>([]);
-  const [inspectorName, setInspectorName] = useState<string>('Staff Operasional');
-  const [notes, setNotes] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [inspectorName, setInspectorName] = useState('Staff Resepsionis - Dian');
+  const [notes, setNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Initialize checklist and item inspections
   useEffect(() => {
     if (isOpen && contract) {
       setErrorMessage(null);
-      setNotes('');
-      // Standard initial checklist
       setChecklist(
         DEFAULT_CHECKLIST_ITEMS.map((item) => ({
           ...item,
-          checked: true, // default all checked
+          checked: true,
         }))
       );
 
-      // Initialize inspection per rented item
-      const initialItems: ItemInspectionState[] = (contract.items || []).map((i) => ({
-        rental_item_id: i.rental_item_id,
-        item_name: i.item_name || 'Unit Sewa',
-        item_code: i.item_code || '',
+      const initialItems: ItemInspectionState[] = (contract.items || []).map((it) => ({
+        rental_item_id: it.rental_item_id,
+        item_name: it.item_name,
+        item_code: it.item_code,
         condition: 'good',
         damage_charge: 0,
         damage_notes: '',
         needs_maintenance: false,
       }));
 
-      // Fallback if contract has no explicit items
       if (initialItems.length === 0) {
         initialItems.push({
           rental_item_id: 'b8180631-ec7b-4040-97f4-d53fbe988940',
@@ -127,7 +122,6 @@ export default function HandoverInspectionModal({
     setInspections((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
-      // Reset damage charge if condition is good/fair
       if (field === 'condition' && value !== 'damaged') {
         copy[index].damage_charge = 0;
       }
@@ -135,7 +129,6 @@ export default function HandoverInspectionModal({
     });
   };
 
-  // Deposit reconciliation calculations (Rp)
   const depositHeld = Number(contract?.deposit_amount || 0);
   const totalDamageCharges = useMemo(() => {
     return inspections.reduce((acc, curr) => acc + Number(curr.damage_charge || 0), 0);
@@ -169,11 +162,9 @@ export default function HandoverInspectionModal({
         };
 
         const res = await api.post(`/rental/contracts/${contract.id}/checkout`, payload);
-        const data = res?.data || res;
-        onSuccess(data);
+        onSuccess(res?.data || res);
         onClose();
       } else {
-        // checkin
         const payload = {
           checklist: checklistPayload,
           signed_name: inspectorName.trim() || 'Staff Petugas',
@@ -188,12 +179,10 @@ export default function HandoverInspectionModal({
         };
 
         const res = await api.post(`/rental/contracts/${contract.id}/checkin`, payload);
-        const data = res?.data || res;
-        onSuccess(data);
+        onSuccess(res?.data || res);
         onClose();
       }
     } catch (err: any) {
-      console.error(`Handover ${mode} failed:`, err);
       setErrorMessage(
         err?.message || `Gagal memproses inspeksi serah terima (${mode === 'checkout' ? 'Keluar' : 'Pengembalian'}).`
       );
@@ -207,308 +196,225 @@ export default function HandoverInspectionModal({
   const isCheckout = mode === 'checkout';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+    <div className="erp-modal-overlay" onClick={onClose}>
       <div 
-        className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col my-8"
+        className="erp-modal" 
+        style={{ maxWidth: 700 }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
-            <div
-              className={`p-2 rounded-xl ${
-                isCheckout
-                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400'
-                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400'
-              }`}
-            >
-              <ClipboardCheck size={20} />
+        <div className="erp-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: isCheckout ? 'rgba(37,99,235,0.1)' : 'rgba(16,185,129,0.1)', color: isCheckout ? '#2563eb' : '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ClipboardCheck size={18} />
             </div>
             <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white text-base">
+              <div className="erp-modal-title" style={{ fontSize: 15 }}>
                 {isCheckout ? 'Serah Terima Keluar (Checkout Unit)' : 'Pengembalian & Inspeksi Fisik (Checkin)'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                 Kontrak #{contract.contract_number} — {contract.customer_name}
-              </p>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X size={18} />
+          <button type="button" className="erp-modal-close" onClick={onClose}>
+            <X size={16} />
           </button>
         </div>
 
         {/* Modal Form Content */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 overflow-y-auto max-h-[75vh]">
-          {errorMessage && (
-            <div className="flex items-start gap-2 p-3 text-xs rounded-xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {/* Banner: Mode Information */}
-          <div
-            className={`p-4 rounded-xl border flex items-start gap-3 ${
-              isCheckout
-                ? 'bg-blue-50/70 border-blue-200 dark:bg-blue-950/30 dark:border-blue-900'
-                : 'bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900'
-            }`}
-          >
-            <ShieldCheck
-              size={20}
-              className={`shrink-0 mt-0.5 ${
-                isCheckout ? 'text-blue-600 dark:text-blue-400' : 'text-emerald-600 dark:text-emerald-400'
-              }`}
-            />
-            <div className="text-xs space-y-1">
-              <p className="font-semibold text-slate-900 dark:text-white">
-                {isCheckout
-                  ? 'Verifikasi Kelengkapan Awal Sebelum Serah Terima'
-                  : 'Inspeksi Kondisi Fisik, Perhitungan Denda & Rekonsiliasi Deposit'}
-              </p>
-              <p className="text-slate-600 dark:text-slate-400">
-                {isCheckout
-                  ? 'Pastikan semua kelengkapan aksesoris, kebersihan, dan fungsi elektronik telah dites bersama penyewa sebelum unit digunakan.'
-                  : 'Periksa fisik unit dan aksesoris. Jika terdapat cacat atau kerusakan baru, masukkan nilai denda untuk otomatis memotong uang jaminan tamu.'}
-              </p>
-            </div>
-          </div>
-
-          {/* Checklist Section */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              1. Checklist Fisik & Kelengkapan
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {checklist.map((item) => (
-                <label
-                  key={item.id}
-                  className={`flex items-start gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all select-none ${
-                    item.checked
-                      ? 'bg-emerald-50/50 border-emerald-300 dark:bg-emerald-950/20 dark:border-emerald-800 text-slate-900 dark:text-slate-200'
-                      : 'bg-slate-50 border-slate-200 dark:bg-slate-800/40 dark:border-slate-800 text-slate-500 line-through'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    onChange={() => toggleChecklist(item.id)}
-                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4"
-                  />
-                  <div>
-                    <span className="font-medium block">{item.label}</span>
-                    <span className="text-[10px] text-slate-400">{item.category}</span>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Item Conditions & Damage Calculation */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {isCheckout ? '2. Status Kondisi Unit Awal' : '2. Pemeriksaan Kondisi Akhir & Kerusakan'}
-            </h4>
-
-            {inspections.map((item, idx) => (
-              <div
-                key={item.rental_item_id + idx}
-                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {item.item_name}
-                    </div>
-                    {item.item_code && (
-                      <span className="text-xs text-slate-400 font-mono">Kode: {item.item_code}</span>
-                    )}
-                  </div>
-                  <div className="flex gap-1.5">
-                    {(['good', 'fair', 'damaged'] as const).map((cond) => {
-                      const isSelected = item.condition === cond;
-                      const label = cond === 'good' ? 'Baik' : cond === 'fair' ? 'Cukup' : 'Rusak / Cacat';
-                      return (
-                        <button
-                          key={cond}
-                          type="button"
-                          onClick={() => updateItemInspection(idx, 'condition', cond)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                            isSelected
-                              ? cond === 'good'
-                                ? 'bg-emerald-600 border-emerald-600 text-white'
-                                : cond === 'fair'
-                                ? 'bg-amber-500 border-amber-500 text-white'
-                                : 'bg-rose-600 border-rose-600 text-white'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Additional Damage Charge Fields for Checkin if Damaged */}
-                {!isCheckout && item.condition === 'damaged' && (
-                  <div className="p-3 rounded-lg bg-rose-50/60 border border-rose-200 dark:bg-rose-950/30 dark:border-rose-900 space-y-3 animate-in fade-in">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-rose-800 dark:text-rose-300 mb-1">
-                          Nominal Denda Kerusakan (Rp)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={item.damage_charge}
-                          onChange={(e) =>
-                            updateItemInspection(idx, 'damage_charge', Math.max(0, Number(e.target.value)))
-                          }
-                          placeholder="0"
-                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-rose-800 dark:text-rose-300 mb-1">
-                          Rincian Bagian yang Rusak
-                        </label>
-                        <input
-                          type="text"
-                          value={item.damage_notes}
-                          onChange={(e) => updateItemInspection(idx, 'damage_notes', e.target.value)}
-                          placeholder="Misal: Mic nirkabel pecah atau kabel putus"
-                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-rose-800 dark:text-rose-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={item.needs_maintenance}
-                        onChange={(e) => updateItemInspection(idx, 'needs_maintenance', e.target.checked)}
-                        className="rounded border-rose-300 text-rose-600 focus:ring-rose-500"
-                      />
-                      <span>Tandai unit ini untuk langsung dijadwalkan perbaikan (Maintenance Schedule)</span>
-                    </label>
-                  </div>
-                )}
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {errorMessage && (
+              <div className="chip chip-danger" style={{ padding: '8px 12px', borderRadius: 8, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertTriangle size={14} />
+                <span>{errorMessage}</span>
               </div>
-            ))}
-          </div>
+            )}
 
-          {/* Checkin: Deposit Auto-Reconciliation Summary Card */}
-          {!isCheckout && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 text-white space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Rekonsiliasi Uang Jaminan (Escrow)
-                </span>
-                <span className="text-xs text-emerald-400 font-mono">
-                  Deposit Awal: {formatRupiah(depositHeld)}
-                </span>
+            {/* Info Banner */}
+            <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-hover)', display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12 }}>
+              <ShieldCheck size={18} color="var(--brand)" style={{ flexShrink: 0, marginTop: 1 }} />
+              <div>
+                <strong style={{ display: 'block', marginBottom: 2 }}>
+                  {isCheckout ? 'Instruksi Checkout Keluar:' : 'Instruksi Pengembalian Fisik:'}
+                </strong>
+                <p style={{ margin: 0, color: 'var(--text-sub)', lineHeight: 1.4 }}>
+                  {isCheckout
+                    ? 'Periksa kesiapan ruangan/unit bersama tamu sebelum kunci & peralatan diserahkan. Pastikan seluruh butir checklist berfungsi sempurna.'
+                    : 'Verifikasi keutuhan fasilitas, kebersihan, dan perlengkapan. Jika terdapat cacat fisik/kehilangan, tentukan denda perbaikan dari saldo deposit jaminan.'}
+                </p>
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-2.5 rounded-lg bg-slate-800/80">
-                  <span className="text-slate-400 block text-[11px]">Total Denda Kerusakan:</span>
-                  <span className="text-sm font-bold text-rose-400 font-mono mt-0.5 block">
-                    {formatRupiah(totalDamageCharges)}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-800/80">
-                  <span className="text-slate-400 block text-[11px]">Sisa Dikembalikan ke Tamu:</span>
-                  <span className="text-sm font-bold text-emerald-400 font-mono mt-0.5 block">
-                    {formatRupiah(netRefundAmount)}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-800/80">
-                  <span className="text-slate-400 block text-[11px]">Kelebihan Denda (Kurang Bayar):</span>
-                  <span
-                    className={`text-sm font-bold font-mono mt-0.5 block ${
-                      excessPaymentDue > 0 ? 'text-amber-400' : 'text-slate-400'
-                    }`}
+            {/* Checklist Section */}
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>
+                Daftar Checklist Fasilitas
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
+                {checklist.map((item) => (
+                  <label
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: item.checked ? '1px solid var(--border)' : '1px solid #ef4444',
+                      background: item.checked ? 'var(--surface)' : 'rgba(239, 68, 68, 0.05)',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
                   >
-                    {formatRupiah(excessPaymentDue)}
-                  </span>
+                    <input
+                      type="checkbox"
+                      checked={item.checked}
+                      onChange={() => toggleChecklist(item.id)}
+                      style={{ width: 15, height: 15, accentColor: 'var(--brand)' }}
+                    />
+                    <span style={{ color: item.checked ? 'var(--text-main)' : '#ef4444', fontWeight: item.checked ? 500 : 600 }}>
+                      {item.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Checkin Items Inspection */}
+            {!isCheckout && (
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>
+                  Status Kondisi Item & Fasilitas
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {inspections.map((item, idx) => (
+                    <div
+                      key={item.rental_item_id}
+                      style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: 'var(--surface)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <strong style={{ fontSize: 13, color: 'var(--text-main)' }}>{item.item_name}</strong>
+                          <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: 6 }}>({item.item_code})</span>
+                        </div>
+                        <select
+                          className="erp-select"
+                          style={{ width: 140, height: 30, fontSize: 11 }}
+                          value={item.condition}
+                          onChange={(e) => updateItemInspection(idx, 'condition', e.target.value)}
+                        >
+                          <option value="good">Kondisi Baik</option>
+                          <option value="fair">Wajar / Aus Ringan</option>
+                          <option value="damaged">Ada Kerusakan</option>
+                        </select>
+                      </div>
+
+                      {item.condition === 'damaged' && (
+                        <div className="erp-two-col-grid" style={{ paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+                          <div className="erp-field">
+                            <label className="erp-label">Keterangan Kerusakan</label>
+                            <input
+                              type="text"
+                              className="erp-input"
+                              placeholder="Misal: housing retak, remote pecah..."
+                              value={item.damage_notes}
+                              onChange={(e) => updateItemInspection(idx, 'damage_notes', e.target.value)}
+                            />
+                          </div>
+
+                          <div className="erp-field">
+                            <label className="erp-label">Denda Kerusakan (Rp)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="10000"
+                              className="erp-input font-mono"
+                              value={item.damage_charge}
+                              onChange={(e) => updateItemInspection(idx, 'damage_charge', Number(e.target.value))}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Deposit Settlement Summary */}
+                <div style={{ marginTop: 12, padding: 12, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-hover)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--text-sub)' }}>Saldo Deposit Awal Tamu:</span>
+                    <span style={{ fontWeight: 600 }}>{formatRupiah(depositHeld)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: totalDamageCharges > 0 ? '#ef4444' : 'var(--text-sub)' }}>
+                    <span>Potongan Denda Kerusakan:</span>
+                    <span style={{ fontWeight: 600 }}>- {formatRupiah(totalDamageCharges)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 800, color: '#10b981' }}>
+                    <span>Sisa Jaminan Dikembalikan ke Tamu:</span>
+                    <span>{formatRupiah(netRefundAmount)}</span>
+                  </div>
+                  {excessPaymentDue > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#ef4444', fontWeight: 700 }}>
+                      <span>Kurang Bayar Kerusakan (Tagihkan ke Tamu):</span>
+                      <span>{formatRupiah(excessPaymentDue)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
+            )}
 
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {totalDamageCharges > 0
-                  ? `Sistem akan otomatis mencatat pemotongan deposit sebesar ${formatRupiah(
-                      Math.min(depositHeld, totalDamageCharges)
-                    )} dan mengembalikan sisa ${formatRupiah(netRefundAmount)} ke tamu.`
-                  : 'Kondisi barang sempurna. Seluruh uang jaminan dapat dikembalikan 100% tanpa potongan.'}
-              </p>
-            </div>
-          )}
+            <div className="erp-two-col-grid">
+              <div className="erp-field">
+                <label className="erp-label">Nama Petugas Penanggung Jawab</label>
+                <input
+                  type="text"
+                  required
+                  className="erp-input"
+                  value={inspectorName}
+                  onChange={(e) => setInspectorName(e.target.value)}
+                />
+              </div>
 
-          {/* Inspector PIC & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Petugas Pemeriksa (PIC) <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={inspectorName}
-                onChange={(e) => setInspectorName(e.target.value)}
-                required
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Catatan Tambahan
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Catatan inspeksi fisik atau nomor kunci/loker"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+              <div className="erp-field">
+                <label className="erp-label">Catatan Serah Terima</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Keterangan tambahan..."
+                />
+              </div>
             </div>
           </div>
 
-          {/* Modal Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+          {/* Footer */}
+          <div className="erp-modal-footer">
             <button
               type="button"
+              className="erp-btn erp-btn-secondary"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
             >
               Batal
             </button>
             <button
               type="submit"
+              className="erp-btn erp-btn-primary"
               disabled={isSubmitting}
-              className={`flex items-center gap-2 px-5 py-2 text-sm font-medium text-white rounded-xl shadow-xs transition-colors ${
-                isCheckout
-                  ? 'bg-blue-600 hover:bg-blue-700 disabled:opacity-50'
-                  : 'bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50'
-              }`}
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Memproses...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 size={16} />
-                  <span>{isCheckout ? 'Konfirmasi Checkout & Serahkan Unit' : 'Selesaikan Pengembalian & Checkin'}</span>
-                </>
-              )}
+              {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : <ClipboardCheck size={14} />}
+              <span>{isCheckout ? 'Konfirmasi Checkout Keluar' : 'Simpan Selesai Checkin'}</span>
             </button>
           </div>
         </form>
