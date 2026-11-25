@@ -883,5 +883,9 @@ function SidebarContent() {
 }
 
 export default function Sidebar() {
-  return <SidebarContent />;
+  return (
+    <Suspense fallback={null}>
+      <SidebarContent />
+    </Suspense>
+  );
 }

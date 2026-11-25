@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -95,7 +95,7 @@ function StatusChip({ status }: { status: string }) {
   );
 }
 
-export default function ProjectDetailPage() {
+function ProjectDetailContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -1113,5 +1113,13 @@ export default function ProjectDetailPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProjectDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProjectDetailContent />
+    </Suspense>
   );
 }

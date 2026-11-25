@@ -3132,5 +3132,9 @@ function ConfigurationOptionsContent() {
 }
 
 export default function HotelConfigurationOptionsPage() {
-  return <ConfigurationOptionsContent />;
+  return (
+    <React.Suspense fallback={null}>
+      <ConfigurationOptionsContent />
+    </React.Suspense>
+  );
 }
