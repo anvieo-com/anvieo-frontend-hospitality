@@ -18,7 +18,9 @@ import {
   HelpCircle,
   Layers,
   Mic2,
-  Dumbbell
+  Dumbbell,
+  Wrench,
+  X
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import RentalNavTabs from '../components/RentalNavTabs';
@@ -52,13 +54,13 @@ const HOURS = [
 // Fallback timeline generator
 const generateFallbackTimeline = (targetDate: string): ItemTimeline[] => {
   const items = [
-    { id: 'item-krk-01', code: 'KRK-VIP-01', name: 'Karaoke VIP 1 (12 Pax)', category: 'Karaoke', rate: 250000 },
-    { id: 'item-krk-02', code: 'KRK-STD-02', name: 'Karaoke Standar 2 (6 Pax)', category: 'Karaoke', rate: 150000 },
-    { id: 'item-krk-03', code: 'KRK-STD-03', name: 'Karaoke Standar 3 (6 Pax)', category: 'Karaoke', rate: 150000 },
+    { id: 'item-krk-01', code: 'KRK-VIP-01', name: 'Ruang Karaoke VIP 1 (12 Pax)', category: 'Karaoke', rate: 250000 },
+    { id: 'item-krk-02', code: 'KRK-STD-02', name: 'Ruang Karaoke Standar 2 (6 Pax)', category: 'Karaoke', rate: 150000 },
+    { id: 'item-krk-03', code: 'KRK-STD-03', name: 'Ruang Karaoke Standar 3 (6 Pax)', category: 'Karaoke', rate: 150000 },
     { id: 'item-gym-01', code: 'GYM-STD-01', name: 'Studio Gym & Private Yoga', category: 'Gym & Fitness', rate: 175000 },
     { id: 'item-lkr-01', code: 'LKR-EXC-01', name: 'Loker Gym Premium A-01', category: 'Gym & Fitness', rate: 25000 },
     { id: 'item-lkr-02', code: 'LKR-EXC-02', name: 'Loker Gym Premium A-02', category: 'Gym & Fitness', rate: 25000 },
-    { id: 'item-snd-01', code: 'SND-JBL-01', name: 'Sound System JBL PartyBox', category: 'Peralatan & Audio', rate: 100000 },
+    { id: 'item-snd-01', code: 'SND-JBL-01', name: 'Sound System JBL PartyBox 1000W', category: 'Peralatan & Audio', rate: 100000 },
   ];
 
   return items.map((it) => {
@@ -193,8 +195,8 @@ export default function AvailabilitySchedulerPage() {
     return timelines.filter((t) => {
       const cat = (t.category_name || '').toLowerCase();
       if (selectedCategory === 'karaoke') return cat.includes('karaoke');
-      if (selectedCategory === 'gym') return cat.includes('gym');
-      if (selectedCategory === 'audio') return cat.includes('audio') || cat.includes('peralatan');
+      if (selectedCategory === 'gym') return cat.includes('gym') || cat.includes('fitness');
+      if (selectedCategory === 'audio') return cat.includes('audio') || cat.includes('alat') || cat.includes('peralatan');
       return true;
     });
   }, [timelines, selectedCategory]);
@@ -203,7 +205,6 @@ export default function AvailabilitySchedulerPage() {
 
   const handleSlotClick = (item: ItemTimeline, slot: SlotData) => {
     if (slot.status === 'available') {
-      // Direct open reservation modal pre-filled
       setReservationModal({
         isOpen: true,
         itemId: item.item_id,
@@ -212,7 +213,6 @@ export default function AvailabilitySchedulerPage() {
       });
       setActiveSlotInfo(null);
     } else {
-      // Show detail popover
       setActiveSlotInfo({ item, slot });
     }
   };
@@ -228,7 +228,7 @@ export default function AvailabilitySchedulerPage() {
                 Hourly Timeline Grid
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                08:00 – 24:00 Real-time Availability
+                08:00 – 24:00 Real-time Slot Availability
               </span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
@@ -243,7 +243,8 @@ export default function AvailabilitySchedulerPage() {
             <button
               onClick={() => fetchTimeline(selectedDate)}
               disabled={isLoading}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+              title="Perbarui Timeline"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
             >
               <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
             </button>
@@ -272,16 +273,17 @@ export default function AvailabilitySchedulerPage() {
         {/* Date Selector & Category Filters Bar */}
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Date Navigator */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={handlePrevDay}
+              title="Hari Sebelumnya"
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
             >
               <ChevronLeft size={16} />
             </button>
 
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 shadow-inner">
               <Calendar size={15} className="text-emerald-600 dark:text-emerald-400" />
               <input
                 type="date"
@@ -294,6 +296,7 @@ export default function AvailabilitySchedulerPage() {
             <button
               type="button"
               onClick={handleNextDay}
+              title="Hari Berikutnya"
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
             >
               <ChevronRight size={16} />
@@ -302,7 +305,7 @@ export default function AvailabilitySchedulerPage() {
             <button
               type="button"
               onClick={handleToday}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Hari Ini
             </button>
@@ -322,8 +325,8 @@ export default function AvailabilitySchedulerPage() {
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   selectedCategory === cat.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200'
+                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {cat.label}
@@ -335,7 +338,7 @@ export default function AvailabilitySchedulerPage() {
         {/* Legend Bar */}
         <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
           <div className="flex items-center gap-4 flex-wrap">
-            <span className="font-semibold text-slate-900 dark:text-white">Keterangan Status Slot:</span>
+            <span className="font-semibold text-slate-900 dark:text-white">Status Slot:</span>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-md bg-emerald-500 inline-block"></span>
               <span>Tersedia (Bisa Reservasi)</span>
@@ -353,14 +356,14 @@ export default function AvailabilitySchedulerPage() {
               <span>Pemeliharaan (Maintenance)</span>
             </div>
           </div>
-          <span className="text-[11px] text-slate-400">Klik slot hijau untuk buka formulir reservasi</span>
+          <span className="text-[11px] text-slate-400">💡 Klik slot hijau untuk langsung buat reservasi</span>
         </div>
 
         {/* Selected Occupied Slot Info Banner */}
         {activeSlotInfo && (
           <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 flex items-start justify-between gap-4 animate-in fade-in">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
                   Rincian Slot Terisi:
                 </span>
@@ -380,14 +383,14 @@ export default function AvailabilitySchedulerPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300">
-                Penyewa / Keterangan: <strong>{activeSlotInfo.slot.reference_title || 'Tidak ada detail'}</strong>
+                Penyewa / Keterangan: <strong>{activeSlotInfo.slot.reference_title || 'Tidak ada rincian keterangan'}</strong>
               </p>
             </div>
             <button
               onClick={() => setActiveSlotInfo(null)}
-              className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
             >
-              Tutup
+              <X size={16} />
             </button>
           </div>
         )}
@@ -395,11 +398,14 @@ export default function AvailabilitySchedulerPage() {
         {/* Horizontal Timeline Grid Card */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <div className="min-w-[1000px]">
+            <div className="min-w-[1020px]">
               {/* Timeline Header Row (Hours) */}
-              <div className="grid grid-cols-18 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                {/* 2 Cols for Unit Info */}
-                <div className="col-span-2 p-3 border-r border-slate-200 dark:border-slate-800 uppercase tracking-wider">
+              <div 
+                className="grid bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                style={{ gridTemplateColumns: 'minmax(220px, 2fr) repeat(16, minmax(56px, 1fr))' }}
+              >
+                {/* 1 Col for Unit Info */}
+                <div className="p-3 border-r border-slate-200 dark:border-slate-800 uppercase tracking-wider">
                   Unit & Fasilitas
                 </div>
                 {/* 16 Cols for Hours 08:00 to 23:00 */}
@@ -418,10 +424,11 @@ export default function AvailabilitySchedulerPage() {
                 {filteredTimelines.map((item) => (
                   <div
                     key={item.item_id}
-                    className="grid grid-cols-18 items-stretch hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors"
+                    className="grid items-stretch hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors"
+                    style={{ gridTemplateColumns: 'minmax(220px, 2fr) repeat(16, minmax(56px, 1fr))' }}
                   >
-                    {/* Unit Info Column (2 columns span) */}
-                    <div className="col-span-2 p-3 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-center">
+                    {/* Unit Info Column */}
+                    <div className="p-3 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-center">
                       <div className="font-semibold text-xs text-slate-900 dark:text-white leading-tight">
                         {item.item_name}
                       </div>
@@ -429,7 +436,7 @@ export default function AvailabilitySchedulerPage() {
                         <span className="text-[10px] font-mono text-slate-400">
                           {item.item_code}
                         </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
                           {item.category_name}
                         </span>
                       </div>
@@ -454,31 +461,31 @@ export default function AvailabilitySchedulerPage() {
                             isAvail
                               ? 'bg-emerald-500/10 hover:bg-emerald-500/25 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40'
                               : isRented
-                              ? 'bg-sky-500/15 hover:bg-sky-500/30 dark:bg-sky-950/30'
+                              ? 'bg-sky-500/20 hover:bg-sky-500/35 dark:bg-sky-950/40'
                               : isRes
-                              ? 'bg-amber-500/15 hover:bg-amber-500/30 dark:bg-amber-950/30'
-                              : 'bg-rose-500/15 hover:bg-rose-500/30 dark:bg-rose-950/30'
+                              ? 'bg-amber-500/20 hover:bg-amber-500/35 dark:bg-amber-950/40'
+                              : 'bg-rose-500/20 hover:bg-rose-500/35 dark:bg-rose-950/40'
                           }`}
                         >
                           <div
-                            className={`w-full h-8 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-transform active:scale-95 ${
+                            className={`w-full h-8 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-transform ${
                               isAvail
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-900/60 dark:text-emerald-200 dark:border-emerald-700 hover:shadow-xs'
+                                ? 'text-emerald-700 dark:text-emerald-400 hover:scale-105'
                                 : isRented
-                                ? 'bg-sky-500 text-white shadow-xs'
+                                ? 'text-sky-800 dark:text-sky-300 font-bold'
                                 : isRes
-                                ? 'bg-amber-500 text-white shadow-xs'
-                                : 'bg-rose-500 text-white shadow-xs'
+                                ? 'text-amber-800 dark:text-amber-300'
+                                : 'text-rose-800 dark:text-rose-300'
                             }`}
                           >
                             {isAvail ? (
-                              <span className="opacity-70 group-hover:opacity-100">+</span>
+                              <span className="opacity-0 hover:opacity-100 text-[9px] font-mono">+ Sewa</span>
                             ) : isRented ? (
-                              'Sewa'
+                              <span className="text-[9px] uppercase font-mono">SEWA</span>
                             ) : isRes ? (
-                              'Book'
+                              <span className="text-[9px] uppercase font-mono">BOOK</span>
                             ) : (
-                              'Maint'
+                              <span className="text-[9px] uppercase font-mono">SRVS</span>
                             )}
                           </div>
                         </div>
@@ -492,10 +499,14 @@ export default function AvailabilitySchedulerPage() {
         </div>
       </div>
 
-      {/* Reservation Modal pre-filled */}
+      {/* Reservation Modal */}
       <ReservationModal
         isOpen={reservationModal.isOpen}
-        onClose={() => setReservationModal({ isOpen: false })}
+        onClose={() =>
+          setReservationModal({
+            isOpen: false,
+          })
+        }
         initialItemId={reservationModal.itemId}
         initialDate={reservationModal.date}
         initialStartTime={reservationModal.startTime}

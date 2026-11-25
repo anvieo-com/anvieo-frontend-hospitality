@@ -1,14 +1,15 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from 'link';
 import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, 
   CalendarRange, 
   FileText, 
   ClipboardCheck, 
-  ShieldCheck 
+  ShieldCheck,
+  Wrench
 } from 'lucide-react';
 
 interface TabItem {
@@ -32,7 +33,7 @@ const NAV_TABS: TabItem[] = [
   },
   {
     href: '/rental/contracts',
-    label: 'Kontrak Sewa',
+    label: 'Kontrak Sewa & TTD',
     icon: FileText,
   },
   {
@@ -44,6 +45,11 @@ const NAV_TABS: TabItem[] = [
     href: '/rental/deposits',
     label: 'Escrow & Deposit',
     icon: ShieldCheck,
+  },
+  {
+    href: '/rental/maintenance',
+    label: 'Pemeliharaan & Servis',
+    icon: Wrench,
   },
 ];
 
@@ -67,13 +73,13 @@ export default function RentalNavTabs() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap ${
                 active
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/80 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent'
               }`}
             >
-              <Icon size={17} className={active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'} />
+              <Icon size={16} className={active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'} />
               <span>{tab.label}</span>
               {tab.badge && (
                 <span

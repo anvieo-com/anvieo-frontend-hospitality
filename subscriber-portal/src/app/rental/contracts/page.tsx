@@ -20,7 +20,8 @@ import {
   X,
   FileCheck2,
   Printer,
-  ChevronRight
+  ChevronRight,
+  PrinterIcon
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import RentalNavTabs from '../components/RentalNavTabs';
@@ -75,7 +76,7 @@ const FALLBACK_CONTRACTS: ContractRecord[] = [
     contract_number: 'RNT-202611-0081',
     customer_name: 'Bpk. Hendra Gunawan',
     customer_phone: '0812-9876-5432',
-    customer_id_card: '3271012304850001',
+    customer_id_card: '3273012903850001',
     status: 'active',
     start_date: new Date(Date.now() - 3600000).toISOString(),
     end_date: new Date(Date.now() + 5400000).toISOString(),
@@ -91,8 +92,8 @@ const FALLBACK_CONTRACTS: ContractRecord[] = [
     signed_name: 'Hendra Gunawan',
     signature: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     signed_at: new Date(Date.now() - 3700000).toISOString(),
-    terms: 'Penyewa bertanggung jawab penuh atas kebersihan dan kondisi elektronik di ruang VIP 1.',
-    notes: 'Paket karaoke family + snacks',
+    terms: 'Dilarang membawa makanan & minuman dari luar ruangan. Kerusakan perangkat mikrofon dikenakan penggantian part.',
+    notes: 'Tamu request 2 mic wireless tambahan dan kabel HDMI.',
     checked_out_at: new Date(Date.now() - 3600000).toISOString(),
     returned_at: null,
     items: [
@@ -238,7 +239,7 @@ export default function RentalContractsPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Selected contract for detail drawer
+  // Selected contract for detail modal
   const [selectedDetail, setSelectedDetail] = useState<ContractRecord | null>(null);
 
   // Modals state
@@ -333,7 +334,8 @@ export default function RentalContractsPage() {
             <button
               onClick={() => fetchContracts()}
               disabled={isLoading}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+              title="Perbarui Data Kontrak"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-xs"
             >
               <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
             </button>
@@ -371,8 +373,8 @@ export default function RentalContractsPage() {
                 onClick={() => setStatusFilter(st.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   statusFilter === st.id
-                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200'
+                    ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {st.label}
@@ -399,201 +401,219 @@ export default function RentalContractsPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3">No. Kontrak & Tgl</th>
-                  <th className="px-4 py-3">Penyewa & Kontak</th>
-                  <th className="px-4 py-3">Fasilitas / Unit Tersewa</th>
-                  <th className="px-4 py-3">Durasi & Periode</th>
-                  <th className="px-4 py-3">Total Sewa & Deposit</th>
-                  <th className="px-4 py-3">Tanda Tangan</th>
-                  <th className="px-4 py-3">Status Serah Terima</th>
+                  <th className="px-4 py-3">No. Kontrak</th>
+                  <th className="px-4 py-3">Penyewa & Identitas</th>
+                  <th className="px-4 py-3">Fasilitas / Item</th>
+                  <th className="px-4 py-3">Periode Waktu</th>
+                  <th className="px-4 py-3">Biaya & Deposit</th>
+                  <th className="px-4 py-3">Status Kontrak</th>
                   <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {filteredContracts.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                      Tidak ada kontrak sewa yang sesuai filter.
+                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
+                      <div className="flex flex-col items-center justify-center space-y-2">
+                        <FileText size={32} className="text-slate-300 dark:text-slate-600" />
+                        <span className="text-sm font-medium">Tidak ada kontrak sewa ditemukan.</span>
+                      </div>
                     </td>
                   </tr>
                 ) : (
-                  filteredContracts.map((c) => {
-                    const isSigned = Boolean(c.signed_at || c.signature);
-                    const isCheckedOut = Boolean(c.checked_out_at);
-                    const isReturned = Boolean(c.returned_at || c.status === 'ended');
-
-                    return (
-                      <tr
-                        key={c.id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        {/* Contract Number */}
-                        <td className="px-4 py-3.5">
-                          <span className="font-mono font-bold text-slate-900 dark:text-white block">
-                            {c.contract_number}
+                  filteredContracts.map((contract) => (
+                    <tr
+                      key={contract.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      {/* Contract Number */}
+                      <td className="px-4 py-3.5 font-mono font-medium text-slate-900 dark:text-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDetail(contract)}
+                          className="hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline text-left block"
+                        >
+                          {contract.contract_number}
+                        </button>
+                        {contract.signed_at ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-sans mt-0.5">
+                            <CheckCircle2 size={11} />
+                            Digital Signed
                           </span>
-                          <span className="text-[10px] text-slate-400">
-                            {new Date(c.start_date).toLocaleDateString('id-ID')}
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-500 font-sans mt-0.5">
+                            <PenLine size={11} />
+                            Belum TTD
                           </span>
-                        </td>
+                        )}
+                      </td>
 
-                        {/* Customer */}
-                        <td className="px-4 py-3.5">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            {c.customer_name}
-                          </div>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                            <Phone size={11} />
-                            <span>{c.customer_phone || '-'}</span>
-                          </div>
-                        </td>
+                      {/* Customer */}
+                      <td className="px-4 py-3.5">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {contract.customer_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                          <User size={12} className="text-slate-400" />
+                          <span>KTP: {contract.customer_id_card || '-'}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {contract.customer_phone || '-'}
+                        </div>
+                      </td>
 
-                        {/* Items */}
-                        <td className="px-4 py-3.5">
-                          <div className="font-medium text-slate-800 dark:text-slate-200">
-                            {c.items.map((it) => it.item_name).join(', ') || 'Unit Sewa'}
-                          </div>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {c.items.map((it) => it.item_code).filter(Boolean).join(', ')}
-                          </span>
-                        </td>
+                      {/* Items */}
+                      <td className="px-4 py-3.5">
+                        <div className="space-y-1">
+                          {contract.items.map((it) => (
+                            <div key={it.id} className="flex items-center gap-1.5">
+                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                                {it.item_name}
+                              </span>
+                              <span className="text-[10px] font-mono text-slate-400">
+                                ({it.item_code})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
 
-                        {/* Duration */}
-                        <td className="px-4 py-3.5 space-y-0.5">
-                          <div className="text-slate-700 dark:text-slate-300 font-medium">
-                            {c.periods} {c.rate_period === 'hour' ? 'Jam' : c.rate_period === 'day' ? 'Hari' : c.rate_period}
-                          </div>
-                          <div className="text-[10px] text-slate-400 font-mono">
-                            {new Date(c.start_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} – {new Date(c.end_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                          </div>
-                        </td>
+                      {/* Schedule */}
+                      <td className="px-4 py-3.5">
+                        <div className="text-slate-800 dark:text-slate-200 font-mono text-[11px]">
+                          {new Date(contract.start_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(contract.start_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                        <div className="text-slate-500 text-[10px] font-mono">
+                          s/d {new Date(contract.end_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} • {new Date(contract.end_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </td>
 
-                        {/* Financial */}
-                        <td className="px-4 py-3.5">
-                          <div className="font-bold text-slate-900 dark:text-white font-mono">
-                            {formatRupiah(c.total_amount)}
-                          </div>
-                          <div className="text-[10px] text-amber-600 dark:text-amber-400">
-                            Deposit: {formatRupiah(c.deposit_amount)}
-                          </div>
-                        </td>
+                      {/* Financial */}
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-slate-900 dark:text-white font-mono">
+                          {formatRupiah(contract.total_amount)}
+                        </div>
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                          Escrow Dep: {formatRupiah(contract.deposit_amount)}
+                        </div>
+                      </td>
 
-                        {/* Signature Status */}
-                        <td className="px-4 py-3.5">
-                          {isSigned ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 dark:text-emerald-300 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-                              <CheckCircle2 size={12} />
-                              <span>Ditandatangani</span>
-                            </span>
-                          ) : (
+                      {/* Status */}
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                            contract.status === 'active'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : contract.status === 'draft'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                              : contract.status === 'ended'
+                              ? 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300'
+                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                          }`}
+                        >
+                          {contract.status === 'active'
+                            ? 'Sedang Sewa'
+                            : contract.status === 'draft'
+                            ? 'Draft Belum TTD'
+                            : contract.status === 'ended'
+                            ? 'Selesai'
+                            : 'Dibatalkan'}
+                        </span>
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-4 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* Sign button */}
+                          {!contract.signed_at && (
                             <button
                               type="button"
                               onClick={() =>
                                 setSignatureModalState({
                                   isOpen: true,
-                                  contractId: c.id,
-                                  contractNumber: c.contract_number,
-                                  customerName: c.customer_name,
+                                  contractId: contract.id,
+                                  contractNumber: contract.contract_number,
+                                  customerName: contract.customer_name,
                                 })
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
+                              title="Tanda Tangan Digital"
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors shadow-xs"
                             >
-                              <PenLine size={12} />
-                              <span>Tanda Tangan</span>
+                              <PenLine size={14} />
                             </button>
                           )}
-                        </td>
 
-                        {/* Handover Status */}
-                        <td className="px-4 py-3.5">
-                          {isReturned ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-full">
-                              Dikembalikan
-                            </span>
-                          ) : isCheckedOut ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 dark:bg-blue-950/60 dark:text-blue-300 px-2 py-0.5 rounded-full">
-                              Sedang Digunakan
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                              Belum Checkout
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Action buttons */}
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {/* Handover Checkout button */}
-                            {!isCheckedOut && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setHandoverModalState({
-                                    isOpen: true,
-                                    contract: {
-                                      id: c.id,
-                                      contract_number: c.contract_number,
-                                      customer_name: c.customer_name,
-                                      deposit_amount: c.deposit_amount,
-                                      items: c.items.map((i) => ({
-                                        rental_item_id: i.rental_item_id,
-                                        item_name: i.item_name,
-                                        item_code: i.item_code,
-                                      })),
-                                    },
-                                    mode: 'checkout',
-                                  })
-                                }
-                                title="Serah Terima Keluar"
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors"
-                              >
-                                Checkout
-                              </button>
-                            )}
-
-                            {/* Handover Checkin button */}
-                            {isCheckedOut && !isReturned && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setHandoverModalState({
-                                    isOpen: true,
-                                    contract: {
-                                      id: c.id,
-                                      contract_number: c.contract_number,
-                                      customer_name: c.customer_name,
-                                      deposit_amount: c.deposit_amount,
-                                      items: c.items.map((i) => ({
-                                        rental_item_id: i.rental_item_id,
-                                        item_name: i.item_name,
-                                        item_code: i.item_code,
-                                      })),
-                                    },
-                                    mode: 'checkin',
-                                  })
-                                }
-                                title="Pengembalian & Inspeksi"
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-                              >
-                                Checkin
-                              </button>
-                            )}
-
-                            {/* View Detail button */}
+                          {/* Handover Checkout button */}
+                          {!contract.checked_out_at && (
                             <button
                               type="button"
-                              onClick={() => setSelectedDetail(c)}
-                              title="Lihat Rincian Kontrak"
-                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 transition-colors"
+                              onClick={() =>
+                                setHandoverModalState({
+                                  isOpen: true,
+                                  contract: {
+                                    id: contract.id,
+                                    contract_number: contract.contract_number,
+                                    customer_name: contract.customer_name,
+                                    customer_phone: contract.customer_phone,
+                                    deposit_amount: contract.deposit_amount,
+                                    items: contract.items.map((i) => ({
+                                      rental_item_id: i.rental_item_id,
+                                      item_name: i.item_name,
+                                      item_code: i.item_code,
+                                    })),
+                                  },
+                                  mode: 'checkout',
+                                })
+                              }
+                              title="Serah Terima Keluar"
+                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-400 border border-blue-200 dark:border-blue-900 transition-colors shadow-xs"
                             >
-                              <Eye size={14} />
+                              Checkout
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+                          )}
+
+                          {/* Handover Checkin button */}
+                          {contract.checked_out_at && contract.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHandoverModalState({
+                                  isOpen: true,
+                                  contract: {
+                                    id: contract.id,
+                                    contract_number: contract.contract_number,
+                                    customer_name: contract.customer_name,
+                                    customer_phone: contract.customer_phone,
+                                    deposit_amount: contract.deposit_amount,
+                                    items: contract.items.map((i) => ({
+                                      rental_item_id: i.rental_item_id,
+                                      item_name: i.item_name,
+                                      item_code: i.item_code,
+                                    })),
+                                  },
+                                  mode: 'checkin',
+                                })
+                              }
+                              title="Pengembalian & Inspeksi"
+                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 transition-colors shadow-xs"
+                            >
+                              Checkin
+                            </button>
+                          )}
+
+                          {/* Detail button */}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDetail(contract)}
+                            title="Rincian Dokumen Kontrak"
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shadow-xs"
+                          >
+                            <Eye size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -601,25 +621,22 @@ export default function RentalContractsPage() {
         </div>
       </div>
 
-      {/* Contract Detail Drawer / Modal */}
+      {/* Contract Detail & Print Drawer Modal */}
       {selectedDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in">
-          <div 
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col my-8"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                  <FileText size={20} />
+                  <FileText size={18} />
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    Rincian Kontrak #{selectedDetail.contract_number}
+                    Dokumen Kontrak #{selectedDetail.contract_number}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Perjanjian Sewa Fasilitas & Uang Jaminan Escrow
+                    Perjanjian Sewa Ruang & Fasilitas Operasional
                   </p>
                 </div>
               </div>
@@ -642,10 +659,10 @@ export default function RentalContractsPage() {
                     {selectedDetail.customer_name}
                   </span>
                   <span className="text-slate-500 font-mono text-[11px] block mt-0.5">
-                    KTP: {selectedDetail.customer_id_card || 'Tidak dicatat'}
+                    KTP/Identitas: {selectedDetail.customer_id_card || 'Tidak dicatat'}
                   </span>
                   <span className="text-slate-500 text-[11px] block">
-                    HP: {selectedDetail.customer_phone || '-'}
+                    No. Handphone: {selectedDetail.customer_phone || '-'}
                   </span>
                 </div>
                 <div>
@@ -698,7 +715,7 @@ export default function RentalContractsPage() {
                   <span className="font-mono font-semibold">{formatRupiah(selectedDetail.rent_amount)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Pajak (PB1/PPN):</span>
+                  <span className="text-slate-500">Pajak (PB1/PPN 10%):</span>
                   <span className="font-mono font-semibold">{formatRupiah(selectedDetail.tax_amount)}</span>
                 </div>
                 <div className="flex justify-between text-amber-600 dark:text-amber-400">
@@ -711,35 +728,75 @@ export default function RentalContractsPage() {
                 </div>
               </div>
 
+              {/* Terms & Notes */}
+              {selectedDetail.terms && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
+                  <strong className="block text-slate-800 dark:text-slate-200 mb-0.5">Syarat & Ketentuan Sewa:</strong>
+                  {selectedDetail.terms}
+                </div>
+              )}
+
               {/* Digital Signature Preview */}
               <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
                   Tanda Tangan Digital Persetujuan
                 </h4>
-                {selectedDetail.signature ? (
+                {selectedDetail.signed_at ? (
                   <div className="space-y-2">
-                    <div className="p-2 bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800 inline-block">
-                      <img
-                        src={selectedDetail.signature}
-                        alt="Signature"
-                        className="h-20 w-auto object-contain"
-                      />
-                    </div>
+                    {selectedDetail.signature ? (
+                      <div className="p-2 bg-white rounded-lg border border-slate-200 inline-block shadow-xs">
+                        <img
+                          src={selectedDetail.signature}
+                          alt="Signature"
+                          className="h-20 w-auto object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium">
+                        <CheckCircle2 size={16} />
+                        <span>Dokumen telah ditandatangani secara elektronik.</span>
+                      </div>
+                    )}
                     <div className="text-[11px] text-slate-500">
                       Tertanda secara sah oleh: <strong>{selectedDetail.signed_name || selectedDetail.customer_name}</strong>
                       {selectedDetail.signed_at && ` pada ${new Date(selectedDetail.signed_at).toLocaleString('id-ID')}`}
                     </div>
                   </div>
                 ) : (
-                  <div className="text-slate-400 italic">
-                    Belum ditandatangani oleh penyewa.
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400 italic">Belum ditandatangani oleh penyewa.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedDetail;
+                        setSelectedDetail(null);
+                        setSignatureModalState({
+                          isOpen: true,
+                          contractId: target.id,
+                          contractNumber: target.contract_number,
+                          customerName: target.customer_name,
+                        });
+                      }}
+                      className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl shadow-xs"
+                    >
+                      Buka Pad TTD
+                    </button>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+            <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Printer size={14} />
+                <span>Cetak Perjanjian</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSelectedDetail(null)}
