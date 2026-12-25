@@ -16,33 +16,121 @@ import {
   ArrowRight,
   RefreshCw,
   ShieldCheck,
-  Lock,
-  Unlock,
   Coins,
   BookOpen,
   Receipt,
   Percent,
-  Sliders,
-  Check,
-  Building,
-  Store,
-  Briefcase
+  Check
 } from 'lucide-react';
 import LoadingOverlay from "@/components/LoadingOverlay";
 
 /* ── SECTION BLOCK ──────────────────────────────────── */
-function Section({ icon: Icon, title, children }: { icon: any; title: string; children: React.ReactNode }) {
+function Section({ 
+  icon: Icon, 
+  title, 
+  description, 
+  children 
+}: { 
+  icon: any; 
+  title: string; 
+  description?: string; 
+  children: React.ReactNode 
+}) {
   return (
     <div className="erp-card" style={{ marginBottom: 16 }}>
-      <div className="erp-card-header">
+      <div className="erp-card-header" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '10px 16px' }}>
         <span className="erp-card-label">
           <Icon size={14} />
           {title}
         </span>
+        {description && (
+          <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 400, marginTop: 1, textTransform: 'none', letterSpacing: 'normal' }}>
+            {description}
+          </span>
+        )}
       </div>
       <div style={{ padding: '16px 20px' }}>
         {children}
       </div>
+    </div>
+  );
+}
+
+/* ── HINT TOOLTIP ──────────────────────────────────── */
+function HintTooltip({ text }: { text?: string }) {
+  const [open, setOpen] = useState(false);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (popRef.current && !popRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [open]);
+
+  if (!text) return null;
+
+  return (
+    <div ref={popRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(prev => !prev);
+        }}
+        title="Klik untuk melihat keterangan"
+        aria-label="Keterangan bantuan"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 14,
+          height: 14,
+          borderRadius: '50%',
+          background: open ? 'var(--brand, #2563eb)' : 'rgba(100, 116, 139, 0.15)',
+          color: open ? '#ffffff' : 'var(--text-sub, #64748b)',
+          border: 'none',
+          cursor: 'pointer',
+          padding: 0,
+          fontSize: 9.5,
+          fontWeight: 700,
+          lineHeight: 1,
+          transition: 'all 0.15s ease',
+          flexShrink: 0
+        }}
+      >
+        ?
+      </button>
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            zIndex: 9999,
+            minWidth: 190,
+            maxWidth: 270,
+            background: '#0f172a',
+            color: '#f8fafc',
+            padding: '7px 10px',
+            borderRadius: 6,
+            fontSize: 11,
+            lineHeight: 1.35,
+            boxShadow: '0 8px 20px rgba(0,0,0,0.35)',
+            border: '1px solid #334155',
+            pointerEvents: 'auto',
+            whiteSpace: 'normal',
+            textAlign: 'left'
+          }}
+        >
+          {text}
+        </div>
+      )}
     </div>
   );
 }
@@ -203,26 +291,6 @@ export default function OrganizationProfilePage() {
     }
   };
 
-  const handleApplyTemplate = async (templateKey: string) => {
-    const templateName = templateKey === 'hospitality_hotel' 
-      ? 'Hospitality (Hotel, Villa & Restoran)' 
-      : templateKey === 'retail_pos' 
-      ? 'Retail & Minimarket' 
-      : 'Usaha Jasa & Umum';
-    if (!confirm(`Terapkan template sektor "${templateName}" dan sinkronkan Bagan Akun SAK?`)) return;
-    setSyncingCoa(true);
-    try {
-      setCoaTemplate(templateKey);
-      await api.post('/organization/accounting-config/initialize-coa', { template: templateKey });
-      alert(`Bagan Akun Standar SAK berhasil disesuaikan dengan template ${templateName}!`);
-      await loadAccountingConfig();
-    } catch (err: any) {
-      alert("Gagal menerapkan template: " + (err.message || err));
-    } finally {
-      setSyncingCoa(false);
-    }
-  };
-
   const handleSaveAccountingConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSavingAcc(true);
@@ -307,18 +375,28 @@ export default function OrganizationProfilePage() {
     const currentAccount = accounts.find((a: any) => a.id === currentVal || a.account_code === currentVal);
 
     return (
-      <div className="erp-field" style={{ marginBottom: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <label className="erp-label" style={{ fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
-            {label}
-          </label>
-          <span style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-faint)' }}>{moduleKey}</span>
+      <div className="erp-field" style={{ marginBottom: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <label className="erp-label" style={{ fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
+              {label}
+            </label>
+            <HintTooltip text={description} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {currentAccount && (
+              <span style={{ fontSize: 10, color: '#16a34a', fontWeight: 600 }}>
+                ✓ {currentAccount.account_code}
+              </span>
+            )}
+            <span style={{ fontSize: 10.5, fontFamily: 'monospace', color: 'var(--text-faint)' }}>{moduleKey}</span>
+          </div>
         </div>
         <select
           className="erp-select"
           value={currentVal}
           onChange={e => setDefaultAccountsForm(prev => ({ ...prev, [moduleKey]: e.target.value }))}
-          style={{ fontSize: 12 }}
+          style={{ fontSize: 12, height: 32 }}
         >
           <option value="">-- Pilih Akun COA --</option>
           {accounts
@@ -329,14 +407,6 @@ export default function OrganizationProfilePage() {
               </option>
             ))}
         </select>
-        <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 3 }}>
-          {description}
-          {currentAccount && (
-            <span style={{ marginLeft: 6, color: 'var(--brand)', fontWeight: 600 }}>
-              • Terhubung: {currentAccount.account_code} - {currentAccount.account_name}
-            </span>
-          )}
-        </div>
       </div>
     );
   };
@@ -457,15 +527,15 @@ export default function OrganizationProfilePage() {
             </div>
 
             {/* Quick Status Card */}
-            <div className="erp-card" style={{ marginTop: 16, padding: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                <ShieldCheck size={16} style={{ color: '#16a34a' }} />
+            <div className="erp-card" style={{ marginTop: 16, padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <ShieldCheck size={15} style={{ color: '#16a34a' }} />
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>Status Finansial</span>
               </div>
-              <p style={{ fontSize: 11, color: 'var(--text-sub)', margin: 0, lineHeight: 1.4 }}>
-                Konfigurasi di tab ini mengatur pemetaan akun transaksi otomatis hotel, kasir POS, perpajakan DJP Coretax, dan periode pembukuan aktif.
+              <p style={{ fontSize: 11, color: 'var(--text-faint)', margin: 0, lineHeight: 1.35 }}>
+                Pemetaan akun transaksi hotel, kasir POS, perpajakan DJP Coretax, dan periode buku aktif.
               </p>
-              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--text-faint)' }}>
+              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--text-faint)' }}>
                 Template: <strong style={{ color: 'var(--text-main)' }}>
                   {coaTemplate === 'hospitality_hotel' ? 'Hospitality' : coaTemplate === 'retail_pos' ? 'Retail POS' : 'Umum/Jasa'}
                 </strong>
@@ -477,31 +547,40 @@ export default function OrganizationProfilePage() {
           <div style={{ flex: 1, minWidth: 0, width: '100%' }}>
             {activeTab === 'profile' ? (
               <form onSubmit={save} style={{ width: '100%' }}>
-                <Section icon={Building2} title="Identitas Perusahaan">
+                <Section icon={Building2} title="Identitas Perusahaan" description="Identitas nama resmi, legalitas hukum, dan nomor pokok wajib pajak.">
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">Nama Display Organisasi</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Nama Display Organisasi</label>
+                        <HintTooltip text="Nama dagang yang ditampilkan pada antarmuka sistem & dashboard." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.name ?? ''}
                         onChange={e => set('name', e.target.value)}
-                        placeholder="cth: PT Maju Jaya"
+                        placeholder="cth: Hotel Grand Prima"
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Nama Legal Perusahaan</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Nama Legal Perusahaan</label>
+                        <HintTooltip text="Nama resmi badan usaha yang tercantum di akta notaris & dokumen legal." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.legal_name ?? ''}
                         onChange={e => set('legal_name', e.target.value)}
-                        placeholder="Nama resmi di akta..."
+                        placeholder="cth: PT Hotel Prima Internasional"
                       />
                     </div>
                   </div>
                   
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">NPWP / Tax ID</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>NPWP / Tax ID</label>
+                        <HintTooltip text="Nomor Pokok Wajib Pajak badan usaha (15 atau 16 digit)." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.tax_id ?? ''}
@@ -510,7 +589,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Nama Penandatangan Pajak</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Nama Penandatangan Pajak</label>
+                        <HintTooltip text="Nama pejabat berwenang penandatangan faktur & bukti potong pajak." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.tax_signer_name ?? ''}
@@ -522,7 +604,10 @@ export default function OrganizationProfilePage() {
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">NPWP Penandatangan</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>NPWP Penandatangan</label>
+                        <HintTooltip text="NPWP 16 digit pribadi milik pejabat penandatangan faktur." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.tax_signer_npwp ?? ''}
@@ -531,7 +616,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Klasifikasi Lapangan Usaha (KLU)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Klasifikasi Lapangan Usaha (KLU)</label>
+                        <HintTooltip text="Kode Klasifikasi Lapangan Usaha BPS/DJP (cth: 55110)." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.tax_klu ?? ''}
@@ -543,7 +631,10 @@ export default function OrganizationProfilePage() {
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Kode KPP</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Kode KPP</label>
+                        <HintTooltip text="Kantor Pelayanan Pajak tempat entitas terdaftar resmi." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.tax_kpp ?? ''}
@@ -552,7 +643,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Tenant Slug</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Tenant Slug</label>
+                        <HintTooltip text="Pengenal unik organisasi di sistem (tidak dapat diubah)." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.slug ?? ''}
@@ -563,7 +657,7 @@ export default function OrganizationProfilePage() {
                   </div>
                 </Section>
 
-                <Section icon={Building2} title="Logo Perusahaan">
+                <Section icon={Building2} title="Logo Perusahaan" description="Logo resmi untuk header cetak invoice, folio tamu, dan struk POS.">
                   <div style={{ display: 'flex', gap: 16, alignItems: 'stretch' }}>
                     <div style={{
                       width: 120,
@@ -583,7 +677,7 @@ export default function OrganizationProfilePage() {
                           style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                         />
                       ) : (
-                        <div style={{ fontSize: 12, color: 'var(--text-faint)', padding: 12, textAlign: 'center', lineHeight: 1.4 }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-faint)', padding: 12, textAlign: 'center', lineHeight: 1.4 }}>
                           Belum ada logo
                         </div>
                       )}
@@ -600,9 +694,9 @@ export default function OrganizationProfilePage() {
                       gap: 10
                     }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Upload Logo</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                          Disimpan sebagai base64 (bytea) dan dipakai sebagai logo PXL.
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>Upload Logo</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                          Format gambar JPG/PNG, ukuran proporsional (disarankan maks. 2MB).
                         </div>
                       </div>
 
@@ -619,7 +713,7 @@ export default function OrganizationProfilePage() {
                           type="button"
                           className="erp-btn erp-btn-primary"
                           onClick={() => logoInputRef.current?.click()}
-                          style={{ height: 34 }}
+                          style={{ height: 32, fontSize: 12 }}
                         >
                           Pilih File
                         </button>
@@ -632,22 +726,25 @@ export default function OrganizationProfilePage() {
                             setLogoChanged(true);
                             setLogoFileName('');
                           }}
-                          style={{ height: 34 }}
+                          style={{ height: 32, fontSize: 12 }}
                         >
                           Hapus
                         </button>
-                        <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-                          {logoFileName ? logoFileName : (logoBase64 ? 'Logo tersimpan' : 'Belum memilih file')}
+                        <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                          {logoFileName ? logoFileName : (logoBase64 ? '✓ Logo tersimpan' : 'Belum memilih file')}
                         </div>
                       </div>
                     </div>
                   </div>
                 </Section>
 
-                <Section icon={Building2} title="Data Asuransi / BPJS">
+                <Section icon={Building2} title="Data Asuransi / BPJS" description="Integrasi nomor kepesertaan jaminan sosial ketenagakerjaan dan kesehatan.">
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">NPP BPJS Ketenagakerjaan</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>NPP BPJS Ketenagakerjaan</label>
+                        <HintTooltip text="Nomor Pokok Perusahaan untuk pelaporan BPJS Ketenagakerjaan." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.npp_bpjs_tk ?? ''}
@@ -656,7 +753,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Kode Entitas BPJS Kesehatan</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Kode Entitas BPJS Kesehatan</label>
+                        <HintTooltip text="Kode badan usaha terdaftar di BPJS Kesehatan." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.kode_bpjs_kes ?? ''}
@@ -667,10 +767,13 @@ export default function OrganizationProfilePage() {
                   </div>
                 </Section>
 
-                <Section icon={Phone} title="Kontak & Alamat">
+                <Section icon={Phone} title="Kontak & Alamat" description="Informasi kontak publik dan alamat kantor pusat organisasi.">
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">Email Publik</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Email Publik</label>
+                        <HintTooltip text="Email resmi untuk komunikasi publik & invoice pelanggan." />
+                      </div>
                       <input
                         className="erp-input"
                         type="email"
@@ -680,7 +783,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Nomor Telepon</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Nomor Telepon</label>
+                        <HintTooltip text="Nomor telepon kantor pusat atau front desk utama." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.phone ?? ''}
@@ -691,7 +797,10 @@ export default function OrganizationProfilePage() {
                   </div>
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Website</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Website</label>
+                        <HintTooltip text="Alamat website resmi portal perusahaan." />
+                      </div>
                       <input
                         className="erp-input"
                         value={profile.website ?? ''}
@@ -700,7 +809,10 @@ export default function OrganizationProfilePage() {
                       />
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Alamat Kantor Pusat</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Alamat Kantor Pusat</label>
+                        <HintTooltip text="Alamat domisili lengkap untuk header dokumen faktur." />
+                      </div>
                       <textarea
                         className="erp-textarea"
                         rows={2}
@@ -712,10 +824,13 @@ export default function OrganizationProfilePage() {
                   </div>
                 </Section>
 
-                <Section icon={Settings} title="Konfigurasi Sistem">
+                <Section icon={Settings} title="Konfigurasi Sistem" description="Zona waktu acuan transaksi dan mata uang dasar sistem.">
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">Timezone</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Timezone</label>
+                        <HintTooltip text="Acuan waktu pencatatan transaksi, log audit & laporan." />
+                      </div>
                       <select
                         className="erp-select"
                         value={profile.timezone ?? 'Asia/Jakarta'}
@@ -727,7 +842,10 @@ export default function OrganizationProfilePage() {
                       </select>
                     </div>
                     <div className="erp-field">
-                      <label className="erp-label">Mata Uang Default</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Mata Uang Default</label>
+                        <HintTooltip text="Mata uang dasar operasional sistem dan laporan keuangan." />
+                      </div>
                       <select
                         className="erp-select"
                         value={profile.currency ?? 'IDR'}
@@ -743,31 +861,31 @@ export default function OrganizationProfilePage() {
               </form>
             ) : (
               /* Accounting & Fiscal Settings & Onboarding Form */
-              <form onSubmit={handleSaveAccountingConfig} style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
+              <form onSubmit={handleSaveAccountingConfig} style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
                 
                 {/* Readiness Banner */}
                 <div
                   className="erp-card"
                   style={{
-                    padding: '20px 24px',
-                    background: 'linear-gradient(135deg, rgba(37,99,235,0.06) 0%, rgba(16,185,129,0.06) 100%)',
+                    padding: '16px 20px',
+                    background: 'linear-gradient(135deg, rgba(37,99,235,0.05) 0%, rgba(16,185,129,0.05) 100%)',
                     border: '1px solid rgba(37,99,235,0.2)'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                     <div>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                        <span className={`chip ${accountingConfig?.is_onboarded ? 'chip-success' : 'chip-warning'}`} style={{ fontWeight: 700 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                        <span className={`chip ${accountingConfig?.is_onboarded ? 'chip-success' : 'chip-warning'}`} style={{ fontWeight: 700, fontSize: 11 }}>
                           {accountingConfig?.is_onboarded ? <CheckCircle2 size={12} style={{ marginRight: 4 }} /> : <AlertCircle size={12} style={{ marginRight: 4 }} />}
-                          {accountingConfig?.is_onboarded ? 'Onboarding Selesai & Aktif' : 'Perlu Setup Onboarding'}
+                          {accountingConfig?.is_onboarded ? 'Onboarding Selesai' : 'Perlu Setup Onboarding'}
                         </span>
-                        <span className="chip chip-info">SAK Indonesia / Double-Entry</span>
+                        <span className="chip chip-info" style={{ fontSize: 11 }}>SAK Indonesia</span>
                       </div>
-                      <h2 style={{ fontSize: 18, fontWeight: 800, margin: '4px 0', color: 'var(--text-main)' }}>
-                        Konfigurasi Onboarding Akuntansi, Perpajakan & Periode Fiskal
+                      <h2 style={{ fontSize: 16, fontWeight: 800, margin: '2px 0 4px', color: 'var(--text-main)' }}>
+                        Konfigurasi Onboarding Akuntansi & Fiskal
                       </h2>
-                      <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0 }}>
-                        Atur template bagan akun (COA), regulasi perpajakan Indonesia (PPN 11%, PB1 10%, DJP Coretax), kebijakan tutup buku, dan pemetaan akun otomatis ke operasional kasir & reservasi.
+                      <p style={{ fontSize: 11, color: 'var(--text-faint)', margin: 0, lineHeight: 1.35 }}>
+                        Template bagan akun (COA), tarif pajak (PPN & PB1), periode buku, dan akun otomatis operasional.
                       </p>
                     </div>
 
@@ -777,18 +895,18 @@ export default function OrganizationProfilePage() {
                         className="erp-btn erp-btn-secondary"
                         onClick={handleSyncCoa}
                         disabled={syncingCoa || savingAcc}
-                        style={{ height: 34, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                        style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                       >
-                        <RefreshCw size={14} className={syncingCoa ? 'erp-spin' : ''} />
+                        <RefreshCw size={13} className={syncingCoa ? 'erp-spin' : ''} />
                         <span>{syncingCoa ? 'Menyinkronkan...' : 'Sinkronkan COA'}</span>
                       </button>
                       <button
                         type="submit"
                         className="erp-btn erp-btn-primary"
                         disabled={savingAcc || syncingCoa}
-                        style={{ height: 34, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                        style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                       >
-                        {savingAcc ? <Loader2 className="erp-spin" size={14} /> : <Save size={14} />}
+                        {savingAcc ? <Loader2 className="erp-spin" size={13} /> : <Save size={13} />}
                         <span>{savingAcc ? 'Menyimpan...' : 'Simpan Konfigurasi'}</span>
                       </button>
                     </div>
@@ -797,8 +915,8 @@ export default function OrganizationProfilePage() {
                   {/* Feedback Toast Banner */}
                   {accSaveSuccess && (
                     <div style={{
-                      marginTop: 14,
-                      padding: '10px 14px',
+                      marginTop: 12,
+                      padding: '8px 12px',
                       background: 'rgba(22, 163, 74, 0.12)',
                       border: '1px solid rgba(22, 163, 74, 0.3)',
                       borderRadius: 6,
@@ -806,189 +924,92 @@ export default function OrganizationProfilePage() {
                       alignItems: 'center',
                       gap: 8,
                       color: '#15803d',
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: 600
                     }}>
-                      <CheckCircle2 size={16} />
+                      <CheckCircle2 size={15} />
                       <span>{accSaveSuccess}</span>
                     </div>
                   )}
 
                   {/* Summary Metric Counters */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginTop: 16 }}>
-                    <div style={{ background: 'var(--surface)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Total Akun COA</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--brand)', marginTop: 4 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 14 }}>
+                    <div style={{ background: 'var(--surface)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Total Akun COA</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--brand)', marginTop: 2 }}>
                         {accountingConfig?.coa_count ?? 68} Akun
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>Terpasang & Siap Jurnal</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>Terpasang & Siap Jurnal</div>
                     </div>
 
-                    <div style={{ background: 'var(--surface)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Periode Fiskal</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#16a34a', marginTop: 4 }}>
+                    <div style={{ background: 'var(--surface)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Periode Fiskal</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: '#16a34a', marginTop: 2 }}>
                         {accountingConfig?.fiscal_periods?.length ?? 12} Bulan
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>Tahun Buku {new Date().getFullYear()}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>Tahun Buku {new Date().getFullYear()}</div>
                     </div>
 
-                    <div style={{ background: 'var(--surface)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Pajak & Regulasi</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#0284c7', marginTop: 4 }}>
-                        {taxForm.is_pkp ? 'PKP (PPN 11%)' : 'Non-PKP'}
+                    <div style={{ background: 'var(--surface)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Pajak & Regulasi</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: '#0284c7', marginTop: 2 }}>
+                        {taxForm.is_pkp ? 'PKP (11%)' : 'Non-PKP'}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>PB1 Resto/Hotel: {taxForm.pb1_rate}%</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>PB1 Resto/Hotel: {taxForm.pb1_rate}%</div>
                     </div>
 
-                    <div style={{ background: 'var(--surface)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Valuasi Persediaan</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#d97706', marginTop: 4 }}>
+                    <div style={{ background: 'var(--surface)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', textTransform: 'uppercase', fontWeight: 600 }}>Valuasi Persediaan</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: '#d97706', marginTop: 2 }}>
                         {fiscalForm.inventory_valuation_method}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>Metode Pembukuan HPP</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>Metode HPP Stok</div>
                     </div>
                   </div>
                 </div>
 
-                {/* Section 1: Template Bagan Akun (COA) */}
-                <Section icon={Sliders} title="Template Bagan Akun (COA) & Industri Bisnis">
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 14 }}>
-                    Pilih profil industri yang sesuai untuk organisasi Anda. Template ini menyediakan akun standar yang disesuaikan untuk proses bisnis operasional:
-                  </p>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginBottom: 8 }}>
-                    {[
-                      {
-                        key: 'hospitality_hotel',
-                        icon: Building,
-                        title: 'Hospitality (Hotel & Resto)',
-                        badge: 'Rekomendasi',
-                        desc: 'Dilengkapi akun Pendapatan Kamar (4-11000), Restoran F&B (4-12000), dan Pajak Daerah PB1 10% (2-15040).'
-                      },
-                      {
-                        key: 'retail_pos',
-                        icon: Store,
-                        title: 'Retail & Minimarket',
-                        badge: 'POS & Toko',
-                        desc: 'Dioptimalkan untuk Kasir Point-of-Sale, Persediaan Stok Barang Dagang (1-13000), HPP, dan PPN Keluaran 11%.'
-                      },
-                      {
-                        key: 'general_services',
-                        icon: Briefcase,
-                        title: 'Usaha Jasa & Umum',
-                        badge: 'SAK Standar',
-                        desc: 'Bagan akun standar SAK EMKM/ETAP untuk perusahaan jasa profesional, kantor, dan perdagangan umum.'
-                      }
-                    ].map(tmpl => {
-                      const isSelected = coaTemplate === tmpl.key;
-                      const IconComp = tmpl.icon;
-                      return (
-                        <div
-                          key={tmpl.key}
-                          onClick={() => setCoaTemplate(tmpl.key)}
-                          style={{
-                            border: isSelected ? '2px solid var(--brand)' : '1px solid var(--border)',
-                            background: isSelected ? 'rgba(37,99,235,0.04)' : 'var(--surface)',
-                            borderRadius: 8,
-                            padding: '14px 16px',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <div style={{
-                                  width: 30,
-                                  height: 30,
-                                  borderRadius: 6,
-                                  background: isSelected ? 'var(--brand)' : 'rgba(0,0,0,0.05)',
-                                  color: isSelected ? '#fff' : 'var(--text-sub)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center'
-                                }}>
-                                  <IconComp size={16} />
-                                </div>
-                                <div>
-                                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>{tmpl.title}</div>
-                                  <span className={`chip ${isSelected ? 'chip-success' : 'chip-info'}`} style={{ fontSize: 10, padding: '1px 6px' }}>
-                                    {tmpl.badge}
-                                  </span>
-                                </div>
-                              </div>
-                              <input
-                                type="radio"
-                                name="coaTemplateRadio"
-                                checked={isSelected}
-                                onChange={() => setCoaTemplate(tmpl.key)}
-                                style={{ cursor: 'pointer', marginTop: 4 }}
-                              />
-                            </div>
-                            <p style={{ fontSize: 11, color: 'var(--text-sub)', margin: 0, lineHeight: 1.4 }}>
-                              {tmpl.desc}
-                            </p>
-                          </div>
-                          
-                          <div style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn-secondary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleApplyTemplate(tmpl.key);
-                              }}
-                              disabled={syncingCoa}
-                              style={{ fontSize: 11, padding: '4px 8px', height: 26 }}
-                            >
-                              <RefreshCw size={11} className={syncingCoa && coaTemplate === tmpl.key ? 'erp-spin' : ''} style={{ marginRight: 4 }} />
-                              Terapkan Template Ini
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Section>
-
-                {/* Section 2: Konfigurasi Pajak & Regulasi Indonesia (DJP Coretax) */}
-                <Section icon={Receipt} title="Konfigurasi Pajak & Regulasi Indonesia (Coretax DJP)">
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 14 }}>
-                    Parameter perpajakan untuk penerbitan faktur pajak, potongan PPh, perhitungan PB1 Resto/Hotel, dan pelaporan Surat Pemberitahuan (SPT):
-                  </p>
-
+                {/* Section 1: Konfigurasi Pajak & Regulasi Indonesia (DJP Coretax) */}
+                <Section 
+                  icon={Receipt} 
+                  title="Pengaturan Pajak (PPN, PB1 & Coretax DJP)"
+                  description="Pengaturan tarif pajak penjualan, bukti potong PPh, dan identitas wajib pajak untuk faktur."
+                >
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">NPWP Entitas Perusahaan (16 Digit)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>NPWP Perusahaan (16 Digit)</label>
+                        <HintTooltip text="Format 16 digit sesuai standar DJP Coretax." />
+                      </div>
                       <input
                         className="erp-input"
                         value={taxForm.tax_id}
                         onChange={e => setTaxForm(prev => ({ ...prev, tax_id: e.target.value }))}
-                        placeholder="cth: 01.234.567.8-901.000 atau 16 digit"
+                        placeholder="01.234.567.8-901.000 atau 16 digit"
                       />
-                      <span className="erp-hint">Nomor Pokok Wajib Pajak 16 digit format terbaru DJP Coretax.</span>
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Status Pengusaha Kena Pajak (PKP)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Status PKP (Pengusaha Kena Pajak)</label>
+                        <HintTooltip text="Menentukan pengenaan PPN 11% pada invoice dan folio transaksi." />
+                      </div>
                       <select
                         className="erp-select"
                         value={taxForm.is_pkp ? 'true' : 'false'}
                         onChange={e => setTaxForm(prev => ({ ...prev, is_pkp: e.target.value === 'true' }))}
                       >
-                        <option value="true">Ya — Pengusaha Kena Pajak (Wajib PPN & e-Faktur)</option>
-                        <option value="false">Tidak — Non-PKP (Bebas PPN / Omzet Di Bawah 4.8 Miliar)</option>
+                        <option value="true">PKP — Wajib PPN 11% & e-Faktur</option>
+                        <option value="false">Non-PKP — Bebas PPN (Omzet &lt; 4.8 Miliar)</option>
                       </select>
-                      <span className="erp-hint">Menentukan apakah tagihan POS dan Folio dikenakan PPN Keluaran.</span>
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Tarif PPN Standar (%)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Tarif PPN Standar (%)</label>
+                        <HintTooltip text="Tarif PPN umum undang-undang HPP (default 11%)." />
+                      </div>
                       <input
                         type="number"
                         step="0.1"
@@ -997,11 +1018,13 @@ export default function OrganizationProfilePage() {
                         onChange={e => setTaxForm(prev => ({ ...prev, default_tax_rate: parseFloat(e.target.value) || 0 }))}
                         placeholder="11"
                       />
-                      <span className="erp-hint">Tarif PPN umum undang-undang HPP (default 11%).</span>
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Tarif Pajak Barang & Jasa Tertentu / PB1 Resto & Hotel (%)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Tarif PB1 Resto & Hotel (%)</label>
+                        <HintTooltip text="Pajak daerah restoran, cafe, dan akomodasi kamar hotel (default 10%)." />
+                      </div>
                       <input
                         type="number"
                         step="0.1"
@@ -1010,13 +1033,15 @@ export default function OrganizationProfilePage() {
                         onChange={e => setTaxForm(prev => ({ ...prev, pb1_rate: parseFloat(e.target.value) || 0 }))}
                         placeholder="10"
                       />
-                      <span className="erp-hint">Pajak daerah PB1 restoran, cafe, dan akomodasi hotel (default 10%).</span>
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Tarif PPh Final UMKM PP 55 (%)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Tarif PPh Final UMKM (%)</label>
+                        <HintTooltip text="Tarif PPh Final omzet bruto PP 55 (default 0.5%)." />
+                      </div>
                       <input
                         type="number"
                         step="0.1"
@@ -1025,11 +1050,13 @@ export default function OrganizationProfilePage() {
                         onChange={e => setTaxForm(prev => ({ ...prev, pph_final_rate: parseFloat(e.target.value) || 0 }))}
                         placeholder="0.5"
                       />
-                      <span className="erp-hint">Tarif PPh Final omzet bruto UMKM sesuai PP 55/2022 (default 0.5%).</span>
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Tarif PPh 23 Potongan Jasa (%)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Tarif PPh 23 Jasa (%)</label>
+                        <HintTooltip text="Potongan PPh 23 untuk transaksi jasa rekanan/vendor (default 2%)." />
+                      </div>
                       <input
                         type="number"
                         step="0.1"
@@ -1038,63 +1065,77 @@ export default function OrganizationProfilePage() {
                         onChange={e => setTaxForm(prev => ({ ...prev, pph23_rate: parseFloat(e.target.value) || 0 }))}
                         placeholder="2.0"
                       />
-                      <span className="erp-hint">Potongan PPh Pasal 23 untuk transaksi jasa rekanan (default 2%).</span>
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Nama Pejabat Penandatangan Faktur Pajak</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Nama Penandatangan Faktur</label>
+                        <HintTooltip text="Nama resmi pejabat yang tercantum di faktur pajak." />
+                      </div>
                       <input
                         className="erp-input"
                         value={taxForm.tax_signer_name}
                         onChange={e => setTaxForm(prev => ({ ...prev, tax_signer_name: e.target.value }))}
-                        placeholder="Nama resmi Direktur / Kuasa Pajak"
+                        placeholder="Nama Direktur / Kuasa Pajak"
                       />
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">NPWP Penandatangan Faktur (16 Digit)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>NPWP Penandatangan (16 Digit)</label>
+                        <HintTooltip text="NPWP pribadi milik pejabat penandatangan faktur." />
+                      </div>
                       <input
                         className="erp-input"
                         value={taxForm.tax_signer_npwp}
                         onChange={e => setTaxForm(prev => ({ ...prev, tax_signer_npwp: e.target.value }))}
-                        placeholder="16 digit NPWP pribadi penandatangan"
+                        placeholder="16 digit NPWP pribadi"
                       />
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Klasifikasi Lapangan Usaha (KLU Pajak)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Klasifikasi Lapangan Usaha (KLU)</label>
+                        <HintTooltip text="Kode klasifikasi usaha resmi DJP/BPS." />
+                      </div>
                       <input
                         className="erp-input"
                         value={taxForm.tax_klu}
                         onChange={e => setTaxForm(prev => ({ ...prev, tax_klu: e.target.value }))}
-                        placeholder="cth: 55110 (Perhotelan) / 56101 (Restoran)"
+                        placeholder="cth: 55110 (Hotel) / 56101 (Restoran)"
                       />
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Kantor Pelayanan Pajak (KPP Terdaftar)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Kantor Pelayanan Pajak (KPP)</label>
+                        <HintTooltip text="KPP tempat NPWP perusahaan terdaftar." />
+                      </div>
                       <input
                         className="erp-input"
                         value={taxForm.tax_kpp}
                         onChange={e => setTaxForm(prev => ({ ...prev, tax_kpp: e.target.value }))}
-                        placeholder="cth: KPP Pratama Balikpapan Timur"
+                        placeholder="cth: KPP Pratama Jakarta Pusat"
                       />
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Integrasi e-Faktur & Validasi Coretax DJP</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Integrasi e-Faktur Coretax</label>
+                        <HintTooltip text="Otomatisasi format ekspor ke aplikasi e-Faktur DJP Coretax." />
+                      </div>
                       <select
                         className="erp-select"
                         value={taxForm.enable_efaktur ? 'true' : 'false'}
                         onChange={e => setTaxForm(prev => ({ ...prev, enable_efaktur: e.target.value === 'true' }))}
                       >
-                        <option value="true">Aktif — Otomatisasi Format e-Faktur Coretax XML/CSV & Validasi NPWP</option>
+                        <option value="true">Aktif — Format Ekspor XML/CSV & Validasi NPWP Coretax</option>
                         <option value="false">Nonaktif — Pembukuan Internal Tanpa Ekspor e-Faktur</option>
                       </select>
                     </div>
@@ -1102,147 +1143,158 @@ export default function OrganizationProfilePage() {
                 </Section>
 
                 {/* Section 3: Periode Fiskal & Valuasi Persediaan */}
-                <Section icon={Calendar} title="Periode Fiskal & Kebijakan Valuasi Pembukuan">
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 14 }}>
-                    Tentukan bulan awal tahun buku, metode pembebanan harga pokok persediaan (HPP), dan tanggal proteksi pembukuan:
-                  </p>
-
+                <Section 
+                  icon={Calendar} 
+                  title="Periode Fiskal & Valuasi Persediaan"
+                  description="Atur bulan awal buku, metode perhitungan HPP stok, dan proteksi tanggal tutup buku."
+                >
                   <div className="erp-form-row">
                     <div className="erp-field">
-                      <label className="erp-label">Bulan Awal Tahun Buku (Fiscal Start Month)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Bulan Awal Tahun Buku</label>
+                        <HintTooltip text="Awal siklus 12 bulan pembukuan buku besar (default Januari)." />
+                      </div>
                       <select
                         className="erp-select"
                         value={fiscalForm.fiscal_year_start_month}
                         onChange={e => setFiscalForm(prev => ({ ...prev, fiscal_year_start_month: parseInt(e.target.value) || 1 }))}
                       >
-                        <option value={1}>Januari (Standar Kalender Pajak Indonesia)</option>
+                        <option value={1}>Januari (Standar Indonesia)</option>
                         <option value={4}>April</option>
                         <option value={7}>Juli</option>
                         <option value={10}>Oktober</option>
                       </select>
-                      <span className="erp-hint">Siklus 12 periode bulanan dihitung mulai bulan ini.</span>
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Metode Valuasi Persediaan (Inventory Valuation)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Metode Valuasi Persediaan</label>
+                        <HintTooltip text="Dasar perhitungan HPP stok barang dan bahan baku gudang/POS." />
+                      </div>
                       <select
                         className="erp-select"
                         value={fiscalForm.inventory_valuation_method}
                         onChange={e => setFiscalForm(prev => ({ ...prev, inventory_valuation_method: e.target.value }))}
                       >
-                        <option value="FIFO">FIFO (First-In, First-Out) — Real-time FIFO Ledger SAK</option>
-                        <option value="AVCO">AVCO (Moving Weighted Average) — Biaya Rata-Rata Bergerak</option>
+                        <option value="FIFO">FIFO (First-In, First-Out) — Standar SAK</option>
+                        <option value="AVCO">AVCO (Biaya Rata-Rata Bergerak)</option>
                       </select>
-                      <span className="erp-hint">Menentukan dasar perhitungan HPP pada transaksi kasir POS & gudang.</span>
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Mata Uang Pembukuan Utama</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Mata Uang Pembukuan</label>
+                        <HintTooltip text="Mata uang dasar pencatatan buku besar dan neraca saldo." />
+                      </div>
                       <select
                         className="erp-select"
                         value={fiscalForm.currency}
                         onChange={e => setFiscalForm(prev => ({ ...prev, currency: e.target.value }))}
                       >
                         <option value="IDR">IDR — Rupiah Indonesia (Rp)</option>
-                        <option value="USD">USD — United States Dollar ($)</option>
+                        <option value="USD">USD — US Dollar ($)</option>
                         <option value="SGD">SGD — Singapore Dollar (S$)</option>
                       </select>
                     </div>
 
                     <div className="erp-field">
-                      <label className="erp-label">Kebijakan Pembulatan Kas POS & Folio</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Pembulatan Kasir POS & Folio</label>
+                        <HintTooltip text="Selisih pembulatan kasir dicatat ke akun pembulatan kas." />
+                      </div>
                       <select
                         className="erp-select"
                         value={fiscalForm.cash_rounding}
                         onChange={e => setFiscalForm(prev => ({ ...prev, cash_rounding: parseInt(e.target.value) || 0 }))}
                       >
-                        <option value={0}>Tanpa Pembulatan (Persis Sesuai Nilai Transaksi)</option>
-                        <option value={50}>Dibulatkan ke Rp 50 Terdekat</option>
-                        <option value={100}>Dibulatkan ke Rp 100 Terdekat (Standar Kasir)</option>
-                        <option value={500}>Dibulatkan ke Rp 500 Terdekat</option>
-                        <option value={1000}>Dibulatkan ke Rp 1.000 Terdekat</option>
+                        <option value={0}>Tanpa Pembulatan (Persis Transaksi)</option>
+                        <option value={50}>Bulatkan ke Rp 50 Terdekat</option>
+                        <option value={100}>Bulatkan ke Rp 100 Terdekat (Standar)</option>
+                        <option value={500}>Bulatkan ke Rp 500 Terdekat</option>
+                        <option value={1000}>Bulatkan ke Rp 1.000 Terdekat</option>
                       </select>
-                      <span className="erp-hint">Selisih pembulatan kas akan otomatis dicatat ke akun pembulatan kasir.</span>
                     </div>
                   </div>
 
                   <div className="erp-form-row" style={{ marginTop: 12 }}>
                     <div className="erp-field">
-                      <label className="erp-label">Tanggal Kunci Pembukuan (Cut-Off / Lock Date)</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <label className="erp-label" style={{ margin: 0 }}>Kunci Transaksi Sebelum Tanggal (Lock Date)</label>
+                        <HintTooltip text="Anti-backdating: transaksi pada atau sebelum tanggal ini terkunci dari perubahan." />
+                      </div>
                       <input
                         type="date"
                         className="erp-input"
                         value={fiscalForm.lock_date || ''}
                         onChange={e => setFiscalForm(prev => ({ ...prev, lock_date: e.target.value }))}
                       />
-                      <span className="erp-hint">Transaksi pada atau sebelum tanggal ini dikunci (Anti-Backdating Guard). Kosongkan jika belum dikunci.</span>
                     </div>
                   </div>
                 </Section>
 
                 {/* Section 4: Pemetaan Akun Utama Terhubung (Default Linked Accounts) */}
-                <Section icon={Layers} title="Pemetaan Akun Utama Terhubung (Default Linked Accounts)">
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 16 }}>
-                    Petakan akun buku besar (COA) berikut ke mesin penjurnalan otomatis ANVIEO saat transaksi kasir, reservasi hotel, pengadaan, dan persediaan berlangsung:
-                  </p>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+                <Section 
+                  icon={Layers} 
+                  title="Pemetaan Akun Transaksi Otomatis (Default Linked Accounts)"
+                  description="Hubungkan akun COA ke mesin penjurnalan otomatis transaksi kasir, reservasi hotel, dan persediaan."
+                >
+                  <div className="erp-two-col-grid">
                     {/* Grup A: Kas & Bank */}
-                    <div style={{ background: 'var(--bg)', padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--brand)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Coins size={15} />
+                    <div style={{ background: 'var(--bg)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--brand)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Coins size={14} />
                         <span>A. Kas & Bank Operasional</span>
                       </div>
-                      {renderAccountSelect('CASH_DEFAULT', 'Kas Kasir POS & Kas Kecil', 'Menampung penerimaan uang tunai kasir & petty cash.', 'ASSET')}
-                      {renderAccountSelect('BANK_DEFAULT', 'Rekening Bank Operasional', 'Menampung mutasi transfer bank, EDC, QRIS, & payroll.', 'ASSET')}
+                      {renderAccountSelect('CASH_DEFAULT', 'Kas Kasir POS & Kas Kecil', 'Kas fisik & petty cash kasir', 'ASSET')}
+                      {renderAccountSelect('BANK_DEFAULT', 'Rekening Bank Operasional', 'Rekening transfer bank, EDC & QRIS', 'ASSET')}
                     </div>
 
                     {/* Grup B: Piutang & Hutang */}
-                    <div style={{ background: 'var(--bg)', padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--brand)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <BookOpen size={15} />
+                    <div style={{ background: 'var(--bg)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--brand)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <BookOpen size={14} />
                         <span>B. Piutang & Hutang Usaha</span>
                       </div>
-                      {renderAccountSelect('AR_DEFAULT', 'Piutang Usaha (Guest / City Ledger)', 'Piutang tamu hotel, instansi korporasi, dan invoice kredit.', 'ASSET')}
-                      {renderAccountSelect('AP_DEFAULT', 'Hutang Usaha Supplier (AP)', 'Kewajiban pembayaran invoice pembelian barang/jasa supplier.', 'LIABILITY')}
-                      {renderAccountSelect('UNBILLED_AP', 'Hutang Belum Ditagih (Unbilled AP)', 'Akun perantara penerimaan barang PO sebelum tagihan datang.', 'LIABILITY')}
+                      {renderAccountSelect('AR_DEFAULT', 'Piutang Usaha (Guest Ledger)', 'Piutang tamu & invoice tagihan', 'ASSET')}
+                      {renderAccountSelect('AP_DEFAULT', 'Hutang Usaha Supplier (AP)', 'Kewajiban tagihan supplier', 'LIABILITY')}
+                      {renderAccountSelect('UNBILLED_AP', 'Hutang Belum Ditagih (Unbilled)', 'Penerimaan PO sebelum invoice', 'LIABILITY')}
                     </div>
 
                     {/* Grup C: Pajak & Retribusi */}
-                    <div style={{ background: 'var(--bg)', padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--brand)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Percent size={15} />
-                        <span>C. Pajak Pertambahan Nilai & Pajak Daerah</span>
+                    <div style={{ background: 'var(--bg)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--brand)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Percent size={14} />
+                        <span>C. PPN & Pajak Daerah PB1</span>
                       </div>
-                      {renderAccountSelect('VAT_OUT', 'Hutang PPN Keluaran (VAT Out 11%)', 'PPN dipungut dari tamu / pembeli pada invoice penjualan.', 'LIABILITY')}
-                      {renderAccountSelect('VAT_IN', 'Piutang PPN Masukan (VAT In)', 'PPN dibayar kepada supplier atas pembelian barang kena pajak.', 'ASSET')}
-                      {renderAccountSelect('PB1_OUT', 'Hutang Pajak Daerah PB1 Resto-Hotel (10%)', 'Pajak restoran, makanan & kamar disetor ke Bapenda Daerah.', 'LIABILITY')}
+                      {renderAccountSelect('VAT_OUT', 'Hutang PPN Keluaran (11%)', 'PPN dipungut dari tamu/pembeli', 'LIABILITY')}
+                      {renderAccountSelect('VAT_IN', 'Piutang PPN Masukan', 'PPN dibayar atas pembelian vendor', 'ASSET')}
+                      {renderAccountSelect('PB1_OUT', 'Hutang Pajak Daerah PB1 (10%)', 'Pajak daerah resto & kamar hotel', 'LIABILITY')}
                     </div>
 
                     {/* Grup D: Pendapatan & HPP */}
-                    <div style={{ background: 'var(--bg)', padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--brand)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Receipt size={15} />
+                    <div style={{ background: 'var(--bg)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--brand)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Receipt size={14} />
                         <span>D. Pendapatan, HPP & Persediaan</span>
                       </div>
-                      {renderAccountSelect('ROOM_REVENUE', 'Pendapatan Sewa Kamar Hotel', 'Kredit otomatis saat room charge malam di-post ke folio.', 'REVENUE')}
-                      {renderAccountSelect('FB_REVENUE', 'Pendapatan Restoran & F&B POS', 'Kredit otomatis transaksi kasir cafe/resto & minibar.', 'REVENUE')}
-                      {renderAccountSelect('SALES_REVENUE', 'Pendapatan Penjualan Retail POS', 'Penjualan barang dagang toko/minimarket & merchandise.', 'REVENUE')}
-                      {renderAccountSelect('COGS_DEFAULT', 'Beban Pokok Penjualan (HPP)', 'Debit otomatis pengurangan stok barang saat penjualan terjadi.', 'COGS')}
-                      {renderAccountSelect('INVENTORY_DEFAULT', 'Persediaan Barang Dagang (Stock)', 'Nilai saldo aset persediaan barang di gudang utama.', 'ASSET')}
+                      {renderAccountSelect('ROOM_REVENUE', 'Pendapatan Sewa Kamar Hotel', 'Kredit otomatis room charge kamar', 'REVENUE')}
+                      {renderAccountSelect('FB_REVENUE', 'Pendapatan Restoran & F&B POS', 'Kredit otomatis transaksi F&B', 'REVENUE')}
+                      {renderAccountSelect('SALES_REVENUE', 'Pendapatan Penjualan Retail POS', 'Penjualan retail/barang toko', 'REVENUE')}
+                      {renderAccountSelect('COGS_DEFAULT', 'Beban Pokok Penjualan (HPP)', 'Debit otomatis pengurangan stok', 'COGS')}
+                      {renderAccountSelect('INVENTORY_DEFAULT', 'Persediaan Barang Dagang (Stock)', 'Saldo persediaan barang gudang', 'ASSET')}
                     </div>
 
                     {/* Grup E: Ekuitas */}
-                    <div style={{ background: 'var(--bg)', padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)', gridColumn: '1 / -1' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--brand)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <ShieldCheck size={15} />
+                    <div style={{ background: 'var(--bg)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)', gridColumn: '1 / -1' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--brand)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <ShieldCheck size={14} />
                         <span>E. Ekuitas & Saldo Awal</span>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
-                        {renderAccountSelect('RETAINED_EARNINGS', 'Laba Ditahan (Retained Earnings)', 'Akun akumulasi laba/rugi bersih dari penutupan buku tahunan.', 'EQUITY')}
-                        {renderAccountSelect('OPENING_BALANCE_EQUITY', 'Saldo Awal Neraca (Opening Balance Equity)', 'Penyeimbang neraca saldo awal saat migrasi cut-off data awal.', 'EQUITY')}
+                      <div className="erp-two-col-grid" style={{ gap: 12 }}>
+                        {renderAccountSelect('RETAINED_EARNINGS', 'Laba Ditahan (Retained Earnings)', 'Akumulasi laba/rugi tutup buku tahunan', 'EQUITY')}
+                        {renderAccountSelect('OPENING_BALANCE_EQUITY', 'Saldo Awal Neraca (Opening Equity)', 'Penyeimbang neraca saldo awal migrasi', 'EQUITY')}
                       </div>
                     </div>
                   </div>
@@ -1252,7 +1304,7 @@ export default function OrganizationProfilePage() {
                 <div
                   className="erp-card"
                   style={{
-                    padding: '16px 20px',
+                    padding: '12px 18px',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
@@ -1260,98 +1312,63 @@ export default function OrganizationProfilePage() {
                     border: '1px solid var(--border)'
                   }}
                 >
-                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                    Pastikan seluruh pemetaan akun dan tarif pajak telah sesuai dengan kebijakan entitas sebelum menyimpan.
+                  <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                    Pengaturan akun dan pajak akan langsung diterapkan ke transaksi baru.
                   </div>
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <button
                       type="button"
                       className="erp-btn erp-btn-secondary"
                       onClick={handleSyncCoa}
                       disabled={syncingCoa || savingAcc}
-                      style={{ height: 36 }}
+                      style={{ height: 32, fontSize: 12 }}
                     >
-                      <RefreshCw size={14} className={syncingCoa ? 'erp-spin' : ''} style={{ marginRight: 6 }} />
+                      <RefreshCw size={13} className={syncingCoa ? 'erp-spin' : ''} style={{ marginRight: 6 }} />
                       Sinkronkan Ulang COA
                     </button>
                     <button
                       type="submit"
                       className="erp-btn erp-btn-primary"
                       disabled={savingAcc || syncingCoa}
-                      style={{ height: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                     >
-                      {savingAcc ? <Loader2 className="erp-spin" size={14} /> : <Save size={14} />}
-                      <span>{savingAcc ? 'Menyimpan...' : 'Simpan Konfigurasi Akuntansi & Pajak'}</span>
+                      {savingAcc ? <Loader2 className="erp-spin" size={13} /> : <Save size={13} />}
+                      <span>{savingAcc ? 'Menyimpan...' : 'Simpan Konfigurasi Akuntansi'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Section: Fiscal Periods Reference */}
-                <Section icon={Calendar} title={`Daftar Periode Fiskal Bulanan (Tahun Buku ${new Date().getFullYear()})`}>
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 14 }}>
-                    Periode pembukuan berjalan. Transaksi pada periode yang terkunci akan otomatis ditolak oleh sistem keamanan (Anti-Backdating Guard).
-                  </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-                    {accountingConfig?.fiscal_periods?.map((fp: any) => (
-                      <div
-                        key={fp.id}
-                        style={{
-                          padding: '10px 14px',
-                          borderRadius: 8,
-                          border: '1px solid var(--border)',
-                          background: 'var(--surface)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                            {fp.period_name}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            {fp.start_date} s/d {fp.end_date}
-                          </div>
-                        </div>
-                        <span
-                          className={`chip ${fp.is_locked ? 'chip-danger' : 'chip-success'}`}
-                          style={{ fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        >
-                          {fp.is_locked ? <Lock size={10} /> : <Unlock size={10} />}
-                          <span>{fp.is_locked ? 'Terkunci' : 'Terbuka'}</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </Section>
-
                 {/* Section: Enterprise Policies */}
-                <Section icon={BookOpen} title="Kebijakan Jurnal Otomatis Lintas Modul">
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-                    <div style={{ padding: '12px 14px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)', marginBottom: 4 }}>
-                        🏨 Hotel & Front Desk
+                <Section 
+                  icon={BookOpen} 
+                  title="Ringkasan Kebijakan Penjurnalan Otomatis"
+                  description="Alur otomatisasi posting transaksi operasional ke buku besar."
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ padding: '10px 14px', background: 'var(--bg)', borderRadius: 6, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-main)', marginBottom: 2 }}>
+                        Hotel & Front Desk
                       </div>
-                      <p style={{ fontSize: 11, color: 'var(--text-sub)', margin: 0, lineHeight: 1.4 }}>
-                        Setiap transaksi check-in, deposit tamu, room charge, dan pelunasan folio otomatis menghasilkan jurnal memorial ke pendapatan sewa kamar hotel dan kas/bank.
+                      <p style={{ fontSize: 11, color: 'var(--text-faint)', margin: 0, lineHeight: 1.35 }}>
+                        Check-in, room charge malam, deposit tamu, dan folio kasir otomatis membukukan pendapatan kamar serta kas/piutang.
                       </p>
                     </div>
 
-                    <div style={{ padding: '12px 14px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)', marginBottom: 4 }}>
-                        🛒 POS Retail & Restoran
+                    <div style={{ padding: '10px 14px', background: 'var(--bg)', borderRadius: 6, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-main)', marginBottom: 2 }}>
+                        POS Retail & Restoran
                       </div>
-                      <p style={{ fontSize: 11, color: 'var(--text-sub)', margin: 0, lineHeight: 1.4 }}>
-                        Penjualan kasir POS langsung mendebit kas/QRIS/EDC, mengkredit pendapatan penjualan, memungut PB1/PPN, dan membukukan HPP serta pengurangan stok persediaan otomatis.
+                      <p style={{ fontSize: 11, color: 'var(--text-faint)', margin: 0, lineHeight: 1.35 }}>
+                        Penjualan kasir langsung membukukan kas/EDC/QRIS, memungut PB1/PPN, dan memotong HPP stok persediaan otomatis.
                       </p>
                     </div>
 
-                    <div style={{ padding: '12px 14px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)', marginBottom: 4 }}>
-                        💼 Payroll & PPh 21
+                    <div style={{ padding: '10px 14px', background: 'var(--bg)', borderRadius: 6, border: '1px solid var(--border)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-main)', marginBottom: 2 }}>
+                        Payroll & PPh 21
                       </div>
-                      <p style={{ fontSize: 11, color: 'var(--text-sub)', margin: 0, lineHeight: 1.4 }}>
-                        Proses penggajian bulanan menghitung potongan PPh 21 tarif efektif rata-rata (TER PP 58) dan langsung memposting jurnal beban gaji ke buku besar.
+                      <p style={{ fontSize: 11, color: 'var(--text-faint)', margin: 0, lineHeight: 1.35 }}>
+                        Penggajian bulanan otomatis membukukan beban gaji, potongan BPJS, dan PPh 21 TER ke buku besar.
                       </p>
                     </div>
                   </div>

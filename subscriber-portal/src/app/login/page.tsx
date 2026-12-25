@@ -14,7 +14,7 @@ import {
   Moon
 } from 'lucide-react';
 import { api } from "@/lib/api";
-import { setAuthCookie } from "@/lib/cookieHelper";
+import { setAuthCookie, cookieHelper } from "@/lib/cookieHelper";
 import { useToast } from "@/components/ToastProvider";
 import { useTheme } from "@/components/ThemeProvider";
 import styles from './login.module.css';
@@ -55,9 +55,15 @@ function LoginPageContent() {
         if (!alive) return;
         if (res?.status === 'approved' || res?.status === 'auto_approved') {
           if (res?.access_token) {
-            setAuthCookie(res.access_token, rememberMe ? 30 : 1);
+            try {
+              sessionStorage.removeItem('is_logging_out');
+            } catch {}
+            const days = rememberMe ? 30 : 1;
+            setAuthCookie(res.access_token, days);
+            cookieHelper.set('login_time', Date.now().toString(), days);
             window.dispatchEvent(new Event('auth-changed'));
-            router.push("/dashboard");
+            const redirectUrl = searchParams.get('redirect') || '/dashboard';
+            router.replace(redirectUrl);
           } else {
             setError("Login disetujui, tapi token tidak tersedia.");
             setPendingRequestId(null);
@@ -121,9 +127,18 @@ function LoginPageContent() {
         return;
       }
       if (res?.access_token) {
-        setAuthCookie(res.access_token, rememberMe ? 30 : 1);
+        try {
+          sessionStorage.removeItem('is_logging_out');
+        } catch {}
+        const days = rememberMe ? 30 : 1;
+        setAuthCookie(res.access_token, days);
+        cookieHelper.set('login_time', Date.now().toString(), days);
+        if (res.user) {
+          cookieHelper.set('user', JSON.stringify(res.user), days);
+        }
         window.dispatchEvent(new Event('auth-changed'));
-        router.push("/dashboard");
+        const redirectUrl = searchParams.get('redirect') || '/dashboard';
+        router.replace(redirectUrl);
         return;
       }
       setError("Response login tidak valid.");

@@ -1,9 +1,10 @@
 'use client';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus, Search, Edit, Trash2, Save, X, Loader2, CheckCircle, AlertCircle, ArrowLeftRight, CheckSquare } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Select2, Select2Option } from '@/components/Select2';
 
 const emptyForm = { bank_account_id: '', period_id: '', book_balance: '', bank_statement_balance: '' };
 
@@ -19,6 +20,22 @@ export default function BankReconciliationPage() {
   const [form, setForm] = useState<any>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+
+  const bankAccountOptions: Select2Option[] = useMemo(() => {
+    return bankAccounts.map((b: any) => ({
+      value: b.id,
+      label: `${b.bank_name} - ${b.account_number}`,
+      subLabel: b.account_name,
+    }));
+  }, [bankAccounts]);
+
+  const periodOptions: Select2Option[] = useMemo(() => {
+    return periods.map((p: any) => ({
+      value: p.id,
+      label: p.name,
+      badge: p.status,
+    }));
+  }, [periods]);
 
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
@@ -159,17 +176,24 @@ export default function BankReconciliationPage() {
             <div className="erp-modal-body">
               <div className="erp-field">
                 <label className="erp-label">Rekening Bank *</label>
-                <select className="erp-select" value={form.bank_account_id} onChange={e => setForm({ ...form, bank_account_id: e.target.value })}>
-                  <option value="">-- Pilih Rekening --</option>
-                  {bankAccounts.map((b: any) => <option key={b.id} value={b.id}>{b.bank_name} - {b.account_number}</option>)}
-                </select>
+                <Select2
+                  value={form.bank_account_id}
+                  onChange={(val) => setForm({ ...form, bank_account_id: val })}
+                  options={bankAccountOptions}
+                  placeholder="-- Pilih Rekening Bank --"
+                  searchPlaceholder="Cari rekening bank..."
+                />
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>
                 <label className="erp-label">Periode Fiskal</label>
-                <select className="erp-select" value={form.period_id} onChange={e => setForm({ ...form, period_id: e.target.value })}>
-                  <option value="">-- Pilih Periode --</option>
-                  {periods.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <Select2
+                  value={form.period_id}
+                  onChange={(val) => setForm({ ...form, period_id: val })}
+                  options={periodOptions}
+                  placeholder="-- Pilih Periode Fiskal --"
+                  searchPlaceholder="Cari periode..."
+                  allowClear
+                />
               </div>
               <div className="erp-form-row" style={{ marginTop: 12 }}>
                 <div className="erp-field">

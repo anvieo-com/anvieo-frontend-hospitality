@@ -4,10 +4,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Heart, Sparkles, AlertTriangle, MessageSquare, Star, Gift, User,
   Calendar, Clock, Shield, Search, RefreshCw, CheckCircle2, ChevronRight,
-  Send, Phone, MapPin, Coffee, BedDouble, AlertCircle, ArrowUpRight, Plus, ExternalLink
+  Send, Phone, MapPin, Coffee, BedDouble, AlertCircle, ArrowUpRight, Plus, ExternalLink, Eye, Check
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
+import DashboardSliderDrawer from '@/components/dashboard/DashboardSliderDrawer';
 
 interface VIPGuest {
   id: string;
@@ -40,11 +41,22 @@ export default function GRMDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'vip' | 'incidents' | 'sentiment' | 'celebrations'>('vip');
   const [search, setSearch] = useState('');
+  const [timeFilter, setTimeFilter] = useState<'today' | '7d' | 'mtd' | 'custom'>('today');
+  const [customStart, setCustomStart] = useState('2026-11-01');
+  const [customEnd, setCustomEnd] = useState('2026-11-23');
+  const [appliedCustom, setAppliedCustom] = useState(false);
+  const [expandedSection, setExpandedSection] = useState<'vip' | 'incidents' | null>(null);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
   const notify = (msg: string, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleApplyCustom = () => {
+    setAppliedCustom(true);
+    notify(`Filter rentang kustom diterapkan: ${customStart} s/d ${customEnd}`);
+    setTimeout(() => setAppliedCustom(false), 2000);
   };
 
   // Mock initial data if API endpoints are bootstrapping
@@ -202,35 +214,88 @@ export default function GRMDashboardPage() {
 
       {/* Topbar */}
       <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-            <Heart size={20} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              GRM & Guest 360 Hub
-            </h1>
-            <p style={{ fontSize: 12, margin: 0, color: 'var(--text-muted)' }}>
-              Guest Relationship Management, Personalisasi Layanan VIP, Insiden & Evaluasi Tamu
-            </p>
-          </div>
+        <div>
+          <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
+            GRM & Guest 360 Hub
+          </h1>
+          <p style={{ fontSize: 12, margin: '2px 0 0', color: 'var(--text-muted)' }}>
+            Layanan VIP & Manajemen Insiden Tamu
+          </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <Link href="/hotel/guests" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <User size={13} /> Tamu 360
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {/* Time View Filter Buttons */}
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('today'); notify('Filter waktu: Hari Ini'); }}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === '7d' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('7d'); notify('Filter waktu: 7 Hari'); }}
+            >
+              7 Hari
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); notify('Filter waktu: Bulan Ini'); }}
+            >
+              Bulan Ini
+            </button>
+          </div>
+
+          {/* Separator */}
+          <div className="erp-filter-separator" />
+
+          {/* Direct Date Range with Icon Apply */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="date"
+              className="erp-input"
+              value={customStart}
+              onChange={(e) => setCustomStart(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              type="date"
+              className="erp-input"
+              value={customEnd}
+              onChange={(e) => setCustomEnd(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className={`erp-btn-icon-apply ${appliedCustom ? 'applied' : ''}`}
+              style={{ height: 28, width: 28 }}
+              onClick={handleApplyCustom}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
+
+          <Link href="/hotel/grm/guests" className="erp-btn" style={{ height: 32, fontSize: 12 }}>
+            Tamu 360
           </Link>
-          <Link href="/hotel/incidents" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <AlertTriangle size={13} /> Tiket Insiden
+          <Link href="/hotel/grm/incidents" className="erp-btn" style={{ height: 32, fontSize: 12 }}>
+            Tiket Insiden
           </Link>
-          <Link href="/hotel/follow-up" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <Clock size={13} /> Follow-Up
+          <Link href="/hotel/grm/follow-up" className="erp-btn" style={{ height: 32, fontSize: 12 }}>
+            Follow-Up
           </Link>
-          <Link href="/hotel/feedbacks" className="erp-btn" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <Star size={13} /> Feedback Tamu
+          <Link href="/hotel/grm/feedbacks" className="erp-btn" style={{ height: 32, fontSize: 12 }}>
+            Feedback Tamu
           </Link>
-          <Link href="/hotel/letters" className="erp-btn erp-btn-secondary" style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <Send size={13} /> Surat Tamu
+          <Link href="/hotel/grm/letters" className="erp-btn erp-btn-secondary" style={{ height: 32, fontSize: 12 }}>
+            Surat Tamu
           </Link>
         </div>
       </div>
@@ -326,8 +391,19 @@ export default function GRMDashboardPage() {
         {/* TAB 1: VIP GUESTS */}
         {activeTab === 'vip' && (
           <div className="erp-card">
-            <div className="erp-card-header" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Tamu VIP In-House & Kedatangan Terjadwal</span>
+            <div className="erp-card-header" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>Tamu VIP In-House & Kedatangan Terjadwal</span>
+                <button
+                  type="button"
+                  className="erp-btn"
+                  onClick={() => setExpandedSection('vip')}
+                  style={{ height: 24, fontSize: 11, padding: '0 8px', fontWeight: 600 }}
+                  title="Perbesar Tamu VIP (Slider 95%)"
+                >
+                  Perbesar 95%
+                </button>
+              </div>
               <div style={{ position: 'relative', width: 260 }}>
                 <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                 <input
@@ -400,9 +476,10 @@ export default function GRMDashboardPage() {
                         <Link
                           href={`/hotel/guests?id=${guest.id}`}
                           className="erp-btn"
-                          style={{ height: 26, padding: '0 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                          style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          title="Lihat Profil 360 Tamu"
                         >
-                          Profil 360 <ArrowUpRight size={11} />
+                          <Eye size={12} />
                         </Link>
                       </td>
                     </tr>
@@ -416,8 +493,19 @@ export default function GRMDashboardPage() {
         {/* TAB 2: INCIDENTS */}
         {activeTab === 'incidents' && (
           <div className="erp-card">
-            <div className="erp-card-header" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Tiket Keluhan Tamu & Countdown SLA</span>
+            <div className="erp-card-header" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>Tiket Keluhan Tamu & Countdown SLA</span>
+                <button
+                  type="button"
+                  className="erp-btn"
+                  onClick={() => setExpandedSection('incidents')}
+                  style={{ height: 24, fontSize: 11, padding: '0 8px', fontWeight: 600 }}
+                  title="Perbesar Tiket Insiden (Slider 95%)"
+                >
+                  Perbesar 95%
+                </button>
+              </div>
               <Link href="/hotel/incidents" className="erp-btn erp-btn-primary" style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <Plus size={12} /> Buat Tiket
               </Link>
@@ -434,7 +522,7 @@ export default function GRMDashboardPage() {
                     <th>Waktu Kejadian</th>
                     <th>Sisa SLA</th>
                     <th>Status</th>
-                    <th style={{ textAlign: 'right' }}>Tindakan</th>
+                    <th style={{ textAlign: 'right', width: 80 }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -465,10 +553,11 @@ export default function GRMDashboardPage() {
                       <td style={{ textAlign: 'right' }}>
                         <button
                           className="erp-btn erp-btn-primary"
-                          style={{ height: 26, padding: '0 10px', fontSize: 11 }}
+                          style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          title="Selesaikan Tiket Insiden"
                           onClick={() => notify(`Tindak lanjut ins Kamar ${inc.room_number} telah didelegasikan`)}
                         >
-                          Selesaikan
+                          <CheckCircle2 size={13} />
                         </button>
                       </td>
                     </tr>
@@ -557,6 +646,125 @@ export default function GRMDashboardPage() {
           </div>
         )}
       </div>
+
+      {/* 95% Slider Drawer for GRM Dashboard */}
+      <DashboardSliderDrawer
+        isOpen={Boolean(expandedSection)}
+        onClose={() => setExpandedSection(null)}
+        title={expandedSection === 'vip' ? 'Daftar Tamu VIP In-House & Expected Arrivals' : 'Tiket Insiden & Pemantauan SLA'}
+        subtitle="Data Guest Relationship Management diperbesar pada slider kanan 95%"
+      >
+        <div className="erp-card" style={{ padding: 20 }}>
+          {expandedSection === 'vip' && (
+            <table className="erp-table">
+              <thead>
+                <tr>
+                  <th>Tier & Sapaan</th>
+                  <th>Nama Lengkap</th>
+                  <th>Kamar</th>
+                  <th>Status</th>
+                  <th>Preferensi Bantal & Kasur</th>
+                  <th>Catatan Layanan Khusus</th>
+                  <th>LTV Belanja</th>
+                  <th style={{ textAlign: 'right' }}>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredVIPs.map(guest => (
+                  <tr key={`exp-${guest.id}`}>
+                    <td>
+                      <span className={`chip ${guest.vip_tier === 'VVIP' ? 'chip-purple' : guest.vip_tier === 'VIP1' ? 'chip-blue' : 'chip-amber'}`} style={{ fontWeight: 700, fontSize: 11 }}>
+                        {guest.vip_tier}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: 13 }}>
+                        {guest.salutation} {guest.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {guest.phone} • {guest.total_stays} kali menginap
+                      </div>
+                    </td>
+                    <td>
+                      {guest.room_number ? (
+                        <span style={{ fontWeight: 700, color: 'var(--brand)', fontSize: 13 }}>Kamar {guest.room_number}</span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Belum Dialokasikan</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`chip ${guest.status === 'in_house' ? 'chip-green' : 'chip-blue'}`} style={{ fontSize: 10 }}>
+                        {guest.status === 'in_house' ? 'In-House' : 'Tiba Hari Ini'}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ fontSize: 11 }}>Bantal: {guest.pillow_preference}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Kasur: {guest.bed_preference}</div>
+                    </td>
+                    <td style={{ fontSize: 11 }}>{guest.special_request || '—'}</td>
+                    <td style={{ fontWeight: 700, fontSize: 13 }}>Rp {guest.ltv_revenue.toLocaleString('id-ID')}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Link href={`/hotel/guests?id=${guest.id}`} className="erp-btn erp-btn-primary" style={{ height: 26, fontSize: 11, padding: '0 10px' }}>
+                        Profil 360
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {expandedSection === 'incidents' && (
+            <table className="erp-table">
+              <thead>
+                <tr>
+                  <th>Prioritas</th>
+                  <th>Departemen</th>
+                  <th>Kamar & Tamu</th>
+                  <th>Uraian Insiden</th>
+                  <th>Waktu Kejadian</th>
+                  <th>Sisa SLA</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.map(inc => (
+                  <tr key={`exp-${inc.id}`}>
+                    <td>
+                      <span className={`chip ${inc.severity === 'CRITICAL' ? 'chip-danger' : inc.severity === 'HIGH' ? 'chip-amber' : 'chip-blue'}`} style={{ fontWeight: 700, fontSize: 11 }}>
+                        {inc.severity}
+                      </span>
+                    </td>
+                    <td><span className="chip" style={{ fontSize: 10 }}>{inc.department}</span></td>
+                    <td>
+                      <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>Kamar {inc.room_number}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inc.guest_name}</div>
+                    </td>
+                    <td style={{ fontWeight: 600 }}>{inc.title}</td>
+                    <td style={{ fontSize: 11, fontFamily: 'monospace' }}>{inc.created_at}</td>
+                    <td>
+                      <span style={{ fontWeight: 700, color: inc.sla_minutes_left <= 15 ? '#ef4444' : 'var(--text-main)' }}>
+                        {inc.sla_minutes_left > 0 ? `${inc.sla_minutes_left} mnt` : 'Terlewati'}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`chip ${inc.status === 'IN_PROGRESS' ? 'chip-amber' : 'chip-green'}`} style={{ fontSize: 10 }}>
+                        {inc.status}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Link href="/hotel/incidents" className="erp-btn erp-btn-primary" style={{ height: 26, fontSize: 11, padding: '0 10px' }}>
+                        Tindak Lanjut
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </DashboardSliderDrawer>
     </div>
   );
 }

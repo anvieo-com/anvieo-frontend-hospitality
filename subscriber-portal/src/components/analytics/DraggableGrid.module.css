@@ -1,0 +1,35 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-auto-flow: dense;
+  gap: 16px;
+  min-height: 300px;
+  transition: all 0.2s ease;
+}
+
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: repeat(6, 1fr);
+    grid-auto-flow: dense;
+  }
+}
+
+@media (max-width: 768px) {
+  .grid {
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+  }
+}
+
+.dragging {
+  opacity: 0.35;
+  border: 2px dashed var(--primary, #2563eb) !important;
+  transform: scale(0.98);
+  transition: all 0.15s ease;
+}
+
+.dragOver {
+  border: 2px solid var(--primary, #2563eb) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+  transition: all 0.1s ease;
+}

@@ -48,7 +48,11 @@ async function proxyRequest(
 ) {
   try {
     const { path } = await params;
-    const apiPath = path.join('/');
+    let apiPath = path.join('/');
+    // Normalize if path accidentally contains leading api/v1
+    if (apiPath.startsWith('api/v1/')) {
+      apiPath = apiPath.replace(/^api\/v1\//, '');
+    }
     
     // Build backend URL
     const backendUrl = new URL(`/api/v1/${apiPath}`, BACKEND_URL);
@@ -118,7 +122,21 @@ async function proxyRequest(
 
     let response: Response;
     try {
-      response = await fetch(backendUrl.toString(), fetchOptions);
+      try {
+        response = await fetch(backendUrl.toString(), fetchOptions);
+      } catch (fetchErr: any) {
+        // If connection dropped/reset (e.g. backend uvicorn reload in dev), retry once after 400ms for GET/HEAD
+        const isConnDrop =
+          fetchErr?.cause?.code === 'ECONNRESET' ||
+          fetchErr?.cause?.code === 'ECONNREFUSED' ||
+          fetchErr?.message?.includes('fetch failed');
+        if (isConnDrop && (request.method === 'GET' || request.method === 'HEAD')) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          response = await fetch(backendUrl.toString(), fetchOptions);
+        } else {
+          throw fetchErr;
+        }
+      }
     } finally {
       clearTimeout(timeoutId);
     }
@@ -189,6 +207,13 @@ async function proxyRequest(
       return NextResponse.json(
         { detail: 'Koneksi ke server timeout (backend sedang memuat atau cold-start).' },
         { status: 504 }
+      );
+    }
+    if (error?.cause?.code === 'ECONNRESET' || error?.cause?.code === 'ECONNREFUSED') {
+      console.warn('Backend connection dropped/refused:', error?.cause?.code);
+      return NextResponse.json(
+        { detail: 'Backend service sedang restart atau tidak dapat dihubungi. Silakan refresh halaman.' },
+        { status: 502 }
       );
     }
     console.error('Proxy error:', error);

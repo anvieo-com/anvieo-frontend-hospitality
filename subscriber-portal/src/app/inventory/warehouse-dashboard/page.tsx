@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Warehouse, Grid, Package, TrendingUp, AlertTriangle, 
-  ArrowDownLeft, ArrowUpRight, CheckCircle, RefreshCw, Layers, ShieldCheck, MapPin 
+  ArrowDownLeft, ArrowUpRight, CheckCircle, RefreshCw, Layers, ShieldCheck, MapPin, Check
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
@@ -16,6 +16,9 @@ export default function WarehouseDashboardPage() {
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [timeFilter, setTimeFilter] = useState<'today' | '7d' | 'mtd' | 'custom'>('today');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
 
   const loadDashboard = useCallback(async (whId?: string) => {
     setLoading(true);
@@ -50,14 +53,71 @@ export default function WarehouseDashboardPage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Dashboard Operasional Gudang</div>
-          <div className="erp-topbar-sub">Monitoring okupansi gudang, stok on hand, inbound & outbound barang, dan tata letak bin</div>
+          <div className="erp-topbar-sub">Okupansi, Stok & Mutasi Gudang</div>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('today'); loadDashboard(selectedWarehouseId); }}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === '7d' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('7d'); loadDashboard(selectedWarehouseId); }}
+            >
+              7 Hari
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); loadDashboard(selectedWarehouseId); }}
+            >
+              Bulan Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                loadDashboard(selectedWarehouseId);
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
           <select
             className="erp-input"
             value={selectedWarehouseId}
             onChange={(e) => setSelectedWarehouseId(e.target.value)}
-            style={{ width: 240, fontWeight: 600 }}
+            style={{ width: 220, height: 28, fontSize: 11, fontWeight: 600 }}
           >
             <option value="">Semua Gudang (Konsolidasi)</option>
             {warehouses.map((w) => (
@@ -67,8 +127,8 @@ export default function WarehouseDashboardPage() {
             ))}
           </select>
 
-          <button className="erp-btn secondary icon-only" onClick={() => loadDashboard(selectedWarehouseId)} title="Segarkan">
-            <RefreshCw size={14} />
+          <button type="button" className="erp-btn" onClick={() => loadDashboard(selectedWarehouseId)} title="Segarkan">
+            Refresh
           </button>
         </div>
       </div>

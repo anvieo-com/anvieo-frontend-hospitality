@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   TrendingUp, TrendingDown, AlertCircle, CheckCircle, Loader2, RefreshCw,
   Receipt, FileText, Building2, Calendar, Clock, ArrowRight,
-  FileInput, FileOutput, Scissors, Banknote, FileCheck, CalendarDays
+  FileInput, FileOutput, Scissors, Banknote, FileCheck, CalendarDays, Check
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
@@ -83,6 +83,9 @@ export default function TaxDashboardPage() {
   const { canRead } = usePerm('/finance/tax/dashboard');
   const [periods, setPeriods] = useState<Period[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState('');
+  const [timeFilter, setTimeFilter] = useState<'mtd' | 'qtd' | 'ytd' | 'custom'>('mtd');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
   const [summaries, setSummaries] = useState<Record<string, number>>({});
   const [deadlines, setDeadlines] = useState<DeadlineItem[]>([]);
   const [transactions, setTransactions] = useState<TaxTransaction[]>([]);
@@ -159,12 +162,70 @@ export default function TaxDashboardPage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Dashboard Pajak</div>
-          <div className="erp-topbar-sub">Ringkasan seluruh kewajiban pajak perusahaan</div>
+          <div className="erp-topbar-sub">Ringkasan Kewajiban & Pelaporan Pajak</div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); fetchData(); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'qtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('qtd'); fetchData(); }}
+            >
+              Kuartal
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); fetchData(); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchData();
+                notify(`Filter rentang diterapkan: ${customStartDate} s/d ${customEndDate}`);
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
           <select
             className="erp-select"
-            style={{ width: 200 }}
+            style={{ width: 180, height: 28, fontSize: 11 }}
             value={selectedPeriod}
             onChange={e => setSelectedPeriod(e.target.value)}
           >
@@ -173,8 +234,8 @@ export default function TaxDashboardPage() {
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
-          <button className="erp-btn" onClick={fetchData} disabled={loading}>
-            <RefreshCw size={14} />
+          <button type="button" className="erp-btn" onClick={fetchData} disabled={loading}>
+            Refresh
           </button>
         </div>
       </div>

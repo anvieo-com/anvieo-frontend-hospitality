@@ -1,0 +1,312 @@
+/* Rooms Readiness Board Styles - Housekeeping Operations */
+
+.summaryBar {
+  padding: 4px 10px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+:global([data-theme="dark"]) .summaryBar,
+:global(.dark) .summaryBar {
+  background: var(--surface, #0f172a);
+  border-color: var(--border, #1e293b);
+}
+
+.badgesGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Base Badge */
+.summaryBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: all 0.15s ease;
+}
+
+.badgeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* 1. All */
+.badgeAll {
+  background: #f1f5f9;
+  border: 1px solid #94a3b8;
+  color: #1e293b;
+  font-weight: 700;
+}
+:global([data-theme="dark"]) .badgeAll,
+:global(.dark) .badgeAll {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #f1f5f9;
+}
+
+/* 2. Vacant */
+.badgeVacant {
+  background: #f0f9ff;
+  border: 1px solid #38bdf8;
+  color: #0284c7;
+}
+.badgeVacant .badgeDot {
+  background: #0284c7;
+}
+:global([data-theme="dark"]) .badgeVacant,
+:global(.dark) .badgeVacant {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+}
+:global([data-theme="dark"]) .badgeVacant .badgeDot,
+:global(.dark) .badgeVacant .badgeDot {
+  background: #38bdf8;
+}
+
+/* 3. Occupied */
+.badgeOccupied {
+  background: #fff7ed;
+  border: 1px solid #fb923c;
+  color: #c2410c;
+}
+.badgeOccupied .badgeDot {
+  background: #ea580c;
+}
+:global([data-theme="dark"]) .badgeOccupied,
+:global(.dark) .badgeOccupied {
+  background: rgba(251, 146, 60, 0.15);
+  border-color: rgba(251, 146, 60, 0.4);
+  color: #fb923c;
+}
+:global([data-theme="dark"]) .badgeOccupied .badgeDot,
+:global(.dark) .badgeOccupied .badgeDot {
+  background: #fb923c;
+}
+
+/* 4. Dirty */
+.badgeDirty {
+  background: #fefce8;
+  border: 1px solid #facc15;
+  color: #a16207;
+}
+.badgeDirty .badgeDot {
+  background: #ca8a04;
+}
+:global([data-theme="dark"]) .badgeDirty,
+:global(.dark) .badgeDirty {
+  background: rgba(250, 204, 21, 0.15);
+  border-color: rgba(250, 204, 21, 0.4);
+  color: #facc15;
+}
+:global([data-theme="dark"]) .badgeDirty .badgeDot,
+:global(.dark) .badgeDirty .badgeDot {
+  background: #facc15;
+}
+
+/* 5. Out of Order */
+.badgeOoo {
+  background: #fef2f2;
+  border: 1px solid #f87171;
+  color: #b91c1c;
+}
+.badgeOoo .badgeDot {
+  background: #dc2626;
+}
+:global([data-theme="dark"]) .badgeOoo,
+:global(.dark) .badgeOoo {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #f87171;
+}
+:global([data-theme="dark"]) .badgeOoo .badgeDot,
+:global(.dark) .badgeOoo .badgeDot {
+  background: #f87171;
+}
+
+/* 6. Reserved */
+.badgeReserved {
+  background: #f7fee7;
+  border: 1px solid #a3e635;
+  color: #4d7c0f;
+}
+.badgeReserved .badgeDot {
+  background: #65a30d;
+}
+:global([data-theme="dark"]) .badgeReserved,
+:global(.dark) .badgeReserved {
+  background: rgba(163, 230, 53, 0.15);
+  border-color: rgba(163, 230, 53, 0.4);
+  color: #a3e635;
+}
+:global([data-theme="dark"]) .badgeReserved .badgeDot,
+:global(.dark) .badgeReserved .badgeDot {
+  background: #a3e635;
+}
+
+/* 7. Suspense */
+.badgeSuspense {
+  background: #faf5ff;
+  border: 1px solid #c084fc;
+  color: #7e22ce;
+}
+.badgeSuspense .badgeDot {
+  background: #9333ea;
+}
+:global([data-theme="dark"]) .badgeSuspense,
+:global(.dark) .badgeSuspense {
+  background: rgba(192, 132, 252, 0.15);
+  border-color: rgba(192, 132, 252, 0.4);
+  color: #c084fc;
+}
+:global([data-theme="dark"]) .badgeSuspense .badgeDot,
+:global(.dark) .badgeSuspense .badgeDot {
+  background: #c084fc;
+}
+
+/* Room Type Chip in Table */
+.roomTypeChip {
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  display: inline-block;
+}
+:global([data-theme="dark"]) .roomTypeChip,
+:global(.dark) .roomTypeChip {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Selected Room Status Pill in Panel 1 */
+.statusPill {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  display: inline-block;
+  line-height: 1.2;
+}
+
+.statusPillCr4g {
+  background: rgba(0, 255, 102, 0.15);
+  border-color: rgba(0, 255, 102, 0.4);
+  color: #059669;
+}
+:global([data-theme="dark"]) .statusPillCr4g,
+:global(.dark) .statusPillCr4g {
+  background: rgba(0, 255, 102, 0.18);
+  border-color: rgba(0, 255, 102, 0.5);
+  color: #34d399;
+}
+
+.statusPillOc {
+  background: rgba(0, 212, 255, 0.15);
+  border-color: rgba(0, 212, 255, 0.4);
+  color: #0284c7;
+}
+:global([data-theme="dark"]) .statusPillOc,
+:global(.dark) .statusPillOc {
+  background: rgba(0, 212, 255, 0.18);
+  border-color: rgba(0, 212, 255, 0.5);
+  color: #38bdf8;
+}
+
+.statusPillOd {
+  background: rgba(255, 59, 48, 0.15);
+  border-color: rgba(255, 59, 48, 0.4);
+  color: #dc2626;
+}
+:global([data-theme="dark"]) .statusPillOd,
+:global(.dark) .statusPillOd {
+  background: rgba(255, 59, 48, 0.18);
+  border-color: rgba(255, 59, 48, 0.5);
+  color: #f87171;
+}
+
+.statusPillVc {
+  background: rgba(168, 85, 247, 0.15);
+  border-color: rgba(168, 85, 247, 0.4);
+  color: #7e22ce;
+}
+:global([data-theme="dark"]) .statusPillVc,
+:global(.dark) .statusPillVc {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: rgba(168, 85, 247, 0.5);
+  color: #c084fc;
+}
+
+.statusPillVd {
+  background: rgba(234, 179, 8, 0.15);
+  border-color: rgba(234, 179, 8, 0.4);
+  color: #a16207;
+}
+:global([data-theme="dark"]) .statusPillVd,
+:global(.dark) .statusPillVd {
+  background: rgba(234, 179, 8, 0.18);
+  border-color: rgba(234, 179, 8, 0.5);
+  color: #facc15;
+}
+
+.statusPillOoo {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #b91c1c;
+}
+:global([data-theme="dark"]) .statusPillOoo,
+:global(.dark) .statusPillOoo {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #f87171;
+}
+
+.statusPillDefault {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #059669;
+}
+:global([data-theme="dark"]) .statusPillDefault,
+:global(.dark) .statusPillDefault {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+
+/* Checked row background in dark mode */
+.rowChecked {
+  background: rgba(37, 99, 235, 0.05);
+}
+:global([data-theme="dark"]) .rowChecked,
+:global(.dark) .rowChecked {
+  background: rgba(59, 130, 246, 0.1) !important;
+}
+
+/* Sticky Bottom Wrapper */
+.bottomSection {
+  flex-shrink: 0;
+  padding: 0 14px 6px 14px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  z-index: 20;
+}

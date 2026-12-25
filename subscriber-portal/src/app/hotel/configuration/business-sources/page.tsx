@@ -927,7 +927,7 @@ export default function BusinessSourcesPage() {
                       style={{ fontSize: 12, height: 34, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                     >
                       <Plus size={13} />
-                      <span>+ Tambah Business Source Baru</span>
+                      <span>Tambah Business Source Baru</span>
                     </button>
                   </td>
                 </tr>

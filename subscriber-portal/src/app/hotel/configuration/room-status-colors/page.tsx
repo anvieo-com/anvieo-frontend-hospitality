@@ -1816,7 +1816,7 @@ export default function RoomStatusColorsPage() {
                   gap: 12,
                 }}
               >
-                {sampleRooms.map((room) => {
+                {sampleRooms.map((room, idx) => {
                   const meta = statusColorMap[room.status_code] || {
                     color: '#64748B',
                     name: room.status_code,
@@ -1826,7 +1826,7 @@ export default function RoomStatusColorsPage() {
 
                   return (
                     <div
-                      key={room.room_no}
+                      key={`room-status-${room.room_no}-${idx}`}
                       onClick={() => handleCycleRoomStatus(room.room_no)}
                       style={{
                         padding: 12,

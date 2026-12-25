@@ -1,523 +1,1827 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-  FileText, Calendar, Download, Printer, Filter, Search, RefreshCw,
-  TrendingUp, DollarSign, Users, ShieldAlert, CheckCircle2, AlertTriangle, BedDouble,
-  BarChart2, CreditCard, Heart, ArrowUpRight
+  Filter, Calendar, Download, RefreshCw,
+  Star, X, CheckCircle2, AlertTriangle, Eye, FileText, FileSpreadsheet, ZoomIn, ZoomOut
 } from 'lucide-react';
 
+import styles from './hotel-reports.module.css';
+import { cookieHelper } from '@/lib/cookieHelper';
 import { api } from '@/lib/api';
+import {
+  HOTEL_REPORT_CATEGORIES,
+  ALL_HOTEL_REPORTS,
+  ReportDefinition,
+  getReportByIdOrCode,
+  generateReportData
+} from '@/lib/hotelReportCatalog';
+import { exportReportToExcel, exportReportToWord } from '@/lib/reportExportHelper';
 
-function HotelReportsContent() {
+const MONTH_NAMES = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+function HotelReportsView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') || 'daily';
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [search, setSearch] = useState('');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-  const [liveReport, setLiveReport] = useState<any>(null);
-  const [businessDateLabel, setBusinessDateLabel] = useState('');
 
-  useEffect(() => {
-    const tab = searchParams.get('tab');
-    if (tab && tab !== activeTab) {
-      setActiveTab(tab);
+  // URL query parameters
+  const paramCategory = searchParams.get('category');
+  const paramReport = searchParams.get('report') || searchParams.get('id');
+
+  // Active Report directly derived from URL query parameters
+  const activeReport = useMemo(() => {
+    if (paramReport) {
+      const found = getReportByIdOrCode(paramReport);
+      if (found) return found;
     }
-  }, [searchParams]);
+    if (paramCategory) {
+      const cat = HOTEL_REPORT_CATEGORIES.find(c => c.id === paramCategory);
+      if (cat && cat.reports.length > 0) return cat.reports[0];
+    }
+    return getReportByIdOrCode('06_Departure_List') || ALL_HOTEL_REPORTS[0];
+  }, [paramCategory, paramReport]);
 
-  // Fetch business date and set default filter dates
+  // Filter State (SSOT November 2026 Operational Date)
+  const [filterValues, setFilterValues] = useState<Record<string, any>>({
+    month: 11,
+    year: 2026,
+    startDate: '2026-11-20',
+    endDate: '2026-11-27',
+    asOnDate: '2026-11-23',
+    orderBy: '',
+    roomType: 'All',
+    roomNo: 'All',
+    bookingStatus: 'All',
+    businessSource: 'All',
+    isVIPOnly: false,
+    pickupOnly: false,
+    showSubtotal: true
+  });
+
+  const setFilterField = (key: string, val: any) => {
+    setFilterValues(prev => ({ ...prev, [key]: val }));
+  };
+
+  // Favorites & Bookmarks
+  const [favorites, setFavorites] = useState<string[]>([]);
   useEffect(() => {
-    const fetchBDate = async () => {
+    const loadFavs = () => {
       try {
-        const res = await api.get('/hotel/business-date');
-        if (res?.current_business_date) {
-          const bdate = res.current_business_date;
-          setEndDate(bdate);
-          // Start date = 30 days before business date
-          const startD = new Date(bdate + 'T00:00:00');
-          startD.setDate(startD.getDate() - 30);
-          setStartDate(startD.toISOString().split('T')[0]);
-          const d = new Date(bdate + 'T00:00:00');
-          setBusinessDateLabel(d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
+        const stored = localStorage.getItem('anvieo_hotel_favorite_reports');
+        if (stored) {
+          setFavorites(JSON.parse(stored));
+        } else {
+          const defaults = ['6', '5', '3', '4', '20', '29'];
+          setFavorites(defaults);
+          localStorage.setItem('anvieo_hotel_favorite_reports', JSON.stringify(defaults));
         }
-      } catch (e) {
-        // Fallback to system date
-        const today = new Date();
-        setEndDate(today.toISOString().split('T')[0]);
-        const start = new Date();
-        start.setDate(start.getDate() - 30);
-        setStartDate(start.toISOString().split('T')[0]);
-      }
+      } catch {}
     };
-    fetchBDate();
+
+    loadFavs();
+
+    const onStorage = () => loadFavs();
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('favorite_reports_changed', onStorage);
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('favorite_reports_changed', onStorage);
+    };
   }, []);
 
-  const fetchLiveSummary = async () => {
-    if (!startDate || !endDate) return;
-    try {
-      const data = await api.get(`/hotel/reports/summary?date_from=${startDate}&date_to=${endDate}`);
-      if (data && data.summary) {
-        setLiveReport(data);
-      }
-    } catch (e) {
-      console.error('Failed to fetch reports summary:', e);
+  const toggleFavorite = (repId: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
     }
+    let updated: string[];
+    if (favorites.includes(repId)) {
+      updated = favorites.filter(id => id !== repId);
+      notify('Laporan dihapus dari favorit.');
+    } else {
+      updated = [...favorites, repId];
+      notify('Laporan ditambahkan ke favorit.');
+    }
+    setFavorites(updated);
+    try {
+      localStorage.setItem('anvieo_hotel_favorite_reports', JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('favorite_reports_changed', { detail: updated }));
+    } catch {}
   };
+
+  // User & Tenant Information for authentic print credentials
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentTenant, setCurrentTenant] = useState<any>(null);
 
   useEffect(() => {
-    fetchLiveSummary();
-  }, [startDate, endDate]);
+    try {
+      const cachedTenant = localStorage.getItem('anvieo_cached_tenant');
+      if (cachedTenant) setCurrentTenant(JSON.parse(cachedTenant));
+    } catch {}
+    try {
+      const cachedUser = cookieHelper.get('user');
+      if (cachedUser) setCurrentUser(JSON.parse(cachedUser));
+    } catch {}
 
-  const handleTabChange = (tabId: string) => {
-    setActiveTab(tabId);
-    router.replace(`/hotel/reports?tab=${tabId}`, { scroll: false });
-  };
+    api.get('/workspace/config').then(cfg => {
+      if (cfg?.tenant) {
+        setCurrentTenant(cfg.tenant);
+        try { localStorage.setItem('anvieo_cached_tenant', JSON.stringify(cfg.tenant)); } catch {}
+      }
+      if (cfg?.user) {
+        setCurrentUser(cfg.user);
+      }
+    }).catch(() => {});
+  }, []);
+
+  const hotelName = useMemo(() => {
+    return currentTenant?.name || 'Agnia Guesthouse Syariah Balikpapan';
+  }, [currentTenant]);
+
+  const printedBy = useMemo(() => {
+    const fullName = currentUser?.full_name || 'Pak Arya';
+    const jabatan =
+      currentUser?.group?.name ||
+      currentUser?.roles?.[0] ||
+      currentUser?.groups?.[0]?.name ||
+      (currentUser?.is_super_admin ? 'Super Administrator' : 'Front Office Manager (FOM)');
+    return `${fullName} (${jabatan})`;
+  }, [currentUser]);
+
+  // Timestamps
+  const [printDateLabel, setPrintDateLabel] = useState('23/11/2026');
+  const [printTimeLabel, setPrintTimeLabel] = useState('06:28:54');
+  const [isLoading, setIsLoading] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+
+  useEffect(() => {
+    const now = new Date();
+    setPrintDateLabel(now.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+    setPrintTimeLabel(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  }, [activeReport]);
 
   const notify = (msg: string, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 3000);
   };
 
-  const handleExportCSV = () => {
-    notify('Laporan berhasil diekspor ke format CSV / Excel.');
+  // Real Data State from Live PostgreSQL Backend
+  const [realData, setRealData] = useState<any>(null);
+  const [isLoadingData, setIsLoadingData] = useState(false);
+
+  const fetchRealData = React.useCallback(async () => {
+    setIsLoadingData(true);
+    try {
+      const res = await api.get('/hotel/reports/real-data');
+      if (res && res.success) {
+        setRealData(res);
+        if (res.property) {
+          setCurrentTenant((prev: any) => ({ ...prev, name: res.property.name, ...res.property }));
+        }
+      }
+    } catch (e) {
+      console.warn('Real data fetch error, using local SSOT:', e);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchRealData();
+  }, [fetchRealData]);
+
+  // Generate Report Data (Crystal Reports format)
+  const reportData = useMemo(() => {
+    return generateReportData(activeReport, filterValues, hotelName, realData);
+  }, [activeReport, filterValues, hotelName, realData]);
+
+  // Order By Options based on report type
+  const orderByOptions = useMemo(() => {
+    const repCode = activeReport.code.toLowerCase();
+    if (repCode.includes('receipt') || repCode.includes('payment')) {
+      return ['Ref.', 'Folio/Res. No.', 'Room', 'Time', 'User'];
+    }
+    if (repCode.includes('arrival') || repCode.includes('departure') || repCode.includes('guest')) {
+      return ['Arrival', 'Departure', 'Room', 'Guest Name', 'Folio No', 'Rate Type'];
+    }
+    if (repCode.includes('booking') || repCode.includes('reservation')) {
+      return ['Booking No', 'Rsrv. No', 'Guest', 'Date', 'Room'];
+    }
+    if (repCode.includes('room_inventory') || repCode.includes('availability')) {
+      return ['Room Type', 'Total Available'];
+    }
+    return ['Guest Name', 'Room', 'Date', 'Standard'];
+  }, [activeReport]);
+
+  // Quick Preset Helper (Operational Real Dates)
+  const applyPreset = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth') => {
+    const todayStr = realData?.property?.current_business_date || '2026-11-22';
+    if (preset === 'today') {
+      setFilterValues(prev => ({
+        ...prev,
+        asOnDate: todayStr,
+        startDate: todayStr,
+        endDate: todayStr,
+        month: 11,
+        year: 2026
+      }));
+      notify(`Filter disetel ke Hari Ini (${todayStr}).`);
+    } else if (preset === 'yesterday') {
+      setFilterValues(prev => ({
+        ...prev,
+        asOnDate: '2026-11-21',
+        startDate: '2026-11-21',
+        endDate: '2026-11-21',
+        month: 11,
+        year: 2026
+      }));
+      notify('Filter disetel ke Kemarin (21/11/2026).');
+    } else if (preset === 'last7') {
+      setFilterValues(prev => ({
+        ...prev,
+        startDate: '2026-11-16',
+        endDate: '2026-11-22',
+        month: 11,
+        year: 2026
+      }));
+      notify('Filter disetel ke 7 Hari Terakhir (16 - 22 Nov 2026).');
+    } else if (preset === 'thisMonth') {
+      setFilterValues(prev => ({
+        ...prev,
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+        month: 11,
+        year: 2026
+      }));
+      notify('Filter disetel ke Bulan Ini (November 2026).');
+    }
   };
 
-  const handlePrint = () => {
-    window.print();
+  // PDF 90% Slider Drawer State
+  const [isPdfSliderOpen, setIsPdfSliderOpen] = useState(false);
+  const [pdfZoom, setPdfZoom] = useState(100);
+  const [pdfOrientation, setPdfOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [manualOrientation, setManualOrientation] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const pdfPaperRef = useRef<HTMLDivElement>(null);
+
+  // Reset manual orientation when active report changes
+  useEffect(() => {
+    setManualOrientation(false);
+  }, [activeReport?.id]);
+
+  // Auto-detect orientation based on number of columns
+  useEffect(() => {
+    if (manualOrientation) return;
+    if (reportData.headers && reportData.headers.length > 8) {
+      setPdfOrientation('landscape');
+    } else {
+      setPdfOrientation('portrait');
+    }
+  }, [reportData.headers, manualOrientation]);
+
+  // Handle ESC key to close PDF slider
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsPdfSliderOpen(false);
+    };
+    if (isPdfSliderOpen) {
+      document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', handleKeyDown);
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPdfSliderOpen]);
+
+  const handlePreview = () => {
+    setIsLoading(true);
+    setTimeout(() => {
+      setIsLoading(false);
+      setIsPdfSliderOpen(true);
+      notify(`Membuka preview PDF (slider 90%) untuk ${reportData.title}`);
+    }, 150);
+  };
+
+  // Helper to generate clean export filename:
+  // - No leading numbers (e.g. '16_', '05_')
+  // - Suffix with timestamp: tgl (DD), bulan (MM), tahun (YYYY), jam (HH), menit (mm), detik (ss)
+  const getExportFilename = (ext: 'pdf' | 'csv' | 'xlsx' | 'doc'): string => {
+    const rawCode = activeReport.code || activeReport.name || 'hotel_report';
+    const cleanCode = rawCode
+      .replace(/^\d+[\s_-]*/, '')
+      .replace(/[^\w\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_');
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const d = pad(now.getDate());
+    const m = pad(now.getMonth() + 1);
+    const y = now.getFullYear();
+    const hh = pad(now.getHours());
+    const mm = pad(now.getMinutes());
+    const ss = pad(now.getSeconds());
+
+    const timestamp = `${d}${m}${y}_${hh}${mm}${ss}`;
+    return `${cleanCode}_${timestamp}.${ext}`;
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!pdfPaperRef.current) {
+      setIsPdfSliderOpen(true);
+      setTimeout(() => {
+        handleDownloadPdf();
+      }, 350);
+      return;
+    }
+    setIsExportingPdf(true);
+    notify('Sedang menyusun dokumen PDF...');
+
+    const paperEl = pdfPaperRef.current;
+    const originalTransform = paperEl.style.transform;
+    const originalTransition = paperEl.style.transition;
+
+    try {
+      const pdfFilename = getExportFilename('pdf');
+      const isLandscape = pdfOrientation === 'landscape';
+
+      // Reset transform temporarily for high-fidelity canvas capture
+      paperEl.style.transform = 'none';
+      paperEl.style.transition = 'none';
+
+      const html2canvasModule = await import('html2canvas');
+      const html2canvas = html2canvasModule.default || html2canvasModule;
+      const { jsPDF } = await import('jspdf');
+
+      const canvas = await html2canvas(paperEl, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff'
+      });
+
+      // Restore original styling in DOM
+      paperEl.style.transform = originalTransform;
+      paperEl.style.transition = originalTransition;
+
+      // A4 dimensions in mm: Landscape = 297 x 210, Portrait = 210 x 297
+      const pdfWidth = isLandscape ? 297 : 210;
+      const pdfHeight = isLandscape ? 210 : 297;
+      const margin = 4; // 4mm margin
+      const contentWidth = pdfWidth - (margin * 2);
+
+      // Scaled height of image on PDF page
+      const imgWidth = contentWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      const pdf = new jsPDF({
+        orientation: isLandscape ? 'landscape' : 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const imgData = canvas.toDataURL('image/jpeg', 0.98);
+
+      const pageContentHeight = pdfHeight - (margin * 2);
+      let heightLeft = imgHeight;
+      let position = margin;
+
+      // First page
+      pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
+      heightLeft -= pageContentHeight;
+
+      // Additional pages if content overflows
+      while (heightLeft > 3) {
+        position = position - pageContentHeight;
+        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
+        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
+        heightLeft -= pageContentHeight;
+      }
+
+      pdf.save(pdfFilename);
+      notify(`Dokumen PDF "${pdfFilename}" (${isLandscape ? 'Landscape' : 'Portrait'}) berhasil diunduh!`);
+    } catch (err: any) {
+      console.error('Failed to download PDF directly:', err);
+      if (paperEl) {
+        paperEl.style.transform = originalTransform;
+        paperEl.style.transition = originalTransition;
+      }
+      notify('Gagal membuat file PDF langsung.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportExcel = () => {
+    if (!reportData || !reportData.headers) return;
+    try {
+      const filename = getExportFilename('xlsx');
+      exportReportToExcel(reportData, filename);
+      notify(`Dokumen Excel "${filename}" berhasil diunduh!`);
+    } catch (err: any) {
+      console.error('Failed to export Excel:', err);
+      notify('Gagal membuat file Excel.');
+    }
+  };
+
+  const handleExportWord = () => {
+    if (!reportData || !reportData.headers) return;
+    try {
+      const filename = getExportFilename('doc');
+      exportReportToWord(reportData, filename, {
+        orientation: pdfOrientation,
+        printedBy,
+        printDate: `${printDateLabel} ${printTimeLabel}`
+      });
+      notify(`Dokumen Word "${filename}" berhasil diunduh!`);
+    } catch (err: any) {
+      console.error('Failed to export Word:', err);
+      notify('Gagal membuat file Word.');
+    }
+  };
+
+  const handleExportCSV = () => {
+    if (!reportData || !reportData.headers) return;
+    const csvRows: string[] = [];
+    csvRows.push([reportData.companyName].join(','));
+    csvRows.push([reportData.title].join(','));
+    csvRows.push([`"Criteria: ${reportData.criteriaText}"`].join(','));
+    csvRows.push('');
+    csvRows.push(reportData.headers.map(h => `"${h}"`).join(','));
+
+    if (reportData.sections) {
+      reportData.sections.forEach(sec => {
+        csvRows.push([`"--- ${sec.title} ---"`].join(','));
+        sec.rows.forEach(r => csvRows.push(r.map(v => `"${v}"`).join(',')));
+        if (sec.subtotal) csvRows.push([`"${sec.subtotal}"`].join(','));
+      });
+    } else {
+      reportData.rows.forEach(r => csvRows.push(r.map(v => `"${v}"`).join(',')));
+    }
+
+    if (reportData.summary.grandTotalValue) {
+      csvRows.push('');
+      csvRows.push([`"${reportData.summary.grandTotalLabel || 'Grand Total'}"`, `"${reportData.summary.grandTotalValue}"`].join(','));
+    }
+
+    const csvFilename = getExportFilename('csv');
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = csvFilename;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Laporan berhasil diekspor ke CSV: ${csvFilename}`);
+  };
+
+  const handleResetFilters = () => {
+    setFilterValues({
+      month: 11,
+      year: 2026,
+      startDate: '2026-11-20',
+      endDate: '2026-11-27',
+      asOnDate: '2026-11-23',
+      orderBy: '',
+      roomType: 'All',
+      roomNo: 'All',
+      bookingStatus: 'All',
+      businessSource: 'All',
+      isVIPOnly: false,
+      pickupOnly: false,
+      showSubtotal: true
+    });
+    fetchRealData();
+    notify('Filter direset ke tanggal hotel operasional (23/11/2026).');
   };
 
   return (
-    <div className="erp-page" style={{ background: 'var(--bg-main)', minHeight: '100vh' }}>
-      {/* Toast Notification (Standard Anvieo UI) */}
+    <div className={styles.container}>
+      {/* Dynamic Print Stylesheet for Report Orientation */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        @media print {
+          @page {
+            size: A4 ${pdfOrientation};
+            margin: 6mm;
+          }
+          ${isPdfSliderOpen ? `
+            .${styles.documentContainer},
+            .${styles.reportSheet} {
+              display: none !important;
+            }
+          ` : ''}
+        }
+      `}} />
+
+      {/* Toast Notification */}
       {toast && (
-        <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`}>
-          {toast.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            right: 24,
+            zIndex: 99999,
+            background: toast.ok ? '#0f172a' : '#ef4444',
+            color: '#ffffff',
+            padding: '10px 16px',
+            borderRadius: 8,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 12,
+            fontWeight: 600
+          }}
+        >
+          {toast.ok ? <CheckCircle2 size={15} color="#10b981" /> : <AlertTriangle size={15} color="#fff" />}
           <span>{toast.msg}</span>
         </div>
       )}
 
-      {/* Topbar */}
-      <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-            <FileText size={20} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              Pusat Laporan Front Desk & GRM
-            </h1>
-            <p style={{ fontSize: 12, margin: 0, color: 'var(--text-muted)' }}>
-              Laporan Flash Harian, Okupansi & ADR/RevPAR, Rekonsiliasi Kasir, Analitik GRM & DNR
-            </p>
-          </div>
-        </div>
+      {/* Main Workspace */}
+      <main className={styles.rightPanel}>
+        {/* Unified Workspace Header (Title, Actions & Integrated Filters) */}
+        <div className={styles.workspaceHeader}>
+          {/* Top Row: Breadcrumb, Title & Action Toolbar */}
+          <div className={styles.workspaceTopRow}>
+            <div className={styles.workspaceTitleWrap}>
+              <div className={styles.reportHeading}>
+                <div className={styles.reportBreadcrumb}>
+                  <span>Front Desk</span>
+                  <span>&rsaquo;</span>
+                  <span>Laporan</span>
+                  <span>&rsaquo;</span>
+                  <span style={{ color: 'var(--brand)', fontWeight: 600 }}>{activeReport.categoryName}</span>
+                </div>
+                <div className={styles.reportMainTitle}>
+                  <span>{reportData.title}</span>
+                  <button
+                    type="button"
+                    className={`${styles.starBtn} ${favorites.includes(activeReport?.id) ? styles.starBtnStarred : ''}`}
+                    onClick={(e) => toggleFavorite(activeReport.id, e)}
+                    title="Bookmark favorit"
+                  >
+                    <Star size={16} fill={favorites.includes(activeReport?.id) ? '#f59e0b' : 'none'} />
+                  </button>
+                </div>
+              </div>
+            </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button className="erp-btn" onClick={handlePrint} style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Printer size={13} /> Cetak
-          </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleExportCSV} style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Download size={13} /> Ekspor CSV / Excel
-          </button>
-        </div>
-      </div>
-
-      <div className="erp-scroll" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {/* Filter Bar */}
-        <div className="erp-card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Periode Tanggal:</span>
-            <input
-              type="date"
-              className="erp-input"
-              style={{ width: 140, height: 30, fontSize: 12 }}
-              value={startDate}
-              onChange={e => setStartDate(e.target.value)}
-            />
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>s/d</span>
-            <input
-              type="date"
-              className="erp-input"
-              style={{ width: 140, height: 30, fontSize: 12 }}
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-            />
-          </div>
-
-          <div style={{ position: 'relative', width: 260 }}>
-            <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              className="erp-input"
-              style={{ height: 30, paddingLeft: 28, fontSize: 12 }}
-              placeholder="Cari data laporan..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="erp-tabs-slider" style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 8, overflowX: 'auto' }}>
-          {[
-            { id: 'daily', label: 'Laporan Harian (Daily Flash)', icon: TrendingUp },
-            { id: 'arrivals-departures', label: 'Kedatangan & Keberangkatan', icon: Users },
-            { id: 'occupancy', label: 'Okupansi & Pendapatan Kamar', icon: BedDouble },
-            { id: 'cashier', label: 'Kasir & Rekonsiliasi Folio', icon: CreditCard },
-            { id: 'grm', label: 'Insiden & Kepuasan Tamu (NPS)', icon: Heart },
-            { id: 'dnr', label: 'Screening Blacklist (DNR)', icon: ShieldAlert }
-          ].map(tab => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
+            {/* Action Toolbar */}
+            <div className={styles.actionToolbar}>
               <button
-                key={tab.id}
-                className={`erp-btn ${isActive ? 'erp-btn-primary' : ''}`}
-                onClick={() => handleTabChange(tab.id)}
-                style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
+                type="button"
+                className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
+                onClick={handlePreview}
+                title="Preview data laporan dalam bentuk PDF di slider 90%"
               >
-                <Icon size={13} /> {tab.label}
+                <Eye size={13} />
+                <span>Preview PDF (90%)</span>
               </button>
-            );
-          })}
+
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={handleDownloadPdf}
+                disabled={isExportingPdf}
+                title="Unduh laporan dalam format PDF"
+              >
+                <Download size={13} className={isExportingPdf ? 'animate-spin' : ''} />
+                <span>{isExportingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={handleExportWord}
+                title="Unduh laporan dalam format Microsoft Word (.doc)"
+              >
+                <FileText size={13} />
+                <span>Unduh Word</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={handleExportExcel}
+                title="Unduh laporan dalam format Microsoft Excel (.xlsx)"
+              >
+                <FileSpreadsheet size={13} />
+                <span>Unduh Excel</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={handleResetFilters}
+                title="Reset seluruh filter parameter"
+              >
+                <span>Reset</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Integrated Filter Controls Row inside Header */}
+          <div className={styles.workspaceFilterRow}>
+            {/* Quick Presets */}
+            <div className={styles.headerPresetsWrap}>
+              <span className={styles.presetLabel}>Preset:</span>
+              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('today')}>Hari Ini</button>
+              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('yesterday')}>Kemarin</button>
+              {reportData.searchType === 'date_range' && (
+                <button type="button" className={styles.presetBtn} onClick={() => applyPreset('last7')}>7 Hari</button>
+              )}
+              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('thisMonth')}>Bulan Ini</button>
+            </div>
+
+            <div className={styles.filterDivider} />
+
+            {/* 1. Date Controls */}
+            {reportData.searchType === 'single_date' && (
+              <div className={styles.filterField}>
+                <label className={styles.filterLabel}>Date As On:</label>
+                <input
+                  type="date"
+                  className={styles.filterControlInput}
+                  value={filterValues.asOnDate || '2010-01-20'}
+                  onChange={e => setFilterField('asOnDate', e.target.value)}
+                />
+              </div>
+            )}
+
+            {reportData.searchType === 'date_range' && (
+              <>
+                <div className={styles.filterField}>
+                  <label className={styles.filterLabel}>From:</label>
+                  <input
+                    type="date"
+                    className={styles.filterControlInput}
+                    value={filterValues.startDate || '2010-01-20'}
+                    onChange={e => setFilterField('startDate', e.target.value)}
+                  />
+                </div>
+                <div className={styles.filterField}>
+                  <label className={styles.filterLabel}>To:</label>
+                  <input
+                    type="date"
+                    className={styles.filterControlInput}
+                    value={filterValues.endDate || '2010-01-20'}
+                    onChange={e => setFilterField('endDate', e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            {reportData.searchType === 'month_year' && (
+              <>
+                <div className={styles.filterField}>
+                  <label className={styles.filterLabel}>Bulan:</label>
+                  <select
+                    className={styles.filterControlInput}
+                    value={filterValues.month || 1}
+                    onChange={e => setFilterField('month', Number(e.target.value))}
+                  >
+                    {MONTH_NAMES.map((m, idx) => (
+                      <option key={idx} value={idx + 1}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className={styles.filterField}>
+                  <label className={styles.filterLabel}>Tahun:</label>
+                  <select
+                    className={styles.filterControlInput}
+                    value={filterValues.year || 2010}
+                    onChange={e => setFilterField('year', Number(e.target.value))}
+                  >
+                    {[2010, 2024, 2025, 2026, 2027].map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
+            {/* 2. Order By Dropdown */}
+            <div className={styles.filterField}>
+              <label className={styles.filterLabel}>Order By:</label>
+              <select
+                className={styles.filterControlInput}
+                value={filterValues.orderBy || reportData.defaultOrderBy}
+                onChange={e => setFilterField('orderBy', e.target.value)}
+              >
+                {orderByOptions.map((opt, oIdx) => (
+                  <option key={oIdx} value={opt}>{opt}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* 3. Status Filter */}
+            <div className={styles.filterField}>
+              <label className={styles.filterLabel}>Status:</label>
+              <select
+                className={styles.filterControlInput}
+                value={filterValues.bookingStatus || 'All'}
+                onChange={e => setFilterField('bookingStatus', e.target.value)}
+              >
+                <option value="All">All Status</option>
+                <option value="Checked In">Checked In</option>
+                <option value="Confirmed">Confirmed</option>
+                <option value="Guaranteed">Guaranteed</option>
+                <option value="Reserved">Reserved</option>
+                <option value="Suspense">Suspense</option>
+                <option value="Checked Out">Checked Out</option>
+              </select>
+            </div>
+
+            {/* 4. Room Type Filter */}
+            <div className={styles.filterField}>
+              <label className={styles.filterLabel}>Room Type:</label>
+              <select
+                className={styles.filterControlInput}
+                value={filterValues.roomType || 'All'}
+                onChange={e => setFilterField('roomType', e.target.value)}
+              >
+                <option value="All">All Room Type</option>
+                <option value="Standard Room (Fan)">Standard Room (Fan) [STD]</option>
+                <option value="Deluxe Room (AC)">Deluxe Room (AC) [DLX]</option>
+                <option value="Superior Room (AC & KM Dalam)">Superior Room (AC & KM Dalam) [SUP]</option>
+              </select>
+            </div>
+
+            {/* 5. Business Source Filter */}
+            <div className={styles.filterField}>
+              <label className={styles.filterLabel}>Source:</label>
+              <select
+                className={styles.filterControlInput}
+                value={filterValues.businessSource || 'All'}
+                onChange={e => setFilterField('businessSource', e.target.value)}
+              >
+                <option value="All">All Source</option>
+                <option value="Direct Walk-In">Direct Walk-In</option>
+                <option value="Direct WhatsApp">Direct WhatsApp</option>
+                <option value="Official Website">Official Website</option>
+                <option value="Traveloka">Traveloka</option>
+                <option value="Tiket.com">Tiket.com</option>
+                <option value="Booking.com">Booking.com</option>
+                <option value="Agoda">Agoda</option>
+              </select>
+            </div>
+          </div>
         </div>
 
-        {/* TAB 1: DAILY FLASH REPORT */}
-        {activeTab === 'daily' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Manager Daily Flash Report</h3>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Periode: {startDate} s/d {endDate}</span>
+        {/* ════════ OFFICIAL CRYSTAL REPORT PAPER DOCUMENT ════════ */}
+        <div className={styles.documentContainer}>
+          <div className={`${styles.reportSheet} dark-keep-bg`} data-keep-color="true">
+            {/* Crystal Reports 3-Column Header */}
+            <div className={styles.crystalHeader}>
+              <div className={styles.crystalHeaderLeft}>
+                <div>Printed By : {printedBy}</div>
+                <div>Printed Date : {printDateLabel} {printTimeLabel}</div>
               </div>
-              <span className="chip chip-green" style={{ fontSize: 11 }}>Audit Status: Balanced</span>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginBottom: 16 }}>
-              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
-                    Pendapatan Kamar
-                  </span>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--brand)', marginTop: 1, lineHeight: 1.2 }}>
-                    {liveReport?.summary?.total_revenue != null
-                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.total_revenue)
-                      : 'Rp 384.500.000'}
-                  </div>
-                </div>
-                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <DollarSign size={14} color="var(--brand)" />
-                </div>
+              <div className={styles.crystalHeaderCenter}>
+                <div className={styles.crystalCompany}>{hotelName}</div>
+                <div className={styles.crystalTitle}>{reportData.title}</div>
               </div>
-
-              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
-                    Pendapatan F&B & Lainnya
-                  </span>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', marginTop: 1, lineHeight: 1.2 }}>
-                    Rp 94.200.000
-                  </div>
-                </div>
-                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <TrendingUp size={14} color="#10b981" />
-                </div>
-              </div>
-
-              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
-                    Rata-Rata Okupansi
-                  </span>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)', marginTop: 1, lineHeight: 1.2 }}>
-                    {liveReport?.summary?.occupancy_rate != null ? `${liveReport.summary.occupancy_rate}%` : '84.2%'}
-                  </div>
-                </div>
-                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <BedDouble size={14} color="var(--brand)" />
-                </div>
-              </div>
-
-              <div className="erp-card" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.4px', lineHeight: 1.2 }}>
-                    Rata-Rata Tarif (ADR)
-                  </span>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)', marginTop: 1, lineHeight: 1.2 }}>
-                    {liveReport?.summary?.adr != null
-                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.adr)
-                      : 'Rp 650.000'}
-                  </div>
-                </div>
-                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <BarChart2 size={14} color="var(--text-sub)" />
-                </div>
+              <div className={styles.crystalHeaderRight}>
+                <div>Page : 1</div>
               </div>
             </div>
 
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Kamar Terjual</th>
-                  <th>Total Tersedia</th>
-                  <th>Okupansi %</th>
-                  <th>Pendapatan Kamar</th>
-                  <th>ADR</th>
-                  <th>RevPAR</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  {
-                    date: businessDateLabel || 'Hari ini',
-                    sold: liveReport?.summary?.occupied_rooms ?? 42,
-                    total: liveReport?.summary?.total_rooms ?? 48,
-                    occ: `${liveReport?.summary?.occupancy_rate ?? 87.5}%`,
-                    rev: liveReport?.summary?.total_revenue != null
-                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.total_revenue)
-                      : 'Rp 28.450.000',
-                    adr: liveReport?.summary?.adr != null
-                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.adr)
-                      : 'Rp 677.380',
-                    revpar: liveReport?.summary?.revpar != null
-                      ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(liveReport.summary.revpar)
-                      : 'Rp 592.708'
-                  },
-                  { date: 'Kemarin', sold: 40, total: 48, occ: '83.3%', rev: 'Rp 26.000.000', adr: 'Rp 650.000', revpar: 'Rp 541.666' }
-                ].map((row, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 600 }}>{row.date}</td>
-                    <td>{row.sold}</td>
-                    <td>{row.total}</td>
-                    <td><span className="chip chip-blue" style={{ fontSize: 10 }}>{row.occ}</span></td>
-                    <td style={{ fontWeight: 600, color: 'var(--brand)' }}>{row.rev}</td>
-                    <td>{row.adr}</td>
-                    <td>{row.revpar}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+            {/* Crystal Reports Criteria Box */}
+            <div className={styles.crystalCriteriaBox}>
+              <span>{reportData.criteriaText}</span>
+            </div>
 
-        {/* TAB 2: ARRIVALS & DEPARTURES */}
-        {activeTab === 'arrivals-departures' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: 16, fontWeight: 700 }}>Laporan Riwayat Kedatangan & Keberangkatan</h3>
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Tipe</th>
-                  <th>Waktu</th>
-                  <th>No. Kamar</th>
-                  <th>Nama Tamu</th>
-                  <th>Tipe Kamar</th>
-                  <th>No. Reservasi</th>
-                  <th>Kanal Booking</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { type: 'Check-In', time: '14:20', room: '801', name: 'Budi Raharjo', typeName: 'Executive Suite', res: 'RES-001', chan: 'Direct Corporate', stat: 'Completed' },
-                  { type: 'Check-In', time: '15:10', room: '705', name: 'Jessica Tanujaya', typeName: 'Deluxe King', res: 'RES-002', chan: 'Traveloka', stat: 'Completed' },
-                  { type: 'Check-Out', time: '11:45', room: '204', name: 'Drs. Supriyanto', typeName: 'Superior Twin', res: 'RES-012', chan: 'Direct Walk-In', stat: 'Completed' }
-                ].map((r, idx) => (
-                  <tr key={idx}>
-                    <td>
-                      <span className={`chip ${r.type === 'Check-In' ? 'chip-green' : 'chip-red'}`} style={{ fontSize: 10 }}>
-                        {r.type}
-                      </span>
-                    </td>
-                    <td>{r.time}</td>
-                    <td style={{ fontWeight: 700 }}>Kamar {r.room}</td>
-                    <td style={{ fontWeight: 600 }}>{r.name}</td>
-                    <td>{r.typeName}</td>
-                    <td>{r.res}</td>
-                    <td>{r.chan}</td>
-                    <td><span className="chip chip-blue" style={{ fontSize: 10 }}>{r.stat}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* TAB 3: OCCUPANCY */}
-        {activeTab === 'occupancy' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: 16, fontWeight: 700 }}>Laporan Okupansi Berdasarkan Tipe Kamar & Lantai</h3>
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Tipe Kamar</th>
-                  <th>Kapasitas Unit</th>
-                  <th>Terjual (Malam)</th>
-                  <th>Okupansi Rata-Rata</th>
-                  <th>Total Pendapatan</th>
-                  <th>ADR per Tipe</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { type: 'Executive Suite', units: 6, sold: 102, occ: '89.4%', rev: 'Rp 122.400.000', adr: 'Rp 1.200.000' },
-                  { type: 'Deluxe King Room', units: 18, sold: 290, occ: '84.8%', rev: 'Rp 174.000.000', adr: 'Rp 600.000' },
-                  { type: 'Superior Twin Room', units: 24, sold: 375, occ: '82.2%', rev: 'Rp 187.500.000', adr: 'Rp 500.000' }
-                ].map((r, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 700 }}>{r.type}</td>
-                    <td>{r.units} Unit</td>
-                    <td>{r.sold} Kamar-Malam</td>
-                    <td><span className="chip chip-blue" style={{ fontSize: 10 }}>{r.occ}</span></td>
-                    <td style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.rev}</td>
-                    <td>{r.adr}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* TAB 4: CASHIER */}
-        {activeTab === 'cashier' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: 16, fontWeight: 700 }}>Laporan Kasir & Rekonsiliasi Pelunasan Folio</h3>
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Metode Pembayaran</th>
-                  <th>Jumlah Transaksi</th>
-                  <th>Total Penerimaan (Rp)</th>
-                  <th>Surcharge Terkumpul</th>
-                  <th>Porsi Setoran</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { method: 'Tunai (Cash Laci)', count: 48, total: 'Rp 42.500.000', sur: 'Rp 0', pct: '28%' },
-                  { method: 'EDC BCA (Kartu Kredit/Debit)', count: 62, total: 'Rp 68.400.000', sur: 'Rp 1.368.000', pct: '45%' },
-                  { method: 'QRIS Dinamis', count: 35, total: 'Rp 21.200.000', sur: 'Rp 148.400', pct: '14%' },
-                  { method: 'City Ledger (Kredit Korporat)', count: 12, total: 'Rp 19.800.000', sur: 'Rp 0', pct: '13%' }
-                ].map((r, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 700 }}>{r.method}</td>
-                    <td>{r.count} Transaksi</td>
-                    <td style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.total}</td>
-                    <td>{r.sur}</td>
-                    <td><span className="chip chip-purple" style={{ fontSize: 10 }}>{r.pct}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* TAB 5: GRM & NPS */}
-        {activeTab === 'grm' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: 16, fontWeight: 700 }}>Laporan Analitik Insiden & Kepuasan Tamu (GRM)</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
-              <div style={{ padding: 12, background: 'var(--bg-main)', borderRadius: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total Insiden Tercatat</span>
-                <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>14 Kasus</div>
+            {/* Crystal Reports Main Data Section (Specialized Non-Table or Standard Table) */}
+            {reportData.layoutType === 'room_status_buckets' ? (
+              <div className={styles.roomBucketsContainer}>
+                <div className={styles.roomBucketsGrid}>
+                  {reportData.roomBuckets?.map((bucket, bIdx) => (
+                    <div key={bIdx} className={styles.roomBucketCard}>
+                      <div className={styles.roomBucketHeader}>
+                        <span className={styles.roomBucketTitle}>{bucket.category}</span>
+                        <span className={styles.roomBucketCount}>({bucket.count})</span>
+                      </div>
+                      <div className={styles.roomBucketPills}>
+                        {bucket.rooms.length > 0 ? (
+                          bucket.rooms.map((rm, rmIdx) => (
+                            <span key={rmIdx} className={styles.roomPill}>{rm}</span>
+                          ))
+                        ) : (
+                          <span className={styles.roomEmptyText}>- None -</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div style={{ padding: 12, background: 'var(--bg-main)', borderRadius: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>SLA Compliance Rate</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: '#10b981', marginTop: 2 }}>92.8%</div>
+            ) : reportData.layoutType === 'rate_card_nested' ? (
+              <div className={styles.rateCardsContainer}>
+                {reportData.nestedCards?.map((card, cIdx) => (
+                  <div key={cIdx} className={styles.rateCardBox}>
+                    <div className={styles.rateCardHeader}>
+                      <div className={styles.rateCardTitle}>{card.title}</div>
+                      <div className={styles.rateCardMeta}>
+                        {Object.entries(card.meta).map(([mKey, mVal]) => (
+                          <span key={mKey} className={styles.rateCardMetaItem}>
+                            <strong>{mKey}:</strong> {mVal}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <table className={styles.rateCardTable}>
+                      <thead>
+                        <tr>
+                          {card.headers.map((h, hIdx) => (
+                            <th key={hIdx} className={hIdx > 0 ? styles.alignRight : ''}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {card.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {row.map((cell, cellIdx) => (
+                              <td key={cellIdx} className={cellIdx > 0 ? styles.alignRight : ''}>{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
               </div>
-              <div style={{ padding: 12, background: 'var(--bg-main)', borderRadius: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Rata-Rata Skor NPS</span>
-                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--brand)', marginTop: 2 }}>+68</div>
+            ) : reportData.layoutType === 'daily_flash_t_account' ? (
+              <div className={styles.tAccountWrap}>
+                <div className={styles.tAccountCol}>
+                  <div className={styles.tAccountTitle}>{reportData.tAccount?.left.title}</div>
+                  <table className={styles.tAccountTable}>
+                    <thead>
+                      <tr>
+                        <th>Description</th>
+                        <th className={styles.alignRight}>Dr.</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportData.tAccount?.left.rows.map((r, rIdx) => (
+                        <tr key={rIdx}>
+                          <td>{r.desc}</td>
+                          <td className={styles.alignRight}>{r.amount}</td>
+                        </tr>
+                      ))}
+                      <tr className={styles.tAccountTotalRow}>
+                        <td><strong>{reportData.tAccount?.left.totalLabel}</strong></td>
+                        <td className={styles.alignRight}><strong>{reportData.tAccount?.left.total}</strong></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={styles.tAccountCol}>
+                  <div className={styles.tAccountTitle}>{reportData.tAccount?.right.title}</div>
+                  <table className={styles.tAccountTable}>
+                    <thead>
+                      <tr>
+                        <th>Description</th>
+                        <th className={styles.alignRight}>Cr.</th>
+                        <th className={styles.alignRight}>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportData.tAccount?.right.rows.map((r, rIdx) => (
+                        <tr key={rIdx}>
+                          <td>{r.desc}</td>
+                          <td className={styles.alignRight}>{r.amount}</td>
+                          <td className={styles.alignRight}>{r.total || r.amount}</td>
+                        </tr>
+                      ))}
+                      <tr className={styles.tAccountTotalRow}>
+                        <td colSpan={2}><strong>{reportData.tAccount?.right.totalLabel}</strong></td>
+                        <td className={styles.alignRight}><strong>{reportData.tAccount?.right.total}</strong></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : reportData.layoutType === 'banquet_order_sheet' ? (
+              <div className={styles.banquetOrderSheet}>
+                {/* 6-Row Meta Grid */}
+                <div className={styles.banquetMetaGrid}>
+                  {reportData.banquetOrderSheet?.metaGrid.map((row, rIdx) => (
+                    <div key={rIdx} className={styles.banquetMetaRow}>
+                      {row.map((cell, cIdx) => (
+                        <div key={cIdx} className={styles.banquetMetaCell}>
+                          <span className={styles.banquetMetaLabel}>{cell.label}</span>
+                          <span className={styles.banquetMetaSeparator}>:</span>
+                          <span className={styles.banquetMetaValue}>{cell.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+
+                {/* 4-Box Remarks Grid */}
+                <div className={styles.banquetRemarksGrid}>
+                  {reportData.banquetOrderSheet?.remarksGrid.map((box, bIdx) => (
+                    <div key={bIdx} className={styles.banquetRemarkBox}>
+                      <div className={styles.banquetRemarkTitle}>{box.title}</div>
+                      <div className={styles.banquetRemarkContent}>{box.content}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Grouped Menu Items Table */}
+                <div className={styles.banquetMenuTableWrap}>
+                  <table className={styles.banquetMenuTable}>
+                    <thead>
+                      <tr>
+                        <th>Menu Items</th>
+                        <th className={styles.alignCenter}>Quantity</th>
+                        <th className={styles.alignRight}>Rate</th>
+                        <th className={styles.alignRight}>Disc. Amount</th>
+                        <th className={styles.alignRight}>Total</th>
+                        <th className={styles.alignRight}>Tax Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportData.banquetOrderSheet?.menuSections.map((sec, sIdx) => (
+                        <React.Fragment key={sIdx}>
+                          <tr className={styles.banquetGroupHeaderRow}>
+                            <td colSpan={6}>{sec.groupTitle}</td>
+                          </tr>
+                          {sec.items.map((item, iIdx) => (
+                            <tr key={iIdx}>
+                              <td>{item.itemName}</td>
+                              <td className={styles.alignCenter}>{item.quantity}</td>
+                              <td className={styles.alignRight}>{item.rate}</td>
+                              <td className={styles.alignRight}>{item.discountAmount}</td>
+                              <td className={styles.alignRight}>{item.total}</td>
+                              <td className={styles.alignRight}>{item.taxAmount}</td>
+                            </tr>
+                          ))}
+                          <tr className={styles.banquetSubTotalRow}>
+                            <td colSpan={4}><strong>Sub Group Total :</strong></td>
+                            <td className={styles.alignRight}><strong>{sec.subGroupTotal}</strong></td>
+                            <td className={styles.alignRight}><strong>{sec.subGroupTax || ''}</strong></td>
+                          </tr>
+                        </React.Fragment>
+                      ))}
+                      <tr className={styles.banquetGroupTotalRow}>
+                        <td colSpan={4}><strong>Group Total :</strong></td>
+                        <td className={styles.alignRight}><strong>{reportData.banquetOrderSheet?.groupTotal}</strong></td>
+                        <td className={styles.alignRight}><strong>{reportData.banquetOrderSheet?.taxTotal}</strong></td>
+                      </tr>
+                      <tr className={styles.banquetGrandTotalRow}>
+                        <td colSpan={4}><strong>Grand Total :</strong></td>
+                        <td colSpan={2} className={styles.alignRight}><strong>Rp {reportData.banquetOrderSheet?.grandTotal} (Nett)</strong></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className={styles.tableWrapper}>
+                <table className={`${styles.dataTable} ${reportData.layoutType === 'matrix_grid' ? styles.matrixTable : ''}`}>
+                  <thead>
+                    {reportData.multiTierHeaders ? (
+                      <>
+                        <tr>
+                          {reportData.multiTierHeaders.topRow.map((th, idx) => (
+                            <th
+                              key={idx}
+                              rowSpan={th.rowSpan || 1}
+                              colSpan={th.colSpan || 1}
+                              className={`${styles.alignCenter} ${th.colSpan && th.colSpan > 1 ? styles.multiTierGroupHeader : ''}`}
+                            >
+                              {th.label}
+                            </th>
+                          ))}
+                        </tr>
+                        {reportData.multiTierHeaders.secondRow && (
+                          <tr>
+                            {reportData.multiTierHeaders.secondRow.map((th, idx) => (
+                              <th key={idx} className={styles.alignCenter}>
+                                {th.label}
+                              </th>
+                            ))}
+                          </tr>
+                        )}
+                      </>
+                    ) : (
+                      <tr>
+                        {reportData.headers.map((h, hIdx) => {
+                          const hLow = h.toLowerCase();
+                          const isDayCol = Boolean(reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isNaN(Number(h)) && h.trim() !== '');
+                          const rowSpan = (reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isDayCol) ? 2 : 1;
+                          const isNum =
+                            !isDayCol && (
+                              hLow.includes('rate') ||
+                              hLow.includes('tariff') ||
+                              hLow.includes('bill') ||
+                              hLow.includes('deposit') ||
+                              hLow.includes('balance') ||
+                              hLow.includes('revenue') ||
+                              hLow.includes('amount') ||
+                              hLow.includes('discount') ||
+                              hLow.includes('today') ||
+                              hLow.includes('ptd') ||
+                              hLow.includes('ytd') ||
+                              hLow.includes('total') ||
+                              hLow === 'debit' ||
+                              hLow === 'credit'
+                            );
+                          const isCenter =
+                            isDayCol ||
+                            hLow.includes('no') ||
+                            hLow.includes('date') ||
+                            hLow.includes('pax') ||
+                            hLow.includes('time') ||
+                            hLow.includes('nights') ||
+                            hLow.includes('status');
+                          return (
+                            <th
+                              key={hIdx}
+                              rowSpan={rowSpan}
+                              className={`${isNum ? styles.alignRight : isCenter ? styles.alignCenter : ''} ${isDayCol ? styles.matrixDayHeader : ''} ${rowSpan === 2 ? styles.matrixMergedHeader : ''}`}
+                            >
+                              {h}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    )}
+                    {reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && (
+                      <tr className={styles.matrixSubheaderRow}>
+                        {reportData.matrixSubheaders.map((sub, sIdx) => (
+                          <th key={sIdx} className={`${styles.alignCenter} ${styles.matrixDaySubheader}`}>
+                            {sub}
+                          </th>
+                        ))}
+                      </tr>
+                    )}
+                  </thead>
+                  <tbody>
+                    {reportData.sections && reportData.sections.length > 0 ? (
+                      reportData.sections.map((sec, sIdx) => (
+                        <React.Fragment key={sIdx}>
+                          <tr className={styles.sectionHeaderRow}>
+                            <td colSpan={reportData.headers.length}>{sec.title}</td>
+                          </tr>
+                          {sec.rows.map((r, rIdx) => (
+                            <tr key={rIdx}>
+                              {r.map((val, cIdx) => {
+                                const hLow = reportData.headers[cIdx]?.toLowerCase() || '';
+                                const isNum =
+                                  hLow.includes('rate') ||
+                                  hLow.includes('tariff') ||
+                                  hLow.includes('bill') ||
+                                  hLow.includes('deposit') ||
+                                  hLow.includes('balance') ||
+                                  hLow.includes('revenue') ||
+                                  hLow.includes('amount') ||
+                                  hLow.includes('discount') ||
+                                  hLow.includes('today') ||
+                                  hLow.includes('ptd') ||
+                                  hLow.includes('ytd') ||
+                                  hLow.includes('total') ||
+                                  hLow === 'debit' ||
+                                  hLow === 'credit';
+                                const isCenter =
+                                  hLow.includes('no') ||
+                                  hLow.includes('date') ||
+                                  hLow.includes('pax') ||
+                                  hLow.includes('time') ||
+                                  hLow.includes('nights') ||
+                                  hLow.includes('status');
+                                return (
+                                  <td
+                                    key={cIdx}
+                                    className={isNum ? styles.alignRight : isCenter ? styles.alignCenter : ''}
+                                  >
+                                    {val}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                          {sec.subtotal && (
+                            <tr className={styles.subtotalRow}>
+                              <td colSpan={reportData.headers.length}>{sec.subtotal}</td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      ))
+                    ) : reportData.rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={reportData.headers.length} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
+                          Tidak ada record data untuk filter periode ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      reportData.rows.map((r, rIdx) => (
+                        <tr key={rIdx}>
+                          {r.map((val, cIdx) => {
+                            const h = reportData.headers[cIdx] || '';
+                            const hLow = h.toLowerCase();
+                            const isDayCol = Boolean(reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isNaN(Number(h)) && h.trim() !== '');
+                            const isNum =
+                              !isDayCol && (
+                                hLow.includes('rate') ||
+                                hLow.includes('tariff') ||
+                                hLow.includes('bill') ||
+                                hLow.includes('deposit') ||
+                                hLow.includes('balance') ||
+                                hLow.includes('revenue') ||
+                                hLow.includes('amount') ||
+                                hLow.includes('discount') ||
+                                hLow.includes('today') ||
+                                hLow.includes('ptd') ||
+                                hLow.includes('ytd') ||
+                                hLow.includes('total') ||
+                                hLow === 'debit' ||
+                                hLow === 'credit'
+                              );
+                            const isCenter =
+                              isDayCol ||
+                              hLow.includes('no') ||
+                              hLow.includes('date') ||
+                              hLow.includes('pax') ||
+                              hLow.includes('time') ||
+                              hLow.includes('nights') ||
+                              hLow.includes('status');
+
+                            let extraClass = '';
+                            if (isDayCol) {
+                              extraClass = styles.matrixDayCell;
+                              if (val === 'C') extraClass += ` ${styles.matrixCellInHouse}`;
+                              else if (val === 'R') extraClass += ` ${styles.matrixCellReserved}`;
+                              else if (val === 'B') extraClass += ` ${styles.matrixCellBlocked}`;
+                              else if (val === '-') extraClass += ` ${styles.matrixCellAvailable}`;
+                            }
+
+                            return (
+                              <td
+                                key={cIdx}
+                                className={`${isNum ? styles.alignRight : isCenter ? styles.alignCenter : ''} ${extraClass}`}
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    )}
+
+                    {/* Crystal Reports Grand Total Row */}
+                    {reportData.summary.grandTotalValue && (
+                      <tr className={styles.grandTotalRow}>
+                        <td colSpan={Math.max(1, Math.floor(reportData.headers.length / 2))}>
+                          <strong>{reportData.summary.grandTotalLabel || 'Grand Total :'}</strong>
+                        </td>
+                        <td
+                          colSpan={Math.max(1, reportData.headers.length - Math.floor(reportData.headers.length / 2))}
+                          className={styles.alignRight}
+                        >
+                          <strong>{reportData.summary.grandTotalValue}</strong>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Supplementary Summary Tables (e.g. Arrival, Departure & Stay Over) */}
+            {reportData.summaryTables && reportData.summaryTables.length > 0 && (
+              <div className={styles.summaryTablesWrap}>
+                {reportData.summaryTables.map((st, idx) => (
+                  <div key={idx} className={styles.summaryTableBox}>
+                    <div className={styles.summaryTableTitle}>{st.title}</div>
+                    <table className={styles.summaryTable}>
+                      <thead>
+                        <tr>
+                          {st.headers.map((h, hIdx) => (
+                            <th key={hIdx} className={hIdx > 0 ? styles.alignRight : ''}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {st.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {row.map((cell, cIdx) => (
+                              <td key={cIdx} className={cIdx > 0 ? styles.alignRight : ''}>{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                        {st.totals && (
+                          <tr className={styles.summaryTableTotalRow}>
+                            {st.totals.map((cell, tIdx) => (
+                              <td key={tIdx} className={tIdx > 0 ? styles.alignRight : ''}>
+                                <strong>{cell}</strong>
+                              </td>
+                            ))}
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* 90% SLIDER DRAWER: PREVIEW PDF */}
+      {isPdfSliderOpen && (
+        <div className={styles.pdfSliderBackdrop}>
+          {/* Backdrop click area to close */}
+          <div
+            style={{ position: 'absolute', inset: 0, cursor: 'pointer' }}
+            onClick={() => setIsPdfSliderOpen(false)}
+            title="Klik di luar untuk menutup slider preview PDF"
+          />
+
+          {/* 90% Width Drawer Container */}
+          <div className={styles.pdfSliderDrawer}>
+            {/* Header Control Bar */}
+            <div className={styles.pdfSliderHeader}>
+              <div className={styles.pdfSliderTitleGroup}>
+                <span className={styles.pdfSliderBadge}>
+                  <FileText size={12} />
+                  <span>PDF</span>
+                </span>
+                <div className={styles.pdfSliderTitleWrap}>
+                  <span className={styles.pdfSliderTitle}>
+                    Preview Dokumen PDF: {reportData.title}
+                  </span>
+                  <span className={styles.pdfSliderSubtitle}>
+                    {activeReport.categoryName} &bull; {reportData.criteriaText}
+                  </span>
+                </div>
+              </div>
+
+              {/* Slider Controls: Zoom, Orientation, Download, Print, Close */}
+              <div className={styles.pdfSliderControls}>
+                {/* Orientation Selector */}
+                <div className={styles.pdfControlBtnGroup}>
+                  <button
+                    type="button"
+                    className={`${styles.pdfControlBtnSegment} ${pdfOrientation === 'portrait' ? styles.pdfControlBtnSegmentActive : ''}`}
+                    onClick={() => {
+                      setManualOrientation(true);
+                      setPdfOrientation('portrait');
+                    }}
+                    title="Tata letak Portrait (A4 Tegak: 210mm × 297mm)"
+                  >
+                    Portrait
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.pdfControlBtnSegment} ${pdfOrientation === 'landscape' ? styles.pdfControlBtnSegmentActive : ''}`}
+                    onClick={() => {
+                      setManualOrientation(true);
+                      setPdfOrientation('landscape');
+                    }}
+                    title="Tata letak Landscape (A4 Lebar: 297mm × 210mm)"
+                  >
+                    Landscape
+                  </button>
+                </div>
+
+                {/* Zoom Controls */}
+                <div className={styles.pdfControlBtnGroup}>
+                  <button
+                    type="button"
+                    className={styles.pdfControlBtnSegment}
+                    onClick={() => setPdfZoom(prev => Math.max(50, prev - 10))}
+                    title="Perkecil (Zoom Out)"
+                  >
+                    <ZoomOut size={13} />
+                  </button>
+                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#f8fafc', padding: '0 8px' }}>
+                    {pdfZoom}%
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.pdfControlBtnSegment}
+                    onClick={() => setPdfZoom(prev => Math.min(150, prev + 10))}
+                    title="Perbesar (Zoom In)"
+                  >
+                    <ZoomIn size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.pdfControlBtnSegment}
+                    onClick={() => setPdfZoom(100)}
+                    title="Reset Zoom ke 100%"
+                  >
+                    100%
+                  </button>
+                </div>
+
+                {/* Action Buttons: Unduh PDF, Unduh Word, Unduh Excel */}
+                <button
+                  type="button"
+                  className={styles.pdfControlBtnPrimary}
+                  onClick={handleDownloadPdf}
+                  disabled={isExportingPdf}
+                  title="Unduh dokumen dalam format PDF"
+                >
+                  <Download size={13} className={isExportingPdf ? 'animate-spin' : ''} />
+                  <span>{isExportingPdf ? 'Membuat PDF...' : 'Unduh PDF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.pdfControlBtn}
+                  onClick={handleExportWord}
+                  title="Unduh dokumen dalam format Microsoft Word (.doc)"
+                >
+                  <FileText size={13} />
+                  <span>Unduh Word</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.pdfControlBtn}
+                  onClick={handleExportExcel}
+                  title="Unduh data dalam format Microsoft Excel (.xlsx)"
+                >
+                  <FileSpreadsheet size={13} />
+                  <span>Unduh Excel</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.pdfCloseBtn}
+                  onClick={() => setIsPdfSliderOpen(false)}
+                  title="Tutup slider (Esc)"
+                >
+                  <X size={18} />
+                </button>
               </div>
             </div>
 
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Departemen</th>
-                  <th>Total Kasus</th>
-                  <th>Terselesaikan Tepat Waktu</th>
-                  <th>Nilai Kompensasi Dikeluarkan</th>
-                  <th>Rating Kepuasan Dept</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { dept: 'Engineering / Maintenance', cases: 6, onTime: '5 (83%)', comp: 'Rp 450.000', rating: '4.6 / 5.0' },
-                  { dept: 'Housekeeping', cases: 4, onTime: '4 (100%)', comp: 'Rp 0', rating: '4.8 / 5.0' },
-                  { dept: 'F&B Service / Resto', cases: 3, onTime: '3 (100%)', comp: 'Rp 280.000', rating: '4.5 / 5.0' },
-                  { dept: 'Front Office', cases: 1, onTime: '1 (100%)', comp: 'Rp 50.000', rating: '4.9 / 5.0' }
-                ].map((r, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 700 }}>{r.dept}</td>
-                    <td>{r.cases}</td>
-                    <td>{r.onTime}</td>
-                    <td>{r.comp}</td>
-                    <td><span style={{ color: '#f59e0b', fontWeight: 700 }}>★ {r.rating}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+            {/* Slider Body: Dark Canvas with A4 Paper Sheet */}
+            <div className={styles.pdfSliderBody}>
+              <div
+                ref={pdfPaperRef}
+                className={`${styles.pdfA4Paper} ${pdfOrientation === 'landscape' ? styles.pdfA4PaperLandscape : styles.pdfA4PaperPortrait}`}
+                style={{
+                  transform: `scale(${pdfZoom / 100})`,
+                }}
+              >
+                {/* Authentic Crystal Reports Header */}
+                <div className={styles.crystalHeader}>
+                  <div className={styles.crystalHeaderLeft}>
+                    <div>Printed By : {printedBy}</div>
+                    <div>Printed Date : {printDateLabel} {printTimeLabel}</div>
+                  </div>
+                  <div className={styles.crystalHeaderCenter}>
+                    <div className={styles.crystalCompany}>{hotelName}</div>
+                    <div className={styles.crystalTitle}>{reportData.title}</div>
+                  </div>
+                  <div className={styles.crystalHeaderRight}>
+                    <div>Page : 1</div>
+                  </div>
+                </div>
 
-        {/* TAB 6: DNR SCREENING */}
-        {activeTab === 'dnr' && (
-          <div className="erp-card" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: 16, fontWeight: 700 }}>Laporan Log Screening Daftar Hitam (DNR - Do Not Rent)</h3>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14 }}>
-              Catatan riwayat upaya check-in atau reservasi dari tamu berstatus daftar hitam yang terdeteksi otomatis oleh sistem screening Front Desk.
-            </p>
+                {/* Crystal Criteria Box */}
+                {reportData.criteriaText && (
+                  <div className={styles.crystalCriteriaBox}>
+                    {reportData.criteriaText}
+                  </div>
+                )}
 
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Waktu Deteksi</th>
-                  <th>Nama Tamu</th>
-                  <th>No. Identitas</th>
-                  <th>Alasan Blacklist DNR</th>
-                  <th>Tingkat Keparahan</th>
-                  <th>Tindakan Sistem</th>
-                  <th>Petugas Resepsionis</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { time: '18 Sep 2026 14:12', name: 'John Doe', idNo: '3171012345670001', reason: 'Skipper & Merusak Fasilitas Kamar', sev: 'STRICT_BLOCK', action: 'Check-In Ditolak & Notifikasi Security', staff: 'FrontDesk1' },
-                  { time: '12 Sep 2026 21:30', name: 'Rudy Hartawan', idNo: '3273019988776655', reason: 'Merokok di Kamar Non-Smoking Berulang', sev: 'WARNING', action: 'Deposit Tambahan Rp 500.000 Dikenakan', staff: 'NightAudit' }
-                ].map((r, idx) => (
-                  <tr key={idx}>
-                    <td>{r.time}</td>
-                    <td style={{ fontWeight: 700 }}>{r.name}</td>
-                    <td>{r.idNo}</td>
-                    <td style={{ color: '#ef4444' }}>{r.reason}</td>
-                    <td>
-                      <span className={`chip ${r.sev === 'STRICT_BLOCK' ? 'chip-red' : 'chip-amber'}`} style={{ fontSize: 10 }}>
-                        {r.sev}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{r.action}</td>
-                    <td>{r.staff}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                {/* Crystal Reports Main Data Section (Specialized Non-Table or Standard Table) */}
+                {reportData.layoutType === 'room_status_buckets' ? (
+                  <div className={styles.roomBucketsContainer}>
+                    <div className={styles.roomBucketsGrid}>
+                      {reportData.roomBuckets?.map((bucket, bIdx) => (
+                        <div key={bIdx} className={styles.roomBucketCard}>
+                          <div className={styles.roomBucketHeader}>
+                            <span className={styles.roomBucketTitle}>{bucket.category}</span>
+                            <span className={styles.roomBucketCount}>({bucket.count})</span>
+                          </div>
+                          <div className={styles.roomBucketPills}>
+                            {bucket.rooms.length > 0 ? (
+                              bucket.rooms.map((rm, rmIdx) => (
+                                <span key={rmIdx} className={styles.roomPill}>{rm}</span>
+                              ))
+                            ) : (
+                              <span className={styles.roomEmptyText}>- None -</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : reportData.layoutType === 'rate_card_nested' ? (
+                  <div className={styles.rateCardsContainer}>
+                    {reportData.nestedCards?.map((card, cIdx) => (
+                      <div key={cIdx} className={styles.rateCardBox}>
+                        <div className={styles.rateCardHeader}>
+                          <div className={styles.rateCardTitle}>{card.title}</div>
+                          <div className={styles.rateCardMeta}>
+                            {Object.entries(card.meta).map(([mKey, mVal]) => (
+                              <span key={mKey} className={styles.rateCardMetaItem}>
+                                <strong>{mKey}:</strong> {mVal}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <table className={styles.rateCardTable}>
+                          <thead>
+                            <tr>
+                              {card.headers.map((h, hIdx) => (
+                                <th key={hIdx} className={hIdx > 0 ? styles.alignRight : ''}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {card.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {row.map((cell, cellIdx) => (
+                                  <td key={cellIdx} className={cellIdx > 0 ? styles.alignRight : ''}>{cell}</td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                ) : reportData.layoutType === 'daily_flash_t_account' ? (
+                  <div className={styles.tAccountWrap}>
+                    <div className={styles.tAccountCol}>
+                      <div className={styles.tAccountTitle}>{reportData.tAccount?.left.title}</div>
+                      <table className={styles.tAccountTable}>
+                        <thead>
+                          <tr>
+                            <th>Description</th>
+                            <th className={styles.alignRight}>Dr.</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.tAccount?.left.rows.map((r, rIdx) => (
+                            <tr key={rIdx}>
+                              <td>{r.desc}</td>
+                              <td className={styles.alignRight}>{r.amount}</td>
+                            </tr>
+                          ))}
+                          <tr className={styles.tAccountTotalRow}>
+                            <td><strong>{reportData.tAccount?.left.totalLabel}</strong></td>
+                            <td className={styles.alignRight}><strong>{reportData.tAccount?.left.total}</strong></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={styles.tAccountCol}>
+                      <div className={styles.tAccountTitle}>{reportData.tAccount?.right.title}</div>
+                      <table className={styles.tAccountTable}>
+                        <thead>
+                          <tr>
+                            <th>Description</th>
+                            <th className={styles.alignRight}>Cr.</th>
+                            <th className={styles.alignRight}>Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.tAccount?.right.rows.map((r, rIdx) => (
+                            <tr key={rIdx}>
+                              <td>{r.desc}</td>
+                              <td className={styles.alignRight}>{r.amount}</td>
+                              <td className={styles.alignRight}>{r.total || r.amount}</td>
+                            </tr>
+                          ))}
+                          <tr className={styles.tAccountTotalRow}>
+                            <td colSpan={2}><strong>{reportData.tAccount?.right.totalLabel}</strong></td>
+                            <td className={styles.alignRight}><strong>{reportData.tAccount?.right.total}</strong></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : reportData.layoutType === 'banquet_order_sheet' ? (
+                  <div className={styles.banquetOrderSheet}>
+                    {/* 6-Row Meta Grid */}
+                    <div className={styles.banquetMetaGrid}>
+                      {reportData.banquetOrderSheet?.metaGrid.map((row, rIdx) => (
+                        <div key={rIdx} className={styles.banquetMetaRow}>
+                          {row.map((cell, cIdx) => (
+                            <div key={cIdx} className={styles.banquetMetaCell}>
+                              <span className={styles.banquetMetaLabel}>{cell.label}</span>
+                              <span className={styles.banquetMetaSeparator}>:</span>
+                              <span className={styles.banquetMetaValue}>{cell.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* 4-Box Remarks Grid */}
+                    <div className={styles.banquetRemarksGrid}>
+                      {reportData.banquetOrderSheet?.remarksGrid.map((box, bIdx) => (
+                        <div key={bIdx} className={styles.banquetRemarkBox}>
+                          <div className={styles.banquetRemarkTitle}>{box.title}</div>
+                          <div className={styles.banquetRemarkContent}>{box.content}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Grouped Menu Items Table */}
+                    <div className={styles.banquetMenuTableWrap}>
+                      <table className={styles.banquetMenuTable}>
+                        <thead>
+                          <tr>
+                            <th>Menu Items</th>
+                            <th className={styles.alignCenter}>Quantity</th>
+                            <th className={styles.alignRight}>Rate</th>
+                            <th className={styles.alignRight}>Disc. Amount</th>
+                            <th className={styles.alignRight}>Total</th>
+                            <th className={styles.alignRight}>Tax Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.banquetOrderSheet?.menuSections.map((sec, sIdx) => (
+                            <React.Fragment key={sIdx}>
+                              <tr className={styles.banquetGroupHeaderRow}>
+                                <td colSpan={6}>{sec.groupTitle}</td>
+                              </tr>
+                              {sec.items.map((item, iIdx) => (
+                                <tr key={iIdx}>
+                                  <td>{item.itemName}</td>
+                                  <td className={styles.alignCenter}>{item.quantity}</td>
+                                  <td className={styles.alignRight}>{item.rate}</td>
+                                  <td className={styles.alignRight}>{item.discountAmount}</td>
+                                  <td className={styles.alignRight}>{item.total}</td>
+                                  <td className={styles.alignRight}>{item.taxAmount}</td>
+                                </tr>
+                              ))}
+                              <tr className={styles.banquetSubTotalRow}>
+                                <td colSpan={4}><strong>Sub Group Total :</strong></td>
+                                <td className={styles.alignRight}><strong>{sec.subGroupTotal}</strong></td>
+                                <td className={styles.alignRight}><strong>{sec.subGroupTax || ''}</strong></td>
+                              </tr>
+                            </React.Fragment>
+                          ))}
+                          <tr className={styles.banquetGroupTotalRow}>
+                            <td colSpan={4}><strong>Group Total :</strong></td>
+                            <td className={styles.alignRight}><strong>{reportData.banquetOrderSheet?.groupTotal}</strong></td>
+                            <td className={styles.alignRight}><strong>{reportData.banquetOrderSheet?.taxTotal}</strong></td>
+                          </tr>
+                          <tr className={styles.banquetGrandTotalRow}>
+                            <td colSpan={4}><strong>Grand Total :</strong></td>
+                            <td colSpan={2} className={styles.alignRight}><strong>Rp {reportData.banquetOrderSheet?.grandTotal} (Nett)</strong></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <table className={`${styles.dataTable} ${reportData.layoutType === 'matrix_grid' ? styles.matrixTable : ''}`}>
+                    <thead>
+                      {reportData.multiTierHeaders ? (
+                        <>
+                          <tr>
+                            {reportData.multiTierHeaders.topRow.map((th, idx) => (
+                              <th
+                                key={idx}
+                                rowSpan={th.rowSpan || 1}
+                                colSpan={th.colSpan || 1}
+                                className={`${styles.alignCenter} ${th.colSpan && th.colSpan > 1 ? styles.multiTierGroupHeader : ''}`}
+                              >
+                                {th.label}
+                              </th>
+                            ))}
+                          </tr>
+                          {reportData.multiTierHeaders.secondRow && (
+                            <tr>
+                              {reportData.multiTierHeaders.secondRow.map((th, idx) => (
+                                <th key={idx} className={styles.alignCenter}>
+                                  {th.label}
+                                </th>
+                              ))}
+                            </tr>
+                          )}
+                        </>
+                      ) : (
+                        <tr>
+                          {reportData.headers.map((h, i) => {
+                            const hLow = h.toLowerCase();
+                            const isDayCol = Boolean(reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isNaN(Number(h)) && h.trim() !== '');
+                            const rowSpan = (reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isDayCol) ? 2 : 1;
+                            const isNum =
+                              !isDayCol && (
+                                hLow.includes('rate') ||
+                                hLow.includes('tariff') ||
+                                hLow.includes('bill') ||
+                                hLow.includes('deposit') ||
+                                hLow.includes('balance') ||
+                                hLow.includes('revenue') ||
+                                hLow.includes('amount') ||
+                                hLow.includes('discount') ||
+                                hLow.includes('today') ||
+                                hLow.includes('ptd') ||
+                                hLow.includes('ytd') ||
+                                hLow.includes('total') ||
+                                hLow === 'debit' ||
+                                hLow === 'credit'
+                              );
+                            const isCenter =
+                              isDayCol ||
+                              hLow.includes('no') ||
+                              hLow.includes('date') ||
+                              hLow.includes('pax') ||
+                              hLow.includes('time') ||
+                              hLow.includes('nights') ||
+                              hLow.includes('status');
+                            return (
+                              <th
+                                key={i}
+                                rowSpan={rowSpan}
+                                className={`${isNum ? styles.alignRight : isCenter ? styles.alignCenter : ''} ${isDayCol ? styles.matrixDayHeader : ''} ${rowSpan === 2 ? styles.matrixMergedHeader : ''}`}
+                              >
+                                {h}
+                              </th>
+                            );
+                          })}
+                        </tr>
+                      )}
+                      {reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && (
+                        <tr className={styles.matrixSubheaderRow}>
+                          {reportData.matrixSubheaders.map((sub, sIdx) => (
+                            <th key={sIdx} className={`${styles.alignCenter} ${styles.matrixDaySubheader}`}>
+                              {sub}
+                            </th>
+                          ))}
+                        </tr>
+                      )}
+                    </thead>
+                    <tbody>
+                      {reportData.sections && reportData.sections.length > 0 ? (
+                        reportData.sections.map((section, sIdx) => (
+                          <React.Fragment key={sIdx}>
+                            <tr className={styles.sectionHeaderRow}>
+                              <td colSpan={reportData.headers.length} className={styles.sectionTitleCell}>
+                                {section.title}
+                              </td>
+                            </tr>
+                            {section.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx}>{cell}</td>
+                                ))}
+                              </tr>
+                            ))}
+                            {section.subtotal && (
+                              <tr className={styles.subtotalRow}>
+                                <td colSpan={reportData.headers.length} className={styles.subtotalCell}>
+                                  {section.subtotal}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        ))
+                      ) : (
+                        reportData.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {row.map((cell, cIdx) => {
+                              const h = reportData.headers[cIdx] || '';
+                              const hLow = h.toLowerCase();
+                              const isDayCol = Boolean(reportData.matrixSubheaders && reportData.matrixSubheaders.length > 0 && !isNaN(Number(h)) && h.trim() !== '');
+                              const isNum =
+                                !isDayCol && (
+                                  hLow.includes('rate') ||
+                                  hLow.includes('tariff') ||
+                                  hLow.includes('bill') ||
+                                  hLow.includes('deposit') ||
+                                  hLow.includes('balance') ||
+                                  hLow.includes('revenue') ||
+                                  hLow.includes('amount') ||
+                                  hLow.includes('discount') ||
+                                  hLow.includes('today') ||
+                                  hLow.includes('ptd') ||
+                                  hLow.includes('ytd') ||
+                                  hLow.includes('total') ||
+                                  hLow === 'debit' ||
+                                  hLow === 'credit'
+                                );
+                              const isCenter =
+                                isDayCol ||
+                                hLow.includes('no') ||
+                                hLow.includes('date') ||
+                                hLow.includes('pax') ||
+                                hLow.includes('time') ||
+                                hLow.includes('nights') ||
+                                hLow.includes('status');
+
+                              let extraClass = '';
+                              if (isDayCol) {
+                                extraClass = styles.matrixDayCell;
+                                if (cell === 'C') extraClass += ` ${styles.matrixCellInHouse}`;
+                                else if (cell === 'R') extraClass += ` ${styles.matrixCellReserved}`;
+                                else if (cell === 'B') extraClass += ` ${styles.matrixCellBlocked}`;
+                                else if (cell === '-') extraClass += ` ${styles.matrixCellAvailable}`;
+                              }
+
+                              return (
+                                <td
+                                  key={cIdx}
+                                  className={`${isNum ? styles.alignRight : isCenter ? styles.alignCenter : ''} ${extraClass}`}
+                                >
+                                  {cell}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {reportData.summary.grandTotalValue && (
+                      <tfoot>
+                        <tr className={styles.grandTotalRow}>
+                          <td colSpan={Math.max(1, Math.floor(reportData.headers.length / 2))}>
+                            <strong>{reportData.summary.grandTotalLabel || 'Grand Total :'}</strong>
+                          </td>
+                          <td
+                            colSpan={Math.max(1, reportData.headers.length - Math.floor(reportData.headers.length / 2))}
+                            className={styles.alignRight}
+                          >
+                            <strong>{reportData.summary.grandTotalValue}</strong>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                )}
+
+                {/* Supplementary Summary Tables (e.g. Arrival, Departure & Stay Over) */}
+                {reportData.summaryTables && reportData.summaryTables.length > 0 && (
+                  <div className={styles.summaryTablesWrap}>
+                    {reportData.summaryTables.map((st, idx) => (
+                      <div key={idx} className={styles.summaryTableBox}>
+                        <div className={styles.summaryTableTitle}>{st.title}</div>
+                        <table className={styles.summaryTable}>
+                          <thead>
+                            <tr>
+                              {st.headers.map((h, hIdx) => (
+                                <th key={hIdx} className={hIdx > 0 ? styles.alignRight : ''}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {st.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx} className={cIdx > 0 ? styles.alignRight : ''}>{cell}</td>
+                                ))}
+                              </tr>
+                            ))}
+                            {st.totals && (
+                              <tr className={styles.summaryTableTotalRow}>
+                                {st.totals.map((cell, tIdx) => (
+                                  <td key={tIdx} className={tIdx > 0 ? styles.alignRight : ''}>
+                                    <strong>{cell}</strong>
+                                  </td>
+                                ))}
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* End of Report notice */}
+                <div className={styles.pdfFooterInfo}>
+                  *** END OF REPORT ***
+                </div>
+              </div>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function HotelReportsPage() {
   return (
-    <Suspense fallback={<div className="erp-page" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Memuat Laporan Hotel...</div>}>
-      <HotelReportsContent />
+    <Suspense fallback={<div className="erp-loading"><RefreshCw className="animate-spin" /> Memuat Laporan...</div>}>
+      <HotelReportsView />
     </Suspense>
   );
 }
-

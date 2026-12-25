@@ -106,7 +106,7 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
 
   useEffect(() => {
     const token = authToken;
-    if (!token) return;
+    if (!token || isLoginPage) return;
 
     // Construct WebSocket URL dynamically - direct connection to backend
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -123,17 +123,16 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
       try {
         const data = JSON.parse(ev.data);
 
-        // Jika user sedang logout sukarela atau event berjenis logout, jangan pernah tampilkan notifikasi intrusi
-        const isLoggingOut = typeof window !== 'undefined' && (
-          sessionStorage.getItem('is_logging_out') === 'true' || 
-          window.location.pathname === '/login'
-        );
-        if (
-          isLoggingOut ||
+        // Explicit voluntary logout initiated by the user
+        const isExplicitVoluntaryLogout = typeof window !== 'undefined' && sessionStorage.getItem('is_logging_out') === 'true';
+
+        // Check if event is actually a logout event
+        const isLogoutMsg = 
           data?.type === 'logout' || 
           data?.reason?.toLowerCase().includes('logout') || 
-          data?.message?.toLowerCase().includes('logout')
-        ) {
+          data?.message?.toLowerCase().includes('logout');
+
+        if (isLogoutMsg) {
           removeAuthCookie();
           if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
             window.location.href = '/login';
@@ -147,6 +146,12 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           data?.type === 'concurrent_session_alert'
         ) {
           removeAuthCookie();
+          if (isExplicitVoluntaryLogout) {
+            if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+              window.location.href = '/login';
+            }
+            return;
+          }
           setConcurrentAlert({
             ip_address: data.ip_address || '127.0.0.1',
             device_browser: data.device_browser || 'Peramban Web',
@@ -158,10 +163,12 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           setAlertCountdown(15);
           return;
         }
+
         if (data?.type === 'session_revoked') {
           const reason = data?.reason || '';
-          if (reason.toLowerCase().includes('logout')) {
-            removeAuthCookie();
+          const isLogoutReason = reason.toLowerCase().includes('logout');
+          removeAuthCookie();
+          if (isExplicitVoluntaryLogout || isLogoutReason) {
             if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
               window.location.href = '/login';
             }
@@ -170,7 +177,6 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           const ipMatch = reason.match(/IP:\s*([^,\)]+)/i);
           const browserMatch = reason.match(/Browser:\s*([^,\)]+)/i);
           const osMatch = reason.match(/OS:\s*([^,\)]+)/i);
-          removeAuthCookie();
           setConcurrentAlert({
             ip_address: ipMatch ? ipMatch[1].trim() : 'Perangkat Lain',
             device_browser: browserMatch ? browserMatch[1].trim() : 'Peramban Web',
@@ -181,6 +187,7 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           setAlertCountdown(15);
           return;
         }
+
         if (data?.type === 'login_request' && data?.request_id) {
           const ttl = typeof data.expires_in === 'number' ? data.expires_in : 60;
           setLoginRequest({
@@ -193,7 +200,9 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           });
           setLoginRequestSeconds(ttl);
           setLoginRequestFading(false);
+          return;
         }
+
         if (
           data?.type === 'login_request_expired' || 
           data?.type === 'login_request_cancelled'
@@ -203,9 +212,12 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
             setLoginRequest(null);
             setLoginRequestFading(false);
           }, 400);
+          return;
         }
+
         if (data?.type === 'sessions_changed') {
           window.dispatchEvent(new Event('active-sessions-changed'));
+          return;
         }
       } catch (e) {
       }
@@ -215,15 +227,12 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
       setWsConnected(false);
       try { ws.close(); } catch (e) {}
     };
-  }, [authToken]);
+  }, [authToken, isLoginPage]);
 
   // Listener event khusus jika API me-return 401 Session Revoked
   useEffect(() => {
     const handleRevoked = (e: any) => {
-      const isLoggingOut = typeof window !== 'undefined' && (
-        sessionStorage.getItem('is_logging_out') === 'true' || 
-        window.location.pathname === '/login'
-      );
+      const isLoggingOut = typeof window !== 'undefined' && sessionStorage.getItem('is_logging_out') === 'true';
       if (isLoggingOut) {
         removeAuthCookie();
         return;

@@ -12,7 +12,7 @@ import {
   CheckCircle, XCircle, AlertCircle, Info,
   ShieldAlert, FileText, UserX, Building2, BadgeAlert,
   Plane, Timer, Landmark, UserMinus, BookOpen,
-  Target, ArrowUp, ArrowDown, Minus,
+  Target, ArrowUp, ArrowDown, Minus, Check
 } from 'lucide-react';
 
 interface DashboardOverview {
@@ -187,6 +187,9 @@ export default function HrmDashboardPage() {
   const [kpiLoading, setKpiLoading] = useState(true);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState('');
+  const [timeFilter, setTimeFilter] = useState<'today' | 'mtd' | 'ytd' | 'custom'>('today');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
 
   useEffect(() => {
     api.get('/workspace/config')
@@ -273,19 +276,71 @@ export default function HrmDashboardPage() {
         <div>
           <h1 className={styles.title}>Dashboard HR Overview</h1>
           <p className={styles.subtitle}>
-            {selectedBranch ? (
-              <>Menampilkan data: <span style={{ fontWeight: 700, color: '#3b82f6' }}>{branches.find(b => b.id === selectedBranch)?.name || 'Cabang terpilih'}</span> &middot; </>
-            ) : data.active_branch ? (
-              <>Wilayah <span style={{ fontWeight: 700, color: '#3b82f6' }}>{data.active_branch.name}</span> &middot; </>
-            ) : analytics?.wilayah_name ? (
-              <>Wilayah <span style={{ fontWeight: 700, color: '#3b82f6' }}>{analytics.wilayah_name}</span> &middot; </>
-            ) : null}
-            {new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            {selectedBranch ? `${branches.find(b => b.id === selectedBranch)?.name || 'Cabang'} · ` : ''}Monitoring Kepegawaian & Kinerja HR
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('today'); fetchData(); fetchAnalytics(); fetchKpi(); }}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); fetchData(); fetchAnalytics(); fetchKpi(); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); fetchData(); fetchAnalytics(); fetchKpi(); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchData();
+                fetchAnalytics();
+                fetchKpi();
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
           <button onClick={() => { fetchData(); fetchAnalytics(); fetchKpi(); }} className={styles.btnSecondary}>
-            <RefreshCw size={12} /> Refresh
+            Refresh
           </button>
         </div>
       </div>

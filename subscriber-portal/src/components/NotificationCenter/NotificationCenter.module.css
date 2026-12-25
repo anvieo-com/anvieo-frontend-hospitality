@@ -1,48 +1,65 @@
 .centerWrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  height: 32px;
+}
+
+.dropWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
 }
 
 .iconBtn {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  color: #475569;
+  background: transparent !important;
+  border: none !important;
+  outline: none;
+  box-shadow: none !important;
+  color: #64748b;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.15s ease, transform 0.15s ease;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
 }
 .iconBtn:hover {
-  background: #f1f5f9;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
   color: #0f172a;
 }
 
 .badge {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 20px;
-  height: 20px;
-  background: #ef4444;
-  color: white;
-  border-radius: 10px;
-  font-size: 10px;
+  top: -2px;
+  right: -2px;
+  min-width: 17px;
+  height: 17px;
+  background: #ef4444 !important;
+  background-color: #ef4444 !important;
+  color: #ffffff !important;
+  border-radius: 9999px;
+  font-size: 9.5px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid white;
+  border: 2px solid #ffffff;
   padding: 0 4px;
-}
-
-.dropWrap {
-  position: relative;
+  line-height: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  z-index: 10;
 }
 
 /* ---- Shared Panel Styles ---- */
@@ -211,21 +228,25 @@
 }
 
 /* ═══════════ DARK THEME ═══════════ */
-[data-theme="dark"] .iconBtn,
+:global([data-theme="dark"]) .iconBtn,
 :global(.dark) .iconBtn {
-  background: #171717 !important;
-  border-color: #262626 !important;
-  color: #a3a3a3 !important;
+  background: transparent !important;
+  border: none !important;
+  color: #94a3b8 !important;
+  box-shadow: none !important;
 }
-[data-theme="dark"] .iconBtn:hover,
+:global([data-theme="dark"]) .iconBtn:hover,
 :global(.dark) .iconBtn:hover {
-  background: #262626 !important;
-  color: #ffffff !important;
+  background: transparent !important;
+  color: #f8fafc !important;
 }
 
-[data-theme="dark"] .badge,
+:global([data-theme="dark"]) .badge,
 :global(.dark) .badge {
-  border-color: #0a0a0a !important;
+  background: #ef4444 !important;
+  background-color: #ef4444 !important;
+  color: #ffffff !important;
+  border: 2px solid #0a0a0a !important;
 }
 
 [data-theme="dark"] .notifPanel,

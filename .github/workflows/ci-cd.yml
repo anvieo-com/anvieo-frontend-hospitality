@@ -1,0 +1,135 @@
+name: Frontend CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  build:
+    name: Build Next.js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: subscriber-portal/package-lock.json
+
+      - name: Install dependencies
+        working-directory: subscriber-portal
+        run: npm ci
+
+      - name: Build production bundle
+        working-directory: subscriber-portal
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+      - name: Package .next build output
+        run: tar --exclude='cache' -czf /tmp/next-build.tar.gz -C subscriber-portal/.next .
+
+      - name: Upload build artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: /tmp/next-build.tar.gz
+          retention-days: 1
+
+  deploy:
+    name: Deploy to VPS
+    needs: [build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check SSH configuration
+        id: check_ssh
+        run: |
+          if [ -z "${{ secrets.SSH_HOST }}" ]; then
+            echo "SSH_HOST secret is not configured. Skipping deploy."
+            echo "skip=true" >> $GITHUB_OUTPUT
+          else
+            echo "skip=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Download build artifact
+        if: steps.check_ssh.outputs.skip != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: next-build
+          path: /tmp
+
+      - name: Upload build artifact to VPS
+        if: steps.check_ssh.outputs.skip != 'true'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          source: /tmp/next-build.tar.gz
+          target: /tmp
+          strip_components: 1
+
+      - name: Deploy via SSH
+        if: steps.check_ssh.outputs.skip != 'true'
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            set -e
+            cd ${{ vars.DEPLOY_DIR || '/opt/anvieo/frontend' }}
+
+            echo "== Pull latest code =="
+            git fetch origin main
+            git reset --hard origin/main
+
+            cd subscriber-portal
+
+            echo "== Install production dependencies =="
+            npm ci --omit=dev
+
+            echo "== Extract prebuilt .next bundle =="
+            rm -rf .next
+            mkdir -p .next
+            tar -xzf /tmp/next-build.tar.gz -C .next
+            rm -f /tmp/next-build.tar.gz
+
+            echo "== Reload PM2 =="
+            if pm2 describe anvieo-frontend >/dev/null 2>&1; then
+              pm2 reload anvieo-frontend --update-env
+            else
+              pm2 start npm --name anvieo-frontend -- start -- -H 127.0.0.1 -p 3001
+            fi
+            pm2 save
+
+            echo "== Health check =="
+            for i in $(seq 1 12); do
+              if curl -fsSI http://127.0.0.1:${{ vars.FRONTEND_PORT || 3001 }} >/dev/null 2>&1; then
+                echo "Frontend healthy"
+                exit 0
+              fi
+              echo "Waiting for frontend... ($i/12)"
+              sleep 3
+            done
+            echo "::error::Frontend health check failed after deploy"
+            pm2 logs anvieo-frontend --lines 40 --nostream || true
+            exit 1
+
+      - name: Notify failure
+        if: failure() && steps.check_ssh.outputs.skip != 'true'
+        run: echo "Deploy frontend ke VPS gagal. Cek log di atas."

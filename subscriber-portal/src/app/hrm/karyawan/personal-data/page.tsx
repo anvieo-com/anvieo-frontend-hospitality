@@ -24,7 +24,7 @@ function DropdownPortal({ anchorRef, children }: { anchorRef: React.RefObject<HT
   }, [anchorRef]);
   if (!pos || typeof document === 'undefined') return null;
   return ReactDOM.createPortal(
-    <div style={{ position: 'fixed', top: pos.top - window.scrollY, left: pos.left, width: pos.width, background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.15)', zIndex: 99999, maxHeight: '220px', overflowY: 'auto' }}>
+    <div style={{ position: 'fixed', top: pos.top - window.scrollY, left: pos.left, width: pos.width, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.4)', color: 'var(--text-main)', zIndex: 99999, maxHeight: '220px', overflowY: 'auto' }}>
       {children}
     </div>,
     document.body
@@ -111,7 +111,7 @@ function Select2({
         justifyContent: 'space-between',
         userSelect: 'none',
         opacity: disabled ? 0.6 : 1,
-        background: disabled ? '#f1f5f9' : 'white',
+        background: disabled ? 'var(--surface-hover)' : 'var(--surface)',
         minHeight: '28px',
         ...style
       }}
@@ -120,14 +120,14 @@ function Select2({
         overflow: 'hidden', 
         textOverflow: 'ellipsis', 
         whiteSpace: 'nowrap',
-        color: selectedOption ? '#1e293b' : '#94a3b8',
+        color: selectedOption ? 'var(--text-main)' : 'var(--text-faint)',
         fontSize: '12px'
       }}>
         {selectedOption ? selectedOption.label : placeholder}
       </span>
       <span style={{ 
         fontSize: '10px', 
-        color: '#64748b', 
+        color: 'var(--text-sub)', 
         marginLeft: '8px',
         flexShrink: 0
       }}>
@@ -160,10 +160,10 @@ function Select2({
                 top: (pos?.top || 0) - window.scrollY, 
                 left: pos?.left || 0, 
                 width: pos?.width || 200, 
-                background: 'white', 
-                border: '1px solid #cbd5e1', 
+                background: 'var(--surface)', 
+                border: '1px solid var(--border)', 
                 borderRadius: '8px', 
-                boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)', 
+                boxShadow: '0 10px 25px -5px rgba(0,0,0,0.4), 0 8px 10px -6px rgba(0,0,0,0.3)', 
                 zIndex: 99999, 
                 maxHeight: '220px', 
                 display: 'flex',
@@ -172,8 +172,8 @@ function Select2({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ padding: '6px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', background: '#f8fafc', gap: '6px' }}>
-                <Search size={13} style={{ color: '#64748b', flexShrink: 0 }} />
+              <div style={{ padding: '6px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', background: 'var(--surface-hover)', gap: '6px' }}>
+                <Search size={13} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
                 <input
                   type="text"
                   placeholder="Cari..."
@@ -187,14 +187,14 @@ function Select2({
                     background: 'transparent',
                     fontSize: '13px',
                     padding: '4px 0',
-                    color: '#1e293b'
+                    color: 'var(--text-main)'
                   }}
                   autoFocus
                 />
                 {search && (
                   <X 
                     size={12} 
-                    style={{ color: '#94a3b8', cursor: 'pointer' }} 
+                    style={{ color: 'var(--text-faint)', cursor: 'pointer' }} 
                     onClick={(e) => { e.stopPropagation(); setSearch(''); }} 
                   />
                 )}
@@ -215,21 +215,21 @@ function Select2({
                         style={{
                           padding: '8px 12px',
                           fontSize: '13px',
-                          color: isSelected ? '#ffffff' : '#334155',
-                          background: isSelected ? '#2563eb' : 'transparent',
+                          color: isSelected ? '#ffffff' : 'var(--text-main)',
+                          background: isSelected ? 'var(--brand)' : 'transparent',
                           cursor: 'pointer',
                           transition: 'background 0.15s, color 0.15s',
                         }}
                         onMouseEnter={(e) => {
                           if (!isSelected) {
-                            e.currentTarget.style.background = '#f1f5f9';
-                            e.currentTarget.style.color = '#0f172a';
+                            e.currentTarget.style.background = 'var(--surface-hover)';
+                            e.currentTarget.style.color = 'var(--text-main)';
                           }
                         }}
                         onMouseLeave={(e) => {
                           if (!isSelected) {
                             e.currentTarget.style.background = 'transparent';
-                            e.currentTarget.style.color = '#334155';
+                            e.currentTarget.style.color = 'var(--text-main)';
                           }
                         }}
                       >
@@ -238,7 +238,7 @@ function Select2({
                     );
                   })
                 ) : (
-                  <div style={{ padding: '12px', fontSize: '13px', color: '#94a3b8', textAlign: 'center' }}>
+                  <div style={{ padding: '12px', fontSize: '13px', color: 'var(--text-faint)', textAlign: 'center' }}>
                     Tidak ada hasil
                   </div>
                 )}
@@ -3509,13 +3509,13 @@ export default function PersonalDataPage() {
           zIndex: 9999
         }}>
           <div style={{
-            background: '#ffffff',
+            background: 'var(--surface)',
             borderRadius: '16px',
             width: '400px',
             maxWidth: '90%',
             padding: '24px',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-            border: '1px solid #e2e8f0'
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 10px 10px -5px rgba(0, 0, 0, 0.3)',
+            border: '1px solid var(--border)'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
               <div style={{
@@ -3525,14 +3525,14 @@ export default function PersonalDataPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: '#fffbeb',
-                color: '#d97706',
+                background: 'var(--warning-light)',
+                color: 'var(--warning)',
               }}>
                 <HelpCircle size={20} />
               </div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>{modalConfirm.title}</h3>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>{modalConfirm.title}</h3>
             </div>
-            <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: '#475569', lineHeight: '1.5' }}>{modalConfirm.message}</p>
+            <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: 'var(--text-sub)', lineHeight: '1.5' }}>{modalConfirm.message}</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button 
                 onClick={() => setModalConfirm({ ...modalConfirm, show: false })}
@@ -3563,20 +3563,20 @@ export default function PersonalDataPage() {
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99999
         }}>
           <div style={{
-            background: 'white', borderRadius: '16px', width: '420px', maxWidth: '90%',
-            padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
+            background: 'var(--surface)', color: 'var(--text-main)', borderRadius: '16px', width: '420px', maxWidth: '90%',
+            padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.5)', border: '1px solid var(--border)'
           }}>
-            <h3 style={{ margin: '0 0 20px', fontSize: '16px', fontWeight: 700 }}>
+            <h3 style={{ margin: '0 0 20px', fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>
               {masterDialogConfig.title}
             </h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
               {masterDialogConfig.fields.map(f => (
                 <div key={f.key}>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                    {f.label} {f.required && <span style={{ color: '#ef4444' }}>*</span>}
+                  <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-sub)', display: 'block', marginBottom: '4px' }}>
+                    {f.label} {f.required && <span style={{ color: 'var(--danger)' }}>*</span>}
                   </label>
                   <input
-                    style={{ width: '100%', padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px', boxSizing: 'border-box' }}
+                    style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text-main)', borderRadius: '6px', fontSize: '13px', boxSizing: 'border-box' }}
                     placeholder={f.placeholder}
                     value={masterForm[f.key] || ''}
                     onChange={e => setMasterForm({ ...masterForm, [f.key]: e.target.value })}
@@ -3584,9 +3584,9 @@ export default function PersonalDataPage() {
                 </div>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
               <button type="button" onClick={() => { setMasterDialogOpen(false); setMasterDialogConfig(null); }}
-                style={{ background: '#f1f5f9', color: '#475569', border: 'none', padding: '8px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+                style={{ background: 'var(--surface-hover)', color: 'var(--text-sub)', border: '1px solid var(--border)', padding: '8px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
                 Batal
               </button>
               <button type="button" onClick={handleMasterAdd}

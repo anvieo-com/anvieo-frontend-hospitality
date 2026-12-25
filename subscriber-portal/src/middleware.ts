@@ -1,14 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// Public routes that don't need authentication
-const PUBLIC_PATHS = [
-  '/',
-  '/login',
-  '/register',
-  '/forgot-password',
-];
-
 function isJwtExpired(token: string): boolean {
   try {
     const parts = token.split('.');
@@ -43,47 +35,48 @@ export function middleware(request: NextRequest) {
   }
 
   const rawToken = request.cookies.get('auth_token')?.value;
-  const isPublicPath = PUBLIC_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'));
+  const isAuthPage = 
+    pathname === '/login' ||
+    pathname.startsWith('/login/') ||
+    pathname === '/register' ||
+    pathname.startsWith('/register/') ||
+    pathname === '/forgot-password';
+
   const isTokenValid = Boolean(rawToken && !isJwtExpired(rawToken));
 
-  // 2. Unauthenticated or expired user accessing protected route -> directly redirect to /login
-  if (!isTokenValid) {
-    if (!isPublicPath) {
-      const loginUrl = new URL('/login', request.url);
-      if (pathname !== '/') {
-        loginUrl.searchParams.set('redirect', pathname);
-      }
-      const response = NextResponse.redirect(loginUrl);
-      if (rawToken) {
-        // Clear invalid / expired cookie
-        response.cookies.delete('auth_token');
-      }
-      return response;
+  // 2. Root path routing:
+  if (pathname === '/') {
+    if (isTokenValid) {
+      return NextResponse.redirect(new URL('/dashboard', request.url));
+    } else {
+      return NextResponse.redirect(new URL('/login', request.url));
     }
+  }
+
+  // 3. Auth pages (/login, /register, etc.):
+  // ALWAYS allow access to auth pages. Never forcefully bounce back to /dashboard to prevent looping redirects!
+  if (isAuthPage) {
     return NextResponse.next();
   }
 
-  // 3. Authenticated user accessing public auth pages (/login, /register, etc.) -> redirect to app
-  if (isTokenValid && isPublicPath) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
-  }
-
-  // 4. Authenticated user accessing root "/" -> redirect to app
-  if (isTokenValid && pathname === '/') {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+  // 4. Protected routes: If token missing or expired, redirect to /login
+  if (!isTokenValid) {
+    const loginUrl = new URL('/login', request.url);
+    loginUrl.searchParams.set('redirect', pathname);
+    const response = NextResponse.redirect(loginUrl);
+    if (rawToken) {
+      response.cookies.delete('auth_token');
+    }
+    return response;
   }
 
   return NextResponse.next();
 }
 
+export const proxy = middleware;
+
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
     '/((?!_next/static|_next/image|favicon.ico).*)',
   ],
 };

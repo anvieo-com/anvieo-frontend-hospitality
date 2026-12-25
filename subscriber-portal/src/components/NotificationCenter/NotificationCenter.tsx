@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { Bell, X, Check, AlertTriangle, Info, CheckCircle, Clock, Package, Truck, RotateCcw, FileText, Wrench, Map, Home, Users, Wallet, BarChart2, Settings, LayoutGrid, Video, Activity, FolderClosed, FolderOpen, MessageSquare, ShoppingBag, Warehouse, Box, Building2, Calendar, Database, Globe, Heart, Layers, Monitor, PieChart, Shield, Star, Zap, Award, Briefcase, ShieldCheck, UserPlus, ShoppingCart, Target, Handshake, Megaphone, Ticket, CreditCard } from 'lucide-react';
+import { Bell, X, Check, AlertTriangle, Info, CheckCircle, Clock, Package, Truck, RotateCcw, FileText, Wrench, Map, Home, Users, Wallet, BarChart2, Settings, LayoutGrid, Video, Activity, FolderClosed, FolderOpen, MessageSquare, ShoppingBag, Warehouse, Box, Building2, Calendar, Database, Globe, Heart, Layers, Monitor, PieChart, Shield, Star, Zap, Award, Briefcase, ShieldCheck, UserPlus, ShoppingCart, Target, Handshake, Megaphone, Ticket, CreditCard, Sparkles, BedDouble } from 'lucide-react';
 import styles from './NotificationCenter.module.css';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useBadge } from '@/components/BadgeProvider';
@@ -14,6 +14,7 @@ const iconMap: Record<string, React.ReactNode> = {
 };
 
 const menuIconMap: Record<string, React.ReactNode> = {
+  BedDouble:   <BedDouble size={14} />,
   Home:        <Home size={14} />,
   Package:     <Package size={14} />,
   Truck:       <Truck size={14} />,
@@ -57,6 +58,7 @@ const menuIconMap: Record<string, React.ReactNode> = {
   Megaphone:   <Megaphone size={14} />,
   Ticket:      <Ticket size={14} />,
   CreditCard:  <CreditCard size={14} />,
+  Sparkles:    <Sparkles size={14} />,
 };
 
 export default function NotificationCenter() {
@@ -72,9 +74,26 @@ export default function NotificationCenter() {
   return (
     <div className={styles.centerWrap}>
       <div className={styles.dropWrap} ref={notifRef}>
-        <button className={styles.iconBtn} onClick={() => setOpen(p => !p)} title="Notifikasi">
-          <Bell size={18} />
-          {totalCount > 0 && <span className={styles.badge}>{totalCount > 99 ? '99+' : totalCount}</span>}
+        <button
+          type="button"
+          className={styles.iconBtn}
+          onClick={() => setOpen(p => !p)}
+          title="Notifikasi"
+          aria-label="Notifikasi"
+          data-keep-color="true"
+          data-header-icon="true"
+          style={{ background: 'transparent', border: 'none' }}
+        >
+          <Bell size={20} strokeWidth={1.9} />
+          {totalCount > 0 && (
+            <span
+              className={styles.badge}
+              data-keep-color="true"
+              style={{ background: '#ef4444', backgroundColor: '#ef4444', color: '#ffffff' }}
+            >
+              {totalCount > 99 ? '99+' : totalCount}
+            </span>
+          )}
         </button>
 
         {open && (
@@ -97,7 +116,7 @@ export default function NotificationCenter() {
                   className={styles.notifItem}
                   style={{ position: 'relative' }}
                 >
-                  <span className={styles.notifIconWrap} style={{ color: item.color }}>
+                  <span className={styles.notifIconWrap} style={{ color: '#ef4444' }}>
                     {menuIconMap[item.icon] || <Bell size={14} />}
                   </span>
                   <div className={styles.notifBody} style={{ flex: 1 }}>
@@ -111,7 +130,7 @@ export default function NotificationCenter() {
                     fontSize: 11, 
                     fontWeight: 700, 
                     color: 'white',
-                    background: item.color,
+                    background: '#ef4444',
                     minWidth: 22,
                     height: 22,
                     borderRadius: 11,

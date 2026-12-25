@@ -1,12 +1,9 @@
 import React from 'react';
-import { Building2 } from 'lucide-react';
 import styles from './stay-view.module.css';
 
 /**
  * Route loading fallback khusus Stay View.
- * Menyediakan visualisasi loader branded PMS mewah yang identik dengan
- * loader internal halaman, sehingga transisi antar halaman di Next.js
- * mulus tanpa kedip dan tidak memunculkan loader generik yang berbeda.
+ * Menggunakan kartu loader dengan progress bar garis tanpa animasi ikon berputar.
  */
 export default function StayViewLoading() {
   return (
@@ -14,15 +11,7 @@ export default function StayViewLoading() {
       <div className={styles.loaderCard}>
         <div className={styles.loaderTopBar} />
 
-        <div className={styles.loaderIconWrapper}>
-          <div className={styles.loaderOuterRing} />
-          <div className={styles.loaderInnerRing} />
-          <div className={styles.loaderCenterIcon}>
-            <Building2 size={22} />
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
             Memuat Data Operasional Hotel
           </h3>

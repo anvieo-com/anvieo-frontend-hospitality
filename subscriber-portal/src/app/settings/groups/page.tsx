@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Shield, Plus, Save, Loader2, Check, X, 
   ChevronRight, Search, Info, Pencil,
-  Lock, Globe, MapPin, Building2, Trash2, CheckSquare, Square
+  Lock, Globe, MapPin, Building2, Trash2, CheckSquare, Square,
+  Bot, Sparkles, HelpCircle
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import { useLayout } from '@/components/LayoutProvider';
@@ -43,6 +44,9 @@ interface MasterGroup {
   is_system?: boolean;
   group_type?: string;
   sort_order?: number;
+  jenis_bisnis?: string;
+  is_active?: boolean;
+  user_count?: number;
 }
 interface Permission  { module_id: string; can_read: boolean; can_create: boolean; can_update: boolean; can_delete: boolean; can_print: boolean; }
 interface MenuNode {
@@ -73,11 +77,13 @@ export default function MasterGroupsPage() {
   const [saving, setSaving]           = useState(false);
   const [showModal, setShowModal]     = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [editForm, setEditForm]       = useState({ name: '', description: '', access_scope: 'global', group_type: 'custom' });
+  const [editForm, setEditForm]       = useState({ name: '', description: '', access_scope: 'global', group_type: 'custom', jenis_bisnis: 'Restoran, Cafe & Bar', is_active: true });
   const [seeding, setSeeding]         = useState(false);
   const [groupFilterCategory, setGroupFilterCategory] = useState<'all' | 'system' | 'custom'>('all');
   const [filter, setFilter]           = useState('');
-  const [form, setForm]               = useState({ name: '', description: '', access_scope: 'global', group_type: 'custom' });
+  const [form, setForm]               = useState({ name: '', description: '', access_scope: 'global', group_type: 'custom', jenis_bisnis: 'Restoran, Cafe & Bar', is_active: true });
+  const [showDescTooltip, setShowDescTooltip] = useState(false);
+  const descTooltipRef                = useRef<HTMLDivElement>(null);
 
   const loadGroups = async () => {
     try {
@@ -89,7 +95,21 @@ export default function MasterGroupsPage() {
 
   const loadPerms = async (gid: string) => {
     setLoadingP(true);
-    try { setPerms(await api.get(`/workspace/groups/${gid}/permissions`)); }
+    try { 
+      const data: Permission[] = await api.get(`/workspace/groups/${gid}/permissions`);
+      const list = Array.isArray(data) ? [...data] : [];
+      if (!list.some(p => p.module_id === '/features/garda-ai')) {
+        list.push({
+          module_id: '/features/garda-ai',
+          can_read: false,
+          can_create: false,
+          can_update: false,
+          can_delete: false,
+          can_print: false
+        });
+      }
+      setPerms(list); 
+    }
     catch (e) { console.error(e); } finally { setLoadingP(false); }
   };
 
@@ -148,8 +168,14 @@ export default function MasterGroupsPage() {
           const href = it?.href ? String(it.href) : '';
           const nextParents = title ? [...parents, title] : parents;
           const nextPath = `${path}.${idx}`;
-          const children = Array.isArray(it?.subItems) ? buildNodes(it.subItems, nextParents, parentModuleKey, nextPath) : [];
-          const moduleKey = (href && href.startsWith('/')) ? getModuleKey(href) : (children[0]?.moduleKey || parentModuleKey || 'lainnya');
+          const currentModule = it?._module_id 
+            || ((title === 'Settings' || href.startsWith('/settings')) ? 'settings' : undefined) 
+            || parentModuleKey;
+          const children = Array.isArray(it?.subItems) 
+            ? buildNodes(it.subItems, nextParents, currentModule, nextPath) 
+            : [];
+          const moduleKey = currentModule 
+            || (href && href.startsWith('/') ? getModuleKey(href) : (children[0]?.moduleKey || 'lainnya'));
           const key = `node:${nextPath}`;
           const node: MenuNode = {
             key,
@@ -208,6 +234,8 @@ export default function MasterGroupsPage() {
         description: active.description || '',
         access_scope: active.access_scope || 'global',
         group_type: active.group_type || 'custom',
+        jenis_bisnis: active.jenis_bisnis || 'Restoran, Cafe & Bar',
+        is_active: active.is_active !== false,
       });
     }
   }, [active?.id]);
@@ -216,20 +244,48 @@ export default function MasterGroupsPage() {
     setMenuFilter('');
     setOpenModules({});
     setOpenNodes({});
+    setShowDescTooltip(false);
   }, [active?.id]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (descTooltipRef.current && !descTooltipRef.current.contains(e.target as Node)) {
+        setShowDescTooltip(false);
+      }
+    };
+    if (showDescTooltip) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showDescTooltip]);
 
   const createGroup = async (e: React.FormEvent) => {
     e.preventDefault(); setSaving(true);
     try {
       const ng = await api.post('/workspace/groups', form);
       setGroups([...groups, ng]); setActive(ng); setShowModal(false);
-      setForm({ name: '', description: '', access_scope: 'global', group_type: 'custom' });
+      setForm({ name: '', description: '', access_scope: 'global', group_type: 'custom', jenis_bisnis: 'Restoran, Cafe & Bar', is_active: true });
       showToast('Master group baru berhasil dibuat', 'success');
     } catch (e: any) { showToast(e.message, 'error'); } finally { setSaving(false); }
   };
 
   const toggle = (mid: string, field: string) => {
-    setPerms(prev => prev.map(p => p.module_id === mid ? { ...p, [field]: !p[field as keyof Permission] } : p));
+    setPerms(prev => {
+      const exists = prev.some(p => p.module_id === mid);
+      if (!exists) {
+        return [...prev, {
+          module_id: mid,
+          can_read: field === 'can_read',
+          can_create: field === 'can_create',
+          can_update: field === 'can_update',
+          can_delete: field === 'can_delete',
+          can_print: field === 'can_print',
+        }];
+      }
+      return prev.map(p => p.module_id === mid ? { ...p, [field]: !p[field as keyof Permission] } : p);
+    });
   };
 
   // Toggle all permissions for a single row
@@ -312,9 +368,19 @@ export default function MasterGroupsPage() {
 
   const removeGroup = async () => {
     if (!active) return;
+    
+    // Check if group has activity / users
+    if (active.user_count && active.user_count > 0) {
+      showToast(
+        `Grup "${active.name}" sudah memiliki ${active.user_count} pengguna aktif. Grup yang sudah ada aktifitas tidak dapat dihapus, silakan gunakan tombol Nonaktifkan (Disable).`,
+        'error'
+      );
+      return;
+    }
+
     confirm({
       title: `Hapus Role/Group`,
-      message: `Hapus "${active.name}"? Jika ada user yang memakai group ini, group user akan dikosongkan.`,
+      message: `Hapus group "${active.name}"? Group ini belum memiliki aktifitas pengguna sehingga aman untuk dihapus permanen.`,
       onConfirm: async () => {
         try {
           await api.delete(`/workspace/groups/${active.id}`);
@@ -332,6 +398,30 @@ export default function MasterGroupsPage() {
     });
   };
 
+  const toggleGroupActive = async () => {
+    if (!active) return;
+    const newStatus = active.is_active === false;
+    setSaving(true);
+    try {
+      const updated = await api.put(`/workspace/groups/${active.id}`, {
+        name: active.name,
+        description: active.description,
+        access_scope: active.access_scope,
+        group_type: active.group_type,
+        jenis_bisnis: active.jenis_bisnis,
+        is_active: newStatus,
+        accessible_branches: active.accessible_branches || [],
+      });
+      setGroups(prev => prev.map(g => g.id === active.id ? updated : g));
+      setActive(updated);
+      showToast(newStatus ? `Grup "${active.name}" telah diaktifkan kembali` : `Grup "${active.name}" telah dinonaktifkan (disabled)`, 'success');
+    } catch (e: any) {
+      showToast(e.message || 'Gagal mengubah status aktif group', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveEditGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!active) return;
@@ -342,6 +432,8 @@ export default function MasterGroupsPage() {
         description: editForm.description,
         access_scope: editForm.access_scope,
         group_type: editForm.group_type,
+        jenis_bisnis: editForm.jenis_bisnis,
+        is_active: editForm.is_active,
         accessible_branches: active.accessible_branches || [],
       });
       setGroups(prev => prev.map(g => g.id === active.id ? updatedGroup : g));
@@ -370,7 +462,7 @@ export default function MasterGroupsPage() {
   const customCount = useMemo(() => groups.filter(g => !g.is_system).length, [groups]);
 
   const visiblePerms = useMemo(() => {
-    return perms.filter(p => p.module_id !== 'auth' && p.module_id !== 'workspace');
+    return perms.filter(p => p.module_id !== 'auth' && p.module_id !== 'workspace' && p.module_id !== '/features/garda-ai');
   }, [perms]);
   const permById = useMemo(() => {
     const m = new Map<string, Permission>();
@@ -387,7 +479,8 @@ export default function MasterGroupsPage() {
 
     const collectKeys = (nodes: MenuNode[], acc: Set<string>) => {
       nodes.forEach(n => {
-        if (n.href) acc.add(getModuleKey(n.href));
+        if (n.moduleKey) acc.add(n.moduleKey);
+        else if (n.href) acc.add(getModuleKey(n.href));
         if (n.children?.length) collectKeys(n.children, acc);
       });
     };
@@ -468,24 +561,25 @@ export default function MasterGroupsPage() {
     return [{ value: 'all', label: 'Semua Modul' }, ...moduleGroups.map(g => ({ value: g.module_id, label: g.module_name }))];
   }, [moduleGroups]);
 
-  const renderRows = (nodes: MenuNode[], depth: number, seenPerms: Set<string>): React.ReactNode[] => {
+  const renderRows = (nodes: MenuNode[], depth: number, seenPerms: Set<string>, moduleKey?: string): React.ReactNode[] => {
     const rows: React.ReactNode[] = [];
     nodes.forEach(n => {
       const hasChildren = Array.isArray(n.children) && n.children.length > 0;
       const isOpen = openNodes[n.key] ?? true;
       const indent = 10 + depth * 18;
+      const rowKey = moduleKey ? `${moduleKey}__${n.key}` : n.key;
 
       if (n.href && permById.has(n.href)) {
         if (seenPerms.has(n.href)) {
           if (hasChildren && isOpen) {
-            rows.push(...renderRows(n.children, depth + 1, seenPerms));
+            rows.push(...renderRows(n.children, depth + 1, seenPerms, moduleKey));
           }
           return;
         }
         seenPerms.add(n.href);
         const p = permById.get(n.href)!;
         rows.push(
-          <tr key={n.key}>
+          <tr key={rowKey}>
             <td>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: indent }}>
                 {hasChildren ? (
@@ -540,7 +634,7 @@ export default function MasterGroupsPage() {
         );
       } else if (!n.href) {
         rows.push(
-          <tr key={n.key}>
+          <tr key={rowKey}>
             <td colSpan={PERM_COLS.length + 1} style={{ padding: 0 }}>
               <div
                 onClick={() => hasChildren && setOpenNodes(prev => ({ ...prev, [n.key]: !(prev[n.key] ?? true) }))}
@@ -571,7 +665,7 @@ export default function MasterGroupsPage() {
       }
 
       if (hasChildren && isOpen) {
-        rows.push(...renderRows(n.children, depth + 1, seenPerms));
+        rows.push(...renderRows(n.children, depth + 1, seenPerms, moduleKey));
       }
     });
     return rows;
@@ -683,28 +777,45 @@ export default function MasterGroupsPage() {
                       transition: 'all 0.2s'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontWeight: 700, fontSize: 13, color: active?.id === g.id ? 'var(--brand)' : 'var(--text-main)' }}>{g.name}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontWeight: 700, fontSize: 13, color: g.is_active === false ? '#94a3b8' : (active?.id === g.id ? 'var(--brand)' : 'var(--text-main)'), lineHeight: 1.35 }}>
+                        {g.name}
+                      </span>
+                      <ChevronRight size={14} color="var(--text-faint)" style={{ flexShrink: 0 }} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                      {g.is_active === false && (
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: '#fee2e2', color: '#dc2626', fontWeight: 700, letterSpacing: 0.3 }}>
+                          NON-AKTIF
+                        </span>
+                      )}
+                      {g.jenis_bisnis && (
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: '#fef3c7', color: '#b45309', fontWeight: 700, letterSpacing: 0.3 }}>
+                          {g.jenis_bisnis}
+                        </span>
+                      )}
                       {g.is_system ? (
-                        <span style={{ fontSize: 8, padding: '1px 5px', borderRadius: 4, background: '#dbeafe', color: '#1e40af', fontWeight: 700, letterSpacing: 0.3, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                          <Lock size={8} /> Default
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: '#dbeafe', color: '#1e40af', fontWeight: 700, letterSpacing: 0.3, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <Lock size={9} /> Default
                         </span>
                       ) : (
-                        <span style={{ fontSize: 8, padding: '1px 5px', borderRadius: 4, background: '#f1f5f9', color: '#64748b', fontWeight: 700, letterSpacing: 0.3 }}>
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: '#f1f5f9', color: '#64748b', fontWeight: 700, letterSpacing: 0.3 }}>
                           Custom
                         </span>
                       )}
                       {g.group_type && GROUP_TYPE_LABELS[g.group_type] && (
-                        <span style={{ fontSize: 8, padding: '1px 5px', borderRadius: 4, background: `${GROUP_TYPE_LABELS[g.group_type].color}15`, color: GROUP_TYPE_LABELS[g.group_type].color, fontWeight: 700, letterSpacing: 0.3 }}>
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: `${GROUP_TYPE_LABELS[g.group_type].color}15`, color: GROUP_TYPE_LABELS[g.group_type].color, fontWeight: 700, letterSpacing: 0.3 }}>
                           {GROUP_TYPE_LABELS[g.group_type].label}
                         </span>
                       )}
-                      <ChevronRight size={14} color="var(--text-faint)" style={{ marginLeft: 'auto' }} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 5 }}>
-                      <span className={`erp-badge ${sc.badge}`} style={{ fontSize: 9, display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <span className={`erp-badge ${sc.badge}`} style={{ fontSize: 9, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                         <ScIcon size={10} /> {sc.label.toUpperCase()}
                       </span>
+                      {g.user_count !== undefined && (
+                        <span style={{ fontSize: 9, padding: '1.5px 6px', borderRadius: 4, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#64748b', fontWeight: 600 }}>
+                          {g.user_count} user
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -713,58 +824,196 @@ export default function MasterGroupsPage() {
       </div>
 
       {/* ── RIGHT CONTENT: PERMISSIONS ── */}
-      <div className="erp-scroll" style={{ background: 'var(--bg)', padding: '24px' }}>
+      <div className="erp-scroll" style={{ background: 'var(--bg)', padding: 0 }}>
         {active ? (
-          <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>Hak Akses: {active.name}</h1>
-                  {active.is_system ? (
-                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#dbeafe', color: '#1e40af', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <Lock size={11} /> Default Sistem
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#f1f5f9', color: '#475569', fontWeight: 600 }}>
-                      Custom Group
-                    </span>
-                  )}
-                  {active.group_type && GROUP_TYPE_LABELS[active.group_type] && (
-                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: `${GROUP_TYPE_LABELS[active.group_type].color}15`, color: GROUP_TYPE_LABELS[active.group_type].color, fontWeight: 600 }}>
-                      {GROUP_TYPE_LABELS[active.group_type].label}
-                    </span>
-                  )}
-                </div>
-                {active.description && (
-                  <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
-                    {active.description}
+          <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+            {/* Sticky Top Header */}
+            <div
+              style={{
+                position: 'sticky',
+                top: 0,
+                zIndex: 40,
+                background: 'var(--bg)',
+                borderBottom: '1px solid var(--border)',
+                padding: '16px 24px',
+                backdropFilter: 'blur(8px)',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.03)'
+              }}
+            >
+              <div style={{ maxWidth: 1000, margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'nowrap' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, maxWidth: '55%' }}>
+                  {/* Baris 1: Judul Utama + Ikon Keterangan Tooltip di samping kanan judul */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }} ref={descTooltipRef}>
+                    <h1 
+                      style={{ 
+                        fontSize: 18, 
+                        fontWeight: 800, 
+                        margin: 0, 
+                        color: 'var(--text-main)',
+                        whiteSpace: 'nowrap', 
+                        overflow: 'hidden', 
+                        textOverflow: 'ellipsis' 
+                      }}
+                      title={`Hak Akses: ${active.name}`}
+                    >
+                      Hak Akses: {active.name}
+                    </h1>
+
+                    {active.description && (
+                      <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => setShowDescTooltip(prev => !prev)}
+                          style={{
+                            background: showDescTooltip ? '#dbeafe' : 'transparent',
+                            border: 'none',
+                            borderRadius: '50%',
+                            padding: 4,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: showDescTooltip ? '#1e40af' : '#2563eb',
+                            transition: 'all 0.15s'
+                          }}
+                          title={showDescTooltip ? "Tutup keterangan" : "Klik untuk melihat keterangan info peran"}
+                          aria-label="Keterangan Role"
+                        >
+                          <HelpCircle size={16} />
+                        </button>
+
+                        {/* Floating Tooltip Bubble */}
+                        {showDescTooltip && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 8px)',
+                              left: 0,
+                              zIndex: 100,
+                              width: 320,
+                              maxWidth: '85vw',
+                              background: '#1e293b',
+                              color: '#f8fafc',
+                              padding: '12px 14px',
+                              borderRadius: 8,
+                              fontSize: 12,
+                              lineHeight: 1.5,
+                              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.2)',
+                              border: '1px solid #334155',
+                              animation: 'fadeIn 0.15s ease-out'
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                              <span style={{ fontWeight: 700, fontSize: 11, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                                Keterangan Peran / Group
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setShowDescTooltip(false); }}
+                                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0, lineHeight: 1 }}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                            <div style={{ color: '#e2e8f0', wordBreak: 'break-word' }}>
+                              {active.description}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                {canUpdate && (
-                  <button className="erp-btn" onClick={() => setShowEditModal(true)} disabled={saving || loadingP} style={{ border: '1px solid var(--border)' }}>
-                    <Pencil size={14} /> Edit Info
-                  </button>
-                )}
-                {active.is_system ? (
-                  <span style={{ fontSize: 11, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4, background: '#f1f5f9', padding: '6px 12px', borderRadius: 6, border: '1px solid #e2e8f0', userSelect: 'none' }} title="Grup default sistem tidak dapat dihapus, namun perizinan modul (roles) dapat diedit bebas">
-                    <Lock size={12} /> Default (Tidak dapat dihapus)
-                  </span>
-                ) : (
-                  canDelete && (
-                    <button className="erp-btn" onClick={removeGroup} disabled={saving || loadingP} style={{ border: '1px solid var(--border)', color: 'var(--danger)' }}>
+
+                  {/* Baris 2: Badge dipindahkan di bawah judul */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {active.jenis_bisnis && (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#fef3c7', color: '#b45309', fontWeight: 700 }}>
+                        {active.jenis_bisnis}
+                      </span>
+                    )}
+                    {active.is_active === false ? (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#fee2e2', color: '#dc2626', fontWeight: 700 }}>
+                        Non-Aktif (Disabled)
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#dcfce7', color: '#15803d', fontWeight: 600 }}>
+                        Aktif
+                      </span>
+                    )}
+                    {active.is_system ? (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#dbeafe', color: '#1e40af', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Lock size={10} /> Default Sistem
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#f1f5f9', color: '#475569', fontWeight: 600 }}>
+                        Custom Group
+                      </span>
+                    )}
+                    {active.group_type && GROUP_TYPE_LABELS[active.group_type] && (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: `${GROUP_TYPE_LABELS[active.group_type].color}15`, color: GROUP_TYPE_LABELS[active.group_type].color, fontWeight: 600 }}>
+                        {GROUP_TYPE_LABELS[active.group_type].label}
+                      </span>
+                    )}
+                    {active.access_scope && SCOPES[active.access_scope] && (
+                      <span className={`erp-badge ${SCOPES[active.access_scope].badge}`} style={{ fontSize: 9, padding: '2px 6px' }}>
+                        {SCOPES[active.access_scope].label}
+                      </span>
+                    )}
+                    {active.user_count !== undefined && (
+                      <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#475569', fontWeight: 600 }}>
+                        {active.user_count} Pengguna
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+                  {canUpdate && (
+                    <button className="erp-btn" onClick={() => setShowEditModal(true)} disabled={saving || loadingP} style={{ border: '1px solid var(--border)', whiteSpace: 'nowrap' }}>
+                      <Pencil size={14} /> Edit Group
+                    </button>
+                  )}
+                  {canUpdate && (
+                    <button 
+                      className="erp-btn" 
+                      onClick={toggleGroupActive} 
+                      disabled={saving || loadingP} 
+                      style={{ 
+                        border: '1px solid var(--border)', 
+                        color: active.is_active === false ? '#059669' : '#d97706',
+                        background: active.is_active === false ? 'rgba(16, 185, 129, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+                        whiteSpace: 'nowrap'
+                      }}
+                      title={active.is_active === false ? "Aktifkan kembali grup ini" : "Nonaktifkan grup (status disabled)"}
+                    >
+                      {active.is_active === false ? 'Aktifkan Group' : 'Disable (Nonaktifkan)'}
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button 
+                      className="erp-btn" 
+                      onClick={removeGroup} 
+                      disabled={saving || loadingP} 
+                      style={{ 
+                        border: '1px solid var(--border)', 
+                        color: (active.user_count && active.user_count > 0) ? '#94a3b8' : 'var(--danger)',
+                        cursor: (active.user_count && active.user_count > 0) ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap' 
+                      }}
+                      title={(active.user_count && active.user_count > 0) ? `Grup memiliki ${active.user_count} user aktif, tidak dapat dihapus. Silakan gunakan tombol Disable.` : 'Hapus group (belum ada aktifitas pengguna)'}
+                    >
                       <Trash2 size={14} /> Hapus
                     </button>
-                  )
-                )}
-                <button className="erp-btn erp-btn-primary" onClick={save} disabled={saving || loadingP}>
-                  {saving ? <Loader2 className="erp-spin" size={14} /> : <Save size={14} />} Simpan Izin
-                </button>
+                  )}
+                  <button className="erp-btn erp-btn-primary" onClick={save} disabled={saving || loadingP} style={{ whiteSpace: 'nowrap' }}>
+                    {saving ? <Loader2 className="erp-spin" size={14} /> : <Save size={14} />} Simpan Izin
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="erp-card">
+            {/* Scrollable Content */}
+            <div style={{ maxWidth: 1000, margin: '0 auto', padding: '24px', width: '100%' }}>
+              <div className="erp-card">
               <div className="erp-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="erp-card-label"><Shield size={14} /> Matriks Izin Modul</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -857,11 +1106,73 @@ export default function MasterGroupsPage() {
                           </div>
                         </td>
                       </tr>,
-                      ...(isOpen ? renderRows(g.items, 0, new Set<string>()) : [])
+                      ...(isOpen ? renderRows(g.items, 0, new Set<string>(), g.module_id) : [])
                     ];
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* ── HAK AKSES FITUR: CHATBOT GARDA AI ── */}
+            <div className="erp-card" style={{ marginTop: 20 }}>
+              <div className="erp-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="erp-card-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Bot size={16} style={{ color: '#6366f1' }} />
+                  Hak Akses Fitur: Chatbot Garda AI (Header & Slider)
+                </span>
+                <span style={{ 
+                  fontSize: 10, 
+                  fontWeight: 700, 
+                  padding: '3px 10px', 
+                  borderRadius: 12,
+                  background: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                  color: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? '#10b981' : '#ef4444',
+                  border: `1px solid ${perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`
+                }}>
+                  {perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? 'AKSES AKTIF' : 'TERKUNCI (DEFAULT)'}
+                </span>
+              </div>
+              <div style={{ padding: 20 }}>
+                <label 
+                  style={{ 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: 14, 
+                    cursor: 'pointer',
+                    padding: '16px',
+                    borderRadius: 10,
+                    background: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? 'rgba(99, 102, 241, 0.06)' : 'var(--surface-hover)',
+                    border: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? '1px solid rgba(99, 102, 241, 0.35)' : '1px solid var(--border)',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  <input 
+                    type="checkbox" 
+                    checked={Boolean(perms.find(p => p.module_id === '/features/garda-ai')?.can_read)}
+                    onChange={() => toggle('/features/garda-ai', 'can_read')}
+                    style={{ 
+                      cursor: 'pointer',
+                      accentColor: '#6366f1',
+                      width: 18,
+                      height: 18,
+                      flexShrink: 0
+                    }}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? '#4338ca' : 'var(--text-main)' }}>
+                        Izinkan Penggunaan Chatbot Garda AI (Animasi Bola Header & Chat Slider)
+                      </span>
+                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: '#e0e7ff', color: '#4338ca', fontWeight: 600 }}>
+                        Default: Terkunci
+                      </span>
+                    </div>
+                    <span style={{ fontSize: 11, color: perms.find(p => p.module_id === '/features/garda-ai')?.can_read ? '#4f46e5' : 'var(--text-faint)', lineHeight: 1.4 }}>
+                      Jika dicentang, pengguna dalam role/group ini diizinkan untuk melihat animasi bola Garda AI di header navigasi dan membuka panel slider Chatbot Garda AI. Jika tidak dicentang (default), animasi header dan slider obrolan AI akan disembunyikan dan endpoint ditolak.
+                    </span>
+                  </div>
+                </label>
+              </div>
             </div>
 
             {/* ── CAKUPAN AKSES DATA (REVISION) ── */}
@@ -913,16 +1224,27 @@ export default function MasterGroupsPage() {
               </div>
             </div>
             
-            <div style={{ marginTop: 20, padding: 16, background: '#eff6ff', borderRadius: 8, border: '1px solid #bfdbfe', display: 'flex', gap: 12 }}>
-              <Info size={20} color="#2563eb" style={{ flexShrink: 0 }} />
-              <div style={{ fontSize: 12, color: '#1e40af', lineHeight: 1.5 }}>
-                <strong>Informasi Scope:</strong> User dalam group ini memiliki cakupan akses <strong>{SCOPES[active.access_scope]?.label || SCOPES.branch.label}</strong>. 
-                Hal ini berarti mereka {active.access_scope === 'global' ? 'dapat mengakses seluruh data di semua cabang.' : 'hanya dapat mengakses data di cabang tempat mereka ditugaskan.'}
+            <div id="role-detail-info" style={{ marginTop: 20, padding: 16, background: '#eff6ff', borderRadius: 8, border: '1px solid #bfdbfe', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {active.description && (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                  <HelpCircle size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div style={{ fontSize: 12, color: '#1e40af', lineHeight: 1.5 }}>
+                    <strong>Deskripsi Lengkap Peran ({active.name}):</strong> {active.description}
+                  </div>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <Info size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                <div style={{ fontSize: 12, color: '#1e40af', lineHeight: 1.5 }}>
+                  <strong>Informasi Scope:</strong> User dalam group ini memiliki cakupan akses <strong>{SCOPES[active.access_scope]?.label || SCOPES.branch.label}</strong>. 
+                  Hal ini berarti mereka {active.access_scope === 'global' ? 'dapat mengakses seluruh data di semua cabang.' : 'hanya dapat mengakses data di cabang tempat mereka ditugaskan.'}
+                </div>
               </div>
+            </div>
             </div>
           </div>
         ) : (
-          <div className="erp-empty" style={{ height: '100%' }}>
+          <div className="erp-empty" style={{ height: '100%', padding: '40px' }}>
             <Lock size={64} style={{ opacity: 0.1, marginBottom: 12 }} />
             <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-sub)' }}>Pilih Group Otoritas</span>
             <p style={{ margin: 0, fontSize: 13 }}>Silakan pilih salah satu group dari daftar di sebelah kiri untuk mengatur izin.</p>
@@ -944,6 +1266,16 @@ export default function MasterGroupsPage() {
                   <div className="erp-field">
                     <label className="erp-label">Nama Group Otoritas</label>
                     <input className="erp-input" required placeholder="Contoh: Manager Operasional" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Jenis Bisnis / Unit Usaha</label>
+                    <select className="erp-select" value={form.jenis_bisnis} onChange={e => setForm({ ...form, jenis_bisnis: e.target.value })}>
+                      <option value="Restoran, Cafe & Bar">Restoran, Cafe & Bar (F&B)</option>
+                      <option value="Hotel">Hotel</option>
+                      <option value="Resort & Spa">Resort & Spa</option>
+                      <option value="Villa & Residence">Villa & Residence</option>
+                      <option value="Semua Unit Bisnis">Semua Unit Bisnis (Holding / Global)</option>
+                    </select>
                   </div>
                   <div className="erp-field">
                     <label className="erp-label">Tipe Group</label>
@@ -1043,9 +1375,51 @@ export default function MasterGroupsPage() {
                       placeholder="Nama group" 
                       value={editForm.name} 
                       onChange={e => setEditForm({ ...editForm, name: e.target.value })} 
-                      disabled={active.is_system}
-                      style={active.is_system ? { background: '#f8fafc', color: '#64748b', cursor: 'not-allowed' } : {}}
                     />
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Jenis Bisnis / Unit Usaha</label>
+                    <select 
+                      className="erp-select" 
+                      value={editForm.jenis_bisnis} 
+                      onChange={e => setEditForm({ ...editForm, jenis_bisnis: e.target.value })}
+                    >
+                      <option value="Restoran, Cafe & Bar">Restoran, Cafe & Bar (F&B)</option>
+                      <option value="Hotel">Hotel</option>
+                      <option value="Resort & Spa">Resort & Spa</option>
+                      <option value="Villa & Residence">Villa & Residence</option>
+                      <option value="Semua Unit Bisnis">Semua Unit Bisnis (Holding / Global)</option>
+                    </select>
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Status Aktif Grup</label>
+                    <label 
+                      style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: 10, 
+                        cursor: 'pointer',
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        background: editForm.is_active ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                        border: editForm.is_active ? '1px solid #a7f3d0' : '1px solid #fecaca'
+                      }}
+                    >
+                      <input 
+                        type="checkbox" 
+                        checked={editForm.is_active} 
+                        onChange={e => setEditForm({ ...editForm, is_active: e.target.checked })}
+                        style={{ width: 16, height: 16, accentColor: 'var(--brand)', cursor: 'pointer' }}
+                      />
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: editForm.is_active ? '#065f46' : '#991b1b' }}>
+                          {editForm.is_active ? 'Grup Aktif' : 'Grup Dinonaktifkan (Disabled)'}
+                        </div>
+                        <div style={{ fontSize: 10, color: editForm.is_active ? '#047857' : '#b91c1c' }}>
+                          {editForm.is_active ? 'Dapat dipilih dan digunakan oleh user' : 'Grup tidak dapat dipilih untuk penugasan user baru'}
+                        </div>
+                      </div>
+                    </label>
                   </div>
                   <div className="erp-field">
                     <label className="erp-label">Tipe Group</label>
@@ -1053,8 +1427,6 @@ export default function MasterGroupsPage() {
                       className="erp-select" 
                       value={editForm.group_type} 
                       onChange={e => setEditForm({ ...editForm, group_type: e.target.value })}
-                      disabled={active.is_system}
-                      style={active.is_system ? { background: '#f8fafc', color: '#64748b', cursor: 'not-allowed' } : {}}
                     >
                       <option value="ho">Head Office (HO)</option>
                       <option value="kanwil">Kanwil / Regional</option>

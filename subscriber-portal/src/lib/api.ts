@@ -212,3 +212,13 @@ export const api = new ApiClient();
 export const apiRequest = async <T = any>(endpoint: string, options?: RequestInit): Promise<T> => {
   return api.fetch<T>(endpoint, options as any);
 };
+
+/** Pesan galat untuk pengguna, tanpa kode HTTP di depan dan "(POST /...)" di belakang. */
+export const apiErrorMessage = (error: unknown, fallback: string): string => {
+  const raw = error instanceof Error ? error.message : '';
+  return raw
+    .replace(/^Error:\s*/, '')
+    .replace(/^\d{3}[^:]*:\s*/, '')
+    .replace(/\s*\([A-Z]+\s+\/[^)]+\)$/, '')
+    .trim() || fallback;
+};

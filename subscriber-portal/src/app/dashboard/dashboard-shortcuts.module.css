@@ -1,0 +1,865 @@
+/* Dashboard Shortcuts & 60% Slider Drawer Styling */
+
+/* ── 1. 60% RIGHT SLIDER DRAWER ── */
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 99998;
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 60%;
+  min-width: 520px;
+  max-width: 100vw;
+  height: 100vh;
+  background: var(--bg-surface, #ffffff);
+  border-left: 1px solid var(--border, #e2e8f0);
+  box-shadow: -10px 0 35px rgba(0, 0, 0, 0.15);
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 820px) {
+  .drawer {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+
+/* Drawer Header */
+.drawerHeader {
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  flex-shrink: 0;
+}
+
+.drawerTitleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.drawerTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawerSub {
+  font-size: 11.5px;
+  color: var(--text-sub, #64748b);
+}
+
+.closeBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--text-sub, #64748b);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.closeBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-main, #0f172a);
+}
+
+/* Search & Action Bar inside Drawer */
+.drawerFilterBar {
+  padding: 10px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-hover, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.searchWrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint, #94a3b8);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 32px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #0f172a);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.searchInput:focus {
+  border-color: var(--brand, #3b82f6);
+}
+
+.clearSearchBtn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--text-faint, #94a3b8);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.drawerQuickActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quickActionBtn {
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  color: var(--text-sub, #475569);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.quickActionBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-main, #0f172a);
+}
+
+/* Scrollable Drawer Body */
+.drawerBody {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 22px 28px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+/* Module Group in Drawer */
+.moduleGroup {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.moduleGroupHeader {
+  padding: 11px 16px;
+  background: var(--bg-hover, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  border-top-left-radius: 9px;
+  border-top-right-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.moduleGroupTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moduleIconBox {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+}
+
+.menuSelectGrid {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 580px) {
+  .menuSelectGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.menuSelectItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 52px;
+}
+
+.menuSelectItem:hover {
+  border-color: var(--brand, #3b82f6);
+  background: var(--bg-hover, #f8fafc);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.menuSelectItemActive {
+  background: rgba(59, 130, 246, 0.07) !important;
+  border-color: var(--brand, #3b82f6) !important;
+  box-shadow: 0 1px 4px rgba(59, 130, 246, 0.12);
+}
+
+.checkboxCustom {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border, #94a3b8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s;
+  background: var(--bg-surface, #ffffff);
+}
+
+.menuSelectItemActive .checkboxCustom {
+  background: var(--brand, #3b82f6);
+  border-color: var(--brand, #3b82f6);
+  color: #ffffff;
+}
+
+.menuItemInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.menuItemTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  line-height: 1.38;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.menuItemHref {
+  display: none;
+}
+
+/* Sticky Drawer Footer */
+.drawerFooter {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 12px 22px;
+  background: var(--bg-surface, #ffffff);
+  border-top: 1px solid var(--border, #e2e8f0);
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+.saveBtn {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: var(--brand, #3b82f6);
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s;
+}
+
+.saveBtn:hover {
+  background: var(--brand-dark, #2563eb);
+}
+
+.cancelBtn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid var(--border, #cbd5e1);
+  color: var(--text-sub, #475569);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.cancelBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+}
+
+/* ── 2. DASHBOARD VIEW COMPONENTS ── */
+
+/* A. Menu Yang Sering Dibuka (Frequently Opened - Max 5) */
+.frequentCard {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.frequentHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.frequentTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.frequentGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+.frequentTile {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 10px 12px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  min-height: 104px;
+}
+
+.frequentTile:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
+  border-color: var(--brand, #3b82f6);
+}
+
+.frequentIconBox {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.frequentTile:hover .frequentIconBox {
+  transform: scale(1.1);
+}
+
+.frequentName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  line-height: 1.35;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.frequentCount {
+  font-size: 10px;
+  color: var(--text-faint, #94a3b8);
+}
+
+/* B. Main Shortcut Buttons Grid - Vertical Layout (Icon on top, Name below icon) */
+.shortcutGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+/* Colorful shortcut card: icon on top, name below icon, simple & modern */
+.shortcutCard {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 10px 14px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  min-height: 104px;
+}
+
+.shortcutCard:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
+  border-color: var(--brand, #3b82f6);
+}
+
+.shortcutIconBox {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.shortcutCard:hover .shortcutIconBox {
+  transform: scale(1.1);
+}
+
+.shortcutTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  line-height: 1.35;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+/* ── 2. INDEPENDENT TWO-COLUMN LAYOUT WITH INDEPENDENT SCROLLING ── */
+.dashboardBody {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  gap: 20px;
+  padding: 18px 24px 24px 24px;
+  overflow: hidden; /* Crucial: parent body does NOT scroll, children scroll independently */
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Left Column: Menu yang Sering Dibuka, Shortcuts Per Modul, Birthdays (60%) */
+.leftScrollColumn {
+  flex: 0 0 calc(60% - 10px);
+  width: calc(60% - 10px);
+  max-width: calc(60% - 10px);
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Right Column: Bookmarked Front Desk Reports & Announcements (40%) */
+.rightScrollColumn {
+  flex: 0 0 calc(40% - 10px);
+  width: calc(40% - 10px);
+  max-width: calc(40% - 10px);
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Smooth custom scrollbars for independent scrolling */
+.leftScrollColumn::-webkit-scrollbar,
+.rightScrollColumn::-webkit-scrollbar {
+  width: 6px;
+}
+
+.leftScrollColumn::-webkit-scrollbar-track,
+.rightScrollColumn::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.leftScrollColumn::-webkit-scrollbar-thumb,
+.rightScrollColumn::-webkit-scrollbar-thumb {
+  background: var(--border, #cbd5e1);
+  border-radius: 4px;
+}
+
+.leftScrollColumn::-webkit-scrollbar-thumb:hover,
+.rightScrollColumn::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint, #94a3b8);
+}
+
+@media (max-width: 960px) {
+  .dashboardBody {
+    flex-direction: column;
+    overflow-y: auto;
+    height: auto;
+    padding: 14px 16px;
+  }
+  .leftScrollColumn,
+  .rightScrollColumn {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    overflow-y: visible !important;
+    padding-right: 0 !important;
+  }
+}
+
+/* ── 3. BOOKMARKED FRONT DESK REPORTS CARD ── */
+.bookmarkCard {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+}
+
+.bookmarkHeader {
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+}
+
+.bookmarkTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bookmarkTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bookmarkCountBadge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 1px 7px;
+  border-radius: 10px;
+}
+
+.bookmarkViewAllBtn {
+  font-size: 11px;
+  color: var(--brand, #3b82f6);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+
+.bookmarkViewAllBtn:hover {
+  text-decoration: underline;
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.bookmarkList {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+.bookmarkItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  gap: 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+  border-bottom: 1px solid var(--border, #f1f5f9);
+  text-decoration: none;
+  color: inherit;
+  user-select: none;
+}
+
+.bookmarkItem:last-child {
+  border-bottom: none;
+}
+
+.bookmarkItem:hover {
+  background: var(--bg-hover, #f8fafc);
+  transform: translateX(2px);
+}
+
+.bookmarkItemLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bookmarkFlatIcon {
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+.bookmarkItem:hover .bookmarkFlatIcon {
+  color: #64748b;
+}
+
+[data-theme="dark"] .bookmarkFlatIcon,
+:global(.dark) .bookmarkFlatIcon {
+  color: #71717a;
+}
+
+[data-theme="dark"] .bookmarkItem:hover .bookmarkFlatIcon,
+:global(.dark) .bookmarkItem:hover .bookmarkFlatIcon {
+  color: #a1a1aa;
+}
+
+.bookmarkItemContent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.bookmarkItemName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+
+.bookmarkItemMeta {
+  font-size: 10px;
+  color: var(--text-sub, #64748b);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.bookmarkCategoryChip {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(2, 132, 199, 0.08);
+  color: #0284c7;
+}
+
+.bookmarkItemActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bookmarkStarAction {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  color: #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+
+.bookmarkStarAction:hover {
+  transform: scale(1.2);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.bookmarkEmptyState {
+  padding: 26px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.bookmarkEmptyIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fef3c7;
+  color: #d97706;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.bookmarkEmptyTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+}
+
+.bookmarkEmptyDesc {
+  font-size: 11px;
+  color: var(--text-sub, #64748b);
+  line-height: 1.45;
+  max-width: 260px;
+}
+
+/* Dark mode adjustments */
+[data-theme="dark"] .drawer,
+:global(.dark) .drawer,
+[data-theme="dark"] .drawerHeader,
+:global(.dark) .drawerHeader,
+[data-theme="dark"] .drawerFooter,
+:global(.dark) .drawerFooter,
+[data-theme="dark"] .frequentCard,
+:global(.dark) .frequentCard,
+[data-theme="dark"] .shortcutCard,
+:global(.dark) .shortcutCard,
+[data-theme="dark"] .moduleGroup,
+:global(.dark) .moduleGroup,
+[data-theme="dark"] .bookmarkCard,
+:global(.dark) .bookmarkCard,
+[data-theme="dark"] .bookmarkHeader,
+:global(.dark) .bookmarkHeader {
+  background: #141416 !important;
+  border-color: #27272a !important;
+}
+
+[data-theme="dark"] .bookmarkItem,
+:global(.dark) .bookmarkItem {
+  border-color: #222226 !important;
+}
+
+[data-theme="dark"] .bookmarkItem:hover,
+:global(.dark) .bookmarkItem:hover {
+  background: #1c1c1f !important;
+}
+
+[data-theme="dark"] .drawerFilterBar,
+:global(.dark) .drawerFilterBar,
+[data-theme="dark"] .moduleGroupHeader,
+:global(.dark) .moduleGroupHeader,
+[data-theme="dark"] .frequentTile,
+:global(.dark) .frequentTile,
+[data-theme="dark"] .menuSelectItem,
+:global(.dark) .menuSelectItem {
+  background: #1c1c1f !important;
+  border-color: #2a2a2e !important;
+}
+
+[data-theme="dark"] .searchInput,
+:global(.dark) .searchInput {
+  background: #18181b !important;
+  border-color: #2e2e33 !important;
+  color: #ffffff !important;
+}

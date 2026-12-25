@@ -399,10 +399,10 @@ export default function WilayahHierarkiPage() {
     const targetLvl = nextLvl[lvl];
     const st = (() => {
       switch (lvl) {
-        case 'provinsi': return { bg: '#f1f5f9', fs: 12, fw: 700, fc: 'var(--text-main)', p: '10px 16px', ic: <MapPin size={14} style={{ color: 'var(--brand)' }} /> };
-        case 'kabupaten': return { bg: '#f8fafc', fs: 11, fw: 600, fc: 'var(--text-sub)', p: '8px 16px 8px 32px', ic: <Layers size={12} /> };
-        case 'kecamatan': return { bg: '#fff', fs: 10, fw: 700, fc: 'var(--text-faint)', p: '6px 16px 6px 48px', ic: <MapIcon size={10} /> };
-        case 'desa': return { bg: '#fff', fs: 12, fw: 600, fc: 'var(--text-main)', p: '10px 16px 10px 64px', ic: <Home size={10} /> };
+        case 'provinsi': return { bg: 'var(--surface-hover)', fs: 12, fw: 700, fc: 'var(--text-main)', p: '10px 16px', ic: <MapPin size={14} style={{ color: 'var(--brand)' }} /> };
+        case 'kabupaten': return { bg: 'var(--surface)', fs: 11, fw: 600, fc: 'var(--text-sub)', p: '8px 16px 8px 32px', ic: <Layers size={12} /> };
+        case 'kecamatan': return { bg: 'var(--surface)', fs: 10, fw: 700, fc: 'var(--text-faint)', p: '6px 16px 6px 48px', ic: <MapIcon size={10} /> };
+        case 'desa': return { bg: 'var(--surface)', fs: 12, fw: 600, fc: 'var(--text-main)', p: '10px 16px 10px 64px', ic: <Home size={10} /> };
       }
     })();
     return (

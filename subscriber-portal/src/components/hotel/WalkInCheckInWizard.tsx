@@ -14,7 +14,7 @@ import {
   Receipt, PlusCircle, Split, Calculator, Info, UserPlus, Trash2, Crown, Pencil,
   GitMerge, HelpCircle, CheckSquare, Building2
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { cookieHelper } from '@/lib/cookieHelper';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
@@ -181,6 +181,8 @@ export interface WalkInCheckInWizardProps {
   timelineRooms?: any[];
   /** Dipanggil setelah aksi "More" mengubah data di server (Stay View reload timeline) */
   onRefresh?: () => void;
+  /** Mode Insert Transaction (Check-in Tanggal Lampau / Backdate dari Back Office) */
+  isInsertTransaction?: boolean;
 }
 
 export type ToastType = 'success' | 'warning' | 'info' | 'error' | 'danger' | 'purple' | 'neutral';
@@ -330,6 +332,7 @@ export default function WalkInCheckInWizard({
   timelineReservations = [],
   timelineRooms = [],
   onRefresh,
+  isInsertTransaction = false,
 }: WalkInCheckInWizardProps) {
   // Permission gate — semua aksi di menu "More" memakai canUpdate (28 Sep 2026)
   const { canCreate, canUpdate, canDelete, canPrint, canVoid } = usePerm('/hotel/stay-view');
@@ -544,9 +547,17 @@ export default function WalkInCheckInWizard({
     return 1;
   });
   const [hotelBusinessDate, setHotelBusinessDate] = useState<string | null>(null);
-  const [checkInDate, setCheckInDate] = useState<string>(initialCheckInDate || todayStr);
+  const [checkInDate, setCheckInDate] = useState<string>(() => {
+    if (initialCheckInDate) return initialCheckInDate;
+    if (isInsertTransaction) return addDaysToYmd(todayStr, -1);
+    return todayStr;
+  });
   const [checkInTime, setCheckInTime] = useState<string>('14:00');
-  const [checkOutDate, setCheckOutDate] = useState<string>(initialCheckOutDate || tomorrowStr);
+  const [checkOutDate, setCheckOutDate] = useState<string>(() => {
+    if (initialCheckOutDate) return initialCheckOutDate;
+    if (isInsertTransaction) return todayStr;
+    return tomorrowStr;
+  });
   const [checkOutTime, setCheckOutTime] = useState<string>('12:00');
   const [adults, setAdults] = useState<number>(1);
   const [children, setChildren] = useState<number>(0);
@@ -3901,8 +3912,13 @@ export default function WalkInCheckInWizard({
         const bDate = businessDateRes.current_business_date;
         setHotelBusinessDate(bDate);
         if (!initialCheckInDate && !initialReservation) {
-          setCheckInDate(bDate);
-          setCheckOutDate(addDaysToYmd(bDate, nights || 1));
+          if (isInsertTransaction) {
+            setCheckInDate(addDaysToYmd(bDate, -1));
+            setCheckOutDate(bDate);
+          } else {
+            setCheckInDate(bDate);
+            setCheckOutDate(addDaysToYmd(bDate, nights || 1));
+          }
         }
       }
 
@@ -4894,7 +4910,8 @@ export default function WalkInCheckInWizard({
           other_information: finalOtherInfo
         });
       } catch (e) {
-        // fallback
+        notify(apiErrorMessage(e, 'Server menolak check-in. Status tamu tidak berubah.'), false, 'Check-In Gagal');
+        return;
       } finally {
         setSubmitting(false);
       }
@@ -5031,6 +5048,8 @@ export default function WalkInCheckInWizard({
         min_payment_extend: minPaymentExtend,
         shared_guests: sharedGuests,
         other_information: finalOtherInfo,
+        cashier_name: typeof window !== 'undefined' ? (localStorage.getItem('anvieo_hotel_active_cashier') || 'Resepsionis 1 (Ahmad Fauzi)') : 'Resepsionis 1 (Ahmad Fauzi)',
+        shift_name: 'Shift Pagi (07:00 - 15:00)',
         flags: {
           generate_bill_no: flagGenerateBill,
           show_rate_on_reg_card: flagShowRateOnReg,
@@ -5605,7 +5624,7 @@ export default function WalkInCheckInWizard({
                     <DoorOpen size={18} />
                   </div>
                   <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
-                    Walk In Wizard
+                    {isInsertTransaction ? 'Insert Transaction Wizard (Check-in Tanggal Lampau / Backdate)' : 'Walk In Wizard'}
                   </span>
                 </div>
               </div>
@@ -5727,6 +5746,28 @@ export default function WalkInCheckInWizard({
                           justifyContent: 'space-between'
                         }}
                       >
+                        {/* Row 0: Arrival Date (Pop-up Calendar - Allows past dates for Insert Transaction) */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <label style={{ width: 85, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
+                            Arrival
+                          </label>
+                          <input
+                            type="date"
+                            className="erp-input"
+                            style={{ flex: 1, height: 28, fontSize: 12, padding: '2px 8px' }}
+                            value={checkInDate}
+                            disabled={readOnly}
+                            onChange={e => handleCheckInDateChange(e.target.value)}
+                            title="Tanggal Kedatangan (Pilih tanggal lampau untuk Insert Transaction)"
+                            required
+                          />
+                          {isInsertTransaction && (
+                            <span className="chip chip-warning" style={{ fontSize: 10, height: 24, padding: '0 6px', flexShrink: 0, fontWeight: 600 }}>
+                              Backdate
+                            </span>
+                          )}
+                        </div>
+
                         {/* Row 1: Rate Type */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <label style={{ width: 85, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
@@ -10253,7 +10294,7 @@ export default function WalkInCheckInWizard({
                           ? (initialReservation?.bill_number || `BILL-${selectedRoom?.room_number || '101'}-${Date.now().toString().slice(-4)}`)
                           : undefined;
 
-                        await api.post('/hotel/front-desk/check-out', {
+                        const checkOutResult = await api.post<{ settled_amount?: number; refund_due?: number }>('/hotel/front-desk/check-out', {
                           reservation_id: initialReservation.id,
                           generate_bill_no: flagGenerateBill,
                           bill_number: billNumber,
@@ -10262,11 +10303,15 @@ export default function WalkInCheckInWizard({
                         });
 
                         const billMsg = flagGenerateBill && billNumber ? ` (Nomor Tagihan: ${billNumber})` : '';
-                        const transferMsg = folioTransferTarget
-                          ? ` Saldo tagihan Rp ${fmtMoney(billingCalculations.balance)} telah ditransfer ke Extra Charge Kamar ${folioTransferTarget.roomNumber} (${folioTransferTarget.folioNumber}).`
-                          : '';
+                        const settled = Number(checkOutResult?.settled_amount || 0);
+                        const refund = Number(checkOutResult?.refund_due || 0);
+                        const paymentMsg = refund > 0
+                          ? ` Kelebihan bayar Rp ${fmtMoney(refund)} harus dikembalikan ke tamu.`
+                          : settled > 0
+                            ? ` Pelunasan Rp ${fmtMoney(settled)} dicatat ke folio.`
+                            : '';
 
-                        notify(`Tamu ${guestFirstName} ${guestLastName} berhasil Check-Out!${billMsg}${transferMsg}`, 'success');
+                        notify(`Tamu ${guestFirstName} ${guestLastName} berhasil Check-Out!${billMsg}${paymentMsg}`, refund > 0 ? 'warning' : 'success');
                         if (onSuccess) onSuccess({ status: 'checked_out', bill_number: billNumber });
                         handleCloseAll();
                       } catch (e: any) {
@@ -11833,7 +11878,7 @@ export default function WalkInCheckInWizard({
                               onClick={handleOpenAddType}
                               title="Tambah Type Follow-Up baru"
                             >
-                              <Plus size={10} /> + Type
+                              <Plus size={10} /> Type
                             </button>
                             <button
                               type="button"
@@ -11881,7 +11926,7 @@ export default function WalkInCheckInWizard({
                               onClick={handleOpenAddEvent}
                               title="Tambah Event baru"
                             >
-                              <Plus size={10} /> + Event
+                              <Plus size={10} /> Event
                             </button>
                             <button
                               type="button"

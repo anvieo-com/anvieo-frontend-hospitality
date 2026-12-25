@@ -1,9 +1,10 @@
 'use client';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus, Search, Edit, Trash2, Save, X, Loader2, CheckCircle, AlertCircle, Building2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Select2, Select2Option } from '@/components/Select2';
 
 const emptyForm = { bank_name: '', account_number: '', account_name: '', branch: '', currency_id: '', gl_account_id: '', opening_balance: 0, is_primary: false, is_active: true };
 
@@ -19,6 +20,13 @@ export default function BankAccountPage() {
   const [form, setForm] = useState<any>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+
+  const coaOptions: Select2Option[] = useMemo(() => {
+    return coaList.map((c: any) => ({
+      value: c.id,
+      label: `${c.code} - ${c.name}`,
+    }));
+  }, [coaList]);
 
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
@@ -169,10 +177,14 @@ export default function BankAccountPage() {
                 </div>
                 <div className="erp-field">
                   <label className="erp-label">Akun GL</label>
-                  <select className="erp-select" value={form.gl_account_id} onChange={e => setForm({ ...form, gl_account_id: e.target.value })}>
-                    <option value="">-- Pilih Akun --</option>
-                    {coaList.map((c: any) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                  </select>
+                  <Select2
+                    value={form.gl_account_id}
+                    onChange={(val) => setForm({ ...form, gl_account_id: val })}
+                    options={coaOptions}
+                    placeholder="-- Pilih Akun GL --"
+                    searchPlaceholder="Cari kode atau nama akun..."
+                    allowClear
+                  />
                 </div>
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>

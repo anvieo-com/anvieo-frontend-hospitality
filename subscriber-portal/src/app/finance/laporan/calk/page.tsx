@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Search, Loader2, CheckCircle, AlertCircle, FileText, Printer } from 'lucide-react';
+import { Search, Loader2, CheckCircle, AlertCircle, FileText, Download, FileSpreadsheet } from 'lucide-react';
+import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
@@ -74,8 +75,77 @@ export default function CALKPage() {
     } catch (e: any) { notify(e?.message || 'Gagal memuat laporan', false); } finally { setLoading(false); }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleExportExcel = () => {
+    if (!data) return;
+    const headers = ['Kategori / Catatan', 'Deskripsi / Akun', 'Tahun Berjalan (Rp)', 'Tahun Lalu (Rp)'];
+    const rows: (string | number)[][] = [];
+    rows.push(['INFORMASI UMUM', '', '', '']);
+    rows.push(['Nama Perusahaan', data.company_name || '', '', '']);
+    rows.push(['Tahun Pelaporan', data.year, '', '']);
+    rows.push([]);
+    rows.push(['KEBIJAKAN AKUNTANSI PENTING', '', '', '']);
+    (data.accounting_policies || []).forEach(p => {
+      rows.push([`${p.number}. ${p.title}`, p.description, '', '']);
+    });
+    rows.push([]);
+    rows.push(['CATATAN POS NERACA', '', '', '']);
+    (data.balance_sheet_notes || []).forEach(n => {
+      rows.push([n.account_code, n.account_name, n.current_year, n.previous_year]);
+    });
+    rows.push([]);
+    rows.push(['CATATAN POS LABA RUGI', '', '', '']);
+    (data.income_statement_notes || []).forEach(n => {
+      rows.push([n.account_code, n.account_name, n.current_year, n.previous_year]);
+    });
+
+    exportGenericTableToExcel({
+      filename: `CALK_${year}`,
+      title: 'CATATAN ATAS LAPORAN KEUANGAN (CALK)',
+      subtitle: `Tahun yang berakhir pada 31 Desember ${year}`,
+      companyName: data.company_name,
+      headers,
+      rows
+    });
+  };
+
+  const handleExportWord = () => {
+    if (!data) return;
+    const headers = ['Kategori / Catatan', 'Deskripsi / Akun', 'Tahun Berjalan (Rp)', 'Tahun Lalu (Rp)'];
+    const rows: (string | number)[][] = [];
+    rows.push(['INFORMASI UMUM', '', '', '']);
+    rows.push(['Nama Perusahaan', data.company_name || '', '', '']);
+    rows.push(['Tahun Pelaporan', data.year, '', '']);
+    rows.push(['', '', '', '']);
+    rows.push(['KEBIJAKAN AKUNTANSI PENTING', '', '', '']);
+    (data.accounting_policies || []).forEach(p => {
+      rows.push([`${p.number}. ${p.title}`, p.description, '', '']);
+    });
+    rows.push(['', '', '', '']);
+    rows.push(['CATATAN POS NERACA', '', '', '']);
+    (data.balance_sheet_notes || []).forEach(n => {
+      rows.push([n.account_code, n.account_name, fmt(n.current_year), fmt(n.previous_year)]);
+    });
+    rows.push(['', '', '', '']);
+    rows.push(['CATATAN POS LABA RUGI', '', '', '']);
+    (data.income_statement_notes || []).forEach(n => {
+      rows.push([n.account_code, n.account_name, fmt(n.current_year), fmt(n.previous_year)]);
+    });
+
+    exportGenericTableToWord({
+      filename: `CALK_${year}`,
+      title: 'CATATAN ATAS LAPORAN KEUANGAN (CALK)',
+      subtitle: `Tahun yang berakhir pada 31 Desember ${year}`,
+      companyName: data.company_name,
+      headers,
+      rows
+    });
+  };
+
+  const handleExportPdf = () => {
+    const el = document.getElementById('report-canvas');
+    if (el) {
+      exportElementToPdf(el, `CALK_${year}`, 'portrait');
+    }
   };
 
   const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i);
@@ -91,9 +161,17 @@ export default function CALKPage() {
           <div className="erp-topbar-sub">Catatan dan penjelasan laporan keuangan</div>
         </div>
         {data && (
-          <button className="erp-btn" onClick={handlePrint} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Printer size={14} /> Cetak
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button className="erp-btn" onClick={handleExportPdf} style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh PDF">
+              <Download size={14} /> Unduh PDF
+            </button>
+            <button className="erp-btn" onClick={handleExportWord} style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Word (.doc)">
+              <FileText size={14} /> Unduh Word
+            </button>
+            <button className="erp-btn" onClick={handleExportExcel} style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Excel (.xlsx)">
+              <FileSpreadsheet size={14} /> Unduh Excel
+            </button>
+          </div>
         )}
       </div>
 
@@ -113,7 +191,7 @@ export default function CALKPage() {
         </div>
 
         {data && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div id="report-canvas" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="erp-card" style={{ padding: 16, textAlign: 'center' }}>
               <div style={{ fontSize: 16, fontWeight: 800 }}>{data.company_name || 'Perusahaan'}</div>
               <div style={{ fontSize: 14, fontWeight: 600, color: '#2563eb', marginTop: 4 }}>CATATAN ATAS LAPORAN KEUANGAN</div>

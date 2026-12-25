@@ -1,17 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Sidebar from '@/components/Sidebar/Sidebar';
 import Footer from '@/components/Footer/Footer';
 import RouteGuard from '@/components/RouteGuard';
 import { useLayout } from '@/components/LayoutProvider';
-import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon } from 'lucide-react';
+import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon, Utensils, Flame, ChefHat } from 'lucide-react';
+import Link from 'next/link';
 import GardaAISphere from '@/components/GardaAISphere';
 import NotificationCenter from '@/components/NotificationCenter/NotificationCenter';
 import AIChat from '@/components/AIChat/AIChat';
 import styles from './AppShell.module.css';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { usePermission } from '@/components/PermissionProvider';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper, setAuthCookie, removeAuthCookie } from '@/lib/cookieHelper';
 import { useBackendHealth } from '@/hooks/useBackendHealth';
@@ -151,12 +153,17 @@ const NotificationBell = NotificationCenter;
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const isPublicStandalonePage = 
     pathname === '/login' || 
     pathname === '/forgot-password' || 
     pathname === '/register' || 
-    pathname?.startsWith('/register');
-  const { sidebarCollapsed, isFullscreen, toggleSidebar, toggleFullscreen, showToast } = useLayout();
+    pathname?.startsWith('/register') ||
+    pathname === '/restaurant/customer-display' ||
+    pathname?.startsWith('/restaurant/customer-display') ||
+    pathname === '/restaurant/pos/customer-display' ||
+    pathname?.startsWith('/restaurant/pos/customer-display');
+  const { sidebarCollapsed, setSidebarCollapsed, isFullscreen, toggleSidebar, toggleFullscreen, showToast } = useLayout();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -175,13 +182,64 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     roles?: string[];
     is_super_admin?: boolean;
     is_admin?: boolean;
+    is_primary_contact?: boolean;
   }>({});
   const [tenant, setTenant] = useState<{name: string, active_modules?: string[], logo_url?: string, logo_base64?: string} | null>(null);
   const [mounted, setMounted] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const sidebarWasCollapsed = useRef<boolean | null>(null);
+  const lastAutoCollapsedPath = useRef<string>('');
   const backendOnline = useBackendHealth();
   const { theme, setTheme } = useTheme();
+  const { isAdmin, permissions } = usePermission();
+
+  // Role permission check for Hotel Front Desk module:
+  // - Admin or Primary Contact has full access to all modules including Front Desk
+  // - If permissions loaded, verify if user has any Front Desk / Hotel module permission
+  // - Notification Hub stays visible across other modules if user has permission
+  // - Hidden if user's role permission DOES NOT have Front Desk
+  // - Always visible if user opens Front Desk module (/hotel)
+  const hasFrontDeskPermission = useMemo(() => {
+    if (isAdmin || (typeof window !== 'undefined' && (window as any).__erp_is_admin)) {
+      return true;
+    }
+    if (permissions && permissions.length > 0) {
+      return permissions.some(p => {
+        const code = (p.menu_code || p.route || '').toLowerCase();
+        const isGranted = p.is_visible || p.actions?.read || p.actions?.create || p.actions?.update;
+        return isGranted && (
+          code === 'hotel' ||
+          code === 'front-desk' ||
+          code === 'frontdesk' ||
+          code.startsWith('/hotel')
+        );
+      });
+    }
+    return pathname.startsWith('/hotel');
+  }, [isAdmin, permissions, pathname]);
+
+  // Role permission check for Chatbot Garda AI:
+  // - Admin or Primary Contact has full access
+  // - Other roles require 'read' permission on '/features/garda-ai'
+  // - Default is NO ACCESS (false) for all roles/groups
+  const canUseGardaAi = useMemo(() => {
+    if (isAdmin || (typeof window !== 'undefined' && (window as any).__erp_is_admin)) {
+      return true;
+    }
+    if (user?.is_primary_contact) {
+      return true;
+    }
+    if (!permissions || permissions.length === 0) {
+      return false;
+    }
+    const gardaPerm = permissions.find(p => {
+      const code = (p.menu_code || p.route || '').toLowerCase();
+      return code === '/features/garda-ai' || code === 'garda-ai' || code === '/settings/garda-ai';
+    });
+    return Boolean(gardaPerm?.actions?.read || gardaPerm?.is_visible);
+  }, [isAdmin, user?.is_primary_contact, permissions]);
+
+  const showHotelNotificationHub = hasFrontDeskPermission || pathname.startsWith('/hotel');
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -214,6 +272,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const toggleAI = () => {
+    if (!canUseGardaAi) return;
     const willOpen = !aiOpen;
     if (willOpen) {
       sidebarWasCollapsed.current = sidebarCollapsed;
@@ -231,6 +290,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
   
   const handleLogout = async () => {
+    // If stay-view or any cashier session listener cancels logout, open handover rekap
+    if (typeof window !== 'undefined') {
+      const ev = new CustomEvent('anvieo:intercept-logout', { cancelable: true });
+      const cancelled = !window.dispatchEvent(ev);
+      if (cancelled) {
+        setShowProfileMenu(false);
+        return;
+      }
+    }
+
     try {
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('is_logging_out', 'true');
@@ -261,6 +330,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } catch {}
     setMounted(true);
   }, []);
+
+  // Auto collapse sidebar when navigating into wide visual workspace pages (Room Operation & Stay View)
+  useEffect(() => {
+    const isWidePage =
+      pathname === '/hotel/configuration/room-operation' ||
+      pathname.startsWith('/hotel/configuration/room-operation') ||
+      pathname === '/hotel/stay-view';
+
+    if (isWidePage) {
+      if (lastAutoCollapsedPath.current !== pathname) {
+        lastAutoCollapsedPath.current = pathname;
+        setSidebarCollapsed(true);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('collapse-sidebar'));
+        }
+      }
+    } else {
+      lastAutoCollapsedPath.current = '';
+    }
+  }, [pathname, setSidebarCollapsed]);
 
   // 2. Navigation sync: check session & sync workspace config when pathname changes
   useEffect(() => {
@@ -363,7 +452,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       
       if (requiredModule && !activeMods.includes(requiredModule)) {
          showToast('Akses Ditolak: Modul ini dinonaktifkan oleh Administrator.', 'error');
-         window.location.href = '/';
+         router.replace('/dashboard');
       }
     }
   }, [pathname, tenant, showToast]);
@@ -436,39 +525,91 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          {/* Unassigned Room Notification Slot (Hotel Module) */}
-          <div id="header-unassigned-slot" style={{ display: 'inline-flex', alignItems: 'center' }} />
+          {/* Quick Access: POS Resto & KDS Kitchen Display */}
+          <Link
+            href="/restaurant/pos"
+            className={styles.iconBtn}
+            title="POS Resto"
+            aria-label="POS Resto"
+            data-keep-color="true"
+            data-header-icon="true"
+            style={{
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: pathname.startsWith('/restaurant/pos') ? '#f97316' : undefined,
+            }}
+          >
+            <Utensils size={18} strokeWidth={1.9} />
+          </Link>
 
-          {pathname.startsWith('/dms') ? <NotificationBell /> : <NotificationCenter />}
+          <Link
+            href="/restaurant/kds"
+            className={styles.iconBtn}
+            title="Kitchen Display System (KDS)"
+            aria-label="Kitchen Display System (KDS)"
+            data-keep-color="true"
+            data-header-icon="true"
+            style={{
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: pathname.startsWith('/restaurant/kds') ? '#ef4444' : undefined,
+            }}
+          >
+            <ChefHat size={18} strokeWidth={1.9} />
+          </Link>
 
           <div className={styles.headerSep} />
 
-          <GardaAISphere
-            size={32}
-            enableCursorFollow={true}
-            enableFloating={false}
-            enableHoverSmile={true}
-            onClick={toggleAI}
-            title="AI Assistant"
-          />
+          {pathname.startsWith('/dms') ? <NotificationBell /> : <NotificationCenter />}
+
+          {canUseGardaAi && (
+            <>
+              <div className={styles.headerSep} />
+              <GardaAISphere
+                size={32}
+                enableCursorFollow={true}
+                enableFloating={false}
+                enableHoverSmile={true}
+                onClick={toggleAI}
+                title="Garda AI Assistant"
+              />
+            </>
+          )}
 
           <div className={styles.headerSep} />
 
           {/* Theme Toggle */}
           <button
+            type="button"
             className={styles.iconBtn}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
             suppressHydrationWarning
             title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-            style={{ color: theme === 'dark' ? '#f59e0b' : '#64748b' }}
+            data-keep-color="true"
+            data-header-icon="true"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: theme === 'dark' ? '#f59e0b' : '#64748b',
+            }}
           >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            {theme === 'light' ? <Moon size={20} strokeWidth={1.9} /> : <Sun size={20} strokeWidth={1.9} />}
           </button>
 
-          <div className={styles.headerSep} />
-
-          <button className={styles.iconBtn} onClick={toggleFullscreen} title="Fullscreen">
-            {isFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={toggleFullscreen}
+            title="Fullscreen"
+            data-keep-color="true"
+            data-header-icon="true"
+            style={{ background: 'transparent', border: 'none' }}
+          >
+            {isFullscreen ? <Minimize2 size={20} strokeWidth={1.9} /> : <Maximize2 size={20} strokeWidth={1.9} />}
           </button>
 
           <div className={styles.headerSep} />
@@ -573,13 +714,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     </div>
 
     {/* AI Chat Panel — fixed on right, shifts main layout left */}
-    <AIChat
-      isOpen={aiOpen}
-      onClose={() => setAiOpen(false)}
-      user={user}
-      tenant={tenant}
-      pathname={pathname}
-    />
+    {canUseGardaAi && (
+      <AIChat
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        user={user}
+        tenant={tenant}
+        pathname={pathname}
+      />
+    )}
 
     {/* Profile & Password Modals */}
     <UserProfileModal

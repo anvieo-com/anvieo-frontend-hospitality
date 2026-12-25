@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper } from '@/lib/cookieHelper';
 
@@ -52,8 +53,11 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
   const [dataScope, setDataScope] = useState<string>('own');
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const hasFetchedRef = useRef(false);
+  const isFetchingRef = useRef(false);
 
   const fetchPermissions = useCallback(async () => {
+    if (isFetchingRef.current) return;
     const token = cookieHelper.get('auth_token');
     if (!token) {
       setIsAdmin(false);
@@ -61,15 +65,15 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
       setMenuTree([]);
       setLoading(false);
       (window as any).__erp_is_admin = false;
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
-        window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
-      }
+      hasFetchedRef.current = true;
       return;
     }
 
     try {
+      isFetchingRef.current = true;
       setLoading(true);
       const data = await api.get('/workspace/my-permissions');
+      hasFetchedRef.current = true;
       
       if (data.is_admin) {
         setIsAdmin(true);
@@ -138,29 +142,55 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
         setMenuTree([]);
         setDataScope(data.data_scope || 'own');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load permissions:', err);
-      setIsAdmin(false);
-      setPermissions([]);
-      setMenuTree([]);
-      (window as any).__erp_is_admin = false;
-      cookieHelper.remove('auth_token');
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
-        window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
-        return;
+      // Only remove token if unauthorized (401)
+      const isUnauthorized = err?.status === 401 || err?.response?.status === 401 || err?.message?.includes('401') || err?.message?.includes('Unauthorized');
+      if (isUnauthorized) {
+        setIsAdmin(false);
+        setPermissions([]);
+        setMenuTree([]);
+        (window as any).__erp_is_admin = false;
+        cookieHelper.remove('auth_token');
+        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+          return;
+        }
       }
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
   }, []);
+
+  // Helper to find permission by exact or normalized route / menu_code
+  const findMenu = useCallback((menuCode: string) => {
+    if (!permissions || permissions.length === 0) return null;
+    const cleanCode = (menuCode || '').split('?')[0].replace(/\/+$/, '');
+    return (
+      permissions.find(m => m.menu_code === menuCode || m.route === menuCode) ||
+      permissions.find(m => {
+        const mRouteClean = (m.route || '').split('?')[0].replace(/\/+$/, '');
+        const mCodeClean = (m.menu_code || '').split('?')[0].replace(/\/+$/, '');
+        return mRouteClean === cleanCode || mCodeClean === cleanCode;
+      })
+    );
+  }, [permissions]);
+
+  const pathname = usePathname();
 
   // Load permissions on mount and when auth changes
   useEffect(() => {
     fetchPermissions();
 
     // Listen for auth changes (login/logout)
-    const handleAuthChange = () => {
-      setTimeout(() => fetchPermissions(), 100);
+    const handleAuthChange = (e?: StorageEvent | Event) => {
+      // If triggered by a storage event, only refetch if an auth-related key was modified
+      if (e && 'key' in e && e.key && !['auth_token', 'user', 'tenant'].includes(e.key)) {
+        return;
+      }
+      hasFetchedRef.current = false;
+      fetchPermissions();
     };
     window.addEventListener('auth-changed', handleAuthChange);
     window.addEventListener('storage', handleAuthChange);
@@ -171,28 +201,37 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
     };
   }, [fetchPermissions]);
 
-  const hasPermission = useCallback((menuCode: string, action: string): boolean => {
+  // When pathname transitions from an auth route into an authenticated workspace route, ensure permissions load once
+  useEffect(() => {
+    const isPublic = pathname?.startsWith('/login') || pathname?.startsWith('/register') || pathname?.startsWith('/forgot-password');
+    if (!isPublic && !hasFetchedRef.current && cookieHelper.get('auth_token')) {
+      fetchPermissions();
+    }
+  }, [pathname, fetchPermissions]);
+
+  const hasPermission = useCallback((menuCode: string, action: string = 'read'): boolean => {
     // Admin has all permissions
-    if (isAdmin || (window as any).__erp_is_admin) return true;
-    const menu = permissions.find(m => m.menu_code === menuCode);
+    if (isAdmin || (typeof window !== 'undefined' && (window as any).__erp_is_admin)) return true;
+    const menu = findMenu(menuCode);
     if (!menu || !menu.is_visible) return false;
-    return menu.actions?.[action as keyof typeof menu.actions] || false;
-  }, [permissions, isAdmin]);
+    const actionKey = action || 'read';
+    return Boolean(menu.actions?.[actionKey as keyof typeof menu.actions] ?? true);
+  }, [findMenu, isAdmin]);
 
   const isMenuVisible = useCallback((menuCode: string): boolean => {
     // Admin sees all menus
-    if (isAdmin || (window as any).__erp_is_admin) return true;
-    const menu = permissions.find(m => m.menu_code === menuCode);
-    return menu?.is_visible || false;
-  }, [permissions, isAdmin]);
+    if (isAdmin || (typeof window !== 'undefined' && (window as any).__erp_is_admin)) return true;
+    const menu = findMenu(menuCode);
+    return Boolean(menu?.is_visible);
+  }, [findMenu, isAdmin]);
 
   const getMenuActions = useCallback((menuCode: string): Record<string, boolean> | null => {
-    const menu = permissions.find(m => m.menu_code === menuCode);
+    const menu = findMenu(menuCode);
     return menu?.actions || null;
-  }, [permissions]);
+  }, [findMenu]);
 
   const getFieldPermission = useCallback((menuCode: string, field: string) => {
-    const menu = permissions.find(m => m.menu_code === menuCode);
+    const menu = findMenu(menuCode);
     return menu?.field_permissions?.[field] || null;
   }, [permissions]);
 

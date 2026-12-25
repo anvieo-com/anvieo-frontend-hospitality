@@ -1,0 +1,817 @@
+/* Activity Feed Drawer - 40% Right Slider with Clean Timeline & Sticky Bottom Navigation */
+
+.centerWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+}
+
+/* Header Trigger Button */
+.iconBtn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent !important;
+  border: none !important;
+  outline: none;
+  box-shadow: none !important;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.15s ease, transform 0.15s ease;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.iconBtn:hover {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: #0f172a;
+}
+
+.iconBtnActive {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--brand, #3b82f6) !important;
+}
+
+.badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 17px;
+  height: 17px;
+  background: #3b82f6;
+  color: #ffffff;
+  border-radius: 9999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+  padding: 0 4px;
+  line-height: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  z-index: 10;
+}
+
+/* Dark Theme for iconBtn & badge */
+:global([data-theme="dark"]) .iconBtn,
+:global(.dark) .iconBtn,
+[data-theme="dark"] .iconBtn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .iconBtn:hover,
+:global(.dark) .iconBtn:hover,
+[data-theme="dark"] .iconBtn:hover {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .iconBtnActive,
+:global(.dark) .iconBtnActive,
+[data-theme="dark"] .iconBtnActive {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #60a5fa !important;
+}
+
+:global([data-theme="dark"]) .badge,
+:global(.dark) .badge,
+[data-theme="dark"] .badge {
+  border-color: #0a0a0a !important;
+}
+
+/* ── 40% RIGHT SLIDER DRAWER ── */
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 99998;
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 40%;
+  min-width: 420px;
+  max-width: 100vw;
+  height: 100vh;
+  background: var(--bg-surface, #ffffff);
+  border-left: 1px solid var(--border, #e2e8f0);
+  box-shadow: -10px 0 35px rgba(0, 0, 0, 0.15);
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 768px) {
+  .drawer {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+
+/* Drawer Header */
+.drawerHeader {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  flex-shrink: 0;
+}
+
+.drawerTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pulseDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.drawerTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+}
+
+.drawerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.actionIconBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--text-sub, #64748b);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.actionIconBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-main, #0f172a);
+}
+
+/* Tabs Bar */
+.tabsBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  background: var(--bg-hover, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.tabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-sub, #64748b);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.tabBtn:hover {
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #0f172a);
+}
+
+.tabBtnActive {
+  background: var(--bg-surface, #ffffff) !important;
+  border-color: var(--border, #cbd5e1) !important;
+  color: var(--brand, #3b82f6) !important;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.tabBadge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 10px;
+  background: var(--bg-hover, #e2e8f0);
+  color: var(--text-sub, #475569);
+}
+
+.tabBtnActive .tabBadge {
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--brand, #3b82f6);
+}
+
+/* ── DATE NAVIGATION BAR (Hari Ini vs Log H<) ── */
+.dateNavBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+  background: var(--bg-hover, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.dateNavLeft,
+.dateNavRight {
+  display: flex;
+  align-items: center;
+}
+
+.dateNavCenter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+}
+
+.calendarIcon {
+  color: var(--brand, #3b82f6);
+}
+
+.dateScopeText {
+  white-space: nowrap;
+}
+
+.scopeTag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.scopeTagToday {
+  background: rgba(16, 185, 129, 0.15);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.scopeTagPast {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.25);
+}
+
+.dateNavBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 5px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  color: var(--text-sub, #475569);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.dateNavBtn:hover:not(:disabled) {
+  background: var(--brand-light, #eff6ff);
+  color: var(--brand, #3b82f6);
+  border-color: var(--brand, #3b82f6);
+}
+
+.dateNavBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── QUICK DATE SELECTOR CHIPS ── */
+.dateChipRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  background: var(--bg-surface, #ffffff);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.dateChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: var(--bg-hover, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--text-sub, #475569);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.dateChip:hover {
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #0f172a);
+}
+
+.dateChipActive {
+  background: var(--brand-light, #eff6ff) !important;
+  border-color: var(--brand, #3b82f6) !important;
+  color: var(--brand, #3b82f6) !important;
+  font-weight: 600;
+}
+
+.dateChipBadge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.06);
+  color: inherit;
+}
+
+/* ── NEXT DAY NAV BOX IN TIMELINE ── */
+.nextDayNavBox {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-hover, #f8fafc);
+  border: 1px dashed var(--border, #cbd5e1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nextDayNavInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nextDayNavTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+}
+
+.nextDayNavDesc {
+  font-size: 11px;
+  color: var(--text-sub, #64748b);
+}
+
+.navBtnRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nextDayNavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--brand, #2563eb);
+  color: #ffffff !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.nextDayNavBtn:hover {
+  background: var(--brand-dark, #1d4ed8);
+}
+
+.prevDayNavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  color: var(--text-main, #0f172a);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.prevDayNavBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+}
+
+.emptyActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  margin-top: 8px;
+  border-radius: 6px;
+  background: var(--brand, #2563eb);
+  color: #ffffff !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.emptyActionBtn:hover {
+  background: var(--brand-dark, #1d4ed8);
+}
+
+/* Search Strip */
+.filterStrip {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  flex-shrink: 0;
+}
+
+.searchInputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-faint, #94a3b8);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 32px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-hover, #f8fafc);
+  color: var(--text-main, #0f172a);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.searchInput:focus {
+  border-color: var(--brand, #3b82f6);
+  background: var(--bg-surface, #ffffff);
+}
+
+/* Scroll Content */
+.scrollContent {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ── TIMELINE PRESENTATION ── */
+.timelineWrapper {
+  position: relative;
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Vertical Spine Line */
+.timelineSpine {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--border, #e2e8f0);
+  border-radius: 2px;
+}
+
+.timelineItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Circular Node on Line */
+.timelineNode {
+  position: absolute;
+  left: -28px;
+  top: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-surface, #ffffff);
+  border: 2px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  transition: transform 0.15s;
+}
+
+.timelineItem:hover .timelineNode {
+  transform: scale(1.15);
+}
+
+.timelineNodeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+/* Timeline Card */
+.timelineCard {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  padding: 10px 14px;
+  transition: all 0.15s ease;
+}
+
+.timelineCard:hover {
+  border-color: var(--brand, #3b82f6);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
+}
+
+.timelineTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.timelineTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timelineTime {
+  font-size: 10.5px;
+  color: var(--text-faint, #94a3b8);
+  white-space: nowrap;
+}
+
+.timelineDesc {
+  font-size: 11.5px;
+  color: var(--text-sub, #475569);
+  line-height: 1.4;
+  margin-bottom: 6px;
+  word-break: break-word;
+}
+
+.timelineMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.metaChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-sub, #475569);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-sub, #64748b);
+  gap: 8px;
+}
+
+/* ── STICKY BOTTOM NAVIGATION ── */
+.stickyBottomNav {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 10px 16px;
+  background: var(--bg-surface, #ffffff);
+  border-top: 1px solid var(--border, #e2e8f0);
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+.bottomNavLinks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bottomNavLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--bg-hover, #f8fafc);
+  color: var(--text-sub, #475569);
+  border: 1px solid var(--border, #e2e8f0);
+  text-decoration: none;
+  transition: all 0.15s;
+}
+
+.bottomNavLink:hover {
+  background: var(--brand-light, #eff6ff);
+  color: var(--brand, #3b82f6);
+  border-color: var(--brand, #3b82f6);
+}
+
+.bottomNavStatus {
+  font-size: 10.5px;
+  color: var(--text-faint, #94a3b8);
+  white-space: nowrap;
+}
+
+/* Dark mode adjustments */
+[data-theme="dark"] .drawer,
+:global(.dark) .drawer,
+[data-theme="dark"] .drawerHeader,
+:global(.dark) .drawerHeader,
+[data-theme="dark"] .filterStrip,
+:global(.dark) .filterStrip,
+[data-theme="dark"] .stickyBottomNav,
+:global(.dark) .stickyBottomNav {
+  background: #121212 !important;
+  border-color: #262626 !important;
+}
+
+[data-theme="dark"] .tabsBar,
+:global(.dark) .tabsBar {
+  background: #18181b !important;
+  border-color: #262626 !important;
+}
+
+[data-theme="dark"] .timelineSpine,
+:global(.dark) .timelineSpine {
+  background: #27272a !important;
+}
+
+[data-theme="dark"] .timelineNode,
+:global(.dark) .timelineNode {
+  background: #18181b !important;
+  border-color: #3f3f46 !important;
+}
+
+[data-theme="dark"] .timelineCard,
+:global(.dark) .timelineCard {
+  background: #18181b !important;
+  border-color: #27272a !important;
+}
+
+[data-theme="dark"] .timelineCard:hover,
+:global(.dark) .timelineCard:hover {
+  border-color: #3b82f6 !important;
+}
+
+[data-theme="dark"] .bottomNavLink,
+:global(.dark) .bottomNavLink {
+  background: #1f1f23 !important;
+  border-color: #2e2e33 !important;
+  color: #a1a1aa !important;
+}
+
+[data-theme="dark"] .bottomNavLink:hover,
+:global(.dark) .bottomNavLink:hover {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: #3b82f6 !important;
+}
+
+[data-theme="dark"] .dateNavBar,
+:global(.dark) .dateNavBar {
+  background: #18181b !important;
+  border-color: #262626 !important;
+}
+
+[data-theme="dark"] .dateNavBtn,
+:global(.dark) .dateNavBtn {
+  background: #27272a !important;
+  border-color: #3f3f46 !important;
+  color: #e4e4e7 !important;
+}
+
+[data-theme="dark"] .dateChipRow,
+:global(.dark) .dateChipRow {
+  background: #121212 !important;
+  border-color: #262626 !important;
+}
+
+[data-theme="dark"] .dateChip,
+:global(.dark) .dateChip {
+  background: #18181b !important;
+  border-color: #27272a !important;
+  color: #a1a1aa !important;
+}
+
+[data-theme="dark"] .dateChipActive,
+:global(.dark) .dateChipActive {
+  background: rgba(59, 130, 246, 0.2) !important;
+  border-color: #3b82f6 !important;
+  color: #60a5fa !important;
+}
+
+[data-theme="dark"] .nextDayNavBox,
+:global(.dark) .nextDayNavBox {
+  background: #18181b !important;
+  border-color: #3f3f46 !important;
+}
+
+[data-theme="dark"] .prevDayNavBtn,
+:global(.dark) .prevDayNavBtn {
+  background: #27272a !important;
+  border-color: #3f3f46 !important;
+  color: #f4f4f5 !important;
+}

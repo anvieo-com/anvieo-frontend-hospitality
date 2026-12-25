@@ -1,0 +1,245 @@
+.wrapper {
+  margin-bottom: 20px;
+}
+
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  margin-bottom: 16px;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.icon {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-dark, #0f172a);
+  margin-bottom: 2px;
+}
+
+.subtitle {
+  font-size: 0.8rem;
+  color: var(--text-muted, #475569);
+}
+
+/* Period Filter */
+.filterRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.periodBtn {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: #ffffff;
+  background-color: var(--surface, #ffffff);
+  color: var(--text-muted, #475569);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.periodBtn:hover {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+
+.periodBtn.active {
+  background: var(--brand-light, #eff6ff);
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+
+.filterSeparator {
+  width: 1px;
+  height: 22px;
+  background-color: var(--border, #e2e8f0);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.dateInputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateInput {
+  padding: 5px 8px;
+  font-size: 0.8rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 6px;
+  background: #ffffff;
+  background-color: var(--surface, #ffffff);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+}
+.dateInput:focus { border-color: var(--primary, #2563eb); }
+
+.dateSep { color: var(--text-faint, #94a3b8); font-size: 0.85rem; }
+
+.applyIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--primary, #2563eb);
+  background: var(--primary, #2563eb);
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.applyIconBtn:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.applyIconBtn.applied {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+/* KPI Cards */
+.kpiRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.kpiCard {
+  background: #ffffff;
+  background-color: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.kpiLabel {
+  font-size: 0.72rem;
+  color: var(--text-faint, #64748b);
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+
+.kpiValue {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-dark, #0f172a);
+  margin-bottom: 4px;
+}
+
+.kpiSub {
+  font-size: 0.75rem;
+  color: var(--text-muted, #475569);
+}
+
+.trendUp { color: var(--success, #22c55e); }
+.trendDown { color: var(--danger, #ef4444); }
+
+/* ══════════════════════════════════════════════════════════
+   DARK THEME OVERRIDES
+   ══════════════════════════════════════════════════════════ */
+:global([data-theme="dark"]) .topRow,
+:global(.dark) .topRow {
+  border-bottom-color: #1e293b !important;
+}
+
+:global([data-theme="dark"]) .title,
+:global(.dark) .title {
+  color: #f8fafc !important;
+}
+
+:global([data-theme="dark"]) .subtitle,
+:global(.dark) .subtitle {
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .kpiCard,
+:global(.dark) .kpiCard {
+  background: #0f172a !important;
+  background-color: #0f172a !important;
+  border-color: #1e293b !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+}
+
+:global([data-theme="dark"]) .kpiLabel,
+:global(.dark) .kpiLabel {
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .kpiValue,
+:global(.dark) .kpiValue {
+  color: #f8fafc !important;
+}
+
+:global([data-theme="dark"]) .kpiSub,
+:global(.dark) .kpiSub {
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .periodBtn,
+:global(.dark) .periodBtn {
+  background: #0f172a !important;
+  background-color: #0f172a !important;
+  border-color: #1e293b !important;
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .periodBtn:hover,
+:global(.dark) .periodBtn:hover {
+  border-color: #3b82f6 !important;
+  color: #60a5fa !important;
+}
+
+:global([data-theme="dark"]) .dateInput,
+:global(.dark) .dateInput {
+  background: #0f172a !important;
+  background-color: #0f172a !important;
+  border-color: #1e293b !important;
+  color: #f8fafc !important;
+}
+
+:global([data-theme="dark"]) .filterSeparator,
+:global(.dark) .filterSeparator {
+  background-color: #334155 !important;
+}
+
+:global([data-theme="dark"]) .applyIconBtn,
+:global(.dark) .applyIconBtn {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .applyIconBtn.applied,
+:global(.dark) .applyIconBtn.applied {
+  background: #16a34a !important;
+  border-color: #16a34a !important;
+}

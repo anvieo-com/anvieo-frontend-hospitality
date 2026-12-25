@@ -6,9 +6,10 @@ import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import {
-  DollarSign, Download, Printer, RefreshCw,
-  Search, PieChart, Calendar, Briefcase, Loader2
+  DollarSign, Download, RefreshCw,
+  Search, PieChart, Calendar, Briefcase, Loader2, FileText, FileSpreadsheet
 } from 'lucide-react';
+import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 const formatIDR = (num: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num || 0);
 
@@ -67,6 +68,48 @@ export default function CostReportPage() {
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
   };
 
+  const handleExportExcel = () => {
+    if (!filteredCosts.length) return;
+    const headers = ['Tanggal', 'Kode Proyek', 'Nama Proyek', 'Kategori Biaya', 'Keterangan', 'Vendor / Supplier', 'Jumlah (Rp)'];
+    const rows: (string | number)[][] = filteredCosts.map(c => [
+      c.cost_date, c.project_code, c.project_name, c.cost_category, c.description, c.vendor_name || '-', c.amount
+    ]);
+    const totals = ['TOTAL', '', '', '', '', '', totalCost];
+    exportGenericTableToExcel({
+      filename: `Laporan_Biaya_Proyek_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN BIAYA PROYEK (COST LEDGER)',
+      subtitle: 'Rincian Pengeluaran Material, Subkontraktor, Tenaga Kerja, dan Operasional',
+      headers,
+      rows,
+      totals
+    });
+  };
+
+  const handleExportWord = () => {
+    if (!filteredCosts.length) return;
+    const headers = ['Tanggal', 'Kode Proyek', 'Nama Proyek', 'Kategori', 'Keterangan', 'Vendor', 'Jumlah'];
+    const rows: (string | number)[][] = filteredCosts.map(c => [
+      c.cost_date, c.project_code, c.project_name, c.cost_category, c.description, c.vendor_name || '-', formatIDR(c.amount)
+    ]);
+    const totals = ['TOTAL', '', '', '', '', '', formatIDR(totalCost)];
+    exportGenericTableToWord({
+      filename: `Laporan_Biaya_Proyek_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN BIAYA PROYEK (COST LEDGER)',
+      subtitle: 'Rincian Pengeluaran Material, Subkontraktor, Tenaga Kerja, dan Operasional',
+      headers,
+      rows,
+      totals,
+      orientation: 'landscape'
+    });
+  };
+
+  const handleExportPdf = () => {
+    const el = document.getElementById('report-canvas');
+    if (el) {
+      exportElementToPdf(el, `Laporan_Biaya_Proyek_${new Date().toISOString().split('T')[0]}`, 'landscape');
+    }
+  };
+
   return (
     <div className="erp-page">
       <LoadingOverlay loading={loading} text="Memuat laporan biaya..." />
@@ -80,12 +123,19 @@ export default function CostReportPage() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={handleExportCSV} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14} /><span>Export CSV</span></button>
-          <button onClick={() => window.print()} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /><span>Cetak</span></button>
+          <button onClick={handleExportPdf} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh PDF">
+            <Download size={14} /><span>Unduh PDF</span>
+          </button>
+          <button onClick={handleExportWord} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Word (.doc)">
+            <FileText size={14} /><span>Unduh Word</span>
+          </button>
+          <button onClick={handleExportExcel} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Excel (.xlsx)">
+            <FileSpreadsheet size={14} /><span>Unduh Excel</span>
+          </button>
         </div>
       </div>
 
-      <div className="erp-scroll">
+      <div id="report-canvas" className="erp-scroll">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingBottom: 48 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             {[

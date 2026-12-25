@@ -9,7 +9,7 @@ function InHouseRedirectContent() {
   const router = useRouter();
 
   useEffect(() => {
-    router.replace('/hotel/check-in?tab=in_house');
+    router.replace('/hotel/stay-view?tab=in_house');
   }, [router]);
 
   return (
@@ -20,10 +20,10 @@ function InHouseRedirectContent() {
         </div>
         <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Mengalihkan ke Tab Tamu Menginap...</h2>
         <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 20px' }}>
-          Operasional tamu in-house kini disatukan ke dalam hub <strong>Kedatangan & Keberangkatan</strong> dan visual <strong>Stay View</strong>.
+          Operasional tamu in-house kini disatukan ke dalam visual <strong>Stay View</strong>.
         </p>
         <Link
-          href="/hotel/check-in?tab=in_house"
+          href="/hotel/stay-view?tab=in_house"
           className="erp-btn erp-btn-primary"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >

@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Building2, DollarSign, TrendingDown, BarChart3, Package, ArrowDownRight } from 'lucide-react';
+import { Building2, DollarSign, TrendingDown, BarChart3, Package, ArrowDownRight, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -10,6 +10,9 @@ const catColors: Record<string, string> = { tanah: '#16a34a', bangunan: '#2563eb
 export default function FixedAssetDashboard() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [timeFilter, setTimeFilter] = useState<'mtd' | 'qtd' | 'ytd' | 'custom'>('mtd');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -38,7 +41,66 @@ export default function FixedAssetDashboard() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Dashboard Fixed Asset</div>
-          <div className="erp-topbar-sub">Ringkasan aset tetap perusahaan</div>
+          <div className="erp-topbar-sub">Ringkasan Aset Tetap & Depresiasi</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); fetchData(); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'qtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('qtd'); fetchData(); }}
+            >
+              Kuartal
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); fetchData(); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchData();
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
         </div>
       </div>
 

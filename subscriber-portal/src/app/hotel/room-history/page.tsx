@@ -758,15 +758,11 @@ export default function RoomScheduleHistoryPage() {
                 <table className="erp-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 90 }}>No. Kamar</th>
-                      <th>Tipe Kamar</th>
-                      <th>Nama Tamu & Kontak</th>
-                      <th style={{ width: 140 }}>Status Menginap</th>
-                      <th>Jadwal Reservasi</th>
-                      <th>Waktu Aktual (Check-In / Out)</th>
-                      <th style={{ textAlign: 'center', width: 70 }}>Malam</th>
-                      <th style={{ textAlign: 'right', width: 120 }}>Total Revenue</th>
-                      <th style={{ width: 110 }}>Housekeeping</th>
+                      <th style={{ width: 140 }}>Kamar & Tipe</th>
+                      <th style={{ minWidth: 170 }}>Tamu & Kontak</th>
+                      <th style={{ width: 150 }}>Status Operasional</th>
+                      <th style={{ minWidth: 220 }}>Periode & Waktu Menginap</th>
+                      <th style={{ width: 140, textAlign: 'right' }}>Pendapatan / Tarif</th>
                       <th style={{ width: 80, textAlign: 'center' }}>Aksi</th>
                     </tr>
                   </thead>
@@ -775,151 +771,258 @@ export default function RoomScheduleHistoryPage() {
                       const isInHouse = item.status === 'IN_HOUSE';
                       const isCheckedOut = item.status === 'CHECKED_OUT';
                       const isMoved = item.status === 'ROOM_MOVED';
+                      const isScheduled = item.status === 'SCHEDULED';
 
                       return (
                         <tr key={item.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedRecord(item)}>
+                          {/* 1. Kamar & Tipe */}
                           <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span
-                                style={{
-                                  fontSize: 13,
-                                  fontWeight: 800,
-                                  color: 'var(--text-main)',
-                                  backgroundColor: 'var(--bg-muted)',
-                                  padding: '3px 8px',
-                                  borderRadius: 6,
-                                  border: '1px solid var(--border-subtle)'
-                                }}
-                              >
-                                {item.room_number}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <span style={{ fontSize: 12, color: 'var(--text-main)' }}>
-                              {item.room_type_name || 'Standard Room'}
-                            </span>
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>
-                              {item.guest_name}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                              {item.guest_phone && (
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                                  <Phone size={11} /> {item.guest_phone}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 800,
+                                    color: 'var(--brand)',
+                                    backgroundColor: 'var(--surface-hover)',
+                                    padding: '2px 8px',
+                                    borderRadius: 6,
+                                    border: '1px solid var(--border)',
+                                    fontFamily: 'monospace',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4
+                                  }}
+                                >
+                                  <BedDouble size={12} style={{ opacity: 0.8 }} />
+                                  <span>{item.room_number}</span>
                                 </span>
-                              )}
-                              {item.guest_id_number && (
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                                  <CreditCard size={11} /> {item.guest_id_number}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td>
-                            {isInHouse && (
-                              <span
-                                className="chip"
-                                style={{
-                                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                                  color: '#10b981',
-                                  fontWeight: 700,
-                                  fontSize: 11,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 5
-                                }}
-                              >
-                                <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#10b981' }} />
-                                Masih Check-In
-                              </span>
-                            )}
-                            {isCheckedOut && (
-                              <span
-                                className="chip"
-                                style={{
-                                  backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                                  color: '#6366f1',
-                                  fontWeight: 700,
-                                  fontSize: 11,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 5
-                                }}
-                              >
-                                <LogOut size={11} />
-                                Sudah Check-Out
-                              </span>
-                            )}
-                            {isMoved && (
-                              <span
-                                className="chip"
-                                style={{
-                                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                                  color: '#f59e0b',
-                                  fontWeight: 700,
-                                  fontSize: 11
-                                }}
-                              >
-                                Room Moved
-                              </span>
-                            )}
-                            {!isInHouse && !isCheckedOut && !isMoved && (
-                              <span className="chip" style={{ fontSize: 11 }}>{item.status}</span>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ fontSize: 12, color: 'var(--text-main)' }}>
-                              {item.scheduled_check_in} &rarr; {item.scheduled_check_out}
-                            </div>
-                          </td>
-                          <td>
-                            <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                              <div>
-                                <strong style={{ color: 'var(--text-main)' }}>In:</strong>{' '}
-                                {item.check_in_time ? new Date(item.check_in_time).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-'}
+                                {item.remarks && (
+                                  <span style={{ fontSize: 11, cursor: 'help' }} title={`Catatan: ${item.remarks}`}>
+                                    💬
+                                  </span>
+                                )}
                               </div>
-                              {item.check_out_time && (
-                                <div style={{ marginTop: 2 }}>
-                                  <strong style={{ color: 'var(--text-main)' }}>Out:</strong>{' '}
-                                  {new Date(item.check_out_time).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
-                                </div>
-                              )}
+                              <div style={{ fontSize: 11, color: 'var(--text-sub)', fontWeight: 500, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                                {item.room_type_name || 'Standard Room'}
+                              </div>
                             </div>
                           </td>
-                          <td style={{ textAlign: 'center', fontWeight: 700, fontSize: 12 }}>
-                            {item.total_nights}
-                          </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, fontSize: 12, color: 'var(--brand)' }}>
-                            Rp {Number(item.total_revenue || 0).toLocaleString('id-ID')}
-                          </td>
+
+                          {/* 2. Tamu & Kontak */}
                           <td>
-                            <span
-                              style={{
-                                fontSize: 10,
-                                textTransform: 'uppercase',
-                                padding: '2px 6px',
-                                borderRadius: 4,
-                                fontWeight: 700,
-                                backgroundColor: item.housekeeping_status === 'CLEAN' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                                color: item.housekeeping_status === 'CLEAN' ? '#10b981' : '#ef4444'
-                              }}
-                            >
-                              {item.housekeeping_status || 'CLEAN'}
-                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                                <User size={12} style={{ opacity: 0.6, color: 'var(--brand)', flexShrink: 0 }} />
+                                <span>{item.guest_name}</span>
+                              </div>
+                              <div style={{ fontSize: 10.5, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                {item.guest_phone && (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                    <Phone size={10} style={{ opacity: 0.7 }} />
+                                    <span>{item.guest_phone}</span>
+                                  </span>
+                                )}
+                                {item.guest_id_number && (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                    <CreditCard size={10} style={{ opacity: 0.7 }} />
+                                    <span>{item.guest_id_number}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </td>
+
+                          {/* 3. Status Operasional (Menginap + Housekeeping) */}
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                              {isInHouse && (
+                                <span
+                                  className="chip"
+                                  data-keep-color="true"
+                                  style={{
+                                    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                                    color: '#10b981',
+                                    border: '1px solid rgba(16, 185, 129, 0.28)',
+                                    fontWeight: 700,
+                                    fontSize: 10.5,
+                                    padding: '2px 7px',
+                                    borderRadius: 5,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5
+                                  }}
+                                >
+                                  <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#10b981' }} />
+                                  Masih Check-In
+                                </span>
+                              )}
+                              {isCheckedOut && (
+                                <span
+                                  className="chip"
+                                  data-keep-color="true"
+                                  style={{
+                                    backgroundColor: 'rgba(99, 102, 241, 0.14)',
+                                    color: '#6366f1',
+                                    border: '1px solid rgba(99, 102, 241, 0.28)',
+                                    fontWeight: 700,
+                                    fontSize: 10.5,
+                                    padding: '2px 7px',
+                                    borderRadius: 5,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5
+                                  }}
+                                >
+                                  <LogOut size={10} />
+                                  Sudah Check-Out
+                                </span>
+                              )}
+                              {isMoved && (
+                                <span
+                                  className="chip"
+                                  data-keep-color="true"
+                                  style={{
+                                    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                                    color: '#f59e0b',
+                                    border: '1px solid rgba(245, 158, 11, 0.28)',
+                                    fontWeight: 700,
+                                    fontSize: 10.5,
+                                    padding: '2px 7px',
+                                    borderRadius: 5
+                                  }}
+                                >
+                                  Room Moved
+                                </span>
+                              )}
+                              {isScheduled && (
+                                <span
+                                  className="chip"
+                                  data-keep-color="true"
+                                  style={{
+                                    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                                    color: '#3b82f6',
+                                    border: '1px solid rgba(59, 130, 246, 0.28)',
+                                    fontWeight: 700,
+                                    fontSize: 10.5,
+                                    padding: '2px 7px',
+                                    borderRadius: 5
+                                  }}
+                                >
+                                  Terjadwal
+                                </span>
+                              )}
+                              {!isInHouse && !isCheckedOut && !isMoved && !isScheduled && (
+                                <span className="chip" style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 5, fontWeight: 600 }}>
+                                  {item.status}
+                                </span>
+                              )}
+
+                              {/* Status Housekeeping */}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 1 }}>
+                                <span style={{ fontSize: 9.5, color: 'var(--text-sub)', fontWeight: 600 }}>HK:</span>
+                                <span
+                                  data-keep-color="true"
+                                  style={{
+                                    fontSize: 9.5,
+                                    textTransform: 'uppercase',
+                                    padding: '1px 5px',
+                                    borderRadius: 4,
+                                    fontWeight: 800,
+                                    letterSpacing: 0.3,
+                                    backgroundColor: item.housekeeping_status === 'CLEAN' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                                    color: item.housekeeping_status === 'CLEAN' ? '#10b981' : '#ef4444',
+                                    border: `1px solid ${item.housekeeping_status === 'CLEAN' ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.25)'}`
+                                  }}
+                                >
+                                  {item.housekeeping_status || 'CLEAN'}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 4. Periode & Waktu Menginap (Jadwal + Aktual + Durasi Malam) */}
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <Calendar size={11} style={{ color: 'var(--brand)', opacity: 0.85 }} />
+                                  <span>{item.scheduled_check_in}</span>
+                                  <ArrowRight size={10} style={{ opacity: 0.5 }} />
+                                  <span>{item.scheduled_check_out}</span>
+                                </div>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    background: 'var(--surface-hover)',
+                                    color: 'var(--text-sub)',
+                                    padding: '1px 6px',
+                                    borderRadius: 4,
+                                    border: '1px solid var(--border)'
+                                  }}
+                                >
+                                  {item.total_nights} Malam
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 10.5, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  <LogIn size={10} style={{ color: '#10b981' }} />
+                                  <span>In:</span>
+                                  <strong style={{ color: 'var(--text-main)' }}>
+                                    {item.check_in_time ? new Date(item.check_in_time).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-'}
+                                  </strong>
+                                </span>
+                                {item.check_out_time ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                    <LogOut size={10} style={{ color: '#6366f1' }} />
+                                    <span>Out:</span>
+                                    <strong style={{ color: 'var(--text-main)' }}>
+                                      {new Date(item.check_out_time).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
+                                    </strong>
+                                  </span>
+                                ) : isInHouse ? (
+                                  <span style={{ fontSize: 10, color: '#10b981', fontStyle: 'italic' }}>
+                                    • Sedang menginap
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 5. Pendapatan & Tarif */}
+                          <td style={{ textAlign: 'right' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-end' }}>
+                              <span style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--brand)', fontFamily: 'monospace' }}>
+                                Rp {Number(item.total_revenue || 0).toLocaleString('id-ID')}
+                              </span>
+                              {item.nightly_rate ? (
+                                <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>
+                                  Rp {Number(item.nightly_rate).toLocaleString('id-ID')}/mlm
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+
+                          {/* 6. Aksi */}
                           <td style={{ textAlign: 'center' }}>
                             <button
                               className="erp-btn"
-                              style={{ padding: '4px 8px', fontSize: 11 }}
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: 11,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4
+                              }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedRecord(item);
                               }}
                               title="Lihat Detail Audit Log"
                             >
-                              <Eye size={13} />
+                              <Eye size={12} />
+                              <span>Detail</span>
                             </button>
                           </td>
                         </tr>

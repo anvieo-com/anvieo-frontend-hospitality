@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { FileText, TrendingUp, TrendingDown, AlertCircle, CheckCircle, Loader2, RefreshCw } from 'lucide-react';
+import { FileText, TrendingUp, TrendingDown, AlertCircle, CheckCircle, Loader2, RefreshCw, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 
 const fmt = (n: number | string) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(Number(n));
@@ -12,6 +12,9 @@ interface PPNData { period: string; ppn_keluaran: any; ppn_masukan: any; reconci
 export default function PPNDashboardPage() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState('');
+  const [timeFilter, setTimeFilter] = useState<'mtd' | 'qtd' | 'ytd' | 'custom'>('mtd');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
   const [data, setData] = useState<PPNData | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
@@ -49,14 +52,72 @@ export default function PPNDashboardPage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">PPN Dashboard</div>
-          <div className="erp-topbar-sub">Ringkasan Pajak Pertambahan Nilai</div>
+          <div className="erp-topbar-sub">Faktur Pajak & Pajak Pertambahan Nilai (PPN)</div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <select className="erp-select" style={{ width: 200 }} value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); fetchData(); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'qtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('qtd'); fetchData(); }}
+            >
+              Kuartal
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); fetchData(); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchData();
+                notify(`Filter rentang diterapkan: ${customStartDate} s/d ${customEndDate}`);
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
+          <select className="erp-select" style={{ width: 180, height: 28, fontSize: 11 }} value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)}>
             <option value="">Pilih Periode</option>
             {periods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <button className="erp-btn" onClick={fetchData}><RefreshCw size={14} /></button>
+          <button type="button" className="erp-btn" onClick={fetchData}>Refresh</button>
         </div>
       </div>
 

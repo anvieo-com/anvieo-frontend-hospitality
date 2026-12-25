@@ -807,7 +807,7 @@ export default function GRMMasterPage() {
                   <th style={{ minWidth: 220 }}>Nama Lengkap Atribut</th>
                   <th style={{ minWidth: 260 }}>Deskripsi / Peruntukan</th>
                   <th style={{ width: 100, textAlign: 'center' }}>Status</th>
-                  <th style={{ width: 140, textAlign: 'center' }}>Aksi</th>
+                  <th style={{ width: 100, textAlign: 'center' }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -912,10 +912,10 @@ export default function GRMMasterPage() {
 
                         {/* Actions */}
                         <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
                             <button
                               className="erp-btn"
-                              style={{ padding: '4px 8px' }}
+                              style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                               onClick={() => {
                                 handleOpenSimulator();
                                 if (item.category === 'SALUTATION') setSimSalutation(item.alias);
@@ -934,7 +934,7 @@ export default function GRMMasterPage() {
                             {canUpdate && (
                               <button
                                 className="erp-btn"
-                                style={{ padding: '4px 8px' }}
+                                style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                                 onClick={() => handleOpenEditModal(item)}
                                 title="Edit Atribut"
                               >
@@ -943,8 +943,8 @@ export default function GRMMasterPage() {
                             )}
                             {canDelete && (
                               <button
-                                className="erp-btn"
-                                style={{ padding: '4px 8px', color: '#ef4444' }}
+                                className="erp-btn erp-btn-danger"
+                                style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                                 onClick={() => handleDeleteMaster(item)}
                                 title="Hapus Atribut"
                               >

@@ -16,28 +16,33 @@ interface TransportNavTabsProps {
 
 export default function TransportNavTabs({ counts }: TransportNavTabsProps) {
   const pathname = usePathname();
+  const isHotelTransportRoute = pathname.startsWith('/hotel/transport');
 
   const tabs = [
     {
-      href: '/hotel/configuration/transport-mode',
+      href: isHotelTransportRoute ? '/hotel/transport/mode' : '/hotel/configuration/transport-mode',
+      matches: ['/hotel/transport/mode', '/hotel/configuration/transport-mode'],
       label: 'Mode Transportasi',
       icon: Compass,
       count: counts?.modes
     },
     {
-      href: '/hotel/configuration/transport-stations',
+      href: isHotelTransportRoute ? '/hotel/transport/stations' : '/hotel/configuration/transport-stations',
+      matches: ['/hotel/transport/stations', '/hotel/configuration/transport-stations'],
       label: 'Titik Transit & Stasiun',
       icon: MapPin,
       count: counts?.stations
     },
     {
-      href: '/hotel/configuration/transport-names',
+      href: isHotelTransportRoute ? '/hotel/transport/names' : '/hotel/configuration/transport-names',
+      matches: ['/hotel/transport/names', '/hotel/configuration/transport-names'],
       label: 'Armada & Operator',
       icon: Car,
       count: counts?.names
     },
     {
-      href: '/hotel/configuration/transport-schedules',
+      href: isHotelTransportRoute ? '/hotel/transport/schedules' : '/hotel/configuration/transport-schedules',
+      matches: ['/hotel/transport/schedules', '/hotel/configuration/transport-schedules'],
       label: 'Jadwal & Rute Operasional',
       icon: Clock,
       count: counts?.schedules
@@ -59,11 +64,11 @@ export default function TransportNavTabs({ counts }: TransportNavTabsProps) {
       }}
     >
       {tabs.map((tab) => {
-        const isActive = pathname === tab.href;
+        const isActive = tab.matches.some(m => pathname.startsWith(m));
         const Icon = tab.icon;
         return (
           <Link
-            key={tab.href}
+            key={tab.label}
             href={tab.href}
             style={{
               display: 'inline-flex',
@@ -99,6 +104,28 @@ export default function TransportNavTabs({ counts }: TransportNavTabsProps) {
           </Link>
         );
       })}
+
+      <Link
+        href="/hotel/tools/advance-search"
+        style={{
+          marginLeft: 'auto',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '6px 12px',
+          borderRadius: 6,
+          fontSize: 11,
+          fontWeight: 600,
+          textDecoration: 'none',
+          color: 'var(--brand)',
+          background: 'rgba(230, 92, 0, 0.08)',
+          border: '1px solid rgba(230, 92, 0, 0.2)',
+          whiteSpace: 'nowrap'
+        }}
+        title="Kembali ke Menu Tools & Utilities"
+      >
+        <span>&larr; Tools & Utilities</span>
+      </Link>
     </div>
   );
 }

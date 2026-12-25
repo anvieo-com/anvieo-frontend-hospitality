@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import { Users, Briefcase, Target, GraduationCap, UserPlus, GitBranch, RefreshCw, CheckCircle, AlertCircle, BarChart3 } from 'lucide-react';
+import { Users, Briefcase, Target, GraduationCap, UserPlus, GitBranch, RefreshCw, CheckCircle, AlertCircle, BarChart3, Check } from 'lucide-react';
 
 export default function HCMDashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -14,6 +14,9 @@ export default function HCMDashboardPage() {
   const [deptHead, setDeptHead] = useState<any[]>([]);
   const [skillGap, setSkillGap] = useState<any[]>([]);
   const [activities, setActivities] = useState<any>(null);
+  const [timeFilter, setTimeFilter] = useState<'today' | 'mtd' | 'ytd' | 'custom'>('today');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
@@ -69,9 +72,71 @@ export default function HCMDashboardPage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Dashboard HCM</div>
-          <div className="erp-topbar-sub">Ringkasan data Human Capital Management</div>
+          <div className="erp-topbar-sub">Ringkasan Human Capital & Kinerja SDM</div>
         </div>
-        <button className="erp-btn" onClick={handleRefresh}><RefreshCw size={14} /> Refresh</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('today'); notify('Filter waktu: Hari Ini'); fetchData(); }}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); notify('Filter waktu: Bulan Ini'); fetchData(); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); notify('Filter waktu: Tahun Ini'); fetchData(); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchData();
+                notify(`Filter rentang diterapkan: ${customStartDate} s/d ${customEndDate}`);
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
+          <button type="button" className="erp-btn" onClick={handleRefresh}>
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="erp-scroll">

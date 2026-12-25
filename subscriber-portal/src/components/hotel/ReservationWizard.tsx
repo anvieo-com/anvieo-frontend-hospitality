@@ -4190,8 +4190,8 @@ export default function ReservationWizard({
                   <option value="">-- Pilih Kamar Tersedia --</option>
                   {allRooms
                     .filter(r => r.front_desk_status === 'vacant' && r.id !== selectedRoom?.id)
-                    .map(r => (
-                      <option key={r.id} value={r.id}>
+                    .map((r, idx) => (
+                      <option key={`res-change-rm-${r.id || r.room_number}-${idx}`} value={r.id}>
                         Kamar {r.room_number} - {r.room_type_name} (Rp {(r.base_rate || nightlyRate).toLocaleString('id-ID')})
                       </option>
                     ))}

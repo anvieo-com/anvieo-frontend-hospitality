@@ -1,0 +1,2272 @@
+/* Hotel Reports (Report View NextGen) Split-Container & Crystal Reports Sheet Styling */
+
+.container {
+  display: flex;
+  height: calc(100vh - 48px);
+  width: 100%;
+  background: var(--bg-main, #f8fafc);
+  overflow: hidden;
+  position: relative;
+}
+
+/* ════════ LEFT PANEL: TREE VIEW & CATALOG ════════ */
+.leftPanel {
+  width: 340px;
+  min-width: 300px;
+  max-width: 400px;
+  background: var(--bg-surface, #ffffff);
+  border-right: 1px solid var(--border, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s ease;
+  z-index: 20;
+}
+
+.leftPanelCollapsed {
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-right: none;
+}
+
+.sidebarHeader {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.sidebarTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebarTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.searchBox {
+  position: relative;
+  width: 100%;
+}
+
+.searchInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 30px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-hover, #f8fafc);
+  color: var(--text-main, #0f172a);
+  outline: none;
+  transition: all 0.15s;
+}
+
+.searchInput:focus {
+  border-color: var(--brand, #3b82f6);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.searchIcon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint, #94a3b8);
+  pointer-events: none;
+}
+
+.clearSearch {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--text-faint, #94a3b8);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.filterFilterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.favToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-sub, #64748b);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.favToggleBtnActive {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fde68a;
+  font-weight: 600;
+}
+
+/* Scrollable Tree View */
+.treeScroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px 24px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.categoryGroup {
+  border-radius: 8px;
+  overflow: hidden;
+  transition: background 0.15s;
+}
+
+.categoryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s;
+}
+
+.categoryHeader:hover {
+  background: var(--bg-hover, #f1f5f9);
+}
+
+.categoryHeaderActive {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.categoryLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.categoryIconBox {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.categoryName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.categoryRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.countChip {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-sub, #64748b);
+  font-weight: 600;
+}
+
+.reportList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 6px 14px;
+  border-left: 2px solid var(--border, #e2e8f0);
+  margin-left: 18px;
+  margin-top: 2px;
+}
+
+.reportItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s;
+  gap: 8px;
+}
+
+.reportItem:hover {
+  background: var(--bg-hover, #f1f5f9);
+}
+
+.reportItemActive {
+  background: var(--brand, #3b82f6) !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+.reportItemActive .reportItemTitle,
+.reportItemActive .reportItemCode {
+  color: #ffffff !important;
+}
+
+.reportItemLeft {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.reportItemTitle {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+.reportItemCode {
+  font-size: 9.5px;
+  color: var(--text-faint, #94a3b8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.starBtn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+  color: var(--text-faint, #94a3b8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, transform 0.15s;
+}
+
+.starBtn:hover {
+  transform: scale(1.15);
+}
+
+.starBtnStarred {
+  color: #f59e0b !important;
+}
+
+.sidebarToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-sub, #64748b);
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.sidebarToggleBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-main, #0f172a);
+}
+
+/* ════════ RIGHT PANEL: WORKSPACE & DOCUMENT ════════ */
+.rightPanel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-main, #f8fafc);
+  overflow-y: auto;
+  position: relative;
+}
+
+/* Workspace Top Bar (Unified with Filters) */
+.workspaceHeader {
+  padding: 12px 24px 10px 24px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.workspaceTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+}
+
+.workspaceFilterRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light, #f1f5f9);
+}
+
+.headerPresetsWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+}
+
+.presetLabel {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-faint, #94a3b8);
+  margin-right: 2px;
+}
+
+.presetBtn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+  font-weight: 500;
+  border-radius: 4px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-subtle, #f8fafc);
+  color: var(--text-main, #334155);
+  cursor: pointer;
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.presetBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  border-color: var(--brand, #3b82f6);
+  color: var(--brand, #3b82f6);
+}
+
+.presetBtnDemo {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: var(--brand, #3b82f6);
+  color: var(--brand, #2563eb);
+  font-weight: 600;
+}
+
+.filterDivider {
+  width: 1px;
+  height: 20px;
+  background: var(--border, #e2e8f0);
+  margin: 0 2px;
+}
+
+.filterField {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filterLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub, #475569);
+  white-space: nowrap;
+}
+
+.filterControlInput {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 5px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #0f172a);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.filterControlInput:focus {
+  border-color: var(--brand, #3b82f6);
+}
+
+.workspaceTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.reportSearchWrapper {
+  position: relative;
+  width: 320px;
+  max-width: 100%;
+}
+
+.reportSearchInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 32px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #0f172a);
+  outline: none;
+  transition: all 0.15s;
+}
+
+.reportSearchInput:focus {
+  border-color: var(--brand, #3b82f6);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+.reportSearchIcon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint, #94a3b8);
+  pointer-events: none;
+}
+
+.reportSearchDropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 380px;
+  max-height: 340px;
+  overflow-y: auto;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+  z-index: 100;
+}
+
+.reportSearchItem {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-subtle, #f1f5f9);
+  transition: background 0.1s;
+}
+
+.reportSearchItem:hover {
+  background: var(--surface-hover, #f1f5f9);
+}
+
+.reportSearchItemActive {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.reportSearchName {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+}
+
+.reportSearchCategory {
+  font-size: 10px;
+  color: var(--text-faint, #64748b);
+}
+
+.toggleSidebarBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-sub, #64748b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.toggleSidebarBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--text-main, #0f172a);
+}
+
+.reportHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reportBreadcrumb {
+  font-size: 10.5px;
+  color: var(--text-faint, #94a3b8);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reportMainTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cSharpPill {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-weight: 500;
+  padding: 2.5px 8px;
+  border-radius: 4px;
+  background: var(--surface-hover, #f1f5f9);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  color: var(--text-sub, #475569);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.4;
+  vertical-align: middle;
+  transition: all 0.15s ease;
+}
+
+.cSharpPill:hover {
+  border-color: var(--brand, #3b82f6);
+  color: var(--brand, #3b82f6);
+}
+
+.actionToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.actionBtn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-sub, #334155);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.actionBtn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  border-color: var(--brand, #3b82f6);
+  color: var(--brand, #3b82f6);
+}
+
+.actionBtnPrimary {
+  background: var(--brand, #2563eb);
+  border-color: var(--brand, #2563eb);
+  color: #ffffff;
+}
+
+.actionBtnPrimary:hover {
+  background: var(--brand-dark, #1d4ed8);
+  color: #ffffff;
+}
+
+/* ════════ CRYSTAL REPORT PAPER DOCUMENT ════════ */
+.documentContainer {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.reportSheet {
+  --bg: #ffffff;
+  --bg-app: #ffffff;
+  --surface: #ffffff;
+  --surface-hover: #f8fafc;
+  --bg-main: #ffffff;
+  --bg-card: #ffffff;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-gray: #e2e8f0;
+  --border-default: #e2e8f0;
+  --border-subtle: #f1f5f9;
+  --text-title: #0f172a;
+  --text-main: #0f172a;
+  --text-sub: #475569;
+  --text-faint: #64748b;
+  --text-dark: #0f172a;
+  --text-muted: #64748b;
+  --brand: #2563eb;
+  color-scheme: light !important;
+  width: 100%;
+  max-width: 100%;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0 !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #0f172a !important;
+  box-sizing: border-box;
+}
+
+/* Status Badge inside Report Document */
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 0 !important;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.statusSuccess {
+  background-color: rgba(34, 197, 94, 0.14) !important;
+  color: #15803d !important;
+  border: 1px solid rgba(34, 197, 94, 0.28) !important;
+}
+
+.statusInfo {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+  color: #1d4ed8 !important;
+  border: 1px solid rgba(59, 130, 246, 0.25) !important;
+}
+
+/* Document Official Letterhead (Crystal Reports Authentic) */
+.crystalHeader {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: flex-start;
+  border-bottom: 1.5px solid #000000;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.crystalHeaderLeft {
+  font-size: 10px;
+  line-height: 1.45;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  white-space: nowrap;
+}
+
+.crystalHeaderCenter {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.crystalCompany {
+  font-size: 14px;
+  font-weight: bold;
+  color: #000080;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.3;
+}
+
+.crystalTitle {
+  font-size: 13px;
+  font-weight: bold;
+  color: #800080;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.3;
+}
+
+.crystalHeaderRight {
+  text-align: right;
+  font-size: 10px;
+  font-weight: bold;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.crystalCriteriaBox {
+  border: 1px solid #000000;
+  border-radius: 0 !important;
+  padding: 7px 12px 8px 12px;
+  margin: 6px 0 10px 0;
+  font-size: 10px;
+  font-style: italic;
+  color: #000000;
+  background: transparent;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.45;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* ════════ DATA TABLE ════════ */
+.tableWrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 0 !important;
+  box-sizing: border-box;
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.5px;
+  font-family: Arial, Helvetica, sans-serif;
+  text-align: left;
+  color: #000000;
+  box-sizing: border-box;
+}
+
+.dataTable th {
+  background: #ffffff !important;
+  color: #000000 !important;
+  padding: 8px 10px 8px 10px;
+  font-weight: bold;
+  font-size: 9.5px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 1.5px solid #000000 !important;
+  border-left: none !important;
+  border-right: none !important;
+  white-space: nowrap;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.dataTable td {
+  padding: 7px 10px 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.45;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.dataTable tbody tr:hover td {
+  background: #f8fafc;
+}
+
+.alignRight {
+  text-align: right !important;
+}
+
+.alignCenter {
+  text-align: center !important;
+}
+
+.grandTotalRow {
+  background: transparent !important;
+  font-weight: bold !important;
+}
+
+.grandTotalRow td {
+  color: #000000 !important;
+  font-weight: bold !important;
+  padding: 8px 10px 9px 10px;
+  font-size: 9.5px;
+  line-height: 1.45;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 3px double #000000 !important;
+  border-left: none !important;
+  border-right: none !important;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.sectionHeaderRow td {
+  background: #f8fafc;
+  font-weight: bold;
+  padding: 8px 10px 8px 10px;
+  border-top: 1.5px solid #000000;
+  border-bottom: 1px solid #000000;
+  border-left: none;
+  border-right: none;
+  color: #000080;
+  font-size: 10px;
+  line-height: 1.45;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.subtotalRow td {
+  font-weight: bold;
+  padding: 8px 10px 8px 10px;
+  border-top: 1px solid #000000;
+  border-bottom: 1px solid #000000;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  font-size: 9.5px;
+  line-height: 1.45;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+/* ════════ CRYSTAL REPORTS SUPPLEMENTARY SUMMARY TABLES ════════ */
+.summaryTablesWrap {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.summaryTableBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 480px;
+  box-sizing: border-box;
+}
+
+.summaryTableTitle {
+  font-size: 10px;
+  font-weight: bold;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  text-decoration: underline;
+  line-height: 1.35;
+  margin-bottom: 2px;
+}
+
+.summaryTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.5px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+  box-sizing: border-box;
+}
+
+.summaryTable th {
+  background: #ffffff;
+  color: #000000;
+  padding: 7px 10px 7px 10px;
+  font-weight: bold;
+  border-top: 1.5px solid #000000;
+  border-bottom: 1.5px solid #000000;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  line-height: 1.45;
+  font-size: 9.5px;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.summaryTable td {
+  padding: 6px 10px 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  line-height: 1.45;
+  font-size: 9.5px;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.summaryTableTotalRow td {
+  font-weight: bold;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 3px double #000000 !important;
+  border-left: none !important;
+  border-right: none !important;
+  color: #000000 !important;
+  padding: 8px 10px 9px 10px;
+  line-height: 1.45;
+  font-size: 9.5px;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+/* ════════ CRYSTAL REPORTS SPECIALIZED LAYOUTS (ROOM STATUS, RATE CARD, T-ACCOUNT, MATRIX) ════════ */
+
+/* 1. ROOM STATUS BUCKET CARDS */
+.roomBucketsContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.roomBucketsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.roomBucketCard {
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  padding: 8px 10px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.roomBucketHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 5px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+}
+
+.roomBucketTitle {
+  font-size: 9.5px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+}
+
+.roomBucketCount {
+  font-size: 9px;
+  font-weight: bold;
+}
+
+.roomBucketPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+  min-height: 22px;
+}
+
+.roomPill {
+  display: inline-block;
+  padding: 2.5px 7px;
+  font-size: 9px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: bold;
+  border: 1px solid #334155;
+  border-radius: 0 !important;
+  background: #f8fafc;
+  color: #000000;
+  line-height: 1.4;
+}
+
+.roomEmptyText {
+  font-size: 8.5px;
+  color: #94a3b8;
+  font-style: italic;
+  padding: 2px 0;
+}
+
+/* 2. RATE CARD NESTED ROOM CARDS */
+.rateCardsContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.rateCardBox {
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  background: #ffffff;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.rateCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 6px;
+}
+
+.rateCardTitle {
+  font-size: 11px;
+  font-weight: bold;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  text-transform: uppercase;
+}
+
+.rateCardMeta {
+  display: flex;
+  gap: 12px;
+  font-size: 9px;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.rateCardMetaItem {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.rateCardTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+  box-sizing: border-box;
+}
+
+.rateCardTable th {
+  background: #ffffff;
+  color: #000000;
+  padding: 6px 8px 6px 8px;
+  font-weight: bold;
+  border-top: 1px solid #000000;
+  border-bottom: 1px solid #000000;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  line-height: 1.45;
+  font-size: 9px;
+  box-sizing: border-box;
+}
+
+.rateCardTable td {
+  padding: 5px 8px 7px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  line-height: 1.45;
+  font-size: 9px;
+  box-sizing: border-box;
+}
+
+/* 3. DAILY FLASH REPORT T-ACCOUNT JOURNAL */
+.tAccountWrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tAccountCol {
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  background: #ffffff;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.tAccountTitle {
+  font-size: 10.5px;
+  font-weight: bold;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+
+.tAccountTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+  box-sizing: border-box;
+}
+
+.tAccountTable th {
+  background: #ffffff;
+  color: #000000;
+  padding: 6px 8px 6px 8px;
+  font-weight: bold;
+  border-top: 1px solid #000000;
+  border-bottom: 1px solid #000000;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  line-height: 1.45;
+  font-size: 9px;
+  box-sizing: border-box;
+}
+
+.tAccountTable td {
+  padding: 5px 8px 7px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  line-height: 1.45;
+  font-size: 9px;
+  box-sizing: border-box;
+}
+
+.tAccountTotalRow td {
+  border-top: 1px solid #000000 !important;
+  border-bottom: 3px double #000000 !important;
+  font-weight: bold !important;
+  padding: 7px 8px 8px 8px !important;
+  color: #000000 !important;
+}
+
+/* 4. MATRIX GRID SUBHEADER (2-TIER DAILY GRID) & CELL STYLES */
+.matrixTable {
+  font-size: 8.5px;
+}
+
+.matrixMergedHeader {
+  vertical-align: middle !important;
+  background: #ffffff !important;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 1.5px solid #000000 !important;
+  white-space: nowrap;
+}
+
+.matrixDayHeader {
+  padding: 4px 2px 3px 2px !important;
+  font-size: 8px !important;
+  text-align: center !important;
+  min-width: 18px;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+}
+
+.matrixSubheaderRow th,
+.matrixDaySubheader {
+  background: #f8fafc !important;
+  color: #334155 !important;
+  padding: 2px 2px 3px 2px !important;
+  font-size: 7.5px !important;
+  font-weight: 600 !important;
+  text-align: center !important;
+  border-bottom: 1.5px solid #000000 !important;
+  border-top: none !important;
+  min-width: 18px;
+  line-height: 1.35;
+}
+
+.matrixDayCell {
+  padding: 4px 2px 4px 2px !important;
+  font-size: 8px !important;
+  text-align: center !important;
+  min-width: 18px;
+  font-weight: 500;
+}
+
+.matrixCellInHouse {
+  font-weight: bold;
+  color: #0369a1;
+}
+
+.matrixCellReserved {
+  font-weight: bold;
+  color: #b45309;
+}
+
+.matrixCellBlocked {
+  font-weight: bold;
+  color: #dc2626;
+}
+
+.matrixCellAvailable {
+  color: #94a3b8;
+}
+
+/* Document Signature Footer */
+.signatureFooter {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 10.5px;
+  color: #475569;
+}
+
+.signatureBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+  width: 180px;
+}
+
+.signatureLine {
+  width: 100%;
+  border-bottom: 1px solid #475569;
+  text-align: center;
+  padding-bottom: 3px;
+  font-weight: 600;
+}
+
+/* ════════ BANQUET FUNCTION ORDER / EVENT SHEET (PNG TEMPLATE 109) ════════ */
+.banquetOrderSheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.banquetMetaGrid {
+  display: flex;
+  flex-direction: column;
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  background: #ffffff;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.banquetMetaRow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border-bottom: 1px solid #000000;
+  box-sizing: border-box;
+}
+
+.banquetMetaRow:last-child {
+  border-bottom: none;
+}
+
+.banquetMetaCell {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  font-size: 8.5px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+  border-right: 1px solid #000000;
+  box-sizing: border-box;
+}
+
+.banquetMetaCell:last-child {
+  border-right: none;
+}
+
+.banquetMetaLabel {
+  font-weight: bold;
+  min-width: 82px;
+  flex-shrink: 0;
+  color: #000000;
+}
+
+.banquetMetaSeparator {
+  margin: 0 4px;
+  font-weight: bold;
+  color: #000000;
+}
+
+.banquetMetaValue {
+  flex-grow: 1;
+  word-break: break-word;
+  color: #000000;
+}
+
+.banquetRemarksGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.banquetRemarkBox {
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  background: #ffffff;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 48px;
+  box-sizing: border-box;
+}
+
+.banquetRemarkTitle {
+  font-size: 8.5px;
+  font-weight: bold;
+  color: #000000;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 2px;
+  font-family: Arial, Helvetica, sans-serif;
+  text-transform: uppercase;
+}
+
+.banquetRemarkContent {
+  font-size: 8px;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.35;
+}
+
+.banquetMenuTableWrap {
+  width: 100%;
+  border: 1.2px solid #000000;
+  border-radius: 0 !important;
+  box-sizing: border-box;
+}
+
+.banquetMenuTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 8.5px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #000000;
+  box-sizing: border-box;
+}
+
+.banquetMenuTable th {
+  background: #ffffff;
+  color: #000000;
+  padding: 5px 6px;
+  font-weight: bold;
+  border-top: 1px solid #000000;
+  border-bottom: 1.2px solid #000000;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 8.5px;
+  box-sizing: border-box;
+}
+
+.banquetMenuTable td {
+  padding: 4px 6px;
+  border-bottom: 1px solid #e2e8f0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  color: #000000;
+  line-height: 1.35;
+  font-size: 8.5px;
+  box-sizing: border-box;
+}
+
+.banquetGroupHeaderRow td {
+  font-weight: bold;
+  font-size: 8.5px;
+  background: #f8fafc;
+  border-top: 1px solid #000000;
+  border-bottom: 1px solid #000000;
+  padding: 4px 6px;
+  text-transform: uppercase;
+}
+
+.banquetSubTotalRow td {
+  border-top: 1px solid #000000;
+  border-bottom: 1px solid #000000;
+  background: #fdfdfd;
+  padding: 4px 6px;
+  font-size: 8.5px;
+}
+
+.banquetGroupTotalRow td {
+  border-top: 1.2px solid #000000;
+  border-bottom: 1px solid #000000;
+  font-weight: bold;
+  padding: 5px 6px;
+  font-size: 9px;
+  background: #fafafa;
+}
+
+.banquetGrandTotalRow td {
+  border-top: 1.5px solid #000000;
+  border-bottom: 1.5px solid #000000;
+  font-weight: bold;
+  font-size: 9.5px;
+  padding: 6px 6px;
+  background: #f1f5f9;
+}
+
+/* Multi-tier grouped headers for Crystal Reports (e.g. Banquet Revenue Report) */
+.multiTierGroupHeader {
+  border-bottom: 1px solid #000000;
+  text-align: center !important;
+  font-weight: bold;
+}
+
+/* ════════ ZERO BORDER RADIUS FOR AUTHENTIC CRYSTAL REPORTS DOCUMENT BOXES ════════ */
+.reportSheet,
+.reportSheet *,
+.pdfA4Paper,
+.pdfA4Paper *,
+.crystalCriteriaBox,
+.tableWrapper,
+.dataTable,
+.roomBucketCard,
+.roomPill,
+.rateCardBox,
+.tAccountCol,
+.summaryTableBox,
+.summaryTable,
+.statusBadge {
+  border-radius: 0 !important;
+}
+
+/* ════════ DARK THEME IMMUNITY FOR REPORT SHEET ════════ */
+:global([data-theme="dark"]) .reportSheet,
+:global(.dark) .reportSheet {
+  --bg: #ffffff !important;
+  --bg-app: #ffffff !important;
+  --surface: #ffffff !important;
+  --surface-hover: #f8fafc !important;
+  --bg-main: #ffffff !important;
+  --bg-card: #ffffff !important;
+  --border: #e2e8f0 !important;
+  --border-strong: #cbd5e1 !important;
+  --border-gray: #e2e8f0 !important;
+  --border-default: #e2e8f0 !important;
+  --border-subtle: #f1f5f9 !important;
+  --text-title: #0f172a !important;
+  --text-main: #0f172a !important;
+  --text-sub: #475569 !important;
+  --text-faint: #64748b !important;
+  --text-dark: #0f172a !important;
+  --text-muted: #64748b !important;
+  --brand: #2563eb !important;
+  color-scheme: light !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.45) !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .letterhead,
+:global(.dark) .reportSheet .letterhead {
+  border-bottom: 2px solid #0f172a !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .hotelBrandName,
+:global(.dark) .reportSheet .hotelBrandName {
+  color: #0f172a !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .hotelSubTagline,
+:global(.dark) .reportSheet .hotelSubTagline {
+  color: #64748b !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .printMetaBlock,
+:global(.dark) .reportSheet .printMetaBlock,
+:global([data-theme="dark"]) .reportSheet .printMetaBlock div,
+:global(.dark) .reportSheet .printMetaBlock div {
+  color: #334155 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .documentTitleBar,
+:global(.dark) .reportSheet .documentTitleBar {
+  background: #f8fafc !important;
+  background-color: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .docTitle,
+:global(.dark) .reportSheet .docTitle {
+  color: #0f172a !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .docCriteria,
+:global(.dark) .reportSheet .docCriteria {
+  color: #475569 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .tableWrapper,
+:global(.dark) .reportSheet .tableWrapper {
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .dataTable,
+:global(.dark) .reportSheet .dataTable {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .dataTable th,
+:global(.dark) .reportSheet .dataTable th {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 1.5px solid #000000 !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .dataTable td,
+:global(.dark) .reportSheet .dataTable td {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .dataTable tbody tr:nth-child(even) td,
+:global(.dark) .reportSheet .dataTable tbody tr:nth-child(even) td {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .dataTable tbody tr:hover td,
+:global(.dark) .reportSheet .dataTable tbody tr:hover td {
+  background: #f8fafc !important;
+  background-color: #f8fafc !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .grandTotalRow,
+:global(.dark) .reportSheet .grandTotalRow {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .grandTotalRow td,
+:global(.dark) .reportSheet .grandTotalRow td {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #000000 !important;
+  border-top: 1.5px solid #000000 !important;
+  border-bottom: 3px double #000000 !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .grandTotalRow strong,
+:global(.dark) .reportSheet .grandTotalRow strong {
+  color: #000000 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .signatureFooter,
+:global(.dark) .reportSheet .signatureFooter {
+  border-top: 1px dashed #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .signatureFooter em,
+:global(.dark) .reportSheet .signatureFooter em {
+  color: #475569 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .signatureBox span,
+:global(.dark) .reportSheet .signatureBox span {
+  color: #475569 !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .signatureLine,
+:global(.dark) .reportSheet .signatureLine {
+  border-bottom: 1px solid #475569 !important;
+  color: #0f172a !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .statusSuccess,
+:global(.dark) .reportSheet .statusSuccess {
+  background-color: rgba(34, 197, 94, 0.14) !important;
+  color: #15803d !important;
+  border: 1px solid rgba(34, 197, 94, 0.28) !important;
+}
+
+:global([data-theme="dark"]) .reportSheet .statusInfo,
+:global(.dark) .reportSheet .statusInfo {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+  color: #1d4ed8 !important;
+  border: 1px solid rgba(59, 130, 246, 0.25) !important;
+}
+
+/* ════════ DARK THEME FOR WORKSPACE & CONTROLS ════════ */
+:global([data-theme="dark"]) .container,
+:global(.dark) .container {
+  background: var(--bg-main, #090d16);
+}
+
+:global([data-theme="dark"]) .leftPanel,
+:global(.dark) .leftPanel {
+  background: var(--bg-sidebar, #0b1120);
+  border-right-color: var(--border, #1e293b);
+}
+
+:global([data-theme="dark"]) .sidebarHeader,
+:global(.dark) .sidebarHeader {
+  background: var(--bg-sidebar, #0b1120);
+  border-bottom-color: var(--border, #1e293b);
+}
+
+:global([data-theme="dark"]) .sidebarTitle,
+:global(.dark) .sidebarTitle {
+  color: var(--text-main, #f8fafc);
+}
+
+:global([data-theme="dark"]) .searchInput,
+:global(.dark) .searchInput {
+  background: #141c2e;
+  border-color: #243049;
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .searchInput:focus,
+:global(.dark) .searchInput:focus {
+  background: #1a253c;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+}
+
+:global([data-theme="dark"]) .favToggleBtn,
+:global(.dark) .favToggleBtn {
+  background: #141c2e;
+  border-color: #243049;
+  color: #94a3b8;
+}
+
+:global([data-theme="dark"]) .favToggleBtnActive,
+:global(.dark) .favToggleBtnActive {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+:global([data-theme="dark"]) .categoryHeader:hover,
+:global(.dark) .categoryHeader:hover {
+  background: #162033;
+}
+
+:global([data-theme="dark"]) .categoryName,
+:global(.dark) .categoryName {
+  color: #f1f5f9;
+}
+
+:global([data-theme="dark"]) .countChip,
+:global(.dark) .countChip {
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+:global([data-theme="dark"]) .reportList,
+:global(.dark) .reportList {
+  border-left-color: #1e293b;
+}
+
+:global([data-theme="dark"]) .reportItem:hover,
+:global(.dark) .reportItem:hover {
+  background: #162033;
+}
+
+:global([data-theme="dark"]) .reportItemTitle,
+:global(.dark) .reportItemTitle {
+  color: #e2e8f0;
+}
+
+:global([data-theme="dark"]) .reportItemCode,
+:global(.dark) .reportItemCode {
+  color: #64748b;
+}
+
+:global([data-theme="dark"]) .rightPanel,
+:global(.dark) .rightPanel {
+  background: #090d16;
+}
+
+:global([data-theme="dark"]) .workspaceHeader,
+:global(.dark) .workspaceHeader {
+  background: #0f172a;
+  border-bottom-color: #1e293b;
+}
+
+:global([data-theme="dark"]) .workspaceFilterRow,
+:global(.dark) .workspaceFilterRow {
+  border-top-color: #1e293b;
+}
+
+:global([data-theme="dark"]) .filterDivider,
+:global(.dark) .filterDivider {
+  background: #334155;
+}
+
+:global([data-theme="dark"]) .presetBtn,
+:global(.dark) .presetBtn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+:global([data-theme="dark"]) .presetBtn:hover,
+:global(.dark) .presetBtn:hover {
+  background: #273549;
+  border-color: #60a5fa;
+  color: #60a5fa;
+}
+
+:global([data-theme="dark"]) .presetBtnDemo,
+:global(.dark) .presetBtnDemo {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: #3b82f6;
+  color: #93c5fd;
+}
+
+:global([data-theme="dark"]) .reportMainTitle,
+:global(.dark) .reportMainTitle {
+  color: #f8fafc;
+}
+
+/* C# Form Class Badge / Pill */
+:global([data-theme="dark"]) .cSharpPill,
+:global(.dark) .cSharpPill {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #94a3b8 !important;
+}
+
+:global([data-theme="dark"]) .cSharpPill:hover,
+:global(.dark) .cSharpPill:hover {
+  background: #273549 !important;
+  border-color: #60a5fa !important;
+  color: #bfdbfe !important;
+}
+
+:global([data-theme="dark"]) .toggleSidebarBtn,
+:global(.dark) .toggleSidebarBtn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #94a3b8;
+}
+
+:global([data-theme="dark"]) .toggleSidebarBtn:hover,
+:global(.dark) .toggleSidebarBtn:hover {
+  background: #273549;
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .actionBtn,
+:global(.dark) .actionBtn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+:global([data-theme="dark"]) .actionBtn:hover,
+:global(.dark) .actionBtn:hover {
+  background: #273549;
+  border-color: #60a5fa;
+  color: #60a5fa;
+}
+
+:global([data-theme="dark"]) .filterCard,
+:global(.dark) .filterCard {
+  background: #0f172a;
+  border-color: #1e293b;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+:global([data-theme="dark"]) .filterHeaderRow,
+:global(.dark) .filterHeaderRow {
+  border-bottom-color: #1e293b;
+}
+
+:global([data-theme="dark"]) .filterTitle,
+:global(.dark) .filterTitle {
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .filterLabel,
+:global(.dark) .filterLabel {
+  color: #94a3b8;
+}
+
+:global([data-theme="dark"]) .filterControlInput,
+:global(.dark) .filterControlInput {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .filterControlInput:focus,
+:global(.dark) .filterControlInput:focus {
+  border-color: #3b82f6;
+  background: #192338;
+}
+
+:global([data-theme="dark"]) .checkboxText,
+:global(.dark) .checkboxText {
+  color: #cbd5e1;
+}
+
+:global([data-theme="dark"]) .reportSearchInput,
+:global(.dark) .reportSearchInput {
+  background: #141c2e;
+  border-color: #243049;
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .reportSearchDropdown,
+:global(.dark) .reportSearchDropdown {
+  background: #0f172a;
+  border-color: #334155;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
+}
+
+:global([data-theme="dark"]) .reportSearchItem,
+:global(.dark) .reportSearchItem {
+  border-bottom-color: #1e293b;
+}
+
+:global([data-theme="dark"]) .reportSearchItem:hover,
+:global(.dark) .reportSearchItem:hover {
+  background: #1e293b;
+}
+
+:global([data-theme="dark"]) .reportSearchItemActive,
+:global(.dark) .reportSearchItemActive {
+  background: rgba(59, 130, 246, 0.2);
+}
+
+:global([data-theme="dark"]) .reportSearchName,
+:global(.dark) .reportSearchName {
+  color: #f8fafc;
+}
+
+:global([data-theme="dark"]) .reportSearchCategory,
+:global(.dark) .reportSearchCategory {
+  color: #94a3b8;
+}
+
+/* ════════ 90% PDF SLIDER DRAWER ════════ */
+@keyframes slideInFromRight90 {
+  0% {
+    transform: translateX(100%);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeInBackdrop90 {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.pdfSliderBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background-color: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: fadeInBackdrop90 0.25s ease-out forwards;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.pdfSliderDrawer {
+  position: relative;
+  width: 90vw;
+  max-width: 90vw;
+  height: 100vh;
+  background-color: #0b1120;
+  display: flex;
+  flex-direction: column;
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.85);
+  border-left: 1px solid #1e293b;
+  overflow: hidden;
+  animation: slideInFromRight90 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 100000;
+}
+
+.pdfSliderHeader {
+  background-color: #0f172a;
+  border-bottom: 1px solid #1e293b;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  color: #f8fafc;
+}
+
+.pdfSliderTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pdfSliderBadge {
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pdfSliderTitleWrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pdfSliderTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdfSliderSubtitle {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdfSliderControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.pdfControlBtnGroup {
+  display: inline-flex;
+  align-items: center;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.pdfControlBtnSegment {
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pdfControlBtnSegment:hover {
+  background: #334155;
+  color: #ffffff;
+}
+
+.pdfControlBtnSegmentActive {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.pdfControlBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.pdfControlBtn:hover {
+  background: #334155;
+  border-color: #475569;
+}
+
+.pdfControlBtnPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.pdfControlBtnPrimary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.pdfCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.pdfCloseBtn:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.pdfSliderBody {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: auto;
+  background: #1e293b;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pdfA4Paper {
+  background: #ffffff !important;
+  color: #000000 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.25);
+  border-radius: 0 !important;
+  padding: 8mm 10mm 14mm 10mm;
+  box-sizing: border-box;
+  transform-origin: top center;
+  transition: transform 0.2s ease-out;
+  color-scheme: light !important;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.pdfA4PaperPortrait {
+  width: 210mm;
+  min-height: 297mm;
+}
+
+.pdfA4PaperLandscape {
+  width: 297mm;
+  min-height: 210mm;
+}
+
+.pdfFooterInfo {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px dashed #cccccc;
+  text-align: center;
+  font-size: 9.5px;
+  color: #666666;
+  font-style: italic;
+}
+
+/* ════════ PRINT MEDIA QUERY ════════ */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .leftPanel,
+  .workspaceHeader,
+  .filterCard,
+  .toggleSidebarBtn {
+    display: none !important;
+  }
+
+  .container {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .rightPanel {
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .documentContainer {
+    padding: 0 !important;
+  }
+
+  .reportSheet {
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+
+  .dataTable th {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-top: 1.5px solid #000000 !important;
+    border-bottom: 1.5px solid #000000 !important;
+    border-left: none !important;
+    border-right: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .dataTable tbody tr:nth-child(even) {
+    background: transparent !important;
+  }
+
+  .pdfSliderHeader {
+    display: none !important;
+  }
+
+  .pdfSliderBackdrop {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+  }
+
+  .pdfSliderDrawer {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .pdfSliderBody {
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .pdfA4Paper {
+    box-shadow: none !important;
+    padding: 0 !important;
+    transform: none !important;
+  }
+
+  .pdfA4PaperPortrait {
+    width: 210mm !important;
+    min-height: 297mm !important;
+  }
+
+  .pdfA4PaperLandscape {
+    width: 297mm !important;
+    min-height: 210mm !important;
+  }
+}

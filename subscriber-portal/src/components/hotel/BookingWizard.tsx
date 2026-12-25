@@ -2559,8 +2559,8 @@ export default function BookingWizard({
                 <option value="">-- Pilih Nomor Kamar --</option>
                 {allRooms
                   .filter(r => r.room_type_id === assignRoomModalItem.room_type_id || r.room_type_name === assignRoomModalItem.room_type_name)
-                  .map(r => (
-                    <option key={r.id} value={r.room_number}>
+                  .map((r, idx) => (
+                    <option key={`assign-rm-${r.id || r.room_number}-${idx}`} value={r.room_number}>
                       Kamar {r.room_number} (Lantai {r.floor_number || 1}) - {r.front_desk_status}
                     </option>
                   ))}

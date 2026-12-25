@@ -40,7 +40,12 @@ export default function DepreciationPage() {
       const res = await api.post('/fixed-asset/depreciation/run', { year, month });
       if (res.success) {
         setResult(res.data);
-        notify(`Berhasil! ${res.data.processed} aset disusutkan`);
+        const errors: string[] = res.data.errors || [];
+        if (errors.length > 0) {
+          notify(`${res.data.processed} aset disusutkan, ${errors.length} gagal. ${errors[0]}`, false);
+        } else {
+          notify(`Berhasil! ${res.data.processed} aset disusutkan`);
+        }
         fetchPreview();
       }
     } catch (e: any) { notify(e?.message || 'Gagal menjalankan penyusutan', false); }

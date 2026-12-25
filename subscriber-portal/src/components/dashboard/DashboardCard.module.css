@@ -1,0 +1,122 @@
+.card {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-hover, #f8fafc);
+  flex-shrink: 0;
+}
+
+.titleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-dark, #0f172a);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subtitle {
+  font-size: 0.75rem;
+  color: var(--text-muted, #64748b);
+  margin: 0;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.expandBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text-muted, #475569);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.expandBtn:hover {
+  background: var(--brand-light, #eff6ff);
+  border-color: var(--brand, #2563eb);
+  color: var(--brand, #2563eb);
+}
+
+.body {
+  padding: 16px;
+  flex: 1;
+}
+
+/* Dark mode */
+:global([data-theme="dark"]) .card,
+:global(.dark) .card {
+  background: #0f172a !important;
+  border-color: #1e293b !important;
+}
+
+:global([data-theme="dark"]) .header,
+:global(.dark) .header {
+  background: #0b1120 !important;
+  border-bottom-color: #1e293b !important;
+}
+
+:global([data-theme="dark"]) .title,
+:global(.dark) .title {
+  color: #f8fafc !important;
+}
+
+:global([data-theme="dark"]) .subtitle,
+:global(.dark) .subtitle {
+  color: #cbd5e1 !important;
+}
+
+:global([data-theme="dark"]) .expandBtn,
+:global(.dark) .expandBtn {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+:global([data-theme="dark"]) .expandBtn:hover,
+:global(.dark) .expandBtn:hover {
+  background: #334155 !important;
+  border-color: #60a5fa !important;
+  color: #ffffff !important;
+}

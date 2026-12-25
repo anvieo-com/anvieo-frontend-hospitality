@@ -127,9 +127,18 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
   const balance = Math.max(0, total - deposit);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
+    <>
+      <style dangerouslySetInnerHTML={{ __html: `
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 12mm;
+          }
+        }
+      `}} />
+      <div
+        style={{
+          position: 'fixed',
         inset: 0,
         background: 'rgba(15, 23, 42, 0.7)',
         backdropFilter: 'blur(4px)',
@@ -357,6 +366,7 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
         </div>
       </div>
     </div>
+    </>
   );
 }
 

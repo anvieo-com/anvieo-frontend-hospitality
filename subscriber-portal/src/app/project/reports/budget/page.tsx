@@ -6,10 +6,11 @@ import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import {
-  PieChart, Download, Printer, RefreshCw,
+  PieChart, Download, RefreshCw,
   AlertCircle, DollarSign, ChevronRight, CheckCircle2,
-  Loader2
+  Loader2, FileText, FileSpreadsheet
 } from 'lucide-react';
+import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 const formatIDR = (num: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num || 0);
 
@@ -55,6 +56,54 @@ export default function BudgetReportPage() {
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
   };
 
+  const handleExportExcel = () => {
+    if (!filteredProjects.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Kategori Biaya', 'Anggaran (Rp)', 'Realisasi (Rp)', 'Varians (Rp)', 'Pemakaian (%)'];
+    const rows: (string | number)[][] = [];
+    filteredProjects.forEach(p => {
+      p.budgets.forEach(b => {
+        rows.push([p.project_code, p.project_name, b.cost_category, b.budget_amount, b.actual_amount, b.variance, `${b.usage_percent}%`]);
+      });
+    });
+    const totals = ['TOTAL', '', '', totalBudget, totalActual, totalVariance, `${overallUsagePct}%`];
+    exportGenericTableToExcel({
+      filename: `Laporan_Budget_Actual_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN BUDGET VS ACTUAL PROYEK',
+      subtitle: 'Analisa Anggaran, Realisasi Pengeluaran, dan Varians per Kategori',
+      headers,
+      rows,
+      totals
+    });
+  };
+
+  const handleExportWord = () => {
+    if (!filteredProjects.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Kategori', 'Anggaran', 'Realisasi', 'Varians', 'Pemakaian'];
+    const rows: (string | number)[][] = [];
+    filteredProjects.forEach(p => {
+      p.budgets.forEach(b => {
+        rows.push([p.project_code, p.project_name, b.cost_category, formatIDR(b.budget_amount), formatIDR(b.actual_amount), formatIDR(b.variance), `${b.usage_percent}%`]);
+      });
+    });
+    const totals = ['TOTAL', '', '', formatIDR(totalBudget), formatIDR(totalActual), formatIDR(totalVariance), `${overallUsagePct}%`];
+    exportGenericTableToWord({
+      filename: `Laporan_Budget_Actual_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN BUDGET VS ACTUAL PROYEK',
+      subtitle: 'Analisa Anggaran, Realisasi Pengeluaran, dan Varians per Kategori',
+      headers,
+      rows,
+      totals,
+      orientation: 'landscape'
+    });
+  };
+
+  const handleExportPdf = () => {
+    const el = document.getElementById('report-canvas');
+    if (el) {
+      exportElementToPdf(el, `Laporan_Budget_Actual_${new Date().toISOString().split('T')[0]}`, 'landscape');
+    }
+  };
+
   return (
     <div className="erp-page">
       <LoadingOverlay loading={loading} text="Memuat laporan budget..." />
@@ -68,12 +117,19 @@ export default function BudgetReportPage() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={handleExportCSV} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14} /><span>Export CSV</span></button>
-          <button onClick={() => window.print()} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /><span>Cetak</span></button>
+          <button onClick={handleExportPdf} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh PDF">
+            <Download size={14} /><span>Unduh PDF</span>
+          </button>
+          <button onClick={handleExportWord} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Word (.doc)">
+            <FileText size={14} /><span>Unduh Word</span>
+          </button>
+          <button onClick={handleExportExcel} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Excel (.xlsx)">
+            <FileSpreadsheet size={14} /><span>Unduh Excel</span>
+          </button>
         </div>
       </div>
 
-      <div className="erp-scroll">
+      <div id="report-canvas" className="erp-scroll">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingBottom: 48 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
             {[

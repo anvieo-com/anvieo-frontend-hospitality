@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Loader2, CheckCircle, AlertCircle, BookOpen, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Select2, Select2Option } from '@/components/Select2';
 
 interface COAItem {
   id: string;
@@ -57,6 +58,24 @@ export default function SubLedgerPage() {
   const [data, setData] = useState<SubLedgerData | null>(null);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
+  const coaOptions: Select2Option[] = useMemo(() => {
+    return coaList.map((c) => ({
+      value: c.id,
+      label: `${c.code} - ${c.name}`,
+    }));
+  }, [coaList]);
+
+  const partnerOptions: Select2Option[] = useMemo(() => {
+    return [
+      { value: '', label: 'Semua Partner' },
+      ...partnerList.map((p) => ({
+        value: p.id,
+        label: p.name,
+        badge: p.type,
+      }))
+    ];
+  }, [partnerList]);
+
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
   useEffect(() => {
@@ -104,19 +123,26 @@ export default function SubLedgerPage() {
       <div className="erp-scroll">
         <div className="erp-card" style={{ marginBottom: 16 }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <div className="erp-field" style={{ minWidth: 240 }}>
+            <div className="erp-field" style={{ minWidth: 260, flex: 1 }}>
               <label className="erp-label">Akun COA *</label>
-              <select className="erp-select" value={coaId} onChange={e => setCoaId(e.target.value)}>
-                <option value="">Pilih Akun</option>
-                {coaList.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-              </select>
+              <Select2
+                value={coaId}
+                onChange={(val) => setCoaId(val)}
+                options={coaOptions}
+                placeholder="-- Pilih Akun COA --"
+                searchPlaceholder="Cari kode atau nama akun..."
+              />
             </div>
-            <div className="erp-field" style={{ minWidth: 200 }}>
+            <div className="erp-field" style={{ minWidth: 220, flex: 1 }}>
               <label className="erp-label">Partner (Customer/Vendor)</label>
-              <select className="erp-select" value={partnerId} onChange={e => setPartnerId(e.target.value)}>
-                <option value="">Semua Partner</option>
-                {partnerList.map(p => <option key={p.id} value={p.id}>{p.name} ({p.type})</option>)}
-              </select>
+              <Select2
+                value={partnerId}
+                onChange={(val) => setPartnerId(val)}
+                options={partnerOptions}
+                placeholder="Semua Partner"
+                searchPlaceholder="Cari nama partner..."
+                allowClear
+              />
             </div>
             <div className="erp-field"><label className="erp-label">Dari Tanggal</label><input className="erp-input" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></div>
             <div className="erp-field"><label className="erp-label">Sampai Tanggal</label><input className="erp-input" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} /></div>

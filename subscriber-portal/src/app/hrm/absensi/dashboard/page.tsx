@@ -6,7 +6,7 @@ import {
   Users, UserCheck, UserX, Clock, ShieldAlert, TrendingUp,
   RefreshCw, Loader2, AlertTriangle,
   PieChart, Activity, Building2, Eye, Smartphone, MapPin,
-  Camera, ChevronLeft, ChevronRight, Calendar
+  Camera, ChevronLeft, ChevronRight, Calendar, Check
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { fmt } from '@/lib/styles';
@@ -413,6 +413,9 @@ export default function AttendanceDashboardPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [timeFilter, setTimeFilter] = useState<'today' | '7d' | 'mtd' | 'custom'>('today');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
   const dateInfo = getDateInfo();
 
   const [fraudData, setFraudData] = useState<FraudAnalytics | null>(null);
@@ -485,12 +488,68 @@ export default function AttendanceDashboardPage() {
         <div className={styles.headerLeft}>
           <div className={styles.headerTitle}>
             <h1>Dashboard Kehadiran</h1>
-            <p>{dateInfo.day}, {dateInfo.date} {dateInfo.month} {dateInfo.year} — Analitik & monitoring kehadiran karyawan real-time</p>
+            <p>Analitik & Monitoring Kehadiran Karyawan Real-Time</p>
           </div>
         </div>
-        <div className={styles.headerRight}>
+        <div className={styles.headerRight} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('today'); handleRefresh(); }}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === '7d' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('7d'); handleRefresh(); }}
+            >
+              7 Hari
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); handleRefresh(); }}
+            >
+              Bulan Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                handleRefresh();
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
           <div className={styles.branchSelector}>
-            <Building2 size={14} style={{ color: 'var(--text-faint)' }} />
             <label>Cabang:</label>
             <Select2
               value={selectedBranch}
@@ -500,8 +559,7 @@ export default function AttendanceDashboardPage() {
               style={{ minWidth: '220px' }}
             />
           </div>
-          <button className={styles.refreshBtn} onClick={handleRefresh} disabled={refreshing}>
-            <RefreshCw size={14} className={refreshing ? styles.spin : ''} />
+          <button type="button" className={styles.refreshBtn} onClick={handleRefresh} disabled={refreshing}>
             <span>Refresh</span>
           </button>
         </div>

@@ -5,13 +5,14 @@ import { createPortal } from 'react-dom';
 import { 
   Users, UserPlus, Search, Edit3, Trash2, Shield, 
   Building2, Crown, X, ChevronRight, ChevronLeft, Phone,
-  ChevronDown, Check, Mail, Key, Map
+  ChevronDown, Check, Mail, Key, Map, MapPin
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import { useLayout } from '@/components/LayoutProvider';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import UserFormDrawer from '@/components/UserFormDrawer';
 import { usePerm } from '@/components/PermissionGate';
+import { resolveWilayah, resolveCabang, STANDARD_PROVINCES } from '@/lib/branchHierarchy';
 
 /* ── SCOPE CONFIG ── */
 const SCOPES: Record<string, { label: string; badge: string }> = {
@@ -208,8 +209,9 @@ interface UserItem {
   id: string; full_name: string; email: string; phone?: string; status: string; is_primary_contact: boolean;
   group?: { id: string; name: string; access_scope?: string }; group_id?: string;
   groups?: { id: string; name: string; access_scope?: string }[]; group_ids?: string[];
-  branch?: { id: string; name: string }; branch_id?: string;
+  branch?: { id: string; name: string; jenis_bisnis?: string; id_prov?: string; id_kab_kota?: string }; branch_id?: string;
   wilayah?: { id: string; name: string }; wilayah_id?: string;
+  id_prov?: string | null; id_kab_kota?: string | null; id_kec?: string | null; id_desa?: string | null;
   accessible_branches?: string[];
 }
 interface MasterGroup { id: string; name: string; access_scope?: string; }
@@ -272,11 +274,15 @@ export default function UserAccessPage() {
       const tid = currentUser?.tenant_id;
       if (!tid) throw new Error("Informasi tenant tidak ditemukan. Silakan refresh halaman.");
 
+      const targetGroupIds = (editing?.is_primary_contact && (!data.group_ids || data.group_ids.length === 0))
+        ? (editing.group_ids || (editing.group_id ? [editing.group_id] : []))
+        : (data.group_ids || []).filter((id: string) => id && id.length > 0);
+
       const payload = {
         full_name: data.full_name,
         email: data.email,
-        phone: data.phone || null,
-        group_ids: data.group_ids.filter((id: string) => id && id.length > 0),
+        phone: (data.phone && String(data.phone).trim().length > 0) ? String(data.phone).trim() : null,
+        group_ids: targetGroupIds,
         branch_id: data.branch_id || null,
         accessible_branches: data.accessible_branches.filter((id: string) => id && id.length > 0),
         id_prov: data.id_provinsi || null,
@@ -322,9 +328,12 @@ export default function UserAccessPage() {
     u.email.toLowerCase().includes(filter.toLowerCase()) ||
     (u.phone && u.phone.includes(filter))
   ) && (
-    !filterBranch || u.branch_id === filterBranch || (u.accessible_branches && u.accessible_branches.includes(filterBranch))
+    !filterBranch || String(u.branch_id) === String(filterBranch) || (u.accessible_branches && u.accessible_branches.some((b: any) => String(b) === String(filterBranch)))
   ) && (
-    !filterRole || (u.groups && u.groups.some((g: any) => g.id === filterRole)) || u.group_id === filterRole
+    !filterRole || 
+    (u.groups && u.groups.some((g: any) => String(g.id) === String(filterRole))) || 
+    String(u.group_id) === String(filterRole) ||
+    (u.group_ids && u.group_ids.some((id: any) => String(id) === String(filterRole)))
   ));
   const primary = users.find(u => u.is_primary_contact);
   
@@ -409,41 +418,77 @@ export default function UserAccessPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, width: '100%', paddingBottom: 20 }}>
           
           {/* ── PRIMARY ADMIN HERO ── */}
-          {primary && (
-            <div className="erp-card" style={{ 
-              background: 'linear-gradient(135deg, #003B73 0%, #1565C0 100%)', 
-              color: 'white', border: 'none', padding: '24px' 
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-                  <Avatar name={primary.full_name} size={56} />
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>{primary.full_name}</h2>
-                      <span style={{ 
-                        background: 'rgba(255,255,255,0.2)', 
-                        color: 'white', 
-                        fontSize: 10, 
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        border: '1px solid rgba(255,255,255,0.3)'
-                      }}>
-                        <Crown size={10} /> ADMIN UTAMA
-                      </span>
+          {primary && (() => {
+            const primaryGroup = primary.group || (primary.groups && primary.groups[0]) || groups.find(g => String(g.id) === String(primary.group_id)) || { name: 'Super Administrator' };
+            const primaryBranch = primary.branch || branches.find(b => String(b.id) === String(primary.branch_id));
+            const primaryWilayah = primaryBranch ? resolveWilayah(primaryBranch, provinces) : (primary.id_prov ? { key: primary.id_prov, name: `Wilayah ${STANDARD_PROVINCES[primary.id_prov] || primary.id_prov}` } : null);
+            return (
+              <div className="erp-card" style={{ 
+                background: 'linear-gradient(135deg, #003B73 0%, #1565C0 100%)', 
+                color: 'white', border: 'none', padding: '24px' 
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+                    <Avatar name={primary.full_name} size={56} />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                        <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>{primary.full_name}</h2>
+                        <span style={{ 
+                          background: 'rgba(255,255,255,0.2)', 
+                          color: 'white', 
+                          fontSize: 10, 
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          border: '1px solid rgba(255,255,255,0.3)'
+                        }}>
+                          <Crown size={10} /> ADMIN UTAMA
+                        </span>
+                        <span style={{ 
+                          background: 'rgba(16, 185, 129, 0.25)', 
+                          color: '#a7f3d0', 
+                          fontSize: 10, 
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          border: '1px solid rgba(167, 243, 208, 0.4)'
+                        }}>
+                          <Shield size={10} /> {primaryGroup.name}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: 13, opacity: 0.85, margin: 0 }}>{primary.email}</p>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8, fontSize: 12, opacity: 0.95, flexWrap: 'wrap' }}>
+                        {primaryWilayah && (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.15)', padding: '2px 8px', borderRadius: 4 }}>
+                            <MapPin size={11} /> {primaryWilayah.name}
+                          </span>
+                        )}
+                        {primaryBranch ? (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.15)', padding: '2px 8px', borderRadius: 4 }}>
+                            <Building2 size={11} /> Cabang Utama: <b>{primaryBranch.name}</b>
+                          </span>
+                        ) : (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, opacity: 0.85 }}>
+                            <Building2 size={11} /> Akses Seluruh Cabang
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p style={{ fontSize: 13, opacity: 0.8, margin: 0 }}>{primary.email}</p>
                   </div>
+                  {canUpdate && <button className="erp-btn" style={{ background: 'rgba(255,255,255,0.15)', color: 'white', border: '1px solid rgba(255,255,255,0.3)' }} onClick={() => openEdit(primary)}>
+                    <Edit3 size={14} /> Edit Profil Utama
+                  </button>}
                 </div>
-                {canUpdate && <button className="erp-btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)' }} onClick={() => openEdit(primary)}>
-                  <Edit3 size={14} /> Edit Profil Utama
-                </button>}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ── USERS TABLE ── */}
           <div className="erp-card">
@@ -471,8 +516,25 @@ export default function UserAccessPage() {
                     </td>
                   </tr>
                                 ) : paginatedTeam.map(u => {
-                  const resolvedGroups = u.groups && u.groups.length > 0 ? u.groups : (u.group ? [u.group] : []);
-                  const userBranch = u.branch || branches.find(b => b.id === u.branch_id);
+                  const resolvedGroups = (() => {
+                    if (u.groups && u.groups.length > 0) return u.groups;
+                    if (u.group) return [u.group];
+                    if (u.group_ids && u.group_ids.length > 0) {
+                      const matched = groups.filter(g => u.group_ids!.some((id: any) => String(id) === String(g.id)));
+                      if (matched.length > 0) return matched;
+                    }
+                    if (u.group_id) {
+                      const matched = groups.find(g => String(g.id) === String(u.group_id));
+                      if (matched) return [matched];
+                    }
+                    return [];
+                  })();
+
+                  const userBranch = u.branch || branches.find(b => String(b.id) === String(u.branch_id));
+                  const wilayahInfo = userBranch 
+                    ? resolveWilayah(userBranch, provinces)
+                    : (u.id_prov ? { key: u.id_prov, name: `Wilayah ${STANDARD_PROVINCES[u.id_prov] || u.id_prov}` } : null);
+
                   return (
                     <tr key={u.id}>
                       <td>
@@ -497,7 +559,31 @@ export default function UserAccessPage() {
                         </div>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {/* Wilayah Badge */}
+                          {wilayahInfo ? (
+                            <div>
+                              <span style={{ 
+                                fontSize: 10, 
+                                fontWeight: 700, 
+                                color: '#0369a1', 
+                                background: '#e0f2fe', 
+                                padding: '2px 7px', 
+                                borderRadius: 4, 
+                                display: 'inline-flex', 
+                                alignItems: 'center', 
+                                gap: 3,
+                                border: '1px solid #bae6fd'
+                              }}>
+                                <MapPin size={10} color="#0284c7" />
+                                {wilayahInfo.name}
+                              </span>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: 10, color: 'var(--text-faint)', fontStyle: 'italic' }}>Wilayah belum diatur</span>
+                          )}
+
+                          {/* Cabang Utama */}
                           {u.is_primary_contact ? (
                             <span style={{ fontSize: 11, fontWeight: 700, color: '#dc2626', display: 'flex', alignItems: 'center', gap: 4 }}>
                               <Crown size={10} /> Semua Cabang (Admin)
@@ -507,7 +593,7 @@ export default function UserAccessPage() {
                               {userBranch?.name ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                                   <span style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 600 }}>Cabang Utama</span>
-                                  <span style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-main)' }}>
                                     <Building2 size={11} color="var(--brand)" /> {userBranch.name}
                                   </span>
                                   {userBranch.jenis_bisnis && (
@@ -517,20 +603,20 @@ export default function UserAccessPage() {
                                   )}
                                 </div>
                               ) : (
-                                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>Belum ditugaskan</span>
+                                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>Belum ditugaskan cabang</span>
                               )}
                               {(() => {
                                 if (!u.accessible_branches || u.accessible_branches.length === 0) return null;
                                 const accessBranches = u.accessible_branches
-                                  .filter((bid: string) => bid !== u.branch_id)
-                                  .map((bid: string) => branches.find(b => b.id === bid))
+                                  .filter((bid: string) => String(bid) !== String(u.branch_id))
+                                  .map((bid: string) => branches.find(b => String(b.id) === String(bid)))
                                   .filter(Boolean);
                                 if (accessBranches.length === 0) return null;
                                 const MAX_SHOW = 3;
                                 const shown = accessBranches.slice(0, MAX_SHOW);
                                 const remaining = accessBranches.length - shown.length;
                                 return (
-                                  <div style={{ marginTop: userBranch?.name ? 6 : 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                  <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 1 }}>
                                     <span style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 600 }}>Akses Tambahan</span>
                                     {shown.map((b: any) => (
                                       <span key={b.id} style={{ fontSize: 11, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-sub)' }}>

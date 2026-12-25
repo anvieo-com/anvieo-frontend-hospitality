@@ -6,9 +6,10 @@ import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import {
-  TrendingUp, Download, Printer, RefreshCw, Search,
-  DollarSign, PieChart, ArrowUpRight, BarChart3, Loader2
+  TrendingUp, Download, RefreshCw, Search,
+  DollarSign, PieChart, ArrowUpRight, BarChart3, Loader2, FileText, FileSpreadsheet
 } from 'lucide-react';
+import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 const formatIDR = (num: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num || 0);
 
@@ -83,6 +84,44 @@ export default function ProfitabilityReportPage() {
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
   };
 
+  const handleExportExcel = () => {
+    if (!filteredData.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Customer', 'Nilai Kontrak (Rp)', 'Revenue (Rp)', 'Biaya Aktual (Rp)', 'Margin (Rp)', 'Margin (%)', 'Progres (%)', 'Status'];
+    const rows = filteredData.map(i => [i.project_code, i.project_name, i.customer_name || '', i.contract_value, i.revenue_recognized, i.actual_cost, i.margin, `${i.margin_percent}%`, `${i.progress_percent}%`, i.status]);
+    const totals = ['TOTAL', '', '', totalContract, totalRev, totalCost, totalMargin, `${avgMarginPct}%`, '', ''];
+    exportGenericTableToExcel({
+      filename: `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN PROFITABILITAS PROYEK',
+      subtitle: 'Analisa Margin Kotor, Pendapatan PSAK 72, dan Efisiensi Biaya per Kontrak',
+      headers,
+      rows,
+      totals
+    });
+  };
+
+  const handleExportWord = () => {
+    if (!filteredData.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Customer', 'Nilai Kontrak', 'Revenue', 'Biaya Aktual', 'Margin', 'Margin (%)', 'Progres', 'Status'];
+    const rows = filteredData.map(i => [i.project_code, i.project_name, i.customer_name || '', formatIDR(i.contract_value), formatIDR(i.revenue_recognized), formatIDR(i.actual_cost), formatIDR(i.margin), `${i.margin_percent}%`, `${i.progress_percent}%`, i.status]);
+    const totals = ['TOTAL', '', '', formatIDR(totalContract), formatIDR(totalRev), formatIDR(totalCost), formatIDR(totalMargin), `${avgMarginPct}%`, '', ''];
+    exportGenericTableToWord({
+      filename: `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN PROFITABILITAS PROYEK',
+      subtitle: 'Analisa Margin Kotor, Pendapatan PSAK 72, dan Efisiensi Biaya per Kontrak',
+      headers,
+      rows,
+      totals,
+      orientation: 'landscape'
+    });
+  };
+
+  const handleExportPdf = () => {
+    const el = document.getElementById('report-canvas');
+    if (el) {
+      exportElementToPdf(el, `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`, 'landscape');
+    }
+  };
+
   return (
     <div className="erp-page">
       <LoadingOverlay loading={loading} text="Memuat laporan profitabilitas..." />
@@ -96,12 +135,19 @@ export default function ProfitabilityReportPage() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={handleExportCSV} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14} /><span>Export CSV</span></button>
-          <button onClick={() => window.print()} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /><span>Cetak</span></button>
+          <button onClick={handleExportPdf} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh PDF">
+            <Download size={14} /><span>Unduh PDF</span>
+          </button>
+          <button onClick={handleExportWord} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Word (.doc)">
+            <FileText size={14} /><span>Unduh Word</span>
+          </button>
+          <button onClick={handleExportExcel} className="erp-btn" style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Unduh Excel (.xlsx)">
+            <FileSpreadsheet size={14} /><span>Unduh Excel</span>
+          </button>
         </div>
       </div>
 
-      <div className="erp-scroll">
+      <div id="report-canvas" className="erp-scroll">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingBottom: 48 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
             {[
@@ -162,7 +208,45 @@ export default function ProfitabilityReportPage() {
                     filteredData.map((item, idx) => {
                       const isHighMargin = item.margin_percent >= 25;
                       const isMedMargin = item.margin_percent >= 10 && item.margin_percent < 25;
-                      return (
+                      const handleExportExcel = () => {
+    if (!filteredData.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Customer', 'Nilai Kontrak (Rp)', 'Revenue (Rp)', 'Biaya Aktual (Rp)', 'Margin (Rp)', 'Margin (%)', 'Progres (%)', 'Status'];
+    const rows = filteredData.map(i => [i.project_code, i.project_name, i.customer_name || '', i.contract_value, i.revenue_recognized, i.actual_cost, i.margin, `${i.margin_percent}%`, `${i.progress_percent}%`, i.status]);
+    const totals = ['TOTAL', '', '', totalContract, totalRev, totalCost, totalMargin, `${avgMarginPct}%`, '', ''];
+    exportGenericTableToExcel({
+      filename: `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN PROFITABILITAS PROYEK',
+      subtitle: 'Analisa Margin Kotor, Pendapatan PSAK 72, dan Efisiensi Biaya per Kontrak',
+      headers,
+      rows,
+      totals
+    });
+  };
+
+  const handleExportWord = () => {
+    if (!filteredData.length) return;
+    const headers = ['Kode Proyek', 'Nama Proyek', 'Customer', 'Nilai Kontrak', 'Revenue', 'Biaya Aktual', 'Margin', 'Margin (%)', 'Progres', 'Status'];
+    const rows = filteredData.map(i => [i.project_code, i.project_name, i.customer_name || '', formatIDR(i.contract_value), formatIDR(i.revenue_recognized), formatIDR(i.actual_cost), formatIDR(i.margin), `${i.margin_percent}%`, `${i.progress_percent}%`, i.status]);
+    const totals = ['TOTAL', '', '', formatIDR(totalContract), formatIDR(totalRev), formatIDR(totalCost), formatIDR(totalMargin), `${avgMarginPct}%`, '', ''];
+    exportGenericTableToWord({
+      filename: `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`,
+      title: 'LAPORAN PROFITABILITAS PROYEK',
+      subtitle: 'Analisa Margin Kotor, Pendapatan PSAK 72, dan Efisiensi Biaya per Kontrak',
+      headers,
+      rows,
+      totals,
+      orientation: 'landscape'
+    });
+  };
+
+  const handleExportPdf = () => {
+    const el = document.getElementById('report-canvas');
+    if (el) {
+      exportElementToPdf(el, `Laporan_Profitabilitas_${new Date().toISOString().split('T')[0]}`, 'landscape');
+    }
+  };
+
+  return (
                         <tr key={item.project_id}>
                           <td style={{ fontWeight: 700, color: '#94a3b8' }}>#{idx + 1}</td>
                           <td>

@@ -99,6 +99,9 @@ export default function ProjectDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  const [timeFilter, setTimeFilter] = useState<'mtd' | 'qtd' | 'ytd' | 'custom'>('mtd');
+  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
+  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
 
   const fetchDashboard = useCallback(async (isAuto = false) => {
     if (!isAuto) setLoading(true);
@@ -133,19 +136,76 @@ export default function ProjectDashboardPage() {
         <div>
           <div className="erp-topbar-title" style={{ fontSize: 18 }}>Dashboard Project Management</div>
           <div className="erp-topbar-sub" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            Executive Overview &bull; PSAK 72 Revenue Recognition
+            Ringkasan Proyek & Pengakuan Pendapatan PSAK 72
             <span style={{ fontSize: 10, color: '#94a3b8' }}>&bull; Terakhir: {lastRefresh.toLocaleTimeString('id-ID')}</span>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="erp-time-filter-group">
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('mtd'); fetchDashboard(false); }}
+            >
+              Bulan Ini
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'qtd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('qtd'); fetchDashboard(false); }}
+            >
+              Kuartal
+            </button>
+            <button
+              type="button"
+              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
+              onClick={() => { setTimeFilter('ytd'); fetchDashboard(false); }}
+            >
+              Tahun Ini
+            </button>
+          </div>
+
+          <div className="erp-filter-separator" />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              className="erp-input"
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Mulai"
+            />
+            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
+            <input
+              className="erp-input"
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              style={{ height: 28, fontSize: 11 }}
+              title="Tanggal Akhir"
+            />
+            <button
+              type="button"
+              className="erp-btn-icon-apply"
+              style={{ height: 28, width: 28 }}
+              onClick={() => {
+                setTimeFilter('custom');
+                fetchDashboard(false);
+              }}
+              title="Terapkan Rentang Tanggal"
+            >
+              <Check size={14} />
+            </button>
+          </div>
           <button onClick={() => fetchDashboard(false)} disabled={loading} className="erp-btn">
-            <RefreshCw size={14} className={loading ? 'erp-spin' : ''} /><span>Refresh</span>
+            <span>Refresh</span>
           </button>
-          <Link href="/project/revenue" className="erp-btn" style={{ background: COLORS.greenLight, color: COLORS.green, border: `1px solid ${COLORS.green}30`, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Sparkles size={14} /><span>PSAK 72</span>
+          <Link href="/project/revenue" className="erp-btn" style={{ background: COLORS.greenLight, color: COLORS.green, border: `1px solid ${COLORS.green}30` }}>
+            <span>PSAK 72</span>
           </Link>
           <Link href="/project/list" className="erp-btn erp-btn-primary">
-            <span>Daftar Proyek</span><ChevronRight size={14} />
+            <span>Daftar Proyek</span>
           </Link>
         </div>
       </div>

@@ -225,7 +225,29 @@ export default function LetterTemplatesPage() {
       <div className="erp-scroll" style={{ padding: '20px 24px', display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
         {/* Sidebar Template List */}
         <div className="erp-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>Katalog Template Surat</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>Katalog Template</span>
+            <button
+              className="erp-btn"
+              style={{ height: 24, padding: '0 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              onClick={() => {
+                const newTmpl: LetterTemplate = {
+                  id: `tmpl-${Date.now()}`,
+                  code: 'NEW_TEMPLATE',
+                  name: 'Template Baru',
+                  category: 'WELCOME',
+                  subject: 'Subjek Pesan',
+                  content: 'Tuliskan isi surat Anda...',
+                  updated_at: 'Hari ini'
+                };
+                setTemplates([newTmpl, ...templates]);
+                setSelectedTemplate(newTmpl);
+                setPreviewMode(false);
+              }}
+            >
+              <Plus size={12} /> Tambah
+            </button>
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {templates.map(t => (
               <div

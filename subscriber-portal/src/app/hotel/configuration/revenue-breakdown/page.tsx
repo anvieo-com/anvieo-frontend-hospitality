@@ -81,7 +81,7 @@ const USALI_DEPARTMENTS = [
 ];
 
 export default function RevenueBreakdownPage() {
-  const [activeTab, setActiveTab] = useState<'MASTER_ITEMS' | 'SPLITS_MAPPING' | 'SIMULATOR' | 'DDL'>('MASTER_ITEMS');
+  const [activeTab, setActiveTab] = useState<'MASTER_ITEMS' | 'SPLITS_MAPPING' | 'SIMULATOR'>('MASTER_ITEMS');
   const [items, setItems] = useState<RevenueItem[]>([]);
   const [ratePlans, setRatePlans] = useState<RatePlanGroup[]>([]);
   const [stats, setStats] = useState<any>(null);
@@ -125,10 +125,6 @@ export default function RevenueBreakdownPage() {
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const [simulating, setSimulating] = useState(false);
 
-  // DDL State
-  const [ddlSql, setDdlSql] = useState('');
-  const [copiedSql, setCopiedSql] = useState(false);
-
   const showToast = (msg: string, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 4000);
@@ -159,24 +155,12 @@ export default function RevenueBreakdownPage() {
     }
   }, []);
 
-  // Fetch DDL
-  const fetchDDL = useCallback(async () => {
-    try {
-      const res = await api.get('/hotel-config/revenue-breakdown/ddl-schema');
-      if (res && res.ddl) {
-        setDdlSql(res.ddl);
-      }
-    } catch (err: any) {
-      console.error('Error fetching DDL schema:', err);
-    }
-  }, []);
-
   // Initial Data Load
   const reloadAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([fetchItems(), fetchSplits(), fetchDDL()]);
+    await Promise.all([fetchItems(), fetchSplits()]);
     setLoading(false);
-  }, [fetchItems, fetchSplits, fetchDDL]);
+  }, [fetchItems, fetchSplits]);
 
   useEffect(() => {
     reloadAll();
@@ -404,14 +388,6 @@ export default function RevenueBreakdownPage() {
     }
   };
 
-  // Copy DDL Script
-  const handleCopyDDL = () => {
-    if (!ddlSql) return;
-    navigator.clipboard.writeText(ddlSql);
-    setCopiedSql(true);
-    showToast('Skrip PostgreSQL DDL berhasil disalin ke clipboard!');
-    setTimeout(() => setCopiedSql(false), 2500);
-  };
 
   // Export CSV Helper
   const handleExportCSV = () => {
@@ -543,13 +519,6 @@ export default function RevenueBreakdownPage() {
             style={{ fontSize: 12, padding: '5px 14px', borderRadius: 6, whiteSpace: 'nowrap' }}
           >
             <Play size={13} /> Simulator Unbundling & Jurnal GL
-          </button>
-          <button
-            className={`erp-btn ${activeTab === 'DDL' ? 'erp-btn-primary' : ''}`}
-            onClick={() => setActiveTab('DDL')}
-            style={{ fontSize: 12, padding: '5px 14px', borderRadius: 6, whiteSpace: 'nowrap' }}
-          >
-            <Database size={13} /> Skema PostgreSQL (DDL)
           </button>
         </nav>
       </header>
@@ -1146,43 +1115,6 @@ export default function RevenueBreakdownPage() {
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {/* TAB 4: POSTGRESQL SCHEMA (DDL) */}
-        {activeTab === 'DDL' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="erp-card" style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Skema Database PostgreSQL (DDL) Sesuai Standar Akuntansi USALI
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
-                  Struktur tabel master items (`hotel_config_revenue_breakdown_items`), rate plan splits (`hotel_config_rate_plan_revenue_splits`), dan audit trail posting (`hotel_config_revenue_breakdown_postings`).
-                </div>
-              </div>
-              <button className="erp-btn erp-btn-primary" onClick={handleCopyDDL}>
-                {copiedSql ? <Check size={14} /> : <Copy size={14} />}
-                {copiedSql ? 'Tersalin!' : 'Salin Skrip DDL'}
-              </button>
-            </div>
-
-            <div className="erp-card" style={{ padding: 0, overflow: 'hidden' }}>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: 20,
-                  fontSize: 12,
-                  fontFamily: 'SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  background: '#0a0a0a',
-                  color: '#f8fafc',
-                  overflowX: 'auto',
-                  lineHeight: 1.6
-                }}
-              >
-                {ddlSql}
-              </pre>
-            </div>
           </div>
         )}
       </div>

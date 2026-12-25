@@ -79,7 +79,7 @@ export default function MasterAsuransiPage() {
         </div>
       </div>
 
-      <div className="erp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '0 24px' }}>
+      <div className="erp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
         <div className="erp-card" style={{ borderBottom: 'none', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
           {loading ? (
               <LoadingOverlay loading text="Memuat data..." />

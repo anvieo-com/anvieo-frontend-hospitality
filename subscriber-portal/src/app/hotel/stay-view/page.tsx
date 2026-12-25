@@ -9,13 +9,13 @@ import {
   DollarSign, Search, Filter, Layers, ChevronDown, ChevronUp,
   AlertTriangle, BookmarkPlus, BookOpen, ClipboardList, CheckCircle2,
   FileSpreadsheet, Sparkles, BrushCleaning, KeyRound, ArrowUpDown, DoorOpen, Globe,
-  Table, Eye, ZoomIn, ZoomOut, RotateCcw, Maximize2, LayoutGrid, List, Crosshair, RotateCw,
+  Table, Eye, ZoomIn, ZoomOut, RotateCcw, Maximize2, LayoutGrid, List, Crosshair, RotateCw, BarChart3, PieChart, Boxes, TrendingUp,
   Crown, Flag, Shield, Settings, ClipboardCheck,
   Lock, Unlock, Printer, CreditCard, Send, Move, Check, Info, ArrowRightLeft, AlertCircle, LogOut,
-  FolderTree, History, FileText, Trash2, Pencil, UserPlus, Mail, Save,
+  FolderTree, History, FileText, Trash2, Pencil, UserPlus, Mail, Save, Download,
   Camera, Upload, Image as ImageIcon, Fingerprint, Scan, PenTool, ShieldCheck, EyeOff
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { useLayout } from '@/components/LayoutProvider';
@@ -33,6 +33,7 @@ import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/ho
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
 import { Select2, Select2Option } from '@/components/Select2';
 import { cookieHelper } from '@/lib/cookieHelper';
+import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 export interface FrontDeskGuestMessage {
   id: string;
@@ -397,44 +398,45 @@ export default function StayViewPage() {
       }
     }
 
+    if (isRealId(room.id)) {
+      try {
+        await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: newStatus });
+      } catch (e) {
+        showToast('Status Kamar Gagal Disimpan', apiErrorMessage(e, 'Server menolak perubahan status kamar.'), 'warn');
+        return;
+      }
+      // Real-time broadcast sync ke seluruh workstation/browser yang sedang membuka stay-view
+      api.post('/hotel/stay-view/broadcast-sync?action=housekeeping_status_changed', {
+        room_id: room.id,
+        room_number: room.room_number,
+        housekeeping_status: newStatus
+      }).catch(() => {});
+    }
     setTimelineData((prev) => ({
       ...prev,
       rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
     }));
-
-    if (isRealId(room.id)) {
-      try {
-        await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: newStatus });
-        // Real-time broadcast sync ke seluruh workstation/browser yang sedang membuka stay-view
-        api.post('/hotel/stay-view/broadcast-sync?action=housekeeping_status_changed', {
-          room_id: room.id,
-          room_number: room.room_number,
-          housekeeping_status: newStatus
-        }).catch(() => {});
-      } catch (e) {
-        console.warn('Failed to update housekeeping status:', e);
-      }
-    }
   };
 
   const handleToggleInspection = async (room: Room) => {
     if (!guardPerm(canUpdate, 'mengubah status inspeksi housekeeping')) return;
     const newStatus = room.housekeeping_status === 'inspected' ? 'clean' : 'inspected';
-    setTimelineData((prev) => ({
-      ...prev,
-      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
-    }));
     if (isRealId(room.id)) {
       try {
         await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: newStatus });
       } catch (e) {
-        console.warn('Failed to update inspection status:', e);
+        showToast('Status Inspeksi Gagal Disimpan', apiErrorMessage(e, 'Server menolak perubahan status kamar.'), 'warn');
+        return;
       }
     }
+    setTimelineData((prev) => ({
+      ...prev,
+      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
+    }));
   };
 
-  // View Modes: 'timeline' | 'table' | 'floorplan'
-  const [viewMode, setViewMode] = useState<'timeline' | 'table' | 'floorplan'>('timeline');
+  // View Modes: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary'
+  const [viewMode, setViewMode] = useState<'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary'>('timeline');
   const [viewSwitchLoading, setViewSwitchLoading] = useState<boolean>(false);
   // Background refresh (ganti tanggal / klik refresh) — overlay standar, tidak membekukan seluruhBranded loader
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -442,8 +444,42 @@ export default function StayViewPage() {
   const [printPreviewOpen, setPrintPreviewOpen] = useState<boolean>(false);
   const [printPreviewData, setPrintPreviewData] = useState<ReservationPrintData | null>(null);
 
+  // Daily Summary real-time database state
+  const [dailySummaryApiData, setDailySummaryApiData] = useState<any>(null);
+  const [isSummaryLoading, setIsSummaryLoading] = useState<boolean>(false);
+
+  // Inventory View real-time database state
+  const [inventoryApiData, setInventoryApiData] = useState<any>(null);
+  const [isInventoryLoading, setIsInventoryLoading] = useState<boolean>(false);
+
+  // Live Clock for System Status Footer Bar (eZee FrontDesk Style)
+  const [currentTimeStr, setCurrentTimeStr] = useState<string>('');
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentTenant, setCurrentTenant] = useState<any>(null);
+
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem('anvieo_cached_tenant');
+      if (cached) setCurrentTenant(JSON.parse(cached));
+    } catch {}
+    try {
+      const cachedUser = cookieHelper.get('user');
+      if (cachedUser) setCurrentUser(JSON.parse(cachedUser));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const updateTime = () => {
+      const d = new Date();
+      setCurrentTimeStr(d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    };
+    updateTime();
+    const timer = setInterval(updateTime, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   // Smooth view switch handler with instant DOM swap and transient loader feedback
-  const handleSwitchView = useCallback((nextMode: 'timeline' | 'table' | 'floorplan') => {
+  const handleSwitchView = useCallback((nextMode: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary') => {
     if (nextMode === viewMode) return;
     setViewSwitchLoading(true);
     setTimeout(() => {
@@ -463,12 +499,14 @@ export default function StayViewPage() {
   // Dropdown state for toolbar groups
   const [isGuestOpDropdownOpen, setIsGuestOpDropdownOpen] = useState<boolean>(false);
   const [isOthersDropdownOpen, setIsOthersDropdownOpen] = useState<boolean>(false);
+  const [isViewModeDropdownOpen, setIsViewModeDropdownOpen] = useState<boolean>(false);
   const guestOpRef = useRef<HTMLDivElement>(null);
   const othersRef = useRef<HTMLDivElement>(null);
+  const viewModeRef = useRef<HTMLDivElement>(null);
 
   // Search & Filters state
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterTower, setFilterTower] = useState<string>('all');
+  const [filterTower, setFilterTower] = useState<string>('MRT');
   const [filterFloor, setFilterFloor] = useState<string>('all');
   const [filterRoomType, setFilterRoomType] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -477,7 +515,8 @@ export default function StayViewPage() {
   // Table List View Pagination & Grouping State (Default: 15 records/page, no grouping by default)
   const [tablePage, setTablePage] = useState<number>(1);
   const [tablePageSize, setTablePageSize] = useState<number>(15);
-  const [tableGrouping, setTableGrouping] = useState<'tower' | 'room_type' | 'floor' | 'status' | 'none'>('none');
+  const [tableGrouping, setTableGrouping] = useState<'tower' | 'room_type' | 'floor' | 'status' | 'none'>('floor');
+  const [timelineGrouping, setTimelineGrouping] = useState<'room_type' | 'floor'>('floor');
   const [collapsedTableGroups, setCollapsedTableGroups] = useState<Record<string, boolean>>({});
 
   // Table List View Column Sorting
@@ -498,11 +537,11 @@ export default function StayViewPage() {
   // Active filter counter for filter trigger button badge (including grouping)
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (filterTower !== 'all') count++;
-    if (filterFloor !== 'all') count++;
-    if (filterRoomType !== 'all') count++;
-    if (filterStatus !== 'all') count++;
-    if (tableGrouping !== 'none') count++;
+    if (filterTower !== 'MRT' && filterTower !== 'all' && filterTower !== '') count++;
+    if (filterFloor !== 'all' && filterFloor !== '') count++;
+    if (filterRoomType !== 'all' && filterRoomType !== '') count++;
+    if (filterStatus !== 'all' && filterStatus !== '') count++;
+    if (tableGrouping !== 'floor') count++;
     return count;
   }, [filterTower, filterFloor, filterRoomType, filterStatus, tableGrouping]);
 
@@ -528,6 +567,32 @@ export default function StayViewPage() {
     d.setDate(d.getDate() + 13);
     return getLocalDateIso(d);
   });
+
+  // Room List View (eZee FrontDesk Style) States
+  const [miniCalDate, setMiniCalDate] = useState<Date>(() => new Date());
+  const [searchLastName, setSearchLastName] = useState<string>('');
+  const [searchFirstName, setSearchFirstName] = useState<string>('');
+  const [searchFolioNo, setSearchFolioNo] = useState<string>('');
+  const [searchResNo, setSearchResNo] = useState<string>('');
+  const [searchBookingNo, setSearchBookingNo] = useState<string>('');
+  const [searchBillNo, setSearchBillNo] = useState<string>('');
+  const [searchCancelNo, setSearchCancelNo] = useState<string>('');
+  const [activeSearchFilter, setActiveSearchFilter] = useState({
+    lastName: '',
+    firstName: '',
+    folioNo: '',
+    resNo: '',
+    bookingNo: '',
+    billNo: '',
+    cancelNo: '',
+  });
+  const [roomListStatusFilter, setRoomListStatusFilter] = useState<'all' | 'vacant' | 'occupied' | 'dirty' | 'ooo' | 'reserved' | 'suspense'>('all');
+  const [roomListSelectedRoomId, setRoomListSelectedRoomId] = useState<string | null>(null);
+  const [isBulkOperationOpen, setIsBulkOperationOpen] = useState<boolean>(false);
+
+  // Inventory View (eZee FrontDesk Style) States
+  const [selectedInventoryCell, setSelectedInventoryCell] = useState<{ roomType: string; dateStr: string } | null>(null);
+  const [expandedRoomTypes, setExpandedRoomTypes] = useState<Record<string, boolean>>({});
 
   // Reset tablePage to 1 when filters, search, or column sorting change
   useEffect(() => {
@@ -803,29 +868,6 @@ export default function StayViewPage() {
   const justSelectedRef = useRef<boolean>(false);
 
   const [isUnassignedDrawerOpen, setIsUnassignedDrawerOpen] = useState<boolean>(false);
-  const [isUnassignedDropdownOpen, setIsUnassignedDropdownOpen] = useState<boolean>(false);
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  const unassignedDropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setHeaderSlot(document.getElementById('header-unassigned-slot'));
-  }, []);
-
-  useEffect(() => {
-    if (!isUnassignedDropdownOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        unassignedDropdownRef.current &&
-        !unassignedDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsUnassignedDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isUnassignedDropdownOpen]);
   const [roomMoveModalOpen, setRoomMoveModalOpen] = useState<boolean>(false);
   const [roomMoveForm, setRoomMoveForm] = useState<{
     reservationId?: string;
@@ -908,6 +950,25 @@ export default function StayViewPage() {
   };
 
   // Permission guard helper — returns true when the action is allowed
+  // Simpan ke server lebih dulu. Layar hanya boleh berubah bila hasilnya true.
+  const saveReservation = async (
+    id: string,
+    changes: Record<string, unknown>,
+    failTitle: string
+  ): Promise<boolean> => {
+    if (!isRealId(id)) return true;
+    try {
+      await api.patch(`/hotel/reservations/${id}`, changes);
+      return true;
+    } catch (e) {
+      showToast(failTitle, apiErrorMessage(e, 'Server menolak perubahan. Data tidak berubah.'), 'warn');
+      return false;
+    }
+  };
+
+  const withNote = (res: Reservation, note: string) =>
+    res.special_requests ? `${res.special_requests} | ${note}` : note;
+
   const guardPerm = useCallback((allowed: boolean | undefined, action: string): boolean => {
     if (allowed) return true;
     showToast(
@@ -1721,12 +1782,7 @@ export default function StayViewPage() {
       return;
     }
 
-    setTimelineData(prev => ({
-      ...prev,
-      reservations: prev.reservations.map(r => r.id === res.id ? { ...r, status: 'in_house' } : r),
-      rooms: prev.rooms.map(rm => rm.room_number === res.room_number ? { ...rm, front_desk_status: 'occupied' } : rm)
-    }));
-    showToast('Check-In Berhasil', `Tamu ${res.guest_name} telah berhasil Check-In ke Kamar ${res.room_number || 'TBA'}.`, 'success');
+    void handleFastCheckIn(res);
   };
 
   const roomSelect2Options: Select2Option[] = useMemo(() => {
@@ -1775,6 +1831,9 @@ export default function StayViewPage() {
       if (othersRef.current && !othersRef.current.contains(e.target as Node)) {
         setIsOthersDropdownOpen(false);
       }
+      if (viewModeRef.current && !viewModeRef.current.contains(e.target as Node)) {
+        setIsViewModeDropdownOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -1807,39 +1866,86 @@ export default function StayViewPage() {
 
   // Helper: Daily Room Status & Theme on Target Date
   const getRoomDailyStatus = useCallback((room: Room, targetDate: string) => {
-    const res = timelineData.reservations.find((r) => {
+    const todayIso = getLocalDateIso();
+
+    // 1. Cek reservasi aktif: in-house diprioritaskan
+    const inHouseRes = timelineData.reservations.find((r) => {
       if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-      if (r.status === 'cancelled') return false;
-      return targetDate >= r.check_in_date && targetDate < r.check_out_date;
+      if (r.status !== 'in_house') return false;
+      // Menginap normal: targetDate berada di dalam rentang check-in s/d check-out
+      if (targetDate >= r.check_in_date && targetDate <= r.check_out_date) return true;
+      // Overstay aktif: hanya berlaku hingga hari ini jika tamu belum checkout
+      if (targetDate > r.check_out_date && targetDate <= todayIso) return true;
+      return false;
     });
 
-    if (res) {
-      if (res.status === 'in_house') {
+    if (inHouseRes) {
+      const isDueOut = targetDate === inHouseRes.check_out_date;
+      const isOverstay = targetDate > inHouseRes.check_out_date;
+
+      if (isOverstay) {
         return {
           code: 'occupied',
-          label: 'Occupied (In-House)',
-          shortLabel: 'Occupied',
-          bg: 'rgba(2, 132, 199, 0.12)',
-          border: '#0284c7',
-          color: '#0369a1',
-          badgeBg: '#0284c7',
+          subStatus: 'overstay',
+          isOverstay: true,
+          label: 'Overstay (Belum Check-Out)',
+          shortLabel: 'Overstay',
+          bg: 'rgba(239, 68, 68, 0.12)',
+          border: '#ef4444',
+          color: '#b91c1c',
+          badgeBg: '#e11d48',
           badgeText: '#ffffff',
-          reservation: res,
-          guestName: res.guest_name,
+          reservation: inHouseRes,
+          guestName: inHouseRes.guest_name,
         };
       }
-      const isDueIn = targetDate === res.check_in_date;
+
+      return {
+        code: 'occupied',
+        subStatus: isDueOut ? 'due_out' : 'in_house',
+        isDueOut,
+        isOverstay: false,
+        label: isDueOut ? 'Due Out (Jatuh Tempo Check-Out)' : 'Occupied (In-House)',
+        shortLabel: isDueOut ? 'Due Out' : 'Occupied',
+        bg: isDueOut ? 'rgba(245, 158, 11, 0.12)' : 'rgba(2, 132, 199, 0.12)',
+        border: isDueOut ? '#f59e0b' : '#0284c7',
+        color: isDueOut ? '#b45309' : '#0369a1',
+        badgeBg: isDueOut ? '#d97706' : '#0284c7',
+        badgeText: '#ffffff',
+        reservation: inHouseRes,
+        guestName: inHouseRes.guest_name,
+      };
+    }
+
+    // 2. Cek reservasi booking (confirmed / guaranteed / tentative / due in / due out)
+    let bookRes = timelineData.reservations.find((r) => {
+      if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
+      if (r.status === 'cancelled' || r.status === 'checked_out') return false;
+      return targetDate >= r.check_in_date && targetDate < r.check_out_date;
+    });
+    // Jika tidak ada yang menginap/check-in, cek apakah ada yang checkout pada targetDate
+    if (!bookRes) {
+      bookRes = timelineData.reservations.find((r) => {
+        if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
+        if (r.status === 'cancelled' || r.status === 'checked_out') return false;
+        return targetDate === r.check_out_date;
+      });
+    }
+
+    if (bookRes) {
+      const isDueIn = targetDate === bookRes.check_in_date;
+      const isDueOut = targetDate === bookRes.check_out_date;
       return {
         code: 'reserved',
-        label: isDueIn ? 'Due In (Hari Ini)' : 'Reserved (Booking)',
-        shortLabel: isDueIn ? 'Due In' : 'Reserved',
+        label: isDueIn ? 'Due In (Hari Ini)' : isDueOut ? 'Due Out' : 'Reserved (Booking)',
+        shortLabel: isDueIn ? 'Due In' : isDueOut ? 'Due Out' : 'Reserved',
         bg: 'rgba(124, 58, 237, 0.12)',
         border: '#7c3aed',
         color: '#6d28d9',
         badgeBg: '#7c3aed',
         badgeText: '#ffffff',
-        reservation: res,
-        guestName: res.guest_name,
+        reservation: bookRes,
+        guestName: bookRes.guest_name,
       };
     }
 
@@ -1881,9 +1987,9 @@ export default function StayViewPage() {
         label: 'Vacant Dirty (VD)',
         shortLabel: 'Dirty',
         bg: 'rgba(249, 115, 22, 0.12)',
-        border: '#f97316',
+        border: '#ea580c',
         color: '#c2410c',
-        badgeBg: '#f97316',
+        badgeBg: '#ea580c',
         badgeText: '#ffffff',
         reservation: null,
         guestName: null,
@@ -1897,12 +2003,49 @@ export default function StayViewPage() {
       bg: 'rgba(16, 185, 129, 0.12)',
       border: '#10b981',
       color: '#047857',
-      badgeBg: '#10b981',
+      badgeBg: '#059669',
       badgeText: '#ffffff',
       reservation: null,
       guestName: null,
     };
   }, [timelineData.reservations, oooRecords]);
+
+  // Helper functions for Room List View (eZee FrontDesk Style)
+  const splitGuestName = useCallback((fullName?: string | null) => {
+    if (!fullName) return { lastName: '', firstName: '' };
+    const cleaned = fullName.replace(/^(Bpk\.|Ibu|Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.)\s*/i, '').trim();
+    const parts = cleaned.split(/\s+/);
+    if (parts.length === 1) {
+      return { lastName: parts[0], firstName: '' };
+    }
+    return {
+      lastName: parts[0] || '',
+      firstName: parts.slice(1).join(' ') || '',
+    };
+  }, []);
+
+  const formatPmsDate = useCallback((isoStr?: string | null) => {
+    if (!isoStr) return '';
+    const d = isoStr.slice(0, 10).split('-');
+    if (d.length === 3) {
+      return `${d[2]}/${d[1]}/${d[0]}`; // DD/MM/YYYY
+    }
+    return isoStr;
+  }, []);
+
+  const formatPmsAmount = useCallback((num?: number | null) => {
+    if (num === undefined || num === null || isNaN(num) || num === 0) return '0,00';
+    return Number(num).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }, []);
+
+  const getRoomTypeColor = useCallback((roomTypeName?: string) => {
+    const name = (roomTypeName || '').toLowerCase();
+    if (name.includes('super deluxe') || name.includes('deluxe')) return '#0284c7';
+    if (name.includes('twin')) return '#d97706';
+    if (name.includes('king') || name.includes('suite')) return '#b45309';
+    if (name.includes('presidential') || name.includes('vip')) return '#78350f';
+    return '#1e293b';
+  }, []);
 
   // Filtered Rooms
   const filteredRooms = useMemo(() => {
@@ -1911,34 +2054,51 @@ export default function StayViewPage() {
     const winEnd = endDate;
 
     return timelineData.rooms.filter((room) => {
-      // Search: Cari kamar / tipe / tamu di range waktu yang tampil
+      // Search: Cari kamar / tipe / tamu
       if (q) {
         const matchRoomNo = (room.room_number || '').toLowerCase().includes(q) ||
                             (room.remark || '').toLowerCase().includes(q);
         const matchType = (room.room_type_name || '').toLowerCase().includes(q);
 
-        // Cari tamu pada seluruh reservasi kamar ini yang berada di dalam range waktu yang tampil [winStart, winEnd]
-        const matchGuest = timelineData.reservations.some((res) => {
-          if (res.room_number !== room.room_number && res.room_id !== room.id) return false;
-          if (res.status === 'cancelled') return false;
-          const resStart = (res.check_in_date || '').slice(0, 10);
-          const resEnd = (res.check_out_date || '').slice(0, 10);
-          // Overlap: reservasi beririsan dengan window tampilan tanggal
-          const inWindow = resEnd > winStart && resStart <= winEnd;
-          if (!inWindow) return false;
-
-          return (
-            (res.guest_name || '').toLowerCase().includes(q) ||
-            (res.reservation_no || '').toLowerCase().includes(q) ||
-            (res.guest_phone || '').toLowerCase().includes(q)
+        // Jika mode table (Room List View) atau floorplan (Room View),
+        // cari HANYA pada data tamu yang existing / aktif pada hari yang dipilih (startDate),
+        // BUKAN pada seluruh reservasi 14 hari ke depan!
+        if (viewMode === 'table' || viewMode === 'floorplan') {
+          const daily = getRoomDailyStatus(room, startDate);
+          const activeRes = daily.reservation;
+          const matchActiveGuest = activeRes && (
+            (activeRes.guest_name || '').toLowerCase().includes(q) ||
+            (activeRes.reservation_no || '').toLowerCase().includes(q) ||
+            (activeRes.guest_phone || '').toLowerCase().includes(q) ||
+            ((activeRes as any)?.folio_no || '').toLowerCase().includes(q) ||
+            (activeRes.booking_source || '').toLowerCase().includes(q) ||
+            (activeRes.voucher_no || '').toLowerCase().includes(q)
           );
-        });
+          if (!matchRoomNo && !matchType && !matchActiveGuest) return false;
+        } else {
+          // Cari tamu pada seluruh reservasi kamar ini yang berada di dalam range waktu yang tampil [winStart, winEnd]
+          const matchGuest = timelineData.reservations.some((res) => {
+            if (res.room_number !== room.room_number && res.room_id !== room.id) return false;
+            if (res.status === 'cancelled') return false;
+            const resStart = (res.check_in_date || '').slice(0, 10);
+            const resEnd = (res.check_out_date || '').slice(0, 10);
+            // Overlap: reservasi beririsan dengan window tampilan tanggal
+            const inWindow = resEnd > winStart && resStart <= winEnd;
+            if (!inWindow) return false;
 
-        if (!matchRoomNo && !matchType && !matchGuest) return false;
+            return (
+              (res.guest_name || '').toLowerCase().includes(q) ||
+              (res.reservation_no || '').toLowerCase().includes(q) ||
+              (res.guest_phone || '').toLowerCase().includes(q)
+            );
+          });
+
+          if (!matchRoomNo && !matchType && !matchGuest) return false;
+        }
       }
 
       // Tower / Building
-      if (filterTower !== 'all') {
+      if (filterTower !== 'all' && filterTower !== '') {
         const b = (room.building_name || '').toLowerCase();
         const rNo = (room.room_number || '').toUpperCase();
         const fl = room.floor_number;
@@ -1977,7 +2137,7 @@ export default function StayViewPage() {
 
       return true;
     });
-  }, [timelineData.rooms, timelineData.reservations, searchQuery, filterTower, filterRoomType, filterStatus, filterFloor, startDate, endDate, floors, getRoomDailyStatus]);
+  }, [timelineData.rooms, timelineData.reservations, searchQuery, filterTower, filterRoomType, filterStatus, filterFloor, startDate, endDate, floors, getRoomDailyStatus, viewMode]);
 
   // Unique Room Types
   const allRoomTypes = useMemo(() => {
@@ -2006,17 +2166,57 @@ export default function StayViewPage() {
     return Array.from(floorMap.values()).sort((a, b) => a.floor_number - b.floor_number);
   }, [floors, timelineData.rooms]);
 
-  // Memoized Select2 Options with rich search & badges
-  const towerOptions: Select2Option[] = useMemo(() => [
-    { value: 'all', label: 'Semua Tower / Gedung', subLabel: 'Seluruh 100 Kamar Kompleks Hotel' },
-    { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '60 Kamar • 3 Lantai (101 s/d 320)', badge: '60 rm' },
-    { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '20 Kamar • Lantai 4 (401 s/d 420)', badge: '20 rm' },
-    { value: 'LAG', label: 'Lagoon Suites & Penthouse (Tower C)', subLabel: '20 Kamar • Lantai 5 (501 s/d 520)', badge: '20 rm' },
-  ], []);
+  // Memoized Select2 Options with rich search & badges (Tanpa opsi 'Semua Tower / Gedung')
+  const towerOptions: Select2Option[] = useMemo(() => {
+    const buildingMap = new Map<string, { count: number; floors: Set<number> }>();
+    timelineData.rooms.forEach((r) => {
+      const bName = (r.building_name || '').trim();
+      if (bName) {
+        if (!buildingMap.has(bName)) {
+          buildingMap.set(bName, { count: 0, floors: new Set<number>() });
+        }
+        const b = buildingMap.get(bName)!;
+        b.count++;
+        if (r.floor_number) b.floors.add(r.floor_number);
+      }
+    });
+
+    if (buildingMap.size > 0) {
+      return Array.from(buildingMap.entries()).map(([name, data]) => {
+        let val = name;
+        if (name.includes('Tower A') || name.includes('Main Resort')) val = 'MRT';
+        else if (name.includes('Tower B') || name.includes('Skyline')) val = 'SKY';
+        else if (name.includes('Tower C') || name.includes('Lagoon')) val = 'LAG';
+
+        return {
+          value: val,
+          label: name,
+          subLabel: `${data.count} Kamar • ${data.floors.size} Lantai`,
+          badge: `${data.count} rm`
+        };
+      });
+    }
+
+    return [
+      { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '60 Kamar • 3 Lantai (101 s/d 320)', badge: '60 rm' },
+      { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '20 Kamar • Lantai 4 (401 s/d 420)', badge: '20 rm' },
+      { value: 'LAG', label: 'Lagoon Suites & Penthouse (Tower C)', subLabel: '20 Kamar • Lantai 5 (501 s/d 520)', badge: '20 rm' },
+    ];
+  }, [timelineData.rooms]);
+
+  // Pastikan Tower / Gedung selalu terpilih secara default dan tidak boleh kosong
+  useEffect(() => {
+    if (towerOptions.length > 0) {
+      const isValid = towerOptions.some((opt) => String(opt.value) === String(filterTower));
+      if (!isValid || filterTower === 'all' || !filterTower) {
+        setFilterTower(String(towerOptions[0].value));
+      }
+    }
+  }, [towerOptions, filterTower]);
 
   const floorOptions: Select2Option[] = useMemo(() => {
     let targetFloors = allFloors;
-    if (filterTower !== 'all') {
+    if (filterTower !== 'all' && filterTower !== '') {
       targetFloors = allFloors.filter(f => {
         const b = (f.building_name || '').toLowerCase();
         const a = (f.alias || '').toUpperCase();
@@ -2024,7 +2224,7 @@ export default function StayViewPage() {
         if (filterTower === 'MRT') return b.includes('tower a') || b.includes('main resort') || a.startsWith('A-') || (flNum >= 1 && flNum <= 3);
         if (filterTower === 'SKY') return b.includes('tower b') || b.includes('skyline') || a.startsWith('B-') || flNum === 4;
         if (filterTower === 'LAG') return b.includes('tower c') || b.includes('lagoon') || a.startsWith('C-') || a.startsWith('LAG') || flNum === 5;
-        return true;
+        return b.includes(filterTower.toLowerCase());
       });
     }
 
@@ -2378,6 +2578,649 @@ export default function StayViewPage() {
     return Array.from(map.values());
   }, [paginatedRooms, tableGrouping, totalTableRecords, tableHotelStats, getRoomGroupInfo, allGroupDefinitions]);
 
+  // ── Mini Calendar Days calculation for Room List View ─────────────────
+  const miniCalDays = useMemo(() => {
+    const year = miniCalDate.getFullYear();
+    const month = miniCalDate.getMonth();
+    const firstDayOfWeek = new Date(year, month, 1).getDay(); // 0 is Sunday
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevMonthDays = new Date(year, month, 0).getDate();
+
+    const cells: { day: number; dateStr: string; isCurrentMonth: boolean }[] = [];
+    // Prev month padding
+    for (let i = firstDayOfWeek - 1; i >= 0; i--) {
+      const d = prevMonthDays - i;
+      const prevM = month === 0 ? 11 : month - 1;
+      const prevY = month === 0 ? year - 1 : year;
+      const dateStr = `${prevY}-${String(prevM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, dateStr, isCurrentMonth: false });
+    }
+    // Current month days
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, dateStr, isCurrentMonth: true });
+    }
+    // Next month padding to fill multiple of 7
+    const remaining = (7 - (cells.length % 7)) % 7;
+    for (let d = 1; d <= remaining; d++) {
+      const nextM = month === 11 ? 0 : month + 1;
+      const nextY = month === 11 ? year + 1 : year;
+      const dateStr = `${nextY}-${String(nextM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, dateStr, isCurrentMonth: false });
+    }
+    return cells;
+  }, [miniCalDate]);
+
+  // ── Room List View Rows (Exact columns matching eZee FrontDesk) ───────────
+  const roomListRows = useMemo(() => {
+    return filteredRooms.map((room) => {
+      const daily = getRoomDailyStatus(room, startDate);
+      const res = daily.reservation;
+      const isOoo = daily.code === 'ooo';
+      const isOccupied = daily.code === 'occupied';
+      const isReserved = daily.code === 'reserved';
+      const hkStatus = (room.housekeeping_status || 'clean').toLowerCase();
+      const isDirty = hkStatus === 'dirty' || hkStatus === 'vacant_dirty' || hkStatus === 'occupied_dirty' || daily.code === 'vacant_dirty';
+      const isInspected = hkStatus === 'inspected';
+      const isSuspense = res?.status === 'wait_for_payment' || res?.status === 'optioned';
+      const isVacant = !isOccupied && !isReserved && !isOoo && !isSuspense;
+
+      // Guest name parts
+      const names = splitGuestName(res?.guest_name);
+
+      // Dates
+      const checkInStr = res ? formatPmsDate(res.check_in_date) : '';
+      const checkOutStr = res ? formatPmsDate(res.check_out_date) : '';
+
+      // Financials matching eZee FrontDesk
+      let total = 0;
+      let amountPaid = 0;
+      let balance = 0;
+      if (res) {
+        total = Number(res.grand_total || (res.total_nights && room.base_rate ? res.total_nights * room.base_rate : (room.base_rate || 500000)));
+        amountPaid = Number(res.deposit_amount || 0);
+        balance = total - amountPaid;
+      }
+
+      // Remarks
+      let checkInRemarks = '';
+      let checkOutRemarks = '';
+      let reservationRemarks = res?.special_requests || '';
+      if (isOoo) {
+        checkInRemarks = room.remark || 'Electricity / Maintenance';
+      }
+
+      // Rate Type & Source & Folio & Res. No
+      const rateType = (res as any)?.rate_type_name || (res as any)?.meal_plan || (res ? 'American Plan' : '');
+      const source = res?.booking_source || (res ? 'Booking.com' : '');
+      const folioNo = (res as any)?.folio_no || (res ? `FN${res.reservation_no?.replace(/\D/g, '').slice(-2) || res.room_number}` : '');
+      const resNo = res?.reservation_no || (res ? `RESN${res.room_number}` : '');
+
+      // Floor label
+      const fl = allFloors.find(f => f.id === room.floor_id || String(f.floor_number) === String(room.floor_number));
+      const floorLabel = fl?.floor_name || (room.floor_number === 1 ? 'Ground Floor' : room.floor_number === 2 ? 'First Floor' : `Floor ${room.floor_number}`);
+
+      return {
+        room,
+        daily,
+        res,
+        isOoo,
+        isOccupied,
+        isReserved,
+        isDirty,
+        isInspected,
+        hkStatus,
+        isSuspense,
+        isVacant,
+        floorLabel,
+        lastName: names.lastName,
+        firstName: names.firstName,
+        checkInStr,
+        checkOutStr,
+        total,
+        amountPaid,
+        balance,
+        checkInRemarks,
+        checkOutRemarks,
+        reservationRemarks,
+        rateType,
+        source,
+        folioNo,
+        resNo,
+      };
+    });
+  }, [filteredRooms, startDate, getRoomDailyStatus, allFloors, splitGuestName, formatPmsDate]);
+
+  // ── Status counts for bottom status bar ────────────────────────────────
+  const roomListCounts = useMemo(() => {
+    let all = roomListRows.length;
+    let vacant = 0;
+    let occupied = 0;
+    let dirty = 0;
+    let ooo = 0;
+    let reserved = 0;
+    let suspense = 0;
+
+    for (const row of roomListRows) {
+      if (row.isOoo) ooo++;
+      else if (row.isOccupied) occupied++;
+      else if (row.isReserved) reserved++;
+      else if (row.isSuspense) suspense++;
+      else if (row.isVacant) vacant++;
+
+      if (row.isDirty) dirty++;
+    }
+
+    return { all, vacant, occupied, dirty, ooo, reserved, suspense };
+  }, [roomListRows]);
+
+  // ── Filtered rows for Room List View table ──────────────────────────────
+  const displayedRoomListRows = useMemo(() => {
+    const filterLast = (activeSearchFilter.lastName || searchLastName).trim().toLowerCase();
+    const filterFirst = (activeSearchFilter.firstName || searchFirstName).trim().toLowerCase();
+    const filterFolio = (activeSearchFilter.folioNo || searchFolioNo).trim().toLowerCase();
+    const filterRes = (activeSearchFilter.resNo || searchResNo).trim().toLowerCase();
+    const filterBooking = (activeSearchFilter.bookingNo || searchBookingNo).trim().toLowerCase();
+    const filterBill = (activeSearchFilter.billNo || searchBillNo).trim().toLowerCase();
+    const filterCancel = (activeSearchFilter.cancelNo || searchCancelNo).trim().toLowerCase();
+
+    return roomListRows.filter((r) => {
+      // 1. Status Filter (Bottom Pill Buttons)
+      if (roomListStatusFilter === 'vacant' && !r.isVacant) return false;
+      if (roomListStatusFilter === 'occupied' && !r.isOccupied) return false;
+      if (roomListStatusFilter === 'dirty' && !r.isDirty) return false;
+      if (roomListStatusFilter === 'ooo' && !r.isOoo) return false;
+      if (roomListStatusFilter === 'reserved' && !r.isReserved) return false;
+      if (roomListStatusFilter === 'suspense' && !r.isSuspense) return false;
+
+      // 2. Search Fields Filter (Left Sidebar Search Form)
+      // Memfilter strictly berdasarkan data yang tampil existing pada baris hari yang dipilih
+      if (filterLast) {
+        const matchLast = r.lastName.toLowerCase().includes(filterLast) ||
+                          (r.res?.guest_name || '').toLowerCase().includes(filterLast);
+        if (!matchLast) return false;
+      }
+      if (filterFirst) {
+        const matchFirst = r.firstName.toLowerCase().includes(filterFirst) ||
+                           (r.res?.guest_name || '').toLowerCase().includes(filterFirst);
+        if (!matchFirst) return false;
+      }
+      if (filterFolio) {
+        const matchFolio = r.folioNo.toLowerCase().includes(filterFolio) ||
+                           ((r.res as any)?.folio_no || '').toLowerCase().includes(filterFolio);
+        if (!matchFolio) return false;
+      }
+      if (filterRes) {
+        const matchRes = r.resNo.toLowerCase().includes(filterRes) ||
+                         (r.res?.reservation_no || '').toLowerCase().includes(filterRes) ||
+                         (r.res?.id || '').toLowerCase().includes(filterRes);
+        if (!matchRes) return false;
+      }
+      if (filterBooking) {
+        const matchBooking = (r.res?.booking_source || '').toLowerCase().includes(filterBooking) ||
+                             (r.source || '').toLowerCase().includes(filterBooking) ||
+                             (r.res?.voucher_no || '').toLowerCase().includes(filterBooking) ||
+                             (r.res?.reservation_no || '').toLowerCase().includes(filterBooking);
+        if (!matchBooking) return false;
+      }
+      if (filterBill) {
+        const matchBill = r.folioNo.toLowerCase().includes(filterBill) ||
+                          ((r.res as any)?.folio_no || '').toLowerCase().includes(filterBill) ||
+                          ((r.res as any)?.bill_no || '').toLowerCase().includes(filterBill) ||
+                          ((r.res as any)?.invoice_no || '').toLowerCase().includes(filterBill);
+        if (!matchBill) return false;
+      }
+      if (filterCancel) {
+        const matchCancel = ((r.res as any)?.cancellation_no || '').toLowerCase().includes(filterCancel);
+        if (!matchCancel) return false;
+      }
+
+      return true;
+    });
+  }, [
+    roomListRows,
+    roomListStatusFilter,
+    activeSearchFilter,
+    searchLastName,
+    searchFirstName,
+    searchFolioNo,
+    searchResNo,
+    searchBookingNo,
+    searchBillNo,
+    searchCancelNo,
+  ]);
+
+  // ── Fetch Real Database Inventory for Inventory View ────────────────────
+  useEffect(() => {
+    let isCancelled = false;
+    setIsInventoryLoading(true);
+    api.get(`/hotel/stay-view/inventory?start_date=${startDate}&days=11`)
+      .then((data: any) => {
+        if (!isCancelled && data) {
+          setInventoryApiData(data);
+        }
+      })
+      .catch((err) => {
+        console.warn('[StayView] Failed to fetch inventory from backend:', err);
+      })
+      .finally(() => {
+        if (!isCancelled) setIsInventoryLoading(false);
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [startDate]);
+
+  // ── Inventory View Days (11 days from real database or date math) ─────────
+  const inventoryDays: { dateStr: string; dayMonthStr: string; weekdayStr: string; dateObj: Date }[] = useMemo(() => {
+    if (inventoryApiData?.dates && Array.isArray(inventoryApiData.dates) && inventoryApiData.dates.length > 0) {
+      return inventoryApiData.dates.map((d: any) => ({
+        dateStr: String(d.dateStr),
+        dayMonthStr: String(d.dayMonthStr),
+        weekdayStr: String(d.weekdayStr),
+        dateObj: parseLocalDate(d.dateStr),
+      }));
+    }
+    const days: { dateStr: string; dayMonthStr: string; weekdayStr: string; dateObj: Date }[] = [];
+    const startD = parseLocalDate(startDate);
+    for (let i = 0; i < 11; i++) {
+      const d = new Date(startD);
+      d.setDate(d.getDate() + i);
+      const iso = getLocalDateIso(d);
+      const day = d.getDate();
+      const monthName = d.toLocaleDateString('en-GB', { month: 'long' });
+      const weekday = d.toLocaleDateString('en-GB', { weekday: 'short' });
+      days.push({
+        dateStr: iso,
+        dayMonthStr: `${day} - ${monthName}`,
+        weekdayStr: weekday,
+        dateObj: d,
+      });
+    }
+    return days;
+  }, [inventoryApiData, startDate]);
+
+  // ── Inventory View Room Types (from real database rooms) ───────────────────
+  const inventoryRoomTypes: string[] = useMemo(() => {
+    if (inventoryApiData?.room_types && Array.isArray(inventoryApiData.room_types) && inventoryApiData.room_types.length > 0) {
+      return inventoryApiData.room_types.map((rt: any) => String(rt.name));
+    }
+    const typesSet = new Set<string>();
+    timelineData.rooms.forEach((r) => {
+      if (r.room_type_name) typesSet.add(r.room_type_name);
+    });
+    return Array.from(typesSet);
+  }, [inventoryApiData, timelineData.rooms]);
+
+  // ── Fetch Real Database Daily Summary for Summary View ──────────────────
+  useEffect(() => {
+    let isCancelled = false;
+    setIsSummaryLoading(true);
+    api.get(`/hotel/stay-view/daily-summary?target_date=${startDate}`)
+      .then((data: any) => {
+        if (!isCancelled && data) {
+          setDailySummaryApiData(data);
+        }
+      })
+      .catch((err) => {
+        console.warn('[StayView] Failed to fetch daily summary from backend:', err);
+      })
+      .finally(() => {
+        if (!isCancelled) setIsSummaryLoading(false);
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [startDate]);
+
+  // ── Daily Summary View Data (Prioritizing Real Database API) ─────────────
+  const dailySummaryData = useMemo(() => {
+    // 1. If real database API data for this exact target date is loaded, prioritize it!
+    if (dailySummaryApiData && (dailySummaryApiData.target_date === startDate || dailySummaryApiData.target_date?.slice(0, 10) === startDate)) {
+      return {
+        todayIso: startDate,
+        targetMonthName: dailySummaryApiData.target_month_name || parseLocalDate(startDate).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
+        totalRooms: Number(dailySummaryApiData.total_rooms || 0),
+        occupied: Number(dailySummaryApiData.occupied || 0),
+        reserved: Number(dailySummaryApiData.reserved || 0),
+        ooo: Number(dailySummaryApiData.ooo || 0),
+        vacant: Number(dailySummaryApiData.vacant || 0),
+        expectedArrivals: Number(dailySummaryApiData.expected_arrivals || 0),
+        bookingArrivals: Number(dailySummaryApiData.booking_arrivals || 0),
+        directArrivals: Number(dailySummaryApiData.direct_arrivals || 0),
+        noOfCancel: Number(dailySummaryApiData.no_of_cancel || 0),
+        noOfNoShow: Number(dailySummaryApiData.no_of_no_show || 0),
+        noOfVoid: Number(dailySummaryApiData.no_of_void || 0),
+        bookedReservedCount: Number(dailySummaryApiData.booked_reserved_count || 0),
+        currentAdr: Number(dailySummaryApiData.current_adr || 0),
+        projectedRevenue: Number(dailySummaryApiData.projected_revenue || 0),
+        roomRevenue: Number(dailySummaryApiData.room_revenue || 0),
+        extraCharges: Number(dailySummaryApiData.extra_charges || 0),
+        taxCollected: Number(dailySummaryApiData.tax_collected || 0),
+        soldRoom: Number(dailySummaryApiData.sold_room || 0),
+        complimentaryRoom: Number(dailySummaryApiData.complimentary_room || 0),
+        expectedCheckOut: Number(dailySummaryApiData.expected_check_out || 0),
+        paxAdults: Number(dailySummaryApiData.pax_adults || 0),
+        paxChildren: Number(dailySummaryApiData.pax_children || 0),
+        cashCollection: Number(dailySummaryApiData.cash_collection || 0),
+        checkCollection: Number(dailySummaryApiData.check_collection || 0),
+        cardCollection: Number(dailySummaryApiData.card_collection || 0),
+        accountPosting: Number(dailySummaryApiData.account_posting || 0),
+        folioTransfer: Number(dailySummaryApiData.folio_transfer || 0),
+        paymentOnHold: Number(dailySummaryApiData.payment_on_hold || 0),
+        todayVoid: Number(dailySummaryApiData.today_void || 0),
+        luxuryTax: Number(dailySummaryApiData.luxury_tax || 0),
+        vat: Number(dailySummaryApiData.vat || 0),
+        serviceCharge: Number(dailySummaryApiData.service_charge || 0),
+        hourlyCheckIns: Array.isArray(dailySummaryApiData.hourly_check_ins) ? dailySummaryApiData.hourly_check_ins : new Array(24).fill(0),
+        todayCheckInsCount: Number(dailySummaryApiData.today_check_ins_count || 0),
+        monthlyOccupancy: Array.isArray(dailySummaryApiData.monthly_occupancy)
+          ? (dailySummaryApiData.monthly_occupancy as Array<{ day: number; dateStr: string; occupied: number; percent: number }>)
+          : ([] as Array<{ day: number; dateStr: string; occupied: number; percent: number }>),
+      };
+    }
+
+    // 2. Fallback: Pure calculation from loaded timelineData (zero dummy multipliers)
+    const totalRooms = timelineData.rooms.length;
+    const todayIso = startDate;
+    const targetD = parseLocalDate(todayIso);
+    const targetMonth = targetD.getMonth();
+    const targetYear = targetD.getFullYear();
+    const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+
+    let occupied = 0;
+    let reserved = 0;
+    let ooo = 0;
+    let vacant = 0;
+
+    timelineData.rooms.forEach((room) => {
+      const daily = getRoomDailyStatus(room, todayIso);
+      if (daily.code === 'occupied') occupied++;
+      else if (daily.code === 'reserved') reserved++;
+      else if (daily.code === 'ooo') ooo++;
+      else vacant++;
+    });
+
+    let expectedArrivals = 0;
+    let bookingArrivals = 0;
+    let directArrivals = 0;
+    let expectedDepartures = 0;
+    let noOfCancel = 0;
+    let noOfNoShow = 0;
+    let noOfVoid = 0;
+
+    let paxAdults = 0;
+    let paxChildren = 0;
+
+    const hourlyCheckIns: number[] = new Array(24).fill(0);
+    let todayCheckInsCount = 0;
+    let roomRevenue = 0;
+
+    timelineData.reservations.forEach((r) => {
+      const inDate = (r.check_in_date || '').slice(0, 10);
+      const outDate = (r.check_out_date || '').slice(0, 10);
+
+      if (r.status === 'cancelled' && ((r as any).cancellation_date || inDate) === todayIso) {
+        noOfCancel++;
+      }
+      if (r.status === 'no_show' && inDate === todayIso) {
+        noOfNoShow++;
+      }
+
+      // Expected arrivals today
+      if (inDate === todayIso && r.status !== 'cancelled') {
+        expectedArrivals++;
+        const src = (r.booking_source || '').toLowerCase();
+        if (src && src !== 'direct' && src !== 'walk_in' && src !== 'direct walk-in') {
+          bookingArrivals++;
+        } else {
+          directArrivals++;
+        }
+      }
+
+      // Expected checkouts today
+      if (outDate === todayIso && r.status !== 'cancelled') {
+        expectedDepartures++;
+      }
+
+      // Active in-house today
+      if (r.status === 'in_house' && todayIso >= inDate && todayIso <= outDate) {
+        const nights = Math.max(1, Number(r.total_nights || 1));
+        const nightly = Number((r as any).nightly_rate) || (Number(r.grand_total || 0) / nights);
+        roomRevenue += nightly;
+        paxAdults += Number((r as any).num_adults || (r as any).adults || (r as any).pax_adults || 1);
+        paxChildren += Number((r as any).num_children || (r as any).children || (r as any).pax_children || 0);
+
+        // Hourly check-in timestamp
+        if (inDate === todayIso) {
+          todayCheckInsCount++;
+          const createdStr = (r as any).created_at;
+          if (createdStr) {
+            const checkInHour = new Date(createdStr).getHours();
+            if (checkInHour >= 0 && checkInHour < 24) {
+              hourlyCheckIns[checkInHour] = (hourlyCheckIns[checkInHour] || 0) + 1;
+            }
+          }
+        }
+      }
+    });
+
+    const currentAdr = occupied > 0 ? roomRevenue / occupied : 0;
+    const projectedRevenue = roomRevenue + (expectedArrivals * currentAdr);
+    const extraCharges = 0;
+    const taxCollected = Math.round(roomRevenue * 0.1);
+
+    // Monthly Occupancy Day-by-Day (Occupancy Chart % for the Month)
+    const monthlyOccupancy: { day: number; dateStr: string; occupied: number; percent: number }[] = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      let dayOcc = 0;
+      timelineData.rooms.forEach((room) => {
+        const dStat = getRoomDailyStatus(room, dateStr);
+        if (dStat.code === 'occupied') dayOcc++;
+      });
+      const pct = totalRooms > 0 ? Math.round((dayOcc / totalRooms) * 100) : 0;
+      monthlyOccupancy.push({ day: d, dateStr, occupied: dayOcc, percent: pct });
+    }
+
+    return {
+      todayIso,
+      targetMonthName: targetD.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
+      totalRooms,
+      occupied,
+      reserved,
+      ooo,
+      vacant,
+      expectedArrivals,
+      bookingArrivals,
+      directArrivals,
+      noOfCancel,
+      noOfNoShow,
+      noOfVoid,
+      bookedReservedCount: reserved || (occupied + expectedArrivals),
+      currentAdr,
+      projectedRevenue,
+      roomRevenue,
+      extraCharges,
+      taxCollected,
+      soldRoom: occupied,
+      complimentaryRoom: 0,
+      expectedCheckOut: expectedDepartures,
+      paxAdults,
+      paxChildren,
+      cashCollection: 0,
+      checkCollection: 0,
+      cardCollection: 0,
+      accountPosting: 0,
+      folioTransfer: 0,
+      paymentOnHold: 0,
+      todayVoid: 0,
+      luxuryTax: 0,
+      vat: 0,
+      serviceCharge: 0,
+      hourlyCheckIns,
+      todayCheckInsCount,
+      monthlyOccupancy,
+    };
+  }, [dailySummaryApiData, timelineData.rooms, timelineData.reservations, startDate, getRoomDailyStatus]);
+
+  // Helper to render modern donut chart for Availability Summary
+  const renderAvailabilityPieChart = useCallback((
+    vacant: number,
+    occupied: number,
+    ooo: number,
+    reserved: number
+  ) => {
+    const total = Math.max(1, vacant + occupied + ooo + reserved);
+    const occupiedPercent = Math.round((occupied / total) * 100);
+    const slices = [
+      { label: 'Vacant', count: vacant, color: '#3b82f6' },
+      { label: 'Occupied', count: occupied, color: '#f97316' },
+      { label: 'Out of Order', count: ooo, color: '#ef4444' },
+      { label: 'Reserved', count: reserved, color: '#10b981' },
+    ];
+
+    const size = 180;
+    const center = size / 2;
+    const radius = 70;
+    const innerRadius = 48;
+
+    let cumulativeAngle = -Math.PI / 2;
+
+    const paths = slices.filter((s) => s.count > 0).map((slice) => {
+      const angle = (slice.count / total) * 2 * Math.PI;
+      const startAngle = cumulativeAngle;
+      const endAngle = cumulativeAngle + angle;
+      cumulativeAngle = endAngle;
+
+      const x1 = center + radius * Math.cos(startAngle);
+      const y1 = center + radius * Math.sin(startAngle);
+      const x2 = center + radius * Math.cos(endAngle);
+      const y2 = center + radius * Math.sin(endAngle);
+
+      const ix1 = center + innerRadius * Math.cos(endAngle);
+      const iy1 = center + innerRadius * Math.sin(endAngle);
+      const ix2 = center + innerRadius * Math.cos(startAngle);
+      const iy2 = center + innerRadius * Math.sin(startAngle);
+
+      const largeArc = angle > Math.PI ? 1 : 0;
+      const d = `M ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} L ${ix1} ${iy1} A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${ix2} ${iy2} Z`;
+
+      return {
+        ...slice,
+        d,
+        percent: Math.round((slice.count / total) * 100),
+      };
+    });
+
+    return (
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+        <div style={{ position: 'relative', width: size, height: size }}>
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+            {paths.map((p, idx) => (
+              <path
+                key={`slice-${idx}`}
+                d={p.d}
+                fill={p.color}
+                stroke="var(--surface)"
+                strokeWidth={2}
+                style={{ transition: 'all 0.2s ease', cursor: 'pointer' }}
+              >
+                <title>{`${p.label}: ${p.count} (${p.percent}%)`}</title>
+              </path>
+            ))}
+          </svg>
+          {/* Donut Center Info: Occupied Metrics (% + angka + keterangan) */}
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              textAlign: 'center',
+              pointerEvents: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: innerRadius * 2 - 4,
+            }}
+          >
+            {/* Persentase Occupied */}
+            <div
+              style={{
+                fontSize: 22,
+                fontWeight: 900,
+                color: '#f97316',
+                lineHeight: 1,
+                letterSpacing: '-0.5px',
+              }}
+            >
+              {occupiedPercent}%
+            </div>
+
+            {/* Jumlah Kamar Terisi (Angka jika muat) */}
+            <div
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                color: 'var(--text-main)',
+                marginTop: 3,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {occupied} / {total} Kamar
+            </div>
+
+            {/* Keterangan di bawahnya */}
+            <div
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                color: 'var(--text-sub)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.4px',
+                marginTop: 2,
+              }}
+            >
+              Occupied
+            </div>
+          </div>
+        </div>
+
+        {/* Modern Pill Legend */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, width: '100%' }}>
+          {slices.map((s) => {
+            const pct = Math.round((s.count / total) * 100);
+            return (
+              <div
+                key={s.label}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '5px 8px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-hover)',
+                  fontSize: 11,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
+                  <span style={{ color: 'var(--text-sub)', fontWeight: 500 }}>{s.label}</span>
+                </div>
+                <span style={{ fontWeight: 700, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>
+                  {s.count} <span style={{ fontSize: 9.5, opacity: 0.65 }}>({pct}%)</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }, []);
+
   // Active Floor Rooms for Floor Plan
   const activeFloorRooms = useMemo(() => {
     if (selectedFloorId === 'all') return filteredRooms;
@@ -2390,6 +3233,113 @@ export default function StayViewPage() {
     if (selectedFloorId === 'all') return landmarks;
     return landmarks.filter(l => l.floor_id === selectedFloorId || String(l.floor_number) === selectedFloorId);
   }, [landmarks, selectedFloorId]);
+
+  // Multi-floor grouping box layout for Floor Plan when selectedFloorId === 'all'
+  const multiFloorLayout = useMemo(() => {
+    if (selectedFloorId !== 'all') return null;
+
+    let floorsToRender = allFloors;
+    if (floorsToRender.length === 0) {
+      const fMap = new Map<number, FloorItem>();
+      filteredRooms.forEach(r => {
+        const flNum = r.floor_number || 1;
+        if (!fMap.has(flNum)) {
+          fMap.set(flNum, {
+            id: r.floor_id || String(flNum),
+            floor_number: flNum,
+            floor_name: r.floor_name || `Lantai ${flNum}`,
+            building_name: r.building_name,
+          });
+        }
+      });
+      floorsToRender = Array.from(fMap.values());
+    }
+
+    const sortedFloors = [...floorsToRender].sort((a, b) => a.floor_number - b.floor_number);
+
+    let maxBoxWidth = 1080;
+
+    const floorMetrics = sortedFloors.map(fl => {
+      const flRooms = filteredRooms.filter(r =>
+        (r.floor_id && r.floor_id === fl.id) ||
+        (r.floor_number === fl.floor_number) ||
+        String(r.floor_number) === fl.id
+      );
+      const flLms = landmarks.filter(l =>
+        l.floor_id === fl.id ||
+        String(l.floor_number) === fl.id ||
+        l.floor_number === fl.floor_number
+      );
+
+      let maxR = 600;
+      let maxB = 220;
+      flRooms.forEach(r => {
+        const rW = r.box_width || 144;
+        const rH = r.box_height || 88;
+        maxR = Math.max(maxR, (r.pos_left || 0) + rW);
+        maxB = Math.max(maxB, (r.pos_top || 0) + rH);
+      });
+      flLms.forEach(l => {
+        maxR = Math.max(maxR, (l.pos_left || 0) + (l.box_width || 100));
+        maxB = Math.max(maxB, (l.pos_top || 0) + (l.box_height || 60));
+      });
+
+      const headerHeight = 50;
+      const innerPadding = 32;
+      const calcW = maxR + innerPadding * 2;
+      if (calcW > maxBoxWidth) maxBoxWidth = calcW;
+
+      const boxHeight = Math.max(220, maxB + innerPadding * 2 + headerHeight);
+
+      let clean = 0, occ = 0, res = 0, dirty = 0, ooo = 0;
+      flRooms.forEach(r => {
+        const d = getRoomDailyStatus(r, startDate);
+        if (d.code === 'vacant_clean') clean++;
+        else if (d.code === 'occupied') occ++;
+        else if (d.code === 'reserved') res++;
+        else if (d.code === 'vacant_dirty') dirty++;
+        else if (d.code === 'ooo') ooo++;
+      });
+
+      return {
+        floor: fl,
+        rooms: flRooms,
+        landmarks: flLms,
+        boxHeight,
+        cleanCount: clean,
+        occupiedCount: occ,
+        reservedCount: res,
+        dirtyCount: dirty,
+        oooCount: ooo,
+      };
+    });
+
+    let currentTop = 40;
+    const floorBoxes = floorMetrics.map(fm => {
+      const fb = {
+        floor: fm.floor,
+        rooms: fm.rooms,
+        landmarks: fm.landmarks,
+        boxLeft: 40,
+        boxTop: currentTop,
+        boxWidth: maxBoxWidth,
+        boxHeight: fm.boxHeight,
+        cleanCount: fm.cleanCount,
+        occupiedCount: fm.occupiedCount,
+        reservedCount: fm.reservedCount,
+        dirtyCount: fm.dirtyCount,
+        oooCount: fm.oooCount,
+      };
+      currentTop += fm.boxHeight + 48; // 48px gap between floor boxes
+      return fb;
+    });
+
+    return {
+      floorBoxes,
+      totalWidth: maxBoxWidth + 80,
+      totalHeight: currentTop + 40,
+    };
+  }, [selectedFloorId, allFloors, filteredRooms, landmarks, getRoomDailyStatus, startDate]);
 
   // Canvas Handlers
   const handleWheel = (e: React.WheelEvent) => {
@@ -2450,6 +3400,31 @@ export default function StayViewPage() {
 
   // Dynamic Floor Framing Calculation (matching hotel/configuration/room-operation)
   const calculateDynamicFloorFraming = useCallback((floorId: string) => {
+    if (floorId === 'all' && multiFloorLayout) {
+      const contentWidth = Math.max(600, multiFloorLayout.totalWidth);
+      const contentHeight = Math.max(400, multiFloorLayout.totalHeight);
+      const container = canvasContainerRef.current;
+      const containerWidth = container ? container.clientWidth : 1200;
+      const containerHeight = container ? container.clientHeight : 700;
+
+      const marginX = 40;
+      const marginY = 40;
+      const availWidth = Math.max(100, containerWidth - marginX * 2);
+      const availHeight = Math.max(100, containerHeight - marginY * 2);
+
+      const scaleX = availWidth / contentWidth;
+      const scaleY = availHeight / contentHeight;
+      const optimalZoom = Math.min(1.0, Math.max(0.35, Number(Math.min(scaleX, scaleY).toFixed(2))));
+
+      const centeredPanX = Math.round((containerWidth - contentWidth * optimalZoom) / 2);
+      const centeredPanY = Math.round(Math.max(20, (containerHeight - contentHeight * optimalZoom) / 2));
+
+      return {
+        zoom: optimalZoom,
+        pan: { x: Math.max(20, centeredPanX), y: Math.max(20, centeredPanY) }
+      };
+    }
+
     const fl = allFloors.find(f => f.id === floorId || String(f.floor_number) === floorId);
     const floorRooms = timelineData.rooms.filter(r => {
       if (floorId === 'all') return true;
@@ -2471,8 +3446,8 @@ export default function StayViewPage() {
     floorRooms.forEach(r => {
       const left = r.pos_left || 0;
       const top = r.pos_top || 0;
-      const w = r.box_width || 120;
-      const h = r.box_height || 80;
+      const w = r.box_width || 144;
+      const h = r.box_height || 88;
       minX = Math.min(minX, left);
       maxX = Math.max(maxX, left + w);
       minY = Math.min(minY, top);
@@ -2513,7 +3488,7 @@ export default function StayViewPage() {
       zoom: optimalZoom,
       pan: { x: centeredPanX, y: centeredPanY }
     };
-  }, [timelineData.rooms, landmarks, allFloors]);
+  }, [timelineData.rooms, landmarks, allFloors, multiFloorLayout]);
 
   // Fit Dinamis Trigger
   const handleFitDynamicLayout = () => {
@@ -2921,51 +3896,185 @@ export default function StayViewPage() {
     }
   };
 
+  // Visual Renderer for Floor Room Cards (Reusable for Single-Floor & Multi-Floor Grouping Box)
+  const renderFloorRoomCard = (room: Room, offsetY: number = 0) => {
+    const daily = getRoomDailyStatus(room, startDate);
+    const posX = room.pos_left ?? 0;
+    const posY = (room.pos_top ?? 0) + offsetY;
+    const width = room.box_width || 144;
+    const height = room.box_height || 88;
+    const rotation = room.rotation || 0;
+
+    return (
+      <div
+        key={room.id}
+        className={styles.floorRoomCard}
+        style={{
+          position: 'absolute',
+          left: `${posX}px`,
+          top: `${posY}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+          transform: rotation ? `rotate(${rotation}deg)` : undefined,
+          transformOrigin: '50% 50%',
+          borderRadius: 8,
+          background: daily.bg,
+          border: `2px solid ${daily.border}`,
+          boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+          cursor: 'pointer',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: '6px 9px',
+          zIndex: 3,
+          transition: 'transform 0.12s, box-shadow 0.15s, border-color 0.15s',
+        }}
+        onClick={() => handleFloorRoomClick(room, daily)}
+        title={`Kamar ${room.room_number} (${room.room_type_name || 'Standard'}) - ${daily.label}. Klik untuk ${daily.reservation ? 'melihat rincian reservasi' : 'reservasi baru'}.`}
+      >
+        {/* Top Bar inside Room: Number & Solid High-Contrast Status Badge */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.3px' }}>
+            {room.room_number}
+          </span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 9.5,
+              fontWeight: 800,
+              color: daily.badgeText || '#ffffff',
+              background: daily.badgeBg,
+              padding: '2px 7px',
+              borderRadius: 4,
+              boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
+              whiteSpace: 'nowrap',
+              letterSpacing: '0.2px',
+              lineHeight: 1.15,
+            }}
+          >
+            {daily.shortLabel}
+          </span>
+        </div>
+
+        {/* Middle: Room Type & Bed / Size */}
+        <div style={{ overflow: 'hidden' }}>
+          <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+            {room.room_type_name || 'Standard'}
+          </div>
+          <div style={{ fontSize: 8.5, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span>{room.bed_type || 'Bed'}</span>
+            {room.room_size_sqm ? (
+              <>
+                <span>•</span>
+                <span>{room.room_size_sqm} m²</span>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Bottom: Guest Name for Today (Replaces "Masuk") */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 3, overflow: 'hidden' }}>
+          {daily.guestName ? (
+            <div
+              style={{
+                fontSize: 9.5,
+                fontWeight: 700,
+                color: daily.color,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                width: '100%',
+              }}
+              title={`Tamu Hari Ini: ${daily.guestName}${(daily as any).isOverstay ? ' (Overstay / Belum Check-Out — Konfirmasi perpanjangan +1 hari saat Night Audit)' : ''}`}
+            >
+              {(daily as any).isOverstay ? (
+                <AlertTriangle size={10} style={{ flexShrink: 0, color: '#ef4444' }} />
+              ) : (
+                <User size={10} style={{ flexShrink: 0 }} />
+              )}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{daily.guestName}</span>
+            </div>
+          ) : daily.code === 'ooo' ? (
+            <div
+              style={{
+                fontSize: 8.5,
+                fontWeight: 600,
+                color: daily.color,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 3,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                width: '100%',
+              }}
+              title={daily.label}
+            >
+              <Wrench size={9} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {daily.label.includes('(') ? daily.label.split('(')[1].replace(')', '') : daily.label}
+              </span>
+            </div>
+          ) : (
+            <div
+              style={{
+                fontSize: 8.5,
+                fontWeight: 500,
+                color: 'var(--text-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 3,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                width: '100%',
+              }}
+            >
+              <span style={{ opacity: 0.75 }}>Tanpa Tamu Hari Ini</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   // 2. Fetch Timeline Data
   const hasLoadedOnceRef = useRef<boolean>(false);
   const initialDateSyncedRef = useRef<boolean>(false);
+  const initialScrollDoneRef = useRef<boolean>(false);
   const lastFetchedDateRef = useRef<string>('');
   const lastFetchedDaysRef = useRef<number>(0);
+  const timelineSeqRef = useRef<number>(0);
 
-  const fetchTimeline = useCallback(async (forcedDate?: string | React.MouseEvent | unknown, forceRefresh = false) => {
+  const fetchTimeline = useCallback(async (forcedDate?: string | React.MouseEvent | unknown, forceRefresh = false, silent = false) => {
     // Load pertama membekukan layar (loader branded); sesudahnya cukup overlay standar
     const isInitial = !hasLoadedOnceRef.current;
     if (isInitial) {
       setLoading(true);
-    } else {
+    } else if (!silent) {
       setRefreshing(true);
     }
+    let seq = 0;
     const isEvent = Boolean(forcedDate && typeof forcedDate === 'object' && ('preventDefault' in forcedDate || 'nativeEvent' in forcedDate));
     const resolvedForceRefresh = forceRefresh || isEvent;
     let targetDate = (typeof forcedDate === 'string' && forcedDate) ? forcedDate : startDate;
     try {
-      // Pada pemuatan pertama kali, pastikan tanggal operasional hotel (current_business_date)
-      // disinkronkan terlebih dahulu agar fetch timeline langsung menggunakan tanggal bisnis yang tepat
-      // tanpa memicu eksekusi ganda atau dobel loader yang mengganggu.
+      // Pada pemuatan pertama kali, pastikan selalu mengarah ke HARI INI (today's date)
+      // sesuai kebutuhan operasional reservasi hotel yang mengacu pada hari ini.
       if (isInitial && !initialDateSyncedRef.current) {
+        initialDateSyncedRef.current = true;
+        const todayIso = getLocalDateIso();
+        targetDate = todayIso;
+        setStartDate(todayIso);
         try {
-          const bDateRes: any = await api.get('/hotel/business-date');
-          if (bDateRes && bDateRes.current_business_date) {
-            targetDate = bDateRes.current_business_date;
-            initialDateSyncedRef.current = true;
-            setStartDate(targetDate);
-            setWalkInForm((prev) => {
-              if (prev.check_in_date === getLocalDateIso()) {
-                const d = parseLocalDate(targetDate);
-                d.setDate(d.getDate() + 1);
-                return {
-                  ...prev,
-                  check_in_date: targetDate,
-                  check_out_date: getLocalDateIso(d),
-                };
-              }
-              return prev;
-            });
-          }
-        } catch (err) {
-          console.warn('Fallback: Menggunakan tanggal lokal untuk sinkronisasi awal', err);
-          initialDateSyncedRef.current = true;
-        }
+          // Ambil info tanggal operasional hotel untuk referensi latar belakang tanpa merubah tanggal hari ini
+          api.get('/hotel/business-date').catch(() => null);
+        } catch {}
       }
 
       // Cegah eksekusi ganda jika data untuk tanggal & hari ini sudah baru saja dimuat
@@ -2980,6 +4089,7 @@ export default function StayViewPage() {
         return;
       }
 
+      seq = ++timelineSeqRef.current;
       const res: any = await api.get(`/hotel/stay-view/timeline?start_date=${targetDate}&days=${daysCount}`);
       let fetchedRooms: Room[] = [];
       let fetchedReservations: Reservation[] = [];
@@ -3321,6 +4431,9 @@ export default function StayViewPage() {
         ];
       }
 
+      // Jawaban lama tidak boleh menimpa permintaan yang lebih baru
+      if (seq !== timelineSeqRef.current) return;
+
       setTimelineData({
         rooms: fetchedRooms,
         reservations: fetchedReservations,
@@ -3334,16 +4447,25 @@ export default function StayViewPage() {
       // daftar resminya, lengkap dengan alasan, periode, dan pelapor.
 
       fetchRegisteredGuests();
+      // Always pre-sync real database inventory and daily summary for seamless instant view switching
+      api.get(`/hotel/stay-view/daily-summary?target_date=${targetDate}`)
+        .then((d: any) => { if (d) setDailySummaryApiData(d); })
+        .catch(() => null);
+      api.get(`/hotel/stay-view/inventory?start_date=${targetDate}&days=11`)
+        .then((d: any) => { if (d) setInventoryApiData(d); })
+        .catch(() => null);
     } catch (e) {
       console.error('Failed to load stay view timeline:', e);
     } finally {
-      hasLoadedOnceRef.current = true;
-      lastFetchedDateRef.current = targetDate;
-      lastFetchedDaysRef.current = daysCount;
-      setLoading(false);
-      setRefreshing(false);
+      if (!seq || seq === timelineSeqRef.current) {
+        hasLoadedOnceRef.current = true;
+        lastFetchedDateRef.current = targetDate;
+        lastFetchedDaysRef.current = daysCount;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [startDate, daysCount, fetchRegisteredGuests]);
+  }, [startDate, daysCount, fetchRegisteredGuests, viewMode]);
 
   // 3.5 Fetch OOO / OOS — daftar blokir aktif + jejak audit
   const fetchOooData = useCallback(async () => {
@@ -3409,23 +4531,8 @@ export default function StayViewPage() {
       try {
         const res: any = await api.get('/hotel/business-date');
         if (res && res.current_business_date && isMounted) {
-          const bDate = res.current_business_date;
+          // Tanggal operasional hotel dicatat untuk referensi latar belakang
           initialDateSyncedRef.current = true;
-          setStartDate((prev) => {
-            return prev === getLocalDateIso() ? bDate : prev;
-          });
-          setWalkInForm((prev) => {
-            if (prev.check_in_date === getLocalDateIso()) {
-              const d = parseLocalDate(bDate);
-              d.setDate(d.getDate() + 1);
-              return {
-                ...prev,
-                check_in_date: bDate,
-                check_out_date: getLocalDateIso(d),
-              };
-            }
-            return prev;
-          });
         }
       } catch (err) {
         console.error('Failed to sync hotel business date:', err);
@@ -3447,6 +4554,26 @@ export default function StayViewPage() {
       window.removeEventListener('business-date-changed', handleBDateChanged);
     };
   }, []);
+
+  // Auto-scroll timeline ke kolom HARI INI pada saat pertama kali data selesai dimuat
+  useEffect(() => {
+    if (!loading && timelineData.rooms.length > 0 && !initialScrollDoneRef.current) {
+      initialScrollDoneRef.current = true;
+      setTimeout(() => {
+        if (calendarWrapperRef.current) {
+          const todayHeader = calendarWrapperRef.current.querySelector(`.${styles.todayDateHeader}`);
+          if (todayHeader) {
+            const wrapperRect = calendarWrapperRef.current.getBoundingClientRect();
+            const targetRect = todayHeader.getBoundingClientRect();
+            calendarWrapperRef.current.scrollBy({
+              left: targetRect.left - wrapperRect.left - 260,
+              behavior: 'smooth',
+            });
+          }
+        }
+      }, 250);
+    }
+  }, [loading, timelineData.rooms.length]);
 
   // Real-time WebSocket listener (Push Event Sinkronisasi Tanpa Beban Polling Browser)
   useEffect(() => {
@@ -3532,7 +4659,7 @@ export default function StayViewPage() {
             if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
             syncDebounceRef.current = setTimeout(() => {
               if (isMounted) {
-                fetchTimeline();
+                fetchTimeline(undefined, true, true);
                 fetchGuestMessages();
               }
             }, 180);
@@ -3579,7 +4706,7 @@ export default function StayViewPage() {
     const handleLocalSync = () => {
       if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       syncDebounceRef.current = setTimeout(() => {
-        if (isMounted) fetchTimeline();
+        if (isMounted) fetchTimeline(undefined, true, true);
       }, 150);
     };
 
@@ -3861,9 +4988,30 @@ export default function StayViewPage() {
     return groups;
   }, [dateList]);
 
-  // Group Rooms by Room Type (Sorted by Floor first, then Room Number)
+  // Group Rooms by Room Type or by Floor (Adaptif sesuai preferensi tampilan & status 'Semua Lantai')
   const roomsByType = useMemo(() => {
     const map: Record<string, Room[]> = {};
+    if (timelineGrouping === 'floor') {
+      filteredRooms.forEach((r) => {
+        const floorKey = r.floor_name || `Lantai ${r.floor_number || 1}`;
+        if (!map[floorKey]) map[floorKey] = [];
+        map[floorKey].push(r);
+      });
+      // Urutkan grup lantai berdasarkan nomor lantai asc
+      const sortedKeys = Object.keys(map).sort((a, b) => {
+        const numA = parseInt(a.replace(/\D/g, '') || '0', 10);
+        const numB = parseInt(b.replace(/\D/g, '') || '0', 10);
+        return numA - numB;
+      });
+      const sortedMap: Record<string, Room[]> = {};
+      sortedKeys.forEach((k) => {
+        sortedMap[k] = map[k].sort((a, b) =>
+          (a.room_number || '').localeCompare(b.room_number || '', undefined, { numeric: true })
+        );
+      });
+      return sortedMap;
+    }
+
     filteredRooms.forEach((r) => {
       const type = r.room_type_name || 'Standard Room';
       if (!map[type]) map[type] = [];
@@ -3879,7 +5027,7 @@ export default function StayViewPage() {
       });
     });
     return map;
-  }, [filteredRooms]);
+  }, [filteredRooms, timelineGrouping]);
 
   // Toggle Category Accordion
   const toggleCategory = (typeName: string) => {
@@ -3959,15 +5107,16 @@ export default function StayViewPage() {
     return map;
   }, [oooRecords]);
 
-  // Calculate Vacant Count per Date for a Room Type (Backend Fast-Path + O(1) Set lookup)
+  // Calculate Vacant Count per Date for a Room Type / Floor (Backend Fast-Path + O(1) Set lookup)
   const getVacantCountForType = useCallback((typeRooms: Room[], dateStr: string, roomTypeName?: string) => {
     // 1. FAST-PATH: Jika backend telah menghitungkan angka kamar kosong untuk tipe ini, pakai langsung tanpa loop!
     if (
+      timelineGrouping === 'room_type' &&
       roomTypeName &&
       timelineData.vacant_by_type_date?.[roomTypeName]?.[dateStr] !== undefined &&
       !searchQuery.trim() &&
-      filterTower === 'all' &&
-      filterFloor === 'all'
+      (filterTower === 'all' || filterTower === '') &&
+      (filterFloor === 'all' || filterFloor === '')
     ) {
       return timelineData.vacant_by_type_date[roomTypeName][dateStr];
     }
@@ -3981,7 +5130,7 @@ export default function StayViewPage() {
       }
     });
     return vacant;
-  }, [bookedSlotsSet, timelineData.vacant_by_type_date, searchQuery, filterTower, filterFloor]);
+  }, [bookedSlotsSet, timelineData.vacant_by_type_date, searchQuery, filterTower, filterFloor, timelineGrouping]);
 
   // Calculate Overall Daily Occupancy % & Arrival/Departure Metrics (Optimized Single Pass O(N) with Backend Fast-Path)
   const dailyStats = useMemo(() => {
@@ -3991,8 +5140,8 @@ export default function StayViewPage() {
       timelineData.daily_stats.length > 0 &&
       !searchQuery.trim() &&
       filterStatus === 'all' &&
-      filterTower === 'all' &&
-      filterFloor === 'all' &&
+      (filterTower === 'all' || filterTower === '') &&
+      (filterFloor === 'all' || filterFloor === '') &&
       filterRoomType === 'all'
     ) {
       return timelineData.daily_stats;
@@ -4589,6 +5738,19 @@ export default function StayViewPage() {
         : moveNote,
     };
 
+    const saved = await saveReservation(
+      sourceRes.id,
+      {
+        room_id: targetRoom.id,
+        room_number: targetRoom.room_number,
+        check_in_date: updatedRes.check_in_date,
+        check_out_date: updatedRes.check_out_date,
+        special_requests: updatedRes.special_requests,
+      },
+      'Pindah Kamar Gagal'
+    );
+    if (!saved) return;
+
     setTimelineData((prev) => {
       const exists = prev.reservations.some((r) => r.id === sourceRes.id);
       if (exists) {
@@ -4602,20 +5764,6 @@ export default function StayViewPage() {
         reservations: [...prev.reservations, updatedRes],
       };
     });
-
-    if (isRealId(sourceRes.id)) {
-      try {
-        await api.patch(`/hotel/reservations/${sourceRes.id}`, {
-          room_id: targetRoom.id,
-          room_number: targetRoom.room_number,
-          check_in_date: updatedRes.check_in_date,
-          check_out_date: updatedRes.check_out_date,
-          special_requests: updatedRes.special_requests,
-        });
-      } catch (e) {
-        console.warn('API sync warning:', e);
-      }
-    }
 
     setRoomMoveModalOpen(false);
     showToast(
@@ -4638,7 +5786,7 @@ export default function StayViewPage() {
     setDragOverCell(null);
     const resId = e.dataTransfer.getData('text/plain') || draggingResId;
     setDraggingResId(null);
-    setIsUnassignedDropdownOpen(false);
+    setIsUnassignedDrawerOpen(false);
     if (!resId) return;
 
     let targetRes = timelineData.reservations.find((r) => r.id === resId);
@@ -4778,6 +5926,13 @@ export default function StayViewPage() {
       }
     }
 
+    const saved = await saveReservation(
+      res.id,
+      { check_out_date: newCheckOutStr },
+      daysToAdd > 0 ? 'Perpanjangan Gagal' : 'Perpendek Menginap Gagal'
+    );
+    if (!saved) return;
+
     setTimelineData((prev) => ({
       ...prev,
       reservations: prev.reservations.map((r) =>
@@ -4790,27 +5945,33 @@ export default function StayViewPage() {
       `Reservasi ${res.guest_name} check-out diubah menjadi ${newCheckOutStr}.`,
       'success'
     );
-
-    if (isRealId(res.id)) {
-      try {
-        await api.patch(`/hotel/reservations/${res.id}`, { check_out_date: newCheckOutStr });
-      } catch (e) {}
-    }
   };
 
   // Fast Check-In Handler
   const handleFastCheckIn = async (res: Reservation) => {
     if (!guardPerm(canCreate, 'melakukan proses check-in')) return;
+
+    // Status di layar baru berubah setelah server menerima check-in
+    if (isRealId(res.id)) {
+      const roomId = res.room_id || timelineData.rooms.find((rm) => rm.room_number === res.room_number)?.id;
+      if (!roomId) {
+        showToast('Kamar Belum Dipilih', `Pilih kamar untuk ${res.guest_name} terlebih dahulu melalui detail reservasi.`, 'warn');
+        return;
+      }
+      try {
+        await api.post('/hotel/front-desk/check-in', { reservation_id: res.id, room_id: roomId });
+      } catch (e) {
+        showToast('Check-In Gagal', apiErrorMessage(e, 'Server menolak check-in. Status tamu tidak berubah.'), 'warn');
+        return;
+      }
+    }
+
     setTimelineData((prev) => ({
       ...prev,
       reservations: prev.reservations.map((r) => (r.id === res.id ? { ...r, status: 'in_house' } : r)),
+      rooms: prev.rooms.map((rm) => (rm.room_number === res.room_number ? { ...rm, front_desk_status: 'occupied' } : rm)),
     }));
     showToast('Fast Check-In Berhasil', `Tamu ${res.guest_name} kini berstatus In-House di Kamar ${res.room_number}.`, 'success');
-    if (isRealId(res.id)) {
-      try {
-        await api.post('/hotel/front-desk/check-in', { reservation_id: res.id, room_number: res.room_number });
-      } catch (e) {}
-    }
   };
 
   // Check-Out & Early Check-Out Handlers (Prosedur Resmi dengan Checkpoint)
@@ -4915,7 +6076,7 @@ export default function StayViewPage() {
 
     if (isRealId(res.id)) {
       try {
-        await api.post(`/hotel/reservations/${res.id}/check-out`, {
+        const result = await api.post<{ refund_due?: number }>(`/hotel/reservations/${res.id}/check-out`, {
           actual_check_out_date: actualCheckOut,
           actual_check_out: actualCheckOut,
           billing_policy: billingPolicy,
@@ -4928,16 +6089,28 @@ export default function StayViewPage() {
           supervisor_name: supervisorName.trim() || undefined,
           supervisor_approved: supervisorApproved,
         });
+        const refund = Number(result?.refund_due || 0);
+        if (refund > 0) {
+          showToast('Kelebihan Bayar', `Kembalikan Rp ${refund.toLocaleString('id-ID')} kepada ${res.guest_name}: pembayaran melebihi tagihan aktual.`, 'warn');
+        }
       } catch (e) {
-        console.warn('API check-out call error, retained local state:', e);
+        // Backend menolak: kembalikan tampilan ke data sebelum check-out
+        setTimelineData((prev) => ({
+          ...prev,
+          reservations: prev.reservations.map((r) => (r.id === res.id ? res : r)),
+        }));
+        showToast('Check-Out Gagal', apiErrorMessage(e, 'Server menolak check-out. Tamu masih berstatus In-House.'), 'warn');
       }
     }
   };
 
   // Toggle Room Move Lock Handler
-  const handleToggleRoomLock = (res: Reservation) => {
+  const handleToggleRoomLock = async (res: Reservation) => {
+    if (!guardPerm(canUpdate, 'mengunci / membuka kunci kamar')) return;
     const currentLock = isRoomLocked(res);
     const newLock = !currentLock;
+    const saved = await saveReservation(res.id, { stop_room_move: newLock }, 'Kunci Kamar Gagal');
+    if (!saved) return;
     setTimelineData((prev) => ({
       ...prev,
       reservations: prev.reservations.map((r) =>
@@ -5037,7 +6210,7 @@ export default function StayViewPage() {
         return rStart < checkOut && rEnd > checkIn;
       });
       return !hasOverlap;
-    }) || candidateRooms[0] || timelineData.rooms[0];
+    });
 
     if (!vacantRoom) {
       showToast('Gagal Auto-Assign', 'Tidak ada kamar kosong yang cocok untuk periode ini.', 'warn');
@@ -5052,6 +6225,13 @@ export default function StayViewPage() {
     };
 
     if (!guardPerm(canUpdate, 'mengalokasikan kamar ke reservasi')) return;
+
+    const saved = await saveReservation(
+      res.id,
+      { room_id: vacantRoom.id, room_number: vacantRoom.room_number },
+      'Gagal Auto-Assign'
+    );
+    if (!saved) return;
 
     setTimelineData((prev) => {
       const exists = prev.reservations.some((r) => r.id === res.id);
@@ -5068,15 +6248,6 @@ export default function StayViewPage() {
     });
 
     showToast('Kamar Berhasil Ditugaskan', `${res.guest_name} dialokasikan ke Kamar ${vacantRoom.room_number}.`, 'success');
-
-    if (isRealId(res.id)) {
-      try {
-        await api.patch(`/hotel/reservations/${res.id}`, {
-          room_id: vacantRoom.id,
-          room_number: vacantRoom.room_number,
-        });
-      } catch (e) {}
-    }
   };
 
   // Batalkan satu reservasi belum dapat kamar
@@ -5088,15 +6259,14 @@ export default function StayViewPage() {
       confirmLabel: 'Ya, Batalkan',
     });
     if (!ok) return;
+    const saved = await saveReservation(res.id, { status: 'cancelled' }, 'Pembatalan Gagal');
+    if (!saved) return;
     setTimelineData((prev) => ({
       ...prev,
       reservations: prev.reservations.map((r) =>
         r.id === res.id ? { ...r, status: 'cancelled' } : r
       ),
     }));
-    if (isRealId(res.id)) {
-      api.patch(`/hotel/reservations/${res.id}`, { status: 'cancelled' }).catch(() => {});
-    }
     showToast('Reservasi Dibatalkan', `${res.guest_name} telah dibatalkan.`, 'info');
   };
 
@@ -5107,6 +6277,7 @@ export default function StayViewPage() {
 
     let currentResList = [...timelineData.reservations];
     let assignedCount = 0;
+    const failures: string[] = [];
 
     for (const res of unassignedReservations) {
       const targetType = res.room_type_name || '';
@@ -5133,9 +6304,7 @@ export default function StayViewPage() {
             return rStart < checkOut && rEnd > checkIn;
           });
           return !hasOverlap;
-        }) ||
-        candidateRooms.find((rm) => rm.front_desk_status !== 'out_of_order') ||
-        timelineData.rooms[0];
+        });
 
       if (vacantRoom) {
         const updatedRes: Reservation = {
@@ -5144,21 +6313,26 @@ export default function StayViewPage() {
           room_number: vacantRoom.room_number,
           room_type_name: vacantRoom.room_type_name,
         };
-        const existingIdx = currentResList.findIndex((r) => r.id === res.id);
-        if (existingIdx >= 0) {
-          currentResList[existingIdx] = updatedRes;
-        } else {
-          currentResList.push(updatedRes);
-        }
         if (isRealId(res.id)) {
           try {
             await api.patch(`/hotel/reservations/${res.id}`, {
               room_id: vacantRoom.id,
               room_number: vacantRoom.room_number,
             });
-          } catch (e) {}
+          } catch (e) {
+            failures.push(`${res.guest_name}: ${apiErrorMessage(e, 'ditolak server')}`);
+            continue;
+          }
+        }
+        const existingIdx = currentResList.findIndex((r) => r.id === res.id);
+        if (existingIdx >= 0) {
+          currentResList[existingIdx] = updatedRes;
+        } else {
+          currentResList.push(updatedRes);
         }
         assignedCount++;
+      } else {
+        failures.push(`${res.guest_name}: tidak ada kamar kosong`);
       }
     }
 
@@ -5167,177 +6341,20 @@ export default function StayViewPage() {
       reservations: currentResList,
     }));
 
+    if (failures.length > 0) {
+      showToast(
+        'Auto-Assign Belum Lengkap',
+        `${assignedCount} berhasil, ${failures.length} gagal. ${failures.slice(0, 2).join('; ')}${failures.length > 2 ? '; ...' : ''}`,
+        'warn'
+      );
+      return;
+    }
+
     showToast('Auto-Assign Berhasil', `${assignedCount} reservasi berhasil ditempatkan ke kamar kosong.`, 'success');
   };
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // PORTAL NOTIFIKASI UNASSIGNED ROOMS DI HEADER UTAMA (SAMPING LONCENG NOTIF)
-  // ════════════════════════════════════════════════════════════════════════════
-  const unassignedHeaderPortal = headerSlot ? createPortal(
-    <div className={styles.unassignedHeaderWrapper} ref={unassignedDropdownRef}>
-      <button
-        type="button"
-        className={`${styles.unassignedHeaderBtn} ${isUnassignedDropdownOpen ? styles.unassignedHeaderBtnActive : ''}`}
-        onClick={() => setIsUnassignedDropdownOpen((prev) => !prev)}
-        aria-label="Reservasi Belum Dapat Kamar"
-        title={
-          unassignedReservations.length > 0
-            ? `${unassignedReservations.length} Reservasi Belum Dapat Kamar (Klik untuk lihat & drag ke Stay View)`
-            : 'Tidak Ada Reservasi Belum Dapat Kamar'
-        }
-      >
-        <BedDouble size={18} strokeWidth={2} />
-        {unassignedReservations.length > 0 && (
-          <span className={styles.unassignedBadgeRed}>
-            {unassignedReservations.length > 99 ? '99+' : unassignedReservations.length}
-          </span>
-        )}
-      </button>
-
-      {isUnassignedDropdownOpen && (
-        <div className={styles.unassignedDropdown}>
-          <div className={styles.unassignedDropdownHeader}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-              <BedDouble size={16} color="#ef4444" style={{ flexShrink: 0 }} />
-              <span style={{ fontWeight: 700, fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>
-                Reservasi Belum Dapat Kamar
-              </span>
-              <span className={styles.unassignedBadgeRed} style={{ position: 'static', transform: 'none', animation: 'none' }}>
-                {unassignedReservations.length}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {unassignedReservations.length > 0 && (
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ fontSize: 10.5, padding: '3px 10px', height: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleAutoAssignAll();
-                  }}
-                  title="Alokasikan kamar secara otomatis untuk semua reservasi"
-                >
-                  <Sparkles size={11} />
-                  <span>Auto-Assign Semua</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="erp-btn"
-                style={{ width: 24, height: 24, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4 }}
-                onClick={() => setIsUnassignedDropdownOpen(false)}
-                title="Tutup Dropdown"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-
-          {/* Banner Petunjuk Drag & Drop */}
-          <div style={{
-            padding: '6px 14px',
-            background: 'rgba(37, 99, 235, 0.08)',
-            borderBottom: '1px solid var(--border)',
-            fontSize: 11,
-            color: 'var(--brand)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}>
-            <span>💡 <strong>Tips FO:</strong> Tarik (<em>drag</em>) kartu reservasi di bawah ini ke baris kamar pada kalender Stay View untuk alokasi instan.</span>
-          </div>
-
-          <div className={styles.unassignedDropdownList}>
-            {unassignedReservations.length === 0 ? (
-              <div className={styles.unassignedEmptyText}>
-                Tidak ada reservasi tanpa kamar saat ini.
-              </div>
-            ) : (
-              unassignedReservations.map((res) => {
-                const ch = getBookingChannel(res as Reservation);
-                const nights =
-                  res.check_in_date && res.check_out_date
-                    ? Math.max(
-                        1,
-                        Math.round(
-                          (new Date(res.check_out_date).getTime() - new Date(res.check_in_date).getTime()) / 86400000
-                        )
-                      )
-                    : 1;
-                return (
-                  <div
-                    key={res.id}
-                    className={`${styles.unassignedDropdownItem} ${
-                      draggingResId === res.id ? styles.unassignedCardDragging : ''
-                    }`}
-                    draggable
-                    onDragStart={(e) => handleDragStartBooking(e, res as Reservation)}
-                    onDragEnd={() => {
-                      setDraggingResId(null);
-                      setDragOverCell(null);
-                    }}
-                    onClick={() => {
-                      setSelectedRes(res as Reservation);
-                      setActiveModal('res_detail');
-                    }}
-                    title="Drag kartu ini ke baris kamar di timeline Stay View atau klik untuk detail"
-                  >
-                    <div className={styles.unassignedItemTop}>
-                      <span className={`${styles.unassignedChannelBadge} ${ch.className || styles.channelDirect}`}>{ch.label}</span>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)' }}>
-                        #{res.reservation_no || res.id.slice(0, 6)}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className={styles.unassignedGuestName}>{res.guest_name}</span>
-                      <span className={styles.unassignedRoomType}>{res.room_type_name || 'Standar'}</span>
-                    </div>
-                    <div className={styles.unassignedItemDetails}>
-                      <span>{nights} Malam ({res.check_in_date?.slice(5)} &rarr; {res.check_out_date?.slice(5)})</span>
-                      <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
-                        <button
-                          type="button"
-                          className="erp-btn"
-                          style={{ fontSize: 10, padding: '2px 6px', height: 'auto', background: 'rgba(239,68,68,0.1)', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDismissUnassigned(res as Reservation);
-                          }}
-                          title="Batalkan reservasi ini"
-                        >
-                          <X size={9} />
-                          <span>Batalkan</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="erp-btn"
-                          style={{ fontSize: 10, padding: '2px 6px', height: 'auto' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAutoAssign(res as Reservation);
-                          }}
-                          title="Otomatis carikan kamar kosong yang sesuai"
-                        >
-                          <Sparkles size={10} />
-                          <span>Assign</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>,
-    headerSlot
-  ) : null;
-
   return (
     <div className={styles.container}>
-      {unassignedHeaderPortal}
       {/* ════════════════════════════════════════════════════════════════
           1. HEADER TOOLBAR: MENU UTAMA RINGKAS DENGAN DROPDOWN & VIEW TOGGLE
           ════════════════════════════════════════════════════════════════ */}
@@ -5598,41 +6615,131 @@ export default function StayViewPage() {
           </div>
         </div>
 
-        {/* VIEW MODE TOGGLE (TIMELINE, TABEL LIST, DENAH LANTAI) */}
+        {/* VIEW MODE DROPDOWN (STAY VIEW, ROOM LIST VIEW, ROOM VIEW, INVENTORY VIEW, SUMMARY VIEW) */}
         <div className={styles.viewModeToggle}>
-          <button
-            type="button"
-            className={`${styles.viewModeBtn} ${viewMode === 'timeline' ? styles.viewModeBtnActive : ''}`}
-            onClick={() => handleSwitchView('timeline')}
-            title="Tampilan Tape Chart Kalender (AM/PM) untuk visualisasi kamar & alokasi reservasi interaktif"
-          >
-            <Calendar size={13} />
-            <span>Timeline</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewModeBtn} ${viewMode === 'table' ? styles.viewModeBtnActive : ''}`}
-            onClick={() => handleSwitchView('table')}
-            title="Tampilan tabel daftar kamar dengan status harian (VC, VD, Occupied, OOO)"
-          >
-            <List size={13} />
-            <span>Tabel List</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewModeBtn} ${viewMode === 'floorplan' ? styles.viewModeBtnActive : ''}`}
-            onClick={() => handleSwitchView('floorplan')}
-            title="Tampilan denah tata letak visual kamar per lantai (Interactive Floor Plan)"
-          >
-            <LayoutGrid size={13} />
-            <span>Denah Lantai</span>
-          </button>
-          {/* Tombol Icon Reload persis setelah tombol Denah Lantai (icon-only tanpa wording) */}
+          <div className={styles.viewModeDropdownWrapper} ref={viewModeRef}>
+            <button
+              type="button"
+              className={`${styles.viewModeDropdownBtn} ${isViewModeDropdownOpen ? styles.viewModeDropdownBtnOpen : ''}`}
+              onClick={() => setIsViewModeDropdownOpen((prev) => !prev)}
+              title="Pilih tampilan: Stay View, Room List View, Room View, Inventory View, Summary View"
+            >
+              {viewMode === 'timeline' && <Calendar size={13} />}
+              {viewMode === 'table' && <List size={13} />}
+              {viewMode === 'floorplan' && <LayoutGrid size={13} />}
+              {viewMode === 'inventory' && <Boxes size={13} />}
+              {viewMode === 'summary' && <BarChart3 size={13} />}
+              <span>
+                {viewMode === 'timeline'
+                  ? 'Stay View'
+                  : viewMode === 'table'
+                  ? 'Room List View'
+                  : viewMode === 'floorplan'
+                  ? 'Room View'
+                  : viewMode === 'inventory'
+                  ? 'Inventory View'
+                  : 'Summary View'}
+              </span>
+              <ChevronDown
+                size={12}
+                style={{
+                  marginLeft: 2,
+                  transform: isViewModeDropdownOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease',
+                }}
+              />
+            </button>
+
+            {isViewModeDropdownOpen && (
+              <div className={styles.viewModeDropdownMenu}>
+                <button
+                  type="button"
+                  className={`${styles.viewModeDropdownItem} ${viewMode === 'timeline' ? styles.viewModeDropdownItemActive : ''}`}
+                  onClick={() => {
+                    handleSwitchView('timeline');
+                    setIsViewModeDropdownOpen(false);
+                  }}
+                  title="Tampilan Tape Chart Kalender (AM/PM) untuk visualisasi kamar & alokasi reservasi interaktif (Stay View)"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Calendar size={13} style={{ color: viewMode === 'timeline' ? 'var(--brand)' : 'var(--text-sub)' }} />
+                    <span>Stay View</span>
+                  </div>
+                  {viewMode === 'timeline' && <Check size={13} style={{ color: 'var(--brand)', marginLeft: 8 }} />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.viewModeDropdownItem} ${viewMode === 'table' ? styles.viewModeDropdownItemActive : ''}`}
+                  onClick={() => {
+                    handleSwitchView('table');
+                    setIsViewModeDropdownOpen(false);
+                  }}
+                  title="Tampilan daftar kamar lengkap dengan rincian tamu, status, dan keuangan (Room List View)"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <List size={13} style={{ color: viewMode === 'table' ? 'var(--brand)' : 'var(--text-sub)' }} />
+                    <span>Room List View</span>
+                  </div>
+                  {viewMode === 'table' && <Check size={13} style={{ color: 'var(--brand)', marginLeft: 8 }} />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.viewModeDropdownItem} ${viewMode === 'floorplan' ? styles.viewModeDropdownItemActive : ''}`}
+                  onClick={() => {
+                    handleSwitchView('floorplan');
+                    setIsViewModeDropdownOpen(false);
+                  }}
+                  title="Tampilan tata letak visual kamar per lantai (Room View)"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <LayoutGrid size={13} style={{ color: viewMode === 'floorplan' ? 'var(--brand)' : 'var(--text-sub)' }} />
+                    <span>Room View</span>
+                  </div>
+                  {viewMode === 'floorplan' && <Check size={13} style={{ color: 'var(--brand)', marginLeft: 8 }} />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.viewModeDropdownItem} ${viewMode === 'inventory' ? styles.viewModeDropdownItemActive : ''}`}
+                  onClick={() => {
+                    handleSwitchView('inventory');
+                    setIsViewModeDropdownOpen(false);
+                  }}
+                  title="Tampilan kuota ketersediaan kamar harian per tipe kamar (Inventory View)"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Boxes size={13} style={{ color: viewMode === 'inventory' ? 'var(--brand)' : 'var(--text-sub)' }} />
+                    <span>Inventory View</span>
+                  </div>
+                  {viewMode === 'inventory' && <Check size={13} style={{ color: 'var(--brand)', marginLeft: 8 }} />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.viewModeDropdownItem} ${viewMode === 'summary' ? styles.viewModeDropdownItemActive : ''}`}
+                  onClick={() => {
+                    handleSwitchView('summary');
+                    setIsViewModeDropdownOpen(false);
+                  }}
+                  title="Tampilan ringkasan harian operasional hotel (Summary View)"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <BarChart3 size={13} style={{ color: viewMode === 'summary' ? 'var(--brand)' : 'var(--text-sub)' }} />
+                    <span>Summary View</span>
+                  </div>
+                  {viewMode === 'summary' && <Check size={13} style={{ color: 'var(--brand)', marginLeft: 8 }} />}
+                </button>
+              </div>
+            )}
+          </div>
+          {/* Tombol Icon Reload persis setelah tombol Room View (icon-only tanpa wording) */}
           <button
             type="button"
             className={styles.viewModeBtn}
             onClick={() => fetchTimeline(startDate, true)}
-            title="Reload & Sinkronkan Data Timeline, Reservasi, dan Denah Lantai"
+            title="Reload & Sinkronkan Data Stay View, Reservasi, dan Room View"
             style={{
               padding: '0 8px',
               borderLeft: '1px solid var(--border)',
@@ -5688,7 +6795,38 @@ export default function StayViewPage() {
             <div className={styles.filterLeftGroup}>
               <div className={styles.tabModeBadge}>
                 <LayoutGrid size={13} />
-                <span>Denah Lantai</span>
+                <span>Room View</span>
+              </div>
+
+              {/* Quick Floor Selector for Floor Plan */}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'var(--bg)', padding: '2px 6px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                <Layers size={12} color="var(--brand)" />
+                <select
+                  value={selectedFloorId}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSelectedFloorId(nextVal);
+                    setFilterFloor(nextVal);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--text-main)',
+                    outline: 'none',
+                    cursor: 'pointer',
+                    padding: '1px 2px'
+                  }}
+                  title="Pilih lantai denah yang ingin ditampilkan"
+                >
+                  <option value="all">Semua Lantai (Grouping Kotak)</option>
+                  {allFloors.map((fl) => (
+                    <option key={fl.id} value={fl.id}>
+                      {fl.floor_name || `Lantai ${fl.floor_number}`}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Tombol Trigger Modal Filter */}
@@ -5805,6 +6943,17 @@ export default function StayViewPage() {
                     ? 'Buka Semua'
                     : 'Tutup Semua'}
                 </span>
+              </button>
+
+              {/* Toggle Grouping Timeline: Lantai vs Tipe Kamar */}
+              <button
+                type="button"
+                className={styles.collapseToggleBtn}
+                onClick={() => setTimelineGrouping((g) => (g === 'floor' ? 'room_type' : 'floor'))}
+                title={`Klik untuk mengelompokkan timeline berdasarkan ${timelineGrouping === 'floor' ? 'Tipe Kamar' : 'Lantai'}`}
+              >
+                <Layers size={12} color="var(--brand)" />
+                <span>Grup: {timelineGrouping === 'floor' ? 'Lantai' : 'Tipe Kamar'}</span>
               </button>
 
               {/* Tombol Trigger Modal Filter */}
@@ -5925,7 +7074,7 @@ export default function StayViewPage() {
                 type="button"
                 className={styles.navIconBtn}
                 onClick={fetchTimeline}
-                title="Refresh Data Timeline"
+                title="Refresh Data Stay View"
               >
                 <RefreshCw size={14} className={(loading || refreshing) ? 'erp-spin' : ''} />
               </button>
@@ -5939,7 +7088,7 @@ export default function StayViewPage() {
             <div className={styles.filterLeftGroup}>
               <div className={styles.tabModeBadge}>
                 <List size={13} />
-                <span>Tabel List</span>
+                <span>Room List View</span>
               </div>
 
               {/* Tombol Trigger Modal Filter */}
@@ -6019,6 +7168,11 @@ export default function StayViewPage() {
                 <span className={styles.statBadgeItem} style={{ color: '#0284c7' }}>
                   ● Terisi: <strong>{filteredRooms.filter((r) => getRoomDailyStatus(r, startDate).code === 'occupied').length}</strong>
                 </span>
+                {filteredRooms.some((r) => (getRoomDailyStatus(r, startDate) as any).isOverstay) && (
+                  <span className={styles.statBadgeItem} style={{ color: '#ef4444', background: 'rgba(239, 68, 68, 0.1)', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>
+                    ⚠️ Overstay: <strong>{filteredRooms.filter((r) => (getRoomDailyStatus(r, startDate) as any).isOverstay).length}</strong>
+                  </span>
+                )}
                 <span className={styles.statBadgeItem} style={{ color: '#7c3aed' }}>
                   ● Booking: <strong>{filteredRooms.filter((r) => getRoomDailyStatus(r, startDate).code === 'reserved').length}</strong>
                 </span>
@@ -6074,6 +7228,166 @@ export default function StayViewPage() {
             </div>
           </>
         )}
+
+        {/* MODE 4: INVENTORY VIEW FILTER BAR */}
+        {viewMode === 'inventory' && (
+          <>
+            <div className={styles.filterLeftGroup}>
+              <div className={styles.tabModeBadge}>
+                <Boxes size={13} />
+                <span>Inventory View (Harian)</span>
+              </div>
+            </div>
+
+            <div className={styles.timelineControls}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-sub)' }}>Tanggal Mulai:</span>
+                <input
+                  type="date"
+                  className={styles.dateInput}
+                  value={startDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setStartDate(e.target.value);
+                      fetchTimeline(e.target.value, true);
+                    }
+                  }}
+                  title="Pilih tanggal mulai inventory"
+                />
+                <button
+                  type="button"
+                  className={styles.navIconBtn}
+                  onClick={() => {
+                    const prevD = parseLocalDate(startDate);
+                    prevD.setDate(prevD.getDate() - 1);
+                    const prevIso = getLocalDateIso(prevD);
+                    setStartDate(prevIso);
+                    fetchTimeline(prevIso, true);
+                  }}
+                  title="Mundur 1 hari"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.menuBtn}
+                  style={{ height: 26, fontSize: 11 }}
+                  onClick={() => {
+                    const today = getLocalDateIso();
+                    setStartDate(today);
+                    fetchTimeline(today, true);
+                  }}
+                  title="Kembali ke hari ini"
+                >
+                  Hari Ini
+                </button>
+                <button
+                  type="button"
+                  className={styles.navIconBtn}
+                  onClick={() => {
+                    const nextD = parseLocalDate(startDate);
+                    nextD.setDate(nextD.getDate() + 1);
+                    const nextIso = getLocalDateIso(nextD);
+                    setStartDate(nextIso);
+                    fetchTimeline(nextIso, true);
+                  }}
+                  title="Maju 1 hari"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={styles.navIconBtn}
+                onClick={() => fetchTimeline(startDate, true)}
+                title="Refresh Data Inventory"
+              >
+                <RefreshCw size={14} className={(loading || refreshing) ? 'erp-spin' : ''} />
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* MODE 5: SUMMARY VIEW FILTER BAR */}
+        {viewMode === 'summary' && (
+          <>
+            <div className={styles.filterLeftGroup}>
+              <div className={styles.tabModeBadge}>
+                <BarChart3 size={13} />
+                <span>Summary View (Harian)</span>
+              </div>
+            </div>
+
+            <div className={styles.timelineControls}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-sub)' }}>Tanggal Ringkasan:</span>
+                <input
+                  type="date"
+                  className={styles.dateInput}
+                  value={startDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setStartDate(e.target.value);
+                      fetchTimeline(e.target.value, true);
+                    }
+                  }}
+                  title="Pilih tanggal ringkasan operasional"
+                />
+                <button
+                  type="button"
+                  className={styles.navIconBtn}
+                  onClick={() => {
+                    const prevD = parseLocalDate(startDate);
+                    prevD.setDate(prevD.getDate() - 1);
+                    const prevIso = getLocalDateIso(prevD);
+                    setStartDate(prevIso);
+                    fetchTimeline(prevIso, true);
+                  }}
+                  title="Mundur 1 hari"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.menuBtn}
+                  style={{ height: 26, fontSize: 11 }}
+                  onClick={() => {
+                    const today = getLocalDateIso();
+                    setStartDate(today);
+                    fetchTimeline(today, true);
+                  }}
+                  title="Kembali ke hari ini"
+                >
+                  Hari Ini
+                </button>
+                <button
+                  type="button"
+                  className={styles.navIconBtn}
+                  onClick={() => {
+                    const nextD = parseLocalDate(startDate);
+                    nextD.setDate(nextD.getDate() + 1);
+                    const nextIso = getLocalDateIso(nextD);
+                    setStartDate(nextIso);
+                    fetchTimeline(nextIso, true);
+                  }}
+                  title="Maju 1 hari"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={styles.navIconBtn}
+                onClick={() => fetchTimeline(startDate, true)}
+                title="Refresh Data Summary"
+              >
+                <RefreshCw size={14} className={(loading || refreshing) ? 'erp-spin' : ''} />
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       {/* ════════════════════════════════════════════════════════════════
@@ -6117,7 +7431,7 @@ export default function StayViewPage() {
                         </span>
                       </div>
                       <span className={styles.categoryCountBadge}>
-                        {Object.keys(roomsByType).length} Tipe
+                        {Object.keys(roomsByType).length} {timelineGrouping === 'floor' ? 'Lantai' : 'Tipe'}
                       </span>
                     </div>
 
@@ -6502,6 +7816,8 @@ export default function StayViewPage() {
                               Boolean(res.flags?.is_blocked);
                             const isDueOut =
                               res.status === 'in_house' && res.check_out_date === todayStr;
+                            const isOverstay =
+                              res.status === 'in_house' && Boolean(res.check_out_date) && res.check_out_date < todayStr;
                             const isDueIn =
                               res.status === 'confirmed' && res.check_in_date === todayStr;
 
@@ -6513,6 +7829,10 @@ export default function StayViewPage() {
                               statusClass = styles.statusBlocking;
                               statusLabel = 'Blocked / Room Lock';
                               statusIcon = <BookmarkPlus size={9} />;
+                            } else if (isOverstay) {
+                              statusClass = styles.statusDueOut;
+                              statusLabel = 'Overstay (Belum Check-Out)';
+                              statusIcon = <AlertTriangle size={9} />;
                             } else if (isDueOut) {
                               statusClass = styles.statusDueOut;
                               statusLabel = 'Due Out';
@@ -6963,12 +8283,13 @@ export default function StayViewPage() {
                                               paymentClass = styles.paymentStripPartial;
                                             }
 
-                                            let badgeBgClass = styles.badgeBgBlue;
-                                            if (statusClass === styles.statusBlocking) badgeBgClass = styles.badgeBgPurple;
-                                            else if (statusClass === styles.statusDueOut) badgeBgClass = styles.badgeBgSlate;
-                                            else if (statusClass === styles.statusDueIn) badgeBgClass = styles.badgeBgBlue;
-                                            else if (res.status === 'in_house') badgeBgClass = styles.badgeBgIndigo;
-                                            else if (res.status === 'checked_out') badgeBgClass = styles.badgeBgSlate;
+                                                                                         let badgeBgClass = styles.badgeBgBlue;
+                                             if (statusClass === styles.statusBlocking) badgeBgClass = styles.badgeBgPurple;
+                                             else if (statusLabel.includes('Overstay')) badgeBgClass = styles.badgeBgRose;
+                                             else if (statusClass === styles.statusDueOut) badgeBgClass = styles.badgeBgAmber;
+                                             else if (statusClass === styles.statusDueIn) badgeBgClass = styles.badgeBgBlue;
+                                             else if (res.status === 'in_house') badgeBgClass = styles.badgeBgIndigo;
+                                             else if (res.status === 'checked_out') badgeBgClass = styles.badgeBgSlate;
 
                                             const floatingBadge = isVip ? (
                                               <div className={styles.vipGoldCrown} title="VIP Guest">
@@ -7251,7 +8572,8 @@ export default function StayViewPage() {
 
                                             let badgeBgClass = styles.badgeBgBlue;
                                             if (statusClass === styles.statusBlocking) badgeBgClass = styles.badgeBgPurple;
-                                            else if (statusClass === styles.statusDueOut) badgeBgClass = styles.badgeBgSlate;
+                                            else if (statusLabel.includes('Overstay')) badgeBgClass = styles.badgeBgRose;
+                                            else if (statusClass === styles.statusDueOut) badgeBgClass = styles.badgeBgAmber;
                                             else if (statusClass === styles.statusDueIn) badgeBgClass = styles.badgeBgBlue;
                                             else if (res.status === 'in_house') badgeBgClass = styles.badgeBgIndigo;
                                             else if (res.status === 'checked_out') badgeBgClass = styles.badgeBgSlate;
@@ -7452,798 +8774,695 @@ export default function StayViewPage() {
           </table>
         </div>
 
-      {/* VIEW MODE 2: TABEL LIST */}
+      {/* VIEW MODE 2: ROOM LIST VIEW (EZEE FRONTDESK STYLE) */}
       {viewMode === 'table' && (
-        <div className={styles.tableListContainer}>
-          {/* Table Toolbar: Status Pengelompokan & Shortcut Modal Filter */}
-          <div className={styles.tableToolbar}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <FolderTree size={13} style={{ opacity: 0.7 }} />
-                  <span>Pengelompokan:</span>
-                </span>
-                {tableGrouping === 'none' ? (
-                  <span style={{ fontSize: 11, color: 'var(--text-sub)', background: 'var(--bg)', padding: '2px 8px', borderRadius: 4, border: '1px solid var(--border)' }}>
-                    Urut Nomor Kamar (Tanpa Grouping)
-                  </span>
-                ) : (
-                  <span style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: 'var(--brand)',
-                    background: 'rgba(37, 99, 235, 0.08)',
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(37, 99, 235, 0.2)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}>
-                    {tableGrouping === 'tower' ? 'Tower / Gedung' :
-                     tableGrouping === 'room_type' ? 'Tipe Kamar' :
-                     tableGrouping === 'floor' ? 'Lantai (Floor)' : 'Status Operasional'}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTableGrouping('none');
-                        setTablePage(1);
-                      }}
-                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--brand)', display: 'flex' }}
-                      title="Kembalikan ke tanpa grouping (Urut Nomor Kamar)"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+        <div className={styles.roomListViewContainer}>
+          {/* 1. LEFT SIDEBAR: MINI CALENDAR & SEARCH FORM */}
+          <div className={styles.roomListSidebar}>
+            {/* 1.1 Mini Calendar */}
+            <div className={styles.miniCalWrapper}>
+              <div className={styles.miniCalHeader}>
                 <button
                   type="button"
-                  className={styles.tableGroupingBtn}
-                  onClick={() => setIsFilterModalOpen(true)}
-                  title="Atur filter dan pengelompokan kamar di modal filter"
+                  className={styles.miniCalNavBtn}
+                  onClick={() => {
+                    setMiniCalDate((prev) => {
+                      const d = new Date(prev);
+                      d.setMonth(d.getMonth() - 1);
+                      return d;
+                    });
+                  }}
+                  title="Bulan sebelumnya"
                 >
-                  <Filter size={11} />
-                  <span>{tableGrouping === 'none' ? 'Atur Grouping di Modal Filter' : 'Ubah di Modal Filter'}</span>
+                  <ChevronLeft size={13} />
                 </button>
-                {tableSortKey && (
-                  <span style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: 'var(--brand)',
-                    background: 'rgba(37, 99, 235, 0.08)',
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(37, 99, 235, 0.2)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}>
-                    <ArrowUpDown size={11} />
-                    Urut: {TABLE_SORT_LABELS[tableSortKey]} ({tableSortDir === 'asc' ? 'Naik' : 'Turun'})
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTableSortKey(null);
-                        setTablePage(1);
-                      }}
-                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--brand)', display: 'flex' }}
-                      title="Hapus pengurutan kolom"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+                <span>
+                  {miniCalDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                </span>
+                <button
+                  type="button"
+                  className={styles.miniCalNavBtn}
+                  onClick={() => {
+                    setMiniCalDate((prev) => {
+                      const d = new Date(prev);
+                      d.setMonth(d.getMonth() + 1);
+                      return d;
+                    });
+                  }}
+                  title="Bulan berikutnya"
+                >
+                  <ChevronRight size={13} />
+                </button>
               </div>
 
-              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                Menampilkan <strong>{paginatedRooms.length}</strong> dari <strong>{totalTableRecords}</strong> kamar (Halaman {safeTablePage} dari {totalTablePages})
+              <div className={styles.miniCalWeekdays}>
+                <span>Sun</span>
+                <span>Mon</span>
+                <span>Tue</span>
+                <span>Wed</span>
+                <span>Thu</span>
+                <span>Fri</span>
+                <span>Sat</span>
+              </div>
+
+              <div className={styles.miniCalGrid}>
+                {miniCalDays.map((c, idx) => {
+                  const isSelected = c.dateStr === startDate;
+                  return (
+                    <div
+                      key={idx}
+                      className={`${styles.miniCalDay} ${isSelected ? styles.miniCalDaySelected : ''} ${!c.isCurrentMonth ? styles.miniCalDayOtherMonth : ''}`}
+                      onClick={() => {
+                        setStartDate(c.dateStr);
+                        const endD = parseLocalDate(c.dateStr);
+                        endD.setDate(endD.getDate() + daysCount - 1);
+                        setEndDate(getLocalDateIso(endD));
+                        fetchTimeline(c.dateStr, true);
+                      }}
+                    >
+                      {c.day}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                className={styles.miniCalTodayLink}
+                onClick={() => {
+                  const today = getLocalDateIso();
+                  setStartDate(today);
+                  setMiniCalDate(new Date());
+                  const endD = parseLocalDate(today);
+                  endD.setDate(endD.getDate() + daysCount - 1);
+                  setEndDate(getLocalDateIso(endD));
+                  fetchTimeline(today, true);
+                }}
+                title="Kembali ke Hari Ini"
+              >
+                Today: {(() => {
+                  const t = getLocalDateIso().split('-');
+                  return `${t[2]}/${t[1]}/${t[0]}`;
+                })()}
               </div>
             </div>
-          </div>
 
-          {/* Scrollable Table Area */}
-          <div className={styles.tableListScrollArea}>
-            <table className={styles.erpTable}>
-              <thead>
-                <tr>
-                  <SortableTh
-                    label="Kamar & Lokasi"
-                    sortKey="room_number"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    width={145}
-                    hint="Nomor kamar"
-                  />
-                  <SortableTh
-                    label="Tipe & Spesifikasi"
-                    sortKey="room_type_name"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    width={190}
-                    hint="Tipe kamar, tipe bed, luas, kapasitas"
-                  />
-                  <SortableTh
-                    label={`Status Operasional (${startDate})`}
-                    sortKey="front_desk_status"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    width={175}
-                    hint="Status front desk hari ini"
-                  />
-                  <SortableTh
-                    label="Housekeeping"
-                    sortKey="housekeeping_status"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    width={130}
-                    align="center"
-                    hint="Status housekeeping"
-                  />
-                  <SortableTh
-                    label="Info Tamu & Rincian Reservasi"
-                    sortKey="guest_name"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    hint="Nama penghuni / tamu"
-                  />
-                  <SortableTh
-                    label="Tarif Kamar"
-                    sortKey="base_rate"
-                    activeKey={tableSortKey}
-                    dir={tableSortDir}
-                    onSort={handleTableSort}
-                    width={140}
-                    hint="Tarif dasar"
-                  />
-                  <th style={{ width: 170, textAlign: 'center' }}>Aksi Cepat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activeTableRooms.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '60px 16px', color: 'var(--text-sub)' }}>
-                      <Building2 size={36} style={{ margin: '0 auto 12px', opacity: 0.35, display: 'block' }} />
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>Tidak Ada Kamar Ditemukan</div>
-                      <div style={{ fontSize: 11, marginTop: 4 }}>Sesuaikan filter atau kata kunci pencarian Anda.</div>
-                    </td>
-                  </tr>
-                ) : (
-                  groupedTableRooms.map((group) => {
-                    const isCollapsed = Boolean(collapsedTableGroups[group.key]);
-                    const GroupIcon = group.icon || Building2;
+            {/* 1.2 Search Form */}
+            <div className={styles.roomListSearchForm}>
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Last Name</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchLastName}
+                  onChange={(e) => setSearchLastName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                    return (
-                      <React.Fragment key={group.key}>
-                        {tableGrouping !== 'none' && (
-                          <tr
-                            className={styles.tableGroupRow}
-                            onClick={() => {
-                              setCollapsedTableGroups(prev => ({
-                                ...prev,
-                                [group.key]: !prev[group.key]
-                              }));
-                            }}
-                          >
-                            <td colSpan={7} className={styles.tableGroupCell}>
-                              <div className={styles.tableGroupContent}>
-                                {/* Group Title & Subtitle */}
-                                <div className={styles.tableGroupTitle}>
-                                  {isCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                                  <GroupIcon size={16} color="var(--brand)" />
-                                  <span style={{ fontSize: 13, fontWeight: 700 }}>{group.title}</span>
-                                  {group.subtitle && (
-                                    <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-sub)' }}>
-                                      • {group.subtitle}
-                                    </span>
-                                  )}
-                                </div>
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>First Name</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchFirstName}
+                  onChange={(e) => setSearchFirstName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                                {/* Group Summary Statistics & Progress */}
-                                <div className={styles.tableGroupStats}>
-                                  <span className={styles.tableGroupStatBadge} style={{ fontWeight: 700, color: 'var(--brand)', background: 'rgba(37, 99, 235, 0.08)' }}>
-                                    Total: {group.totalInHotel} Kamar
-                                  </span>
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Folio No</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchFolioNo}
+                  onChange={(e) => setSearchFolioNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                                  {group.cleanCount > 0 && (
-                                    <span className={styles.tableGroupStatBadge} style={{ color: '#16a34a', background: 'rgba(22, 163, 74, 0.08)', borderColor: 'rgba(22, 163, 74, 0.2)' }}>
-                                      ✓ Siap: {group.cleanCount}
-                                    </span>
-                                  )}
-                                  {group.occupiedCount > 0 && (
-                                    <span className={styles.tableGroupStatBadge} style={{ color: '#0284c7', background: 'rgba(2, 132, 199, 0.08)', borderColor: 'rgba(2, 132, 199, 0.2)' }}>
-                                      ● Terisi: {group.occupiedCount}
-                                    </span>
-                                  )}
-                                  {group.reservedCount > 0 && (
-                                    <span className={styles.tableGroupStatBadge} style={{ color: '#7c3aed', background: 'rgba(124, 58, 237, 0.08)', borderColor: 'rgba(124, 58, 237, 0.2)' }}>
-                                      📅 Booking: {group.reservedCount}
-                                    </span>
-                                  )}
-                                  {group.dirtyCount > 0 && (
-                                    <span className={styles.tableGroupStatBadge} style={{ color: '#ea580c', background: 'rgba(234, 88, 12, 0.08)', borderColor: 'rgba(234, 88, 12, 0.2)' }}>
-                                      ⚠️ Kotor: {group.dirtyCount}
-                                    </span>
-                                  )}
-                                  {group.oooCount > 0 && (
-                                    <span className={styles.tableGroupStatBadge} style={{ color: '#dc2626', background: 'rgba(239, 68, 68, 0.08)', borderColor: 'rgba(239, 68, 68, 0.2)' }}>
-                                      🛠️ OOO: {group.oooCount}
-                                    </span>
-                                  )}
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Res. No</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchResNo}
+                  onChange={(e) => setSearchResNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                                  {/* Group Occupancy Bar */}
-                                  {group.totalInHotel > 0 && (
-                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 4 }} title={`Okupansi Grup: ${group.occupancyRate}% Terisi`}>
-                                      <div className={styles.tableGroupProgressBar}>
-                                        <div
-                                          className={styles.tableGroupProgressFill}
-                                          style={{ width: `${Math.min(100, group.occupancyRate)}%` }}
-                                        />
-                                      </div>
-                                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)' }}>
-                                        {group.occupancyRate}%
-                                      </span>
-                                    </div>
-                                  )}
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Booking No</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchBookingNo}
+                  onChange={(e) => setSearchBookingNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                                  {group.rooms.length < group.totalInHotel && (
-                                    <span style={{ fontSize: 10, color: 'var(--text-sub)', fontStyle: 'italic', marginLeft: 4 }}>
-                                      (Menampilkan {group.rooms.length} dari {group.totalInHotel} kamar di halaman ini)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Bill No</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchBillNo}
+                  onChange={(e) => setSearchBillNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                        {!isCollapsed && group.rooms.map((room) => {
-                          const daily = getRoomDailyStatus(room, startDate);
-                          const fl = allFloors.find(f => f.id === room.floor_id || String(f.floor_number) === String(room.floor_number));
-                          const floorTitle = fl ? (fl.floor_name || `Lantai ${fl.floor_number}`) : `Lantai ${room.floor_number || 1}`;
-                          const buildingTitle = fl?.building_name || room.building_name || 'Gedung Utama';
-                          const res = daily.reservation;
-                          const isVip = res ? isResVip(res) : false;
+              <div className={styles.roomListFieldRow}>
+                <label className={styles.roomListFieldLabel}>Cancel No</label>
+                <input
+                  type="text"
+                  className={styles.roomListFieldInput}
+                  value={searchCancelNo}
+                  onChange={(e) => setSearchCancelNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setActiveSearchFilter({
+                        lastName: searchLastName,
+                        firstName: searchFirstName,
+                        folioNo: searchFolioNo,
+                        resNo: searchResNo,
+                        bookingNo: searchBookingNo,
+                        billNo: searchBillNo,
+                        cancelNo: searchCancelNo,
+                      });
+                    }
+                  }}
+                />
+              </div>
 
-                          // Booking source styling
-                          const src = (res?.booking_source || '').toUpperCase();
-                          let chClass = styles.channelDirect;
-                          let chLabel = 'DIR';
-                          if (src === 'DIRECT') { chClass = styles.channelDirect; chLabel = 'DIR'; }
-                          else if (src === 'WALK_IN' || src === 'WALK-IN') { chClass = styles.channelWalkIn; chLabel = 'WALK'; }
-                          else if (src === 'TRAVELOKA') { chClass = styles.channelOtaTraveloka; chLabel = 'TVLK'; }
-                          else if (src === 'BOOKING_COM' || src === 'BOOKING.COM') { chClass = styles.channelOtaBooking; chLabel = 'BKNG'; }
-                          else if (src === 'AGODA') { chClass = styles.channelOtaAgoda; chLabel = 'AGD'; }
-                          else if (src === 'CORPORATE' || src === 'CORP') { chClass = styles.channelDirect; chLabel = 'CORP'; }
-
-                          // Status Accent Color for Left Border & Dot
-                          const statusColor = daily.code === 'occupied' ? '#0284c7' :
-                            daily.code === 'reserved' ? '#7c3aed' :
-                            daily.code === 'ooo' ? '#ef4444' :
-                            room.housekeeping_status === 'dirty' ? '#f97316' : '#10b981';
-
-                          return (
-                            <tr key={room.id} className={styles.tableRoomRow}>
-                              {/* Kolom 1: Kamar & Lokasi */}
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    <span
-                                      className={styles.tableRoomNoBadge}
-                                      style={{ borderLeft: `3.5px solid ${statusColor}` }}
-                                      title={`Kamar ${room.room_number}`}
-                                    >
-                                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: statusColor, flexShrink: 0 }} />
-                                      <span>{room.room_number}</span>
-                                    </span>
-                                    {room.remark && (
-                                      <span style={{ fontSize: 11, cursor: 'help' }} title={`Catatan Kamar: ${room.remark}`}>
-                                        💬
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div style={{ fontSize: 10.5, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                    <Building2 size={11} style={{ opacity: 0.65 }} />
-                                    <span>{floorTitle} • {buildingTitle}</span>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Kolom 2: Tipe & Spesifikasi */}
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                                    <BedDouble size={13} style={{ color: 'var(--brand)', opacity: 0.85, flexShrink: 0 }} />
-                                    <span style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: 12 }}>
-                                      {room.room_type_name || 'Standard Room'}
-                                    </span>
-                                  </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 10.5, color: 'var(--text-sub)' }}>
-                                    <span>{room.bed_type || 'Double Bed'}</span>
-                                    <span style={{ opacity: 0.4 }}>•</span>
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                      <Users size={11} />
-                                      <span>Max {room.max_occupancy || 2} Pax</span>
-                                    </span>
-                                    {room.room_size_sqm ? (
-                                      <>
-                                        <span style={{ opacity: 0.4 }}>•</span>
-                                        <span>{room.room_size_sqm} m²</span>
-                                      </>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Kolom 3: Status Operasional Hari Ini */}
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
-                                  <span
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 5,
-                                      padding: '3px 8px',
-                                      borderRadius: 6,
-                                      fontSize: 10.5,
-                                      fontWeight: 700,
-                                      background: daily.badgeBg,
-                                      color: daily.badgeText,
-                                      boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
-                                    }}
-                                  >
-                                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
-                                    {daily.code === 'occupied' ? 'In-House (Terisi)' :
-                                     daily.code === 'reserved' ? (daily.label.includes('Due In') ? 'Due In (Tiba Hari Ini)' : 'Reserved (Booking)') :
-                                     daily.code === 'ooo' ? (daily.shortLabel || 'Out of Order') :
-                                     daily.code === 'vacant_dirty' ? 'Dirty (Perlu HK)' : 'Ready (Siap Huni)'}
-                                  </span>
-                                  {res ? (
-                                    <span style={{ fontSize: 10, color: 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                      <Calendar size={10} />
-                                      {daily.code === 'occupied' ? (
-                                        <span>Checkout: <strong>{res.check_out_date?.slice(5)}</strong></span>
-                                      ) : (
-                                        <span>Checkin: <strong>{res.check_in_date?.slice(5)}</strong></span>
-                                      )}
-                                    </span>
-                                  ) : daily.code === 'ooo' ? (
-                                    <span style={{ fontSize: 10, color: '#dc2626', fontWeight: 600 }}>
-                                      {room.remark || 'Perbaikan Fasilitas'}
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>
-                                      {room.housekeeping_status === 'dirty' ? 'Menunggu pembersihan' : 'Kamar bersih & siap huni'}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-
-                              {/* Kolom 4: Housekeeping (Interactive Toggle) */}
-                              <td style={{ textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleHousekeeping(room)}
-                                  className={styles.tableHkBadgeBtn}
-                                  style={{
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    padding: '4px 10px',
-                                    borderRadius: 6,
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    background: room.housekeeping_status === 'dirty' ? '#fee2e2' : '#dcfce7',
-                                    color: room.housekeeping_status === 'dirty' ? '#dc2626' : '#15803d',
-                                    boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-                                  }}
-                                  title={`Klik untuk ubah ke status ${room.housekeeping_status === 'dirty' ? 'CLEAN (Bersih)' : 'DIRTY (Kotor)'}`}
-                                >
-                                  {room.housekeeping_status === 'dirty' ? (
-                                    <>
-                                      <AlertTriangle size={12} />
-                                      <span>DIRTY</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <CheckCircle2 size={12} />
-                                      <span>CLEAN</span>
-                                    </>
-                                  )}
-                                </button>
-                                <div style={{ fontSize: 9.5, color: 'var(--text-sub)', marginTop: 2 }}>
-                                  {room.housekeeping_status === 'dirty' ? 'Perlu Dibersihkan' : 'Disinfeksi OK'}
-                                </div>
-                              </td>
-
-                              {/* Kolom 5: Info Tamu & Rincian Reservasi */}
-                              <td>
-                                {res ? (
-                                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                                    {/* Avatar with Initials */}
-                                    <div
-                                      style={{
-                                        width: 34,
-                                        height: 34,
-                                        borderRadius: '50%',
-                                        background: isVip
-                                          ? 'linear-gradient(135deg, #f59e0b, #b45309)'
-                                          : 'linear-gradient(135deg, var(--brand), #1e40af)',
-                                        color: '#fff',
-                                        fontSize: 11.5,
-                                        fontWeight: 800,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        flexShrink: 0,
-                                        boxShadow: '0 2px 5px rgba(0,0,0,0.12)'
-                                      }}
-                                    >
-                                      {getGuestInitials(daily.guestName || res.guest_name)}
-                                    </div>
-
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                      {/* Row 1: Guest Name, VIP Badge, Channel Badge */}
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                        <span style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: 12.5 }}>
-                                          {daily.guestName || res.guest_name}
-                                        </span>
-                                        {isVip && (
-                                          <div className={styles.vipGoldCrownInline} title="VIP Guest - Marking Khusus">
-                                            <Crown size={11} />
-                                            <span>VIP</span>
-                                          </div>
-                                        )}
-                                        {src && (
-                                          <span className={`${styles.channelBadge} ${chClass}`}>
-                                            {chLabel}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {/* Row 2: Res Code, Dates, Nights */}
-                                      <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                        <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-                                          #{res.reservation_no || res.id.slice(0, 6)}
-                                        </span>
-                                        <span>•</span>
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                          <Calendar size={11} />
-                                          <span>{res.check_in_date?.slice(5)} &rarr; {res.check_out_date?.slice(5)}</span>
-                                        </span>
-                                        <span>•</span>
-                                        <span>
-                                          {(() => {
-                                            const d1 = new Date(res.check_in_date);
-                                            const d2 = new Date(res.check_out_date);
-                                            const diff = Math.max(1, Math.round((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)));
-                                            return `${diff} Malam`;
-                                          })()}
-                                        </span>
-                                      </div>
-
-                                      {/* Row 3: Phone, Special Requests */}
-                                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                        {res.guest_phone && (
-                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                            <Phone size={10} />
-                                            <span>{res.guest_phone}</span>
-                                          </span>
-                                        )}
-                                        {res.special_requests && (
-                                          <span
-                                            style={{
-                                              fontSize: 10,
-                                              padding: '1px 5px',
-                                              borderRadius: 4,
-                                              background: 'rgba(234, 179, 8, 0.15)',
-                                              color: '#b45309',
-                                              fontWeight: 600,
-                                            }}
-                                            title={res.special_requests}
-                                          >
-                                            ⭐ {res.special_requests}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                    {daily.code === 'ooo' ? (
-                                      <div className={styles.tableOooCard}>
-                                        <Wrench size={14} style={{ flexShrink: 0 }} />
-                                        <div>
-                                          <div style={{ fontWeight: 700 }}>Perbaikan Fasilitas (Out of Order)</div>
-                                          <div style={{ fontSize: 10, opacity: 0.85 }}>{room.remark || 'Unit sedang dalam pemeliharaan teknis'}</div>
-                                        </div>
-                                      </div>
-                                    ) : room.housekeeping_status === 'dirty' ? (
-                                      <div className={styles.tableDirtyCard}>
-                                        <Clock size={14} style={{ flexShrink: 0 }} />
-                                        <div>
-                                          <div style={{ fontWeight: 700 }}>Menunggu Pembersihan Housekeeping</div>
-                                          <div style={{ fontSize: 10, opacity: 0.85 }}>Tamu telah check-out, staf HK dijadwalkan merapikan kamar</div>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <div className={styles.tableVacantCard}>
-                                        <Sparkles size={14} style={{ flexShrink: 0 }} />
-                                        <div>
-                                          <div style={{ fontWeight: 700 }}>Kamar Bersih & Siap Jual (Vacant Clean)</div>
-                                          <div style={{ fontSize: 10, opacity: 0.85 }}>Tersedia untuk Walk-In instan atau reservasi tamu baru</div>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* Kolom 6: Tarif Dasar */}
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                  <span style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text-main)', fontFamily: 'monospace' }}>
-                                    Rp {Number(room.base_rate || 0).toLocaleString('id-ID')}
-                                  </span>
-                                  <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>/ malam</span>
-                                  {res && res.grand_total ? (
-                                    <span style={{ fontSize: 10, color: 'var(--brand)', fontWeight: 600 }}>
-                                      Total: Rp {Number(res.grand_total).toLocaleString('id-ID')}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-
-                              {/* Kolom 7: Aksi Cepat */}
-                              <td style={{ textAlign: 'center' }}>
-                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'center' }}>
-                                  {res ? (
-                                    <>
-                                      {res.status === 'confirmed' && (
-                                        <button
-                                          type="button"
-                                          className={`${styles.menuBtn} ${styles.menuBtnPrimary}`}
-                                          style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', gap: 3, opacity: canCreate ? 1 : 0.45, cursor: canCreate ? 'pointer' : 'not-allowed' }}
-                                          disabled={!canCreate}
-                                          onClick={() => handleFastCheckIn(res)}
-                                          title={canCreate ? 'Proses Check-In Tamu Sekarang' : 'Anda tidak memiliki hak akses check-in'}
-                                        >
-                                          <CheckCircle size={12} />
-                                          <span>Check-In</span>
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className={styles.menuBtn}
-                                        style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', gap: 3 }}
-                                        onClick={() => {
-                                          setSelectedRes(res);
-                                          setActiveModal('res_detail');
-                                        }}
-                                        title="Buka Lembar Detail Reservasi Tamu"
-                                      >
-                                        <Eye size={12} />
-                                        <span>Detail</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={styles.menuBtn}
-                                        style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', gap: 3 }}
-                                        onClick={() => {
-                                          setSelectedRes(res);
-                                          setActiveModal('guest_ledger');
-                                        }}
-                                        title="Buka Folio Tagihan & Deposit Tamu"
-                                      >
-                                        <Receipt size={12} />
-                                        <span>Folio</span>
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        className={`${styles.menuBtn} ${styles.menuBtnPrimary}`}
-                                        style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', gap: 3, opacity: canCreate ? 1 : 0.45, cursor: canCreate ? 'pointer' : 'not-allowed' }}
-                                        disabled={!canCreate}
-                                        onClick={() => {
-                                          const nextDay = parseLocalDate(startDate);
-                                          nextDay.setDate(nextDay.getDate() + 1);
-                                          setWalkInForm((prev) => ({
-                                            ...prev,
-                                            room_number: room.room_number,
-                                            rate_per_night: room.base_rate || 0,
-                                            check_in_date: startDate,
-                                            check_out_date: getLocalDateIso(nextDay),
-                                          }));
-                                          setActiveModal('walk_in');
-                                        }}
-                                        title={canCreate ? `Daftarkan Tamu Walk In langsung untuk kamar ${room.room_number}` : 'Anda tidak memiliki hak akses membuat walk-in'}
-                                      >
-                                        <DoorOpen size={12} />
-                                        <span>Walk-In</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={styles.menuBtn}
-                                        style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', gap: 3, opacity: canCreate ? 1 : 0.45, cursor: canCreate ? 'pointer' : 'not-allowed' }}
-                                        disabled={!canCreate}
-                                        onClick={() => {
-                                          const nextDay = parseLocalDate(startDate);
-                                          nextDay.setDate(nextDay.getDate() + 1);
-                                          setWalkInForm((prev) => ({
-                                            ...prev,
-                                            room_number: room.room_number,
-                                            rate_per_night: room.base_rate || 0,
-                                            check_in_date: startDate,
-                                            check_out_date: getLocalDateIso(nextDay),
-                                          }));
-                                          setActiveModal('new_res');
-                                        }}
-                                        title={canCreate ? `Buat reservasi booking untuk kamar ${room.room_number}` : 'Anda tidak memiliki hak akses membuat booking'}
-                                      >
-                                        <BookmarkPlus size={12} />
-                                        <span>Booking</span>
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </React.Fragment>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Sticky Bottom Navigation Bar */}
-          <div className={styles.tableStickyFooter}>
-            {/* Left: Records info & Page size selector */}
-            <div className={styles.tablePaginationInfo}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Layers size={13} style={{ color: 'var(--brand)' }} />
-                <span>
-                  Menampilkan <strong>{totalTableRecords === 0 ? 0 : (safeTablePage - 1) * tablePageSize + 1}</strong> - <strong>{Math.min(safeTablePage * tablePageSize, totalTableRecords)}</strong> dari <strong>{totalTableRecords}</strong> Kamar
-                </span>
-              </span>
-              <span style={{ opacity: 0.35 }}>|</span>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span>Baris:</span>
-                <select
-                  className={styles.tablePageSelect}
-                  value={tablePageSize}
-                  onChange={(e) => {
-                    setTablePageSize(Number(e.target.value));
-                    setTablePage(1);
+              <div className={styles.roomListButtonsRow}>
+                <button
+                  type="button"
+                  className={styles.roomListBtn}
+                  onClick={() => {
+                    setSearchLastName('');
+                    setSearchFirstName('');
+                    setSearchFolioNo('');
+                    setSearchResNo('');
+                    setSearchBookingNo('');
+                    setSearchBillNo('');
+                    setSearchCancelNo('');
+                    setActiveSearchFilter({
+                      lastName: '',
+                      firstName: '',
+                      folioNo: '',
+                      resNo: '',
+                      bookingNo: '',
+                      billNo: '',
+                      cancelNo: '',
+                    });
                   }}
                 >
-                  <option value={15}>15 Kamar / hal</option>
-                  <option value={30}>30 Kamar / hal</option>
-                  <option value={50}>50 Kamar / hal</option>
-                  <option value={100}>100 Kamar / hal</option>
-                </select>
+                  Clear
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.roomListBtn} ${styles.roomListBtnPrimary}`}
+                  onClick={() => {
+                    setActiveSearchFilter({
+                      lastName: searchLastName,
+                      firstName: searchFirstName,
+                      folioNo: searchFolioNo,
+                      resNo: searchResNo,
+                      bookingNo: searchBookingNo,
+                      billNo: searchBillNo,
+                      cancelNo: searchCancelNo,
+                    });
+                  }}
+                >
+                  Search
+                </button>
               </div>
             </div>
+          </div>
 
-            {/* Center: Global Operational Stats Summary */}
-            <div className={styles.tableFooterStats}>
-              <span className={styles.tableFooterStatItem} style={{ color: '#0284c7' }} title="Total kamar sedang terisi tamu">
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#0284c7' }} />
-                <span>Terisi: <strong>{tableHotelStats.occupied}</strong></span>
-              </span>
-              <span className={styles.tableFooterStatItem} style={{ color: '#7c3aed' }} title="Total kamar dibooking hari ini">
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#7c3aed' }} />
-                <span>Booking: <strong>{tableHotelStats.reserved}</strong></span>
-              </span>
-              <span className={styles.tableFooterStatItem} style={{ color: '#16a34a' }} title="Total kamar bersih siap huni">
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#16a34a' }} />
-                <span>Siap: <strong>{tableHotelStats.clean}</strong></span>
-              </span>
-              <span className={styles.tableFooterStatItem} style={{ color: '#ea580c' }} title="Total kamar kotor butuh housekeeping">
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#ea580c' }} />
-                <span>Kotor: <strong>{tableHotelStats.dirty}</strong></span>
-              </span>
-              {tableHotelStats.ooo > 0 && (
-                <span className={styles.tableFooterStatItem} style={{ color: '#dc2626' }} title="Total kamar dalam perbaikan/pemeliharaan">
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#dc2626' }} />
-                  <span>OOO: <strong>{tableHotelStats.ooo}</strong></span>
-                </span>
-              )}
+          {/* 2. RIGHT MAIN AREA: TABLE + STATUS BAR + ACTION BAR */}
+          <div className={styles.roomListMainArea}>
+            {/* 2.1 Table Scroll Area */}
+            <div className={styles.roomListTableArea}>
+              <table className={styles.roomListTable}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 65 }}>Room</th>
+                    <th style={{ width: 110 }}>Room Type</th>
+                    <th style={{ width: 95 }}>Floor</th>
+                    <th style={{ width: 100 }}>Last Name</th>
+                    <th style={{ width: 100 }}>First Name</th>
+                    <th style={{ width: 85 }}>Check In</th>
+                    <th style={{ width: 85 }}>Check Out</th>
+                    <th style={{ width: 85, textAlign: 'right' }}>Total</th>
+                    <th style={{ width: 85, textAlign: 'right' }}>Amount Paid</th>
+                    <th style={{ width: 115 }}>CheckIn Remark</th>
+                    <th style={{ width: 110 }}>CheckOut Remark</th>
+                    <th style={{ width: 120 }}>Reservation Remark</th>
+                    <th style={{ width: 105 }}>Rate Type</th>
+                    <th style={{ width: 95 }}>Source</th>
+                    <th style={{ width: 65 }}>Folio No</th>
+                    <th style={{ width: 75 }}>Resv. No</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayedRoomListRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={16} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b' }}>
+                        Tidak ada kamar yang sesuai dengan filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    displayedRoomListRows.map((row) => {
+                      const isSelected = row.room.id === roomListSelectedRoomId;
+                      const typeColor = getRoomTypeColor(row.room.room_type_name);
+
+                      return (
+                        <tr
+                          key={row.room.id}
+                          className={`${styles.roomListTableRow} ${isSelected ? styles.roomListTableRowSelected : ''} ${row.isOoo ? styles.roomListRowOoo : ''}`}
+                          onClick={() => {
+                            setRoomListSelectedRoomId(row.room.id);
+                            setSelectedRoomForAction(row.room);
+                            if (row.res) {
+                              setSelectedRes(row.res);
+                              setActiveModal('res_detail');
+                            } else if (row.isOoo) {
+                              setSelectedRes(null);
+                              setActiveModal('ooo_list');
+                            } else {
+                              setSelectedRes(null);
+                              const nextDay = (() => {
+                                const d = parseLocalDate(startDate);
+                                d.setDate(d.getDate() + 1);
+                                return getLocalDateIso(d);
+                              })();
+                              setWalkInForm((prev) => ({
+                                ...prev,
+                                room_number: row.room.room_number,
+                                check_in_date: startDate,
+                                check_out_date: nextDay,
+                                rate_per_night: row.room.base_rate || prev.rate_per_night || 500000,
+                              }));
+                              setActiveModal('walk_in');
+                            }
+                          }}
+                        >
+                          {/* 1. Room */}
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              {row.isOoo ? (
+                                <span title="Out of Order / Out of Service" style={{ display: 'inline-flex' }}>
+                                  <Wrench size={13} color="#dc2626" />
+                                </span>
+                              ) : row.isDirty ? (
+                                <span title="Housekeeping: Dirty (Perlu Dibersihkan)" style={{ display: 'inline-flex' }}>
+                                  <BrushCleaning size={13} color="#475569" />
+                                </span>
+                              ) : row.isInspected ? (
+                                <span title="Housekeeping: Inspected (Sudah Diperiksa)" style={{ display: 'inline-flex' }}>
+                                  <Sparkles size={13} color="#059669" />
+                                </span>
+                              ) : (
+                                <span style={{ width: 13, height: 13, display: 'inline-block' }} />
+                              )}
+                              <span style={{ fontWeight: 600 }}>{row.room.room_number}</span>
+                            </div>
+                          </td>
+
+                          {/* 2. Room Type */}
+                          <td style={{ color: row.isOoo ? '#dc2626' : typeColor, fontWeight: 500 }}>
+                            {row.room.room_type_name || 'Standard'}
+                          </td>
+
+                          {/* 3. Floor */}
+                          <td>{row.floorLabel}</td>
+
+                          {/* 4. Last Name */}
+                          <td style={{ fontWeight: row.lastName ? 600 : 400 }}>{row.lastName}</td>
+
+                          {/* 5. First Name */}
+                          <td>{row.firstName}</td>
+
+                          {/* 6. Check In */}
+                          <td>{row.checkInStr}</td>
+
+                          {/* 7. Check Out */}
+                          <td>{row.checkOutStr}</td>
+
+                          {/* 8. Total */}
+                          <td style={{ textAlign: 'right' }}>
+                            {row.res ? formatPmsAmount(row.total) : ''}
+                          </td>
+
+                          {/* 9. Amount Paid */}
+                          <td style={{ textAlign: 'right' }}>
+                            {row.res ? formatPmsAmount(row.amountPaid) : ''}
+                          </td>
+
+                          {/* 10. CheckIn Remark */}
+                          <td className={row.isOoo ? styles.oooReasonCell : undefined} title={row.checkInRemarks}>
+                            {row.checkInRemarks}
+                          </td>
+
+                          {/* 11. CheckOut Remark */}
+                          <td>{row.checkOutRemarks}</td>
+
+                          {/* 12. Reservation Remark */}
+                          <td title={row.reservationRemarks}>{row.reservationRemarks}</td>
+
+                          {/* 13. Rate Type */}
+                          <td>{row.rateType}</td>
+
+                          {/* 14. Source */}
+                          <td>{row.source}</td>
+
+                          {/* 15. Folio No */}
+                          <td>{row.folioNo}</td>
+
+                          {/* 16. Resv. No */}
+                          <td style={{ fontWeight: 500 }}>{row.resNo}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
 
-            {/* Right: Pagination Controls */}
-            <div className={styles.tablePaginationControls}>
+            {/* 2.2 Status Indicator Bar */}
+            <div className={styles.roomListStatusBar}>
               <button
                 type="button"
-                className={styles.tablePageBtn}
-                onClick={() => setTablePage(1)}
-                disabled={safeTablePage <= 1}
-                title="Halaman Pertama"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'all' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('all')}
               >
-                <ChevronsLeft size={14} />
+                <span className={styles.roomListRadioDot}>
+                  {roomListStatusFilter === 'all' && <span className={styles.roomListRadioDotInner} style={{ background: 'currentColor' }} />}
+                </span>
+                <span>All: {roomListCounts.all}</span>
               </button>
+
               <button
                 type="button"
-                className={styles.tablePageBtn}
-                onClick={() => setTablePage(prev => Math.max(1, prev - 1))}
-                disabled={safeTablePage <= 1}
-                title="Halaman Sebelumnya"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'vacant' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('vacant')}
               >
-                <ChevronLeft size={14} />
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#0284c7' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#0284c7' }} />
+                </span>
+                <span>Vacant: {roomListCounts.vacant}</span>
               </button>
 
-              {/* Dynamic Window Page Numbers */}
-              {(() => {
-                const pages: (number | string)[] = [];
-                const maxButtons = 5;
-                let startP = Math.max(1, safeTablePage - Math.floor(maxButtons / 2));
-                let endP = Math.min(totalTablePages, startP + maxButtons - 1);
-                if (endP - startP + 1 < maxButtons) {
-                  startP = Math.max(1, endP - maxButtons + 1);
-                }
+              <button
+                type="button"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'occupied' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('occupied')}
+              >
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#ea580c' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#ea580c' }} />
+                </span>
+                <span>Occupied: {roomListCounts.occupied}</span>
+              </button>
 
-                if (startP > 1) {
-                  pages.push(1);
-                  if (startP > 2) pages.push('...');
-                }
+              <button
+                type="button"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'dirty' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('dirty')}
+              >
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#eab308' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#eab308' }} />
+                </span>
+                <span>Dirty: {roomListCounts.dirty}</span>
+              </button>
 
-                for (let p = startP; p <= endP; p++) {
-                  pages.push(p);
-                }
+              <button
+                type="button"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'ooo' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('ooo')}
+              >
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#dc2626' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#dc2626' }} />
+                </span>
+                <span>Out of Order: {roomListCounts.ooo}</span>
+              </button>
 
-                if (endP < totalTablePages) {
-                  if (endP < totalTablePages - 1) pages.push('...');
-                  pages.push(totalTablePages);
-                }
+              <button
+                type="button"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'reserved' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('reserved')}
+              >
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#65a30d' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#65a30d' }} />
+                </span>
+                <span>Reserved: {roomListCounts.reserved}</span>
+              </button>
 
-                return pages.map((pageItem, idx) => {
-                  if (typeof pageItem === 'string') {
-                    return (
-                      <span key={`ellipsis-${idx}`} style={{ padding: '0 4px', color: 'var(--text-sub)', fontSize: 11 }}>
-                        ...
-                      </span>
-                    );
-                  }
-                  return (
+              <button
+                type="button"
+                className={`${styles.roomListStatusPill} ${roomListStatusFilter === 'suspense' ? styles.roomListStatusPillActive : ''}`}
+                onClick={() => setRoomListStatusFilter('suspense')}
+              >
+                <span className={styles.roomListRadioDot} style={{ borderColor: '#9333ea' }}>
+                  <span className={styles.roomListRadioDotInner} style={{ background: '#9333ea' }} />
+                </span>
+                <span>Suspense: {roomListCounts.suspense}</span>
+              </button>
+            </div>
+
+            {/* 2.3 Bottom Action Buttons Bar */}
+            <div className={styles.roomListActionBar}>
+              {/* Bulk Room Operation Dropdown */}
+              <div style={{ position: 'relative', display: 'inline-block' }}>
+                <button
+                  type="button"
+                  className={styles.roomListActionBtn}
+                  onClick={() => setIsBulkOperationOpen((prev) => !prev)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <span>Bulk Room Operation</span>
+                  <ChevronDown size={12} />
+                </button>
+                {isBulkOperationOpen && (
+                  <div className={styles.roomListBulkMenu}>
                     <button
-                      key={pageItem}
                       type="button"
-                      className={`${styles.tablePageBtn} ${pageItem === safeTablePage ? styles.tablePageBtnActive : ''}`}
-                      onClick={() => setTablePage(pageItem)}
+                      className={styles.roomListBulkMenuItem}
+                      onClick={() => {
+                        setIsBulkOperationOpen(false);
+                        setActiveModal('ooo_new');
+                      }}
                     >
-                      {pageItem}
+                      🛠️ Set Out of Order (OOO)
                     </button>
-                  );
-                });
-              })()}
+                    <button
+                      type="button"
+                      className={styles.roomListBulkMenuItem}
+                      onClick={() => {
+                        setIsBulkOperationOpen(false);
+                        setActiveModal('ooo_list');
+                      }}
+                    >
+                      📋 Daftar Blokir OOO/OOS
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.roomListBulkMenuItem}
+                      onClick={() => {
+                        setIsBulkOperationOpen(false);
+                        showToast('Bulk Housekeeping', 'Operasi massal housekeeping siap dijalankan.', 'info');
+                      }}
+                    >
+                      🧹 Tandai Semua Bersih (Clean)
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
-                className={styles.tablePageBtn}
-                onClick={() => setTablePage(prev => Math.min(totalTablePages, prev + 1))}
-                disabled={safeTablePage >= totalTablePages}
-                title="Halaman Berikutnya"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('guest_ledger');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan klik baris kamar yang memiliki reservasi untuk membuka Folio.', 'info');
+                  }
+                }}
               >
-                <ChevronRight size={14} />
+                Folio
               </button>
+
               <button
                 type="button"
-                className={styles.tablePageBtn}
-                onClick={() => setTablePage(totalTablePages)}
-                disabled={safeTablePage >= totalTablePages}
-                title="Halaman Terakhir"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('res_detail');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan pilih kamar yang memiliki reservasi untuk mengubah jadwal menginap (Change Stay).', 'info');
+                  }
+                }}
               >
-                <ChevronsRight size={14} />
+                Change Stay
+              </button>
+
+              <button
+                type="button"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('res_detail');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan pilih kamar yang memiliki reservasi untuk memindahkan kamar (Change Room).', 'info');
+                  }
+                }}
+              >
+                Change Room
+              </button>
+
+              <button
+                type="button"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('res_detail');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan pilih kamar yang memiliki reservasi untuk menukar kamar (Exchange Room).', 'info');
+                  }
+                }}
+              >
+                Exchange Room
+              </button>
+
+              <button
+                type="button"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('res_detail');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan pilih kamar yang memiliki reservasi untuk mencatat pembayaran (Add Payment).', 'info');
+                  }
+                }}
+              >
+                Add Payment
+              </button>
+
+              <button
+                type="button"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                    setActiveModal('res_detail');
+                  } else {
+                    showToast('Pilih Kamar Terisi', 'Silakan pilih kamar yang memiliki reservasi untuk menambah biaya (Add Extra Charge).', 'info');
+                  }
+                }}
+              >
+                Add Extra Charge
+              </button>
+
+              <button
+                type="button"
+                className={styles.roomListActionBtn}
+                onClick={() => {
+                  const selected = displayedRoomListRows.find((r) => r.room.id === roomListSelectedRoomId);
+                  if (selected?.res) {
+                    setSelectedRes(selected.res);
+                  }
+                  setActiveModal('guest_message');
+                }}
+              >
+                Add Follow Up
               </button>
             </div>
           </div>
@@ -8279,121 +9498,153 @@ export default function StayViewPage() {
                 transformOrigin: '0 0',
               }}
             >
-              {/* Floor Landmarks */}
-              {activeFloorLandmarks.map((lm) => (
-                <div
-                  key={lm.id}
-                  style={{
-                    position: 'absolute',
-                    left: lm.pos_left ?? 40,
-                    top: lm.pos_top ?? 40,
-                    width: lm.box_width || 120,
-                    height: lm.box_height || 70,
-                    transform: lm.rotation ? `rotate(${lm.rotation}deg)` : undefined,
-                    transformOrigin: '50% 50%',
-                    pointerEvents: 'none',
-                    zIndex: lm.type === 'road' ? 1 : lm.type === 'corridor' ? 2 : 5,
-                  }}
-                >
-                  {renderLandmarkContent(lm)}
-                </div>
-              ))}
-
-              {/* Static Room Cards with Daily Reservation Status (Matching room-operation format) */}
-              {activeFloorRooms.map((room, idx) => {
-                const daily = getRoomDailyStatus(room, startDate);
-                const posX = room.pos_left || 0;
-                const posY = room.pos_top || 0;
-                const width = room.box_width || 120;
-                const height = room.box_height || 80;
-                const rotation = room.rotation || 0;
-
-                return (
+              {/* JIKA MEMILIH "SEMUA LANTAI": TAMPILKAN KOTAK GROUPING PER LANTAI */}
+              {selectedFloorId === 'all' && multiFloorLayout ? (
+                multiFloorLayout.floorBoxes.map((fb) => (
                   <div
-                    key={room.id}
-                    className={styles.floorRoomCard}
+                    key={fb.floor.id}
                     style={{
                       position: 'absolute',
-                      left: `${posX}px`,
-                      top: `${posY}px`,
-                      width: `${width}px`,
-                      height: `${height}px`,
-                      transform: `rotate(${rotation}deg)`,
-                      transformOrigin: '50% 50%',
-                      borderRadius: 8,
-                      background: daily.bg,
-                      border: `2px solid ${daily.border}`,
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      padding: '6px 8px',
-                      zIndex: 3,
-                      transition: 'transform 0.12s, box-shadow 0.15s, border-color 0.15s',
+                      left: fb.boxLeft,
+                      top: fb.boxTop,
+                      width: fb.boxWidth,
+                      height: fb.boxHeight,
+                      background: 'var(--surface)',
+                      border: '1.5px solid var(--border-strong)',
+                      borderRadius: 12,
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
+                      overflow: 'hidden',
                     }}
-                    onClick={() => handleFloorRoomClick(room, daily)}
-                    title={`Kamar ${room.room_number} (${room.room_type_name || 'Standard'}) - ${daily.label}. Klik untuk ${daily.reservation ? 'melihat rincian reservasi' : 'reservasi baru'}.`}
                   >
-                    {/* Top Bar inside Room: Number & Status Dot Badge */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 14, fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.3px' }}>
-                        {room.room_number}
-                      </span>
-                      <span
-                        style={{
-                          display: 'inline-flex',
+                    {/* Floor Box Header Bar */}
+                    <div
+                      style={{
+                        height: 48,
+                        padding: '0 16px',
+                        background: 'var(--surface-hover)',
+                        borderBottom: '1px solid var(--border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          background: 'rgba(37, 99, 235, 0.12)',
+                          color: 'var(--brand)',
+                          display: 'flex',
                           alignItems: 'center',
-                          gap: 4,
-                          fontSize: 9,
-                          fontWeight: 700,
-                          color: daily.color,
-                          background: 'var(--surface)',
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          border: `1px solid ${daily.border}`,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <span style={{ width: 5, height: 5, borderRadius: '50%', background: daily.badgeBg }} />
-                        {daily.shortLabel}
-                      </span>
-                    </div>
-
-                    {/* Middle: Room Type & Bed / Guest Name if occupied/reserved */}
-                    <div style={{ overflow: 'hidden' }}>
-                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                        {daily.guestName ? (
-                          <span style={{ color: daily.color, fontWeight: 700 }}>👤 {daily.guestName}</span>
-                        ) : (
-                          room.room_type_name
-                        )}
+                          justifyContent: 'center'
+                        }}>
+                          <Layers size={15} />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span>{fb.floor.floor_name || `Lantai ${fb.floor.floor_number}`}</span>
+                            {fb.floor.building_name && (
+                              <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-sub)', background: 'var(--bg)', padding: '1px 6px', borderRadius: 4, border: '1px solid var(--border)' }}>
+                                {fb.floor.building_name}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>
+                            {fb.rooms.length} Total Kamar di Lantai Ini
+                          </div>
+                        </div>
                       </div>
-                      <div style={{ fontSize: 9, color: 'var(--text-sub)', opacity: 0.85, display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <span>{room.bed_type || 'Bed'}</span>
-                        {room.room_size_sqm ? (
-                          <>
-                            <span>•</span>
-                            <span>{room.room_size_sqm} m²</span>
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
 
-                    {/* Bottom: Door Direction Marker */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 2 }}>
-                      <span style={{ fontSize: 8, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <DoorOpen size={9} /> Masuk
-                      </span>
-                      {rotation !== 0 && (
-                        <span style={{ fontSize: 8.5, fontWeight: 700, color: 'var(--brand)' }}>
-                          {rotation}°
+                      {/* Summary Badges and Quick Focus Button */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="chip chip-success" style={{ fontSize: 10, padding: '2px 7px' }}>
+                          ✓ Siap: {fb.cleanCount}
                         </span>
-                      )}
+                        <span className="chip chip-info" style={{ fontSize: 10, padding: '2px 7px' }}>
+                          ● Terisi: {fb.occupiedCount}
+                        </span>
+                        {fb.reservedCount > 0 && (
+                          <span className="chip chip-brand" style={{ fontSize: 10, padding: '2px 7px' }}>
+                            📅 Booking: {fb.reservedCount}
+                          </span>
+                        )}
+                        {fb.dirtyCount > 0 && (
+                          <span className="chip chip-warn" style={{ fontSize: 10, padding: '2px 7px' }}>
+                            ⚠️ Kotor: {fb.dirtyCount}
+                          </span>
+                        )}
+                        {fb.oooCount > 0 && (
+                          <span className="chip chip-danger" style={{ fontSize: 10, padding: '2px 7px' }}>
+                            🛠️ OOO: {fb.oooCount}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedFloorId(fb.floor.id);
+                          }}
+                          className="erp-btn erp-btn-outline"
+                          style={{ height: 26, fontSize: 10.5, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 6 }}
+                          title="Fokus tampilkan denah lantai ini saja"
+                        >
+                          <Eye size={12} />
+                          <span>Fokus Lantai</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Floor Area for Landmarks & Rooms */}
+                    <div style={{ position: 'relative', width: '100%', height: fb.boxHeight - 48, overflow: 'hidden' }}>
+                      {fb.landmarks.map((lm) => (
+                        <div
+                          key={lm.id}
+                          style={{
+                            position: 'absolute',
+                            left: lm.pos_left ?? 40,
+                            top: (lm.pos_top ?? 20) + 10,
+                            width: lm.box_width || 120,
+                            height: lm.box_height || 70,
+                            transform: lm.rotation ? `rotate(${lm.rotation}deg)` : undefined,
+                            transformOrigin: '50% 50%',
+                            pointerEvents: 'none',
+                            zIndex: lm.type === 'road' ? 1 : lm.type === 'corridor' ? 2 : 5,
+                          }}
+                        >
+                          {renderLandmarkContent(lm)}
+                        </div>
+                      ))}
+
+                      {fb.rooms.map((room) => renderFloorRoomCard(room, 10))}
                     </div>
                   </div>
-                );
-              })}
+                ))
+              ) : (
+                /* SINGLE FLOOR MODE */
+                <>
+                  {activeFloorLandmarks.map((lm) => (
+                    <div
+                      key={lm.id}
+                      style={{
+                        position: 'absolute',
+                        left: lm.pos_left ?? 40,
+                        top: lm.pos_top ?? 40,
+                        width: lm.box_width || 120,
+                        height: lm.box_height || 70,
+                        transform: lm.rotation ? `rotate(${lm.rotation}deg)` : undefined,
+                        transformOrigin: '50% 50%',
+                        pointerEvents: 'none',
+                        zIndex: lm.type === 'road' ? 1 : lm.type === 'corridor' ? 2 : 5,
+                      }}
+                    >
+                      {renderLandmarkContent(lm)}
+                    </div>
+                  ))}
+
+                  {activeFloorRooms.map((room) => renderFloorRoomCard(room, 0))}
+                </>
+              )}
             </div>
 
             {/* Compass Orientation Indicator HUD (Needle Dial matching room-operation) */}
@@ -8543,6 +9794,597 @@ export default function StayViewPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: '#ef4444' }} />
                 <span>Out of Order</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW MODE 4: INVENTORY VIEW (eZee FrontDesk Style) */}
+      {viewMode === 'inventory' && (
+        <div className={styles.inventoryViewContainer}>
+          <div className={styles.inventoryTableWrapper}>
+            <table className={styles.inventoryTable}>
+              <thead>
+                <tr>
+                  <th className={styles.inventoryThCorner}>
+                    <div className={styles.inventoryCornerHeader}>
+                      <div className={styles.inventoryDateBox}>
+                        <input
+                          type="date"
+                          className={styles.inventoryDateInput}
+                          value={startDate}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setStartDate(e.target.value);
+                              fetchTimeline(e.target.value, true);
+                            }
+                          }}
+                          title="Pilih tanggal mulai inventory"
+                        />
+                        <span className={styles.inventoryDateDisplay}>
+                          {(() => {
+                            const p = startDate.split('-');
+                            return `${p[2]}/${p[1]}/${p[0]}`;
+                          })()}
+                        </span>
+                        <Calendar size={13} className={styles.inventoryCalIcon} />
+                      </div>
+                      <div className={styles.inventoryRoomTypeLabel}>
+                        Room Type
+                        {isInventoryLoading && (
+                          <RefreshCw size={10} className="erp-spin" style={{ marginLeft: 5, verticalAlign: 'middle', display: 'inline', color: 'var(--brand)' }} />
+                        )}
+                      </div>
+                    </div>
+                  </th>
+                  {inventoryDays.map((col) => {
+                    const isToday = col.dateStr === getLocalDateIso();
+                    return (
+                      <th
+                        key={col.dateStr}
+                        className={`${styles.inventoryThDate} ${isToday ? styles.inventoryThToday : ''}`}
+                        onClick={() => {
+                          setStartDate(col.dateStr);
+                          fetchTimeline(col.dateStr, true);
+                        }}
+                        title={`Klik untuk mulai dari tanggal ${col.dayMonthStr}`}
+                      >
+                        <div className={styles.inventoryDateHeadMain}>{col.dayMonthStr}</div>
+                        <div className={styles.inventoryDateHeadSub}>{col.weekdayStr}</div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {inventoryRoomTypes.map((rType, rIdx) => {
+                  const isPeachRow = rIdx % 2 === 1;
+                  const isExpanded = !!expandedRoomTypes[rType];
+                  const roomsOfType = timelineData.rooms.filter((r) => r.room_type_name === rType);
+                  const rtApiObj = inventoryApiData?.room_types?.find((rt: any) => rt.name === rType);
+
+                  const subRooms = rtApiObj?.rooms && rtApiObj.rooms.length > 0
+                    ? rtApiObj.rooms
+                    : roomsOfType;
+
+                  return (
+                    <React.Fragment key={rType}>
+                      <tr className={`${styles.inventoryRow} ${isPeachRow ? styles.inventoryRowPeach : styles.inventoryRowWhite}`}>
+                        <td
+                          className={styles.inventoryTypeCell}
+                          onClick={() => {
+                            setExpandedRoomTypes((prev) => ({ ...prev, [rType]: !prev[rType] }));
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                            <span style={{ display: 'inline-flex', transform: isExpanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s ease' }}>
+                              <ChevronRight size={12} color="currentColor" />
+                            </span>
+                            <span style={{ fontWeight: 600 }}>{rType}</span>
+                          </div>
+                        </td>
+                        {inventoryDays.map((col, dIdx) => {
+                          let availableCount = 0;
+                          let totalOfType = 0;
+
+                          if (rtApiObj) {
+                            totalOfType = rtApiObj.total_rooms ?? subRooms.length;
+                            availableCount = rtApiObj.availability?.[col.dateStr] ?? 0;
+                          } else {
+                            totalOfType = roomsOfType.length;
+                            let occupiedCount = 0;
+                            roomsOfType.forEach((room) => {
+                              const daily = getRoomDailyStatus(room, col.dateStr);
+                              if (daily.code === 'occupied' || daily.code === 'reserved' || daily.code === 'ooo') {
+                                occupiedCount++;
+                              }
+                            });
+                            availableCount = Math.max(0, totalOfType - occupiedCount);
+                          }
+
+                          const isSelected = selectedInventoryCell
+                            ? (selectedInventoryCell.roomType === rType && selectedInventoryCell.dateStr === col.dateStr)
+                            : (rIdx === 0 && dIdx === 0);
+
+                          return (
+                            <td
+                              key={col.dateStr}
+                              className={`${styles.inventoryCell} ${isSelected ? styles.inventoryCellSelected : ''}`}
+                              onClick={() => setSelectedInventoryCell({ roomType: rType, dateStr: col.dateStr })}
+                              title={`${rType} pada ${col.dayMonthStr}: ${availableCount} kamar tersedia dari ${totalOfType} kamar`}
+                            >
+                              {availableCount}
+                            </td>
+                          );
+                        })}
+                      </tr>
+
+                      {/* Expandable sub-rows for individual rooms from real database */}
+                      {isExpanded && subRooms.map((rm: any) => {
+                        const roomId = rm.id || rm.room_number;
+                        const roomNum = rm.room_number;
+                        return (
+                          <tr key={roomId} className={styles.inventorySubRow}>
+                            <td className={styles.inventorySubCellType}>
+                              <span style={{ paddingLeft: 22, color: 'var(--text-sub)', fontSize: 10.5 }}>
+                                Kamar {roomNum}
+                              </span>
+                            </td>
+                            {inventoryDays.map((col) => {
+                              let isFree = true;
+                              let statusLabel = 'vacant';
+                              let guestName = '';
+
+                              if (rm.daily_status && rm.daily_status[col.dateStr]) {
+                                const st = rm.daily_status[col.dateStr];
+                                isFree = !!st.is_free;
+                                statusLabel = st.status || (isFree ? 'vacant' : 'occupied');
+                                guestName = st.guest_name ? ` (${st.guest_name})` : '';
+                              } else {
+                                const daily = getRoomDailyStatus(rm, col.dateStr);
+                                isFree = daily.code === 'vacant';
+                                statusLabel = daily.label || daily.code;
+                              }
+
+                              return (
+                                <td
+                                  key={col.dateStr}
+                                  className={styles.inventorySubCell}
+                                  style={{
+                                    color: isFree ? '#10b981' : '#ef4444',
+                                    fontWeight: 600,
+                                    fontSize: 10,
+                                  }}
+                                  title={`Kamar ${roomNum}: ${statusLabel}${guestName}`}
+                                >
+                                  {isFree ? '1' : '0'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
+
+                {/* Blank spacing row matching reference image */}
+                <tr className={styles.inventoryBlankRow}>
+                  <td className={styles.inventoryTypeCell}>&nbsp;</td>
+                  {inventoryDays.map((col) => (
+                    <td key={col.dateStr}>&nbsp;</td>
+                  ))}
+                </tr>
+
+                {/* Summary Row 1: Total Room */}
+                <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowPeach}`}>
+                  <td className={styles.inventorySummaryLabelCell}>Total Room</td>
+                  {inventoryDays.map((col) => {
+                    let totalAvail = 0;
+                    if (inventoryApiData?.summary?.total_available?.[col.dateStr] !== undefined) {
+                      totalAvail = inventoryApiData.summary.total_available[col.dateStr];
+                    } else {
+                      inventoryRoomTypes.forEach((rType) => {
+                        const roomsOfType = timelineData.rooms.filter((r) => r.room_type_name === rType);
+                        let occ = 0;
+                        roomsOfType.forEach((room) => {
+                          const daily = getRoomDailyStatus(room, col.dateStr);
+                          if (daily.code === 'occupied' || daily.code === 'reserved' || daily.code === 'ooo') {
+                            occ++;
+                          }
+                        });
+                        totalAvail += Math.max(0, roomsOfType.length - occ);
+                      });
+                    }
+
+                    return (
+                      <td key={col.dateStr} className={styles.inventorySummaryCell}>
+                        {totalAvail}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Summary Row 2: Total Bed */}
+                <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowWhite}`}>
+                  <td className={styles.inventorySummaryLabelCell}>Total Bed</td>
+                  {inventoryDays.map((col) => {
+                    let totalBeds = 0;
+                    if (inventoryApiData?.summary?.total_beds !== undefined) {
+                      totalBeds = inventoryApiData.summary.total_beds;
+                    } else {
+                      totalBeds = timelineData.rooms.reduce((acc, r) => acc + (Number((r as any).capacity || (r as any).bed_count) || 2), 0) || 52;
+                    }
+                    return (
+                      <td key={col.dateStr} className={styles.inventorySummaryCell}>
+                        {totalBeds}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Summary Row 3: Occu(%) */}
+                <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowPeach}`}>
+                  <td className={styles.inventorySummaryLabelCell}>Occu(%)</td>
+                  {inventoryDays.map((col) => {
+                    let pct = 0;
+                    if (inventoryApiData?.summary?.occupancy_pct?.[col.dateStr] !== undefined) {
+                      pct = inventoryApiData.summary.occupancy_pct[col.dateStr];
+                    } else {
+                      const totalPhysical = Math.max(1, timelineData.rooms.length || 26);
+                      let occCount = 0;
+                      timelineData.rooms.forEach((room) => {
+                        const daily = getRoomDailyStatus(room, col.dateStr);
+                        if (daily.code === 'occupied') occCount++;
+                      });
+                      pct = Math.round((occCount / totalPhysical) * 100);
+                    }
+                    return (
+                      <td key={col.dateStr} className={styles.inventorySummaryCell}>
+                        {pct}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW MODE 5: DAILY SUMMARY VIEW (Anvieo ERP Modern Style) */}
+      {viewMode === 'summary' && (
+        <div className={styles.summaryViewContainer}>
+          {/* TOP 4 CARDS GRID */}
+          <div className={styles.summaryTopGrid}>
+            {/* Card 1: Booking / Reservation */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(59, 130, 246, 0.1)', color: 'var(--brand)' }}>
+                    <Calendar size={15} />
+                  </div>
+                  <span>Booking &amp; Reservasi</span>
+                </div>
+                <span className={styles.summaryCardDateChip}>
+                  {parseLocalDate(startDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+              </div>
+              <div className={styles.summaryCardBody}>
+                <table className={styles.summaryTable}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '46%' }}></th>
+                      <th style={{ textAlign: 'right' }}>Booking</th>
+                      <th style={{ textAlign: 'right' }}>Reservation</th>
+                      <th style={{ textAlign: 'right' }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Expected Arrival</td>
+                      <td>{dailySummaryData.bookingArrivals}</td>
+                      <td>{dailySummaryData.directArrivals}</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.expectedArrivals}</td>
+                    </tr>
+                    <tr>
+                      <td>No of Cancel</td>
+                      <td>0</td>
+                      <td>0</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfCancel}</td>
+                    </tr>
+                    <tr>
+                      <td>No. of No-Show</td>
+                      <td>0</td>
+                      <td>0</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfNoShow}</td>
+                    </tr>
+                    <tr>
+                      <td>No of Void</td>
+                      <td>0</td>
+                      <td>0</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfVoid}</td>
+                    </tr>
+                    <tr style={{ borderTop: '1px solid var(--border)' }}>
+                      <td style={{ fontWeight: 700, color: 'var(--brand)' }}>Booked / Reserved</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.bookingArrivals}</td>
+                      <td style={{ fontWeight: 700 }}>{dailySummaryData.directArrivals}</td>
+                      <td style={{ fontWeight: 800, color: 'var(--brand)' }}>{dailySummaryData.bookedReservedCount}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Card 2: Statistics & Today's Summary */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
+                    <TrendingUp size={15} />
+                  </div>
+                  <span>Statistik Finansial &amp; Operasional</span>
+                </div>
+                <span className="chip chip-success" style={{ fontSize: 10, padding: '2px 8px' }}>
+                  ADR {formatPmsAmount(dailySummaryData.currentAdr)}
+                </span>
+              </div>
+              <div className={styles.summaryCardBody}>
+                <div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Current ADR</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.currentAdr)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Projected Revenue</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.projectedRevenue)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Room Revenue</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.roomRevenue)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Extra Charges</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.extraCharges)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Tax Collected</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.taxCollected)}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className={styles.summarySubHeader}>Today&apos;s Summary</div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Sold Room</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.soldRoom}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Complimentary Room</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.complimentaryRoom}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Expected Check Out</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.expectedCheckOut}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Pax (Adults / Child)</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.paxAdults} / {dailySummaryData.paxChildren}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 3: Settlement Information & Exempted Tariff */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(139, 92, 246, 0.1)', color: '#8b5cf6' }}>
+                    <Receipt size={15} />
+                  </div>
+                  <span>Penerimaan &amp; Settlement</span>
+                </div>
+                <span className="chip chip-purple" style={{ fontSize: 10, padding: '2px 8px' }}>
+                  Folio Aktif
+                </span>
+              </div>
+              <div className={styles.summaryCardBody}>
+                <div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Cash Collection</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.cashCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Check Collection</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.checkCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Card Collection</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.cardCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Account Posting</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.accountPosting)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Folio Transfer</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.folioTransfer)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Payment On Hold</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.paymentOnHold)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Today&apos;s Void</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.todayVoid)}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className={styles.summarySubHeader}>Exempted Tariff</div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Luxury Tax</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.luxuryTax)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>VAT</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.vat)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Service Charge</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.serviceCharge)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 4: Check In Activity */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b' }}>
+                    <Clock size={15} />
+                  </div>
+                  <span>Aktivitas Check-In per Jam</span>
+                </div>
+                <span className="chip chip-warning" style={{ fontSize: 10, padding: '2px 8px' }}>
+                  {dailySummaryData.todayCheckInsCount} Check-In
+                </span>
+              </div>
+              <div className={styles.summaryCardBody}>
+                <table className={styles.summaryTable}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: 'left' }}>Hour</th>
+                      <th style={{ textAlign: 'center' }}>ChkIn</th>
+                      <th style={{ textAlign: 'left' }}>Hour</th>
+                      <th style={{ textAlign: 'center' }}>ChkIn</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((hr) => {
+                      const amHr = hr === 12 ? 0 : hr;
+                      const pmHr = hr === 12 ? 12 : hr + 12;
+                      const amCount = dailySummaryData.hourlyCheckIns[amHr] || 0;
+                      const pmCount = dailySummaryData.hourlyCheckIns[pmHr] || 0;
+                      return (
+                        <tr key={hr}>
+                          <td style={{ color: 'var(--text-muted)' }}>{hr} AM</td>
+                          <td style={{ textAlign: 'center', fontWeight: amCount > 0 ? 700 : 400, color: amCount > 0 ? 'var(--brand)' : undefined }}>{amCount}</td>
+                          <td style={{ color: 'var(--text-muted)' }}>{hr} PM</td>
+                          <td style={{ textAlign: 'center', fontWeight: pmCount > 0 ? 700 : 400, color: pmCount > 0 ? 'var(--brand)' : undefined }}>{pmCount}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className={styles.summaryHighlightRow}>
+                  <span>Today&apos;s CheckIn</span>
+                  <span style={{ fontSize: 13, fontWeight: 900 }}>{dailySummaryData.todayCheckInsCount}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* BOTTOM 2 CARDS GRID */}
+          <div className={styles.summaryBottomGrid}>
+            {/* Availability Summary with Donut Chart */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(59, 130, 246, 0.1)', color: 'var(--brand)' }}>
+                    <PieChart size={15} />
+                  </div>
+                  <span>Ketersediaan Kamar (Availability)</span>
+                </div>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 12,
+                    background: 'rgba(249, 115, 22, 0.1)',
+                    color: '#ea580c',
+                    border: '1px solid rgba(249, 115, 22, 0.25)',
+                  }}
+                >
+                  {Math.round((dailySummaryData.occupied / Math.max(1, dailySummaryData.totalRooms)) * 100)}% Occupied ({dailySummaryData.occupied}/{dailySummaryData.totalRooms})
+                </span>
+              </div>
+              <div className={`${styles.summaryCardBody} ${styles.summaryPieArea}`}>
+                {renderAvailabilityPieChart(
+                  dailySummaryData.vacant,
+                  dailySummaryData.occupied,
+                  dailySummaryData.ooo,
+                  dailySummaryData.reserved
+                )}
+              </div>
+            </div>
+
+            {/* Occupancy Monthly Day-by-Day Bar Chart */}
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCardHeader}>
+                <div className={styles.summaryCardHeaderTitle}>
+                  <div className={styles.summaryCardIconBadge} style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
+                    <BarChart3 size={15} />
+                  </div>
+                  <span>Tren Okupansi Bulanan ({dailySummaryData.targetMonthName})</span>
+                </div>
+                {(() => {
+                  const occList = dailySummaryData.monthlyOccupancy || [];
+                  const validList = occList.filter((b: any) => b.percent > 0);
+                  const avg = validList.length > 0
+                    ? Math.round(validList.reduce((acc: number, b: any) => acc + b.percent, 0) / validList.length)
+                    : 0;
+                  return (
+                    <span className="chip chip-neutral" style={{ fontSize: 10, padding: '2px 8px', fontWeight: 600 }}>
+                      Rata-rata: {avg}% • {dailySummaryData.targetMonthName}
+                    </span>
+                  );
+                })()}
+              </div>
+              <div className={`${styles.summaryCardBody} ${styles.summaryBarArea}`}>
+                <div className={styles.summaryBarChartContainer}>
+                  {dailySummaryData.monthlyOccupancy.map((bar: { day: number; dateStr: string; occupied: number; percent: number }) => {
+                    const isSelected = bar.dateStr === startDate;
+                    const heightPct = Math.max(8, Math.min(100, bar.percent * 2.8));
+                    return (
+                      <div
+                        key={bar.day}
+                        className={styles.summaryBarItem}
+                        onClick={() => {
+                          if (bar.dateStr === startDate) return;
+                          setStartDate(bar.dateStr);
+                        }}
+                        title={`Tgl ${bar.day} ${dailySummaryData.targetMonthName}: ${bar.occupied} kamar terisi (${bar.percent}%)`}
+                      >
+                        {bar.percent > 0 && (
+                          <span className={styles.summaryBarTopVal}>{bar.percent}</span>
+                        )}
+                        <div
+                          className={styles.summaryBarPill}
+                          style={{
+                            height: `${heightPct}%`,
+                            background: isSelected
+                              ? 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)'
+                              : undefined,
+                            borderColor: isSelected ? '#0369a1' : undefined,
+                          }}
+                        />
+                        <span
+                          className={styles.summaryBarDayLabel}
+                          style={{
+                            fontWeight: isSelected ? 800 : 500,
+                            color: isSelected ? 'var(--brand)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {bar.day}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -8711,6 +10553,50 @@ export default function StayViewPage() {
           </div>
         </div>
       )}
+
+      {/* ════════════════════════════════════════════════════════════════
+          SYSTEM STATUS BAR FOOTER (eZee FrontDesk Style)
+          ════════════════════════════════════════════════════════════════ */}
+      <div className={styles.systemStatusBar}>
+        <div className={styles.systemStatusLeft}>
+          <span className={styles.systemStatusItem}>
+            <span className={styles.systemStatusLabel}>Property Name:</span>
+            <span className={styles.systemStatusValue}>{currentTenant?.name || 'Anvieo Resort & Hotel'}</span>
+          </span>
+          <span className={styles.systemStatusSep}>|</span>
+          <span className={styles.systemStatusItem}>
+            <span className={styles.systemStatusLabel}>User Name:</span>
+            <span className={styles.systemStatusValue}>{currentUser?.name || 'Admin FrontDesk'}</span>
+          </span>
+          <span className={styles.systemStatusSep}>|</span>
+          <span className={styles.systemStatusItem}>
+            <span className={styles.systemStatusLabel}>Working date:</span>
+            <span className={styles.systemStatusValue}>
+              {parseLocalDate(startDate).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+            </span>
+          </span>
+          <span className={styles.systemStatusSep}>|</span>
+          <span className={styles.systemStatusItem}>
+            <span className={styles.systemStatusLabel}>System date:</span>
+            <span className={styles.systemStatusValue}>
+              {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+            </span>
+          </span>
+          <span className={styles.systemStatusSep}>|</span>
+          <span className={styles.systemStatusItem}>
+            <span className={styles.systemStatusLabel}>Shift date:</span>
+            <span className={styles.systemStatusValue}>
+              {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} {currentTimeStr}
+            </span>
+          </span>
+        </div>
+        <div className={styles.systemStatusRight}>
+          <span className={styles.systemStatusLiveSupport}>
+            <span className={styles.liveSupportDot} />
+            <span>Live Support</span>
+          </span>
+        </div>
+      </div>
 
       {/* ════════════════════════════════════════════════════════════════
           DRAWER SLIDER KANAN: PANDUAN LEGENDA, IKON, & RADAR FO (2 KOLOM GRUP & TIAP GRUP 2 KOLOM)
@@ -9520,7 +11406,7 @@ export default function StayViewPage() {
         onClose={() => setActiveModal(null)}
         onSuccess={() => {
           setActiveModal(null);
-          fetchTimeline();
+          fetchTimeline(startDate, true);
         }}
         initialRoomNumber={walkInForm.room_number}
         initialCheckInDate={walkInForm.check_in_date}
@@ -9531,29 +11417,61 @@ export default function StayViewPage() {
         onRefresh={fetchTimeline}
       />
 
-      {/* FILTER MODAL: TOWER, LANTAI, TIPE KAMAR, STATUS */}
+      {/* FILTER SIDE MENU DRAWER (50% WIDTH): TOWER, LANTAI, TIPE KAMAR, STATUS */}
       {isFilterModalOpen && (
-        <div className="erp-overlay" onClick={() => setIsFilterModalOpen(false)}>
-          <div className="erp-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="erp-modal-header">
-              <div className="erp-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Filter size={18} color="var(--brand)" />
-                <span>Filter Kamar &amp; Reservasi</span>
-                {activeFilterCount > 0 && (
-                  <span className={styles.filterCountBadge}>{activeFilterCount}</span>
-                )}
+        <div className="erp-drawer-overlay" onClick={() => setIsFilterModalOpen(false)}>
+          <div
+            className="erp-drawer erp-drawer-half"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '50vw',
+              minWidth: '50vw',
+              maxWidth: '50vw',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '-10px 0 30px rgba(0, 0, 0, 0.25)',
+            }}
+          >
+            {/* Drawer Header */}
+            <div className="erp-drawer-header" style={{ padding: '16px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  background: 'rgba(37, 99, 235, 0.12)',
+                  color: 'var(--brand)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}>
+                  <Filter size={16} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span>Filter &amp; Pengelompokan Kamar</span>
+                    {activeFilterCount > 0 && (
+                      <span className={styles.filterCountBadge}>{activeFilterCount} Aktif</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
+                    Saring ketersediaan kamar, gedung, lantai, status operasional, dan pengelompokan
+                  </div>
+                </div>
               </div>
               <button
                 type="button"
-                className="erp-modal-close"
+                className="erp-drawer-close"
                 onClick={() => setIsFilterModalOpen(false)}
-                title="Tutup Modal"
+                title="Tutup Menu Filter (Esc)"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Drawer Body */}
+            <div className="erp-drawer-body" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto', flex: 1 }}>
               {/* Filter Tower */}
               <div className="erp-field">
                 <label className="erp-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -9563,14 +11481,16 @@ export default function StayViewPage() {
                 <Select2
                   value={filterTower}
                   onChange={(val) => {
-                    const nextVal = val || 'all';
-                    setFilterTower(nextVal);
-                    setFilterFloor('all');
-                    setSelectedFloorId('all');
+                    if (val) {
+                      setFilterTower(val);
+                      setFilterFloor('all');
+                      setSelectedFloorId('all');
+                    }
                   }}
                   options={towerOptions}
                   placeholder="Pilih Tower / Gedung..."
                   searchPlaceholder="Cari tower..."
+                  allowClear={false}
                 />
               </div>
 
@@ -9586,6 +11506,10 @@ export default function StayViewPage() {
                     const nextVal = val || 'all';
                     setFilterFloor(nextVal);
                     setSelectedFloorId(nextVal);
+                    if (nextVal === 'all') {
+                      setTableGrouping('floor');
+                      setTimelineGrouping('floor');
+                    }
                   }}
                   options={floorOptions}
                   placeholder="Pilih Lantai..."
@@ -9623,24 +11547,28 @@ export default function StayViewPage() {
                 />
               </div>
 
-              {/* Pengelompokan (Grouping) Khusus Tabel List */}
+              {/* Pengelompokan (Grouping) */}
               <div className="erp-field">
                 <label className="erp-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <FolderTree size={13} color="var(--brand)" />
-                  <span>Pengelompokan (Grouping Tabel)</span>
+                  <span>Pengelompokan (Grouping Tabel &amp; Timeline)</span>
                 </label>
                 <Select2
                   value={tableGrouping}
                   onChange={(val) => {
-                    setTableGrouping((val as any) || 'none');
+                    const nextGrouping = (val as any) || 'none';
+                    setTableGrouping(nextGrouping);
+                    if (nextGrouping === 'floor' || nextGrouping === 'room_type') {
+                      setTimelineGrouping(nextGrouping);
+                    }
                     setTablePage(1);
                   }}
                   options={[
-                    { value: 'none', label: 'Semua (Tanpa Grouping / Urut Nomor Kamar)' },
+                    { value: 'floor', label: 'Berdasarkan Lantai (Floor Grouping)' },
+                    { value: 'room_type', label: 'Berdasarkan Tipe Kamar (Room Type)' },
                     { value: 'tower', label: 'Berdasarkan Tower / Gedung' },
-                    { value: 'room_type', label: 'Berdasarkan Tipe Kamar' },
-                    { value: 'floor', label: 'Berdasarkan Lantai (Floor)' },
                     { value: 'status', label: 'Berdasarkan Status Operasional (Ready, Terisi, Booking, OOO)' },
+                    { value: 'none', label: 'Semua (Tanpa Grouping / Urut Nomor Kamar)' },
                   ]}
                   placeholder="Pilih Pengelompokan..."
                   searchPlaceholder="Cari grouping..."
@@ -9648,18 +11576,21 @@ export default function StayViewPage() {
               </div>
             </div>
 
-            <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            {/* Drawer Footer */}
+            <div className="erp-drawer-footer" style={{ padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', background: 'var(--surface-hover)' }}>
               <button
                 type="button"
                 className="erp-btn erp-btn-outline"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 34 }}
                 onClick={() => {
-                  setFilterTower('all');
+                  const defaultTower = towerOptions[0]?.value ? String(towerOptions[0].value) : 'MRT';
+                  setFilterTower(defaultTower);
                   setFilterFloor('all');
                   setSelectedFloorId('all');
                   setFilterRoomType('all');
                   setFilterStatus('all');
-                  setTableGrouping('none');
+                  setTableGrouping('floor');
+                  setTimelineGrouping('floor');
                   setTablePage(1);
                 }}
                 disabled={activeFilterCount === 0}
@@ -9672,11 +11603,11 @@ export default function StayViewPage() {
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '0 16px' }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '0 20px', height: 34 }}
                 onClick={() => setIsFilterModalOpen(false)}
               >
                 <Check size={14} />
-                <span>Terapkan</span>
+                <span>Terapkan Filter</span>
               </button>
             </div>
           </div>
@@ -9690,7 +11621,7 @@ export default function StayViewPage() {
         onClose={() => setActiveModal(null)}
         onSuccess={() => {
           setActiveModal(null);
-          fetchTimeline();
+          fetchTimeline(startDate, true);
         }}
         initialRoomNumber={walkInForm.room_number}
         initialCheckInDate={walkInForm.check_in_date}
@@ -9707,7 +11638,7 @@ export default function StayViewPage() {
         onClose={() => setActiveModal(null)}
         onSuccess={() => {
           setActiveModal(null);
-          fetchTimeline();
+          fetchTimeline(startDate, true);
         }}
         timelineReservations={timelineData.reservations}
         timelineRooms={timelineData.rooms}
@@ -10066,8 +11997,8 @@ export default function StayViewPage() {
                         style={{ height: 23, fontSize: 11, padding: '0 6px', flex: 1 }}
                       >
                         <option value="">Select Room</option>
-                        {timelineData.rooms.map(rm => (
-                          <option key={rm.id || rm.room_number} value={rm.room_number}>
+                        {timelineData.rooms.map((rm, idx) => (
+                          <option key={`res-search-rm-${rm.id || rm.room_number}-${idx}`} value={rm.room_number}>
                             {rm.room_number} - {rm.room_type_name || 'Room'}
                           </option>
                         ))}
@@ -10804,8 +12735,16 @@ export default function StayViewPage() {
                         type="button"
                         className="erp-btn erp-btn-primary"
                         style={{ background: '#dc2626', borderColor: '#b91c1c' }}
-                        onClick={() => {
+                        onClick={async () => {
+                          if (!guardPerm(canVoid, 'membatalkan reservasi')) return;
                           const cNo = cancelForm.cancelNo.trim() || `CAN-${getLocalDateIso().replace(/-/g, '')}-001`;
+                          const note = `[BATAL ${cNo}: ${cancelForm.reason}${cancelForm.notes ? ` (${cancelForm.notes})` : ''}, biaya Rp ${cancelForm.fee.toLocaleString('id-ID')}, penyelesaian: ${cancelForm.refundOpt}]`;
+                          const saved = await saveReservation(
+                            resActionTarget.id,
+                            { status: 'cancelled', special_requests: withNote(resActionTarget, note) },
+                            'Pembatalan Gagal'
+                          );
+                          if (!saved) return;
                           setTimelineData(prev => ({
                             ...prev,
                             reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
@@ -10816,7 +12755,7 @@ export default function StayViewPage() {
                               cancellation_reason: cancelForm.reason + (cancelForm.notes ? ` (${cancelForm.notes})` : '')
                             } : r)
                           }));
-                          showToast('Reservasi Dibatalkan', `Reservasi ${resActionTarget.reservation_no} dibatalkan. No. Pembatalan: ${cNo}`, 'success');
+                          showToast('Reservasi Dibatalkan', `Reservasi ${resActionTarget.reservation_no} dibatalkan. No. Pembatalan: ${cNo}. Biaya dan refund hanya dicatat; proses pembayarannya di folio.`, 'success');
                           setResActionWizard('none');
                         }}
                       >
@@ -10896,19 +12835,20 @@ export default function StayViewPage() {
                         type="button"
                         className="erp-btn erp-btn-primary"
                         style={{ background: '#d97706', borderColor: '#b45309' }}
-                        onClick={() => {
+                        onClick={async () => {
+                          if (!guardPerm(canVoid, 'menandai no show')) return;
+                          const note = `[NO SHOW ${getLocalDateIso()}: biaya Rp ${noShowFee.toLocaleString('id-ID')}, penyelesaian: ${noShowPaymentOpt}]`;
+                          const saved = await saveReservation(
+                            resActionTarget.id,
+                            { status: 'no_show', special_requests: withNote(resActionTarget, note) },
+                            'No Show Gagal'
+                          );
+                          if (!saved) return;
                           setTimelineData(prev => ({
                             ...prev,
-                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
-                              ...r,
-                              status: 'no_show',
-                            } : r),
-                            rooms: prev.rooms.map(rm => rm.room_number === resActionTarget.room_number ? {
-                              ...rm,
-                              front_desk_status: 'vacant'
-                            } : rm)
+                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? { ...r, status: 'no_show' } : r)
                           }));
-                          showToast('Tandai No Show Berhasil', `Reservasi ${resActionTarget.reservation_no} (${resActionTarget.guest_name}) ditandai sebagai No Show.`, 'success');
+                          showToast('Tandai No Show Berhasil', `Reservasi ${resActionTarget.reservation_no} (${resActionTarget.guest_name}) ditandai sebagai No Show. Biaya hanya dicatat; proses pembayarannya di folio.`, 'success');
                           setResActionWizard('none');
                         }}
                       >
@@ -10984,8 +12924,8 @@ export default function StayViewPage() {
                           onChange={(e) => setReinstateForm({ ...reinstateForm, roomNumber: e.target.value })}
                         >
                           <option value="">-- Pilih Kamar --</option>
-                          {timelineData.rooms.map(rm => (
-                            <option key={rm.id || rm.room_number} value={rm.room_number}>
+                          {timelineData.rooms.map((rm, idx) => (
+                            <option key={`reinstate-rm-${rm.id || rm.room_number}-${idx}`} value={rm.room_number}>
                               Kamar {rm.room_number} ({rm.room_type_name || 'Standard'}) - Lantai {rm.floor_number}
                             </option>
                           ))}
@@ -10999,7 +12939,19 @@ export default function StayViewPage() {
                       <button
                         type="button"
                         className="erp-btn erp-btn-primary"
-                        onClick={() => {
+                        onClick={async () => {
+                          if (!guardPerm(canUpdate, 'mengaktifkan kembali reservasi')) return;
+                          const saved = await saveReservation(
+                            resActionTarget.id,
+                            {
+                              status: 'confirmed',
+                              check_in_date: reinstateForm.checkInDate,
+                              check_out_date: reinstateForm.checkOutDate,
+                              room_number: reinstateForm.roomNumber || undefined,
+                            },
+                            'Aktivasi Gagal'
+                          );
+                          if (!saved) return;
                           setTimelineData(prev => ({
                             ...prev,
                             reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
@@ -11089,18 +13041,23 @@ export default function StayViewPage() {
                         type="button"
                         className="erp-btn erp-btn-primary"
                         style={{ background: '#dc2626', borderColor: '#b91c1c' }}
-                        onClick={() => {
+                        onClick={async () => {
+                          if (!guardPerm(canVoid, 'melakukan void reservasi')) return;
+                          const reason = voidForm.reason + (voidForm.notes ? ` (${voidForm.notes})` : '');
+                          // Backend tidak mengenal status void: disimpan sebagai batal dengan catatan VOID
+                          const saved = await saveReservation(
+                            resActionTarget.id,
+                            { status: 'cancelled', special_requests: withNote(resActionTarget, `[VOID ${getLocalDateIso()}: ${reason}]`) },
+                            'Void Gagal'
+                          );
+                          if (!saved) return;
                           setTimelineData(prev => ({
                             ...prev,
                             reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
                               ...r,
                               status: 'void',
-                              void_reason: voidForm.reason + (voidForm.notes ? ` (${voidForm.notes})` : '')
-                            } : r),
-                            rooms: prev.rooms.map(rm => rm.room_number === resActionTarget.room_number ? {
-                              ...rm,
-                              front_desk_status: 'vacant'
-                            } : rm)
+                              void_reason: reason
+                            } : r)
                           }));
                           showToast('Reservasi di-Void', `Reservasi ${resActionTarget.reservation_no} telah di-Void.`, 'success');
                           setResActionWizard('none');
@@ -11134,7 +13091,7 @@ export default function StayViewPage() {
                         <X size={16} />
                       </button>
                     </div>
-                    <div className="erp-modal-body" style={{ padding: 24, background: '#ffffff', color: '#0f172a' }}>
+                    <div className="erp-modal-body" id="res-confirmation-doc-body" style={{ padding: 24, background: '#ffffff', color: '#0f172a' }}>
                       <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
                         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '0.5px' }}>ANVIEO HOTEL &amp; RESORTS ENTERPRISE</h2>
                         <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
@@ -11184,18 +13141,84 @@ export default function StayViewPage() {
                         </div>
                       </div>
                     </div>
-                    <div className="erp-modal-footer">
+                    <div className="erp-modal-footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                       <button type="button" className="erp-btn" onClick={() => setResActionWizard('none')}>
                         Tutup
                       </button>
                       <button
                         type="button"
                         className="erp-btn erp-btn-primary"
-                        onClick={() => {
-                          if (typeof window !== 'undefined') window.print();
+                        onClick={async () => {
+                          const el = document.getElementById('res-confirmation-doc-body');
+                          if (el) {
+                            await exportElementToPdf(el, `Konfirmasi_Reservasi_${resActionTarget.reservation_no}`, 'portrait');
+                            showToast('PDF Berhasil Diunduh', 'Dokumen konfirmasi reservasi berhasil diunduh.', 'success');
+                          }
                         }}
+                        title="Unduh konfirmasi reservasi dalam format PDF"
                       >
-                        <Printer size={14} /> Cetak (Print)
+                        <Download size={13} />
+                        <span>Unduh PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="erp-btn"
+                        onClick={() => {
+                          exportGenericTableToWord({
+                            title: 'GUEST REGISTRATION & RESERVATION CONFIRMATION',
+                            subtitle: `Hotel: ANVIEO HOTEL & RESORTS ENTERPRISE | No. Reservasi: ${resActionTarget.reservation_no}`,
+                            headers: ['Parameter', 'Informasi'],
+                            rows: [
+                              ['No. Reservasi', resActionTarget.reservation_no],
+                              ['Status', resActionTarget.status.toUpperCase()],
+                              ['Nama Tamu', resActionTarget.guest_name],
+                              ['No. Kamar', resActionTarget.room_number || '-'],
+                              ['Tanggal Reservasi', resActionTarget.res_date || resActionTarget.created_at?.slice(0, 10) || '-'],
+                              ['Sumber Booking', resActionTarget.booking_source || 'DIRECT'],
+                              ['Check In', `${resActionTarget.check_in_date} (14:00 WIB)`],
+                              ['Check Out', `${resActionTarget.check_out_date} (12:00 WIB)`],
+                              ['No. Voucher', resActionTarget.voucher_no || '-'],
+                              ['Total Tagihan', `Rp ${(Number(resActionTarget.grand_total) || 0).toLocaleString('id-ID')}`],
+                              ['Deposit Terbayar', `Rp ${(Number(resActionTarget.deposit_amount) || 0).toLocaleString('id-ID')}`],
+                            ],
+                            filename: `Konfirmasi_Reservasi_${resActionTarget.reservation_no}.doc`
+                          });
+                          showToast('Word Berhasil Diunduh', 'Dokumen konfirmasi reservasi berhasil diunduh dalam format Word (.doc).', 'success');
+                        }}
+                        title="Unduh konfirmasi reservasi dalam format Word (.doc)"
+                      >
+                        <FileText size={13} />
+                        <span>Unduh Word</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="erp-btn"
+                        onClick={() => {
+                          exportGenericTableToExcel({
+                            title: 'GUEST REGISTRATION & RESERVATION CONFIRMATION',
+                            subtitle: `Hotel: ANVIEO HOTEL & RESORTS ENTERPRISE | No. Reservasi: ${resActionTarget.reservation_no}`,
+                            headers: ['Parameter', 'Nilai'],
+                            rows: [
+                              ['No. Reservasi', resActionTarget.reservation_no],
+                              ['Status', resActionTarget.status.toUpperCase()],
+                              ['Nama Tamu', resActionTarget.guest_name],
+                              ['No. Kamar', resActionTarget.room_number || '-'],
+                              ['Tanggal Reservasi', resActionTarget.res_date || resActionTarget.created_at?.slice(0, 10) || '-'],
+                              ['Sumber Booking', resActionTarget.booking_source || 'DIRECT'],
+                              ['Check In', `${resActionTarget.check_in_date} (14:00 WIB)`],
+                              ['Check Out', `${resActionTarget.check_out_date} (12:00 WIB)`],
+                              ['No. Voucher', resActionTarget.voucher_no || '-'],
+                              ['Total Tagihan', Number(resActionTarget.grand_total) || 0],
+                              ['Deposit Terbayar', Number(resActionTarget.deposit_amount) || 0],
+                            ],
+                            filename: `Konfirmasi_Reservasi_${resActionTarget.reservation_no}.xlsx`
+                          });
+                          showToast('Excel Berhasil Diunduh', 'Dokumen konfirmasi reservasi berhasil diunduh dalam format Excel (.xlsx).', 'success');
+                        }}
+                        title="Unduh konfirmasi reservasi dalam format Excel (.xlsx)"
+                      >
+                        <FileSpreadsheet size={13} />
+                        <span>Unduh Excel</span>
                       </button>
                     </div>
                   </div>
@@ -16452,7 +18475,7 @@ export default function StayViewPage() {
                 <X size={16} />
               </button>
             </div>
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="erp-modal-body" id="cashier-shift-report-modal" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ padding: 12, background: 'var(--surface-hover)', borderRadius: 6 }}>
                 <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>SHIFT OPERASIONAL</div>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>{cashierShift.shift_name}</div>
@@ -16488,18 +18511,73 @@ export default function StayViewPage() {
                 </tbody>
               </table>
             </div>
-            <div className="erp-modal-footer">
+            <div className="erp-modal-footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="erp-btn" onClick={() => setActiveModal(null)}>
                 Tutup
               </button>
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  window.print();
+                onClick={async () => {
+                  const el = document.getElementById('cashier-shift-report-modal');
+                  if (el) {
+                    const todayIso = getLocalDateIso();
+                    await exportElementToPdf(el, `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}`, 'portrait');
+                    showToast('PDF Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format PDF.', 'success');
+                  }
                 }}
+                title="Unduh laporan kasir dalam format PDF"
               >
-                Cetak Laporan Kasir
+                <Download size={13} />
+                <span>Unduh PDF</span>
+              </button>
+              <button
+                type="button"
+                className="erp-btn"
+                onClick={() => {
+                  const todayIso = getLocalDateIso();
+                  exportGenericTableToWord({
+                    title: 'Laporan Kasir (Cashier Shift Summary Report)',
+                    subtitle: `Shift: ${cashierShift.shift_name} | Kasir: ${cashierShift.cashier_name} | Tanggal: ${todayIso}`,
+                    headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
+                    rows: [
+                      ['Penerimaan Kas / Tunai', `Rp ${cashierShift.cash_balance.toLocaleString('id-ID')}`],
+                      ['Penerimaan EDC / Kartu Kredit', `Rp ${cashierShift.edc_balance.toLocaleString('id-ID')}`],
+                      ['Penerimaan QRIS & Digital', `Rp ${cashierShift.qris_balance.toLocaleString('id-ID')}`],
+                    ],
+                    totals: ['TOTAL PENDAPATAN SHIFT', `Rp ${cashierShift.total_revenue.toLocaleString('id-ID')}`],
+                    filename: `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}.doc`
+                  });
+                  showToast('Word Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Word (.doc).', 'success');
+                }}
+                title="Unduh laporan kasir dalam format Word (.doc)"
+              >
+                <FileText size={13} />
+                <span>Unduh Word</span>
+              </button>
+              <button
+                type="button"
+                className="erp-btn"
+                onClick={() => {
+                  const todayIso = getLocalDateIso();
+                  exportGenericTableToExcel({
+                    title: 'Laporan Kasir (Cashier Shift Summary Report)',
+                    subtitle: `Shift: ${cashierShift.shift_name} | Kasir: ${cashierShift.cashier_name} | Tanggal: ${todayIso}`,
+                    headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
+                    rows: [
+                      ['Penerimaan Kas / Tunai', cashierShift.cash_balance],
+                      ['Penerimaan EDC / Kartu Kredit', cashierShift.edc_balance],
+                      ['Penerimaan QRIS & Digital', cashierShift.qris_balance],
+                    ],
+                    totals: ['TOTAL PENDAPATAN SHIFT', cashierShift.total_revenue],
+                    filename: `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}.xlsx`
+                  });
+                  showToast('Excel Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Excel (.xlsx).', 'success');
+                }}
+                title="Unduh laporan kasir dalam format Excel (.xlsx)"
+              >
+                <FileSpreadsheet size={13} />
+                <span>Unduh Excel</span>
               </button>
             </div>
           </div>
@@ -16933,7 +19011,7 @@ export default function StayViewPage() {
         onClose={() => setActiveModal(null)}
         onSuccess={() => {
           setActiveModal(null);
-          fetchTimeline();
+          fetchTimeline(startDate, true);
         }}
         initialReservation={
           selectedRes
@@ -18176,7 +20254,7 @@ export default function StayViewPage() {
                 {filteredRooms.length} Kamar Aktif
               </span>
               <span className="chip chip-neutral" style={{ fontSize: 10, padding: '2px 8px', borderRadius: 12 }}>
-                {viewMode === 'timeline' ? 'Timeline Kalender' : viewMode === 'table' ? 'Tabel List' : 'Denah Lantai'}
+                {viewMode === 'timeline' ? 'Stay View' : viewMode === 'table' ? 'Room List View' : viewMode === 'floorplan' ? 'Room View' : viewMode === 'inventory' ? 'Inventory View' : 'Summary View'}
               </span>
             </div>
 

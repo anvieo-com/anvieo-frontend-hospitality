@@ -753,12 +753,11 @@ export default function BranchesPage() {
   const handleTriggerDeleteBranches = (branches: Branch[]) => {
     if (!branches || branches.length === 0) return;
     const operational = branches.filter(b => b.is_operational || b.is_main_branch);
-    const clean = branches.filter(b => !b.is_operational && !b.is_main_branch);
     setDeleteConfirmModal({
       isOpen: true,
       branches,
       operationalBranches: operational,
-      cleanBranches: clean,
+      cleanBranches: branches,
       isDeleting: false
     });
   };
@@ -769,8 +768,7 @@ export default function BranchesPage() {
     try {
       const ids = targets.map(b => b.id);
       const res = await api.post('/organization/branches/batch-delete', {
-        branch_ids: ids,
-        clean_only: true
+        branch_ids: ids
       });
       const deletedIds: string[] = res.deleted_ids || ids;
 
@@ -1060,7 +1058,7 @@ export default function BranchesPage() {
                   title="Tambah Unit Bisnis / Properti Baru"
                 >
                   <Plus size={12} />
-                  <span>+ Tambah Unit</span>
+                  <span>Tambah Unit</span>
                 </button>
               </div>
             )}
@@ -1376,13 +1374,14 @@ export default function BranchesPage() {
                                               {/* Unit Action Icons */}
                                               <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
                                                 {b.is_operational ? (
-                                                  <span title={`Operasional Aktif (${(b.operational_reasons || []).join(', ') || 'Data Aktif'}) - Terkunci`}>
-                                                    <Lock size={12} style={{ color: '#dc2626' }} />
-                                                  </span>
+                                                  <span 
+                                                    style={{ width: 7, height: 7, borderRadius: '50%', background: '#0284c7', display: 'inline-block' }} 
+                                                    title={`Operasional Aktif (${(b.operational_reasons || []).join(', ') || 'Data Aktif'}) - Siap Diedit`} 
+                                                  />
                                                 ) : (
                                                   <span 
                                                     style={{ width: 7, height: 7, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} 
-                                                    title="Unit Baru (Belum Beroperasional - Dapat Dihapus/Diedit Bebas)" 
+                                                    title="Unit Baru (Belum Beroperasional)" 
                                                   />
                                                 )}
                                                 <button
@@ -1393,25 +1392,14 @@ export default function BranchesPage() {
                                                 >
                                                   <Pencil size={11} />
                                                 </button>
-                                                {b.is_operational ? (
-                                                  <button
-                                                    type="button"
-                                                    disabled
-                                                    style={{ border: 'none', background: 'transparent', padding: '2px 4px', cursor: 'not-allowed', color: 'var(--text-faint)', opacity: 0.4 }}
-                                                    title="Tidak dapat dihapus: cabang telah memiliki data operasional aktif"
-                                                  >
-                                                    <Trash2 size={11} />
-                                                  </button>
-                                                ) : (
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => { e.stopPropagation(); handleTriggerDeleteBranches([b]); }}
-                                                    style={{ border: 'none', background: 'transparent', padding: '2px 4px', cursor: 'pointer', color: '#ef4444' }}
-                                                    title="Hapus Unit Ini"
-                                                  >
-                                                    <Trash2 size={11} />
-                                                  </button>
-                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => { e.stopPropagation(); handleTriggerDeleteBranches([b]); }}
+                                                  style={{ border: 'none', background: 'transparent', padding: '2px 4px', cursor: 'pointer', color: '#ef4444' }}
+                                                  title="Hapus Unit Ini"
+                                                >
+                                                  <Trash2 size={11} />
+                                                </button>
                                               </div>
                                             </div>
                                           );
@@ -1564,16 +1552,16 @@ export default function BranchesPage() {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 4,
-                      background: 'rgba(239, 68, 68, 0.1)',
-                      color: '#dc2626',
+                      background: 'rgba(2, 132, 199, 0.1)',
+                      color: '#0284c7',
                       padding: '2px 8px',
                       borderRadius: 12,
                       fontSize: 10.5,
                       fontWeight: 700,
-                      border: '1px solid rgba(239, 68, 68, 0.25)'
+                      border: '1px solid rgba(2, 132, 199, 0.25)'
                     }}>
-                      <Lock size={11} />
-                      <span>Operasional Aktif</span>
+                      <CheckCircle2 size={11} />
+                      <span>Operasional Aktif (Dapat Diedit)</span>
                     </span>
                   )}
                   {!isAdding && !activeItem?.is_operational && (
@@ -1598,22 +1586,9 @@ export default function BranchesPage() {
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 {canDelete && !isAdding && (
-                  activeItem?.is_operational ? (
-                    <button
-                      type="button"
-                      className="erp-btn"
-                      disabled
-                      style={{ opacity: 0.6, cursor: 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                      title={`Tidak dapat dihapus: telah memiliki data operasional (${(activeItem.operational_reasons || []).join(', ') || 'Data Aktif'})`}
-                    >
-                      <Lock size={13} color="#dc2626" />
-                      <span>Hapus (Terkunci)</span>
-                    </button>
-                  ) : (
-                    <button className="erp-btn erp-btn-danger" onClick={handleDelete}>
-                      <Trash2 size={14} /> Hapus
-                    </button>
-                  )
+                  <button className="erp-btn erp-btn-danger" onClick={handleDelete} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Trash2 size={14} /> Hapus
+                  </button>
                 )}
                 <button className="erp-btn erp-btn-primary" onClick={handleSave} disabled={saving}>
                   {saving ? <Loader2 className="erp-spin" size={14} /> : <Save size={14} />} Simpan
@@ -1624,22 +1599,18 @@ export default function BranchesPage() {
             {/* Operational status alert banner */}
             {!isAdding && activeItem?.is_operational && (
               <div style={{
-                padding: '12px 16px',
+                padding: '10px 14px',
                 borderRadius: 8,
                 marginBottom: 16,
-                background: 'rgba(239, 68, 68, 0.08)',
-                border: '1px solid rgba(239, 68, 68, 0.25)',
+                background: 'rgba(59, 130, 246, 0.06)',
+                border: '1px solid rgba(59, 130, 246, 0.2)',
                 display: 'flex',
-                alignItems: 'flex-start',
-                gap: 12
+                alignItems: 'center',
+                gap: 10
               }}>
-                <ShieldAlert size={18} style={{ color: '#dc2626', marginTop: 2, flexShrink: 0 }} />
-                <div style={{ flex: 1, fontSize: 12.5 }}>
-                  <div style={{ fontWeight: 700, color: '#b91c1c' }}>Proteksi Operasional Aktif (Terkunci)</div>
-                  <div style={{ color: 'var(--text-main)', marginTop: 3, lineHeight: 1.4 }}>
-                    Unit cabang ini sudah memiliki catatan operasional: <strong>{(activeItem.operational_reasons || []).join(', ') || 'Aktivitas terdaftar'}</strong>. 
-                    Demi integritas audit dan pembukuan, cabang ini <strong>tidak dapat dihapus</strong> dan kode unit tidak dapat diubah. Anda tetap dapat memperbarui nama display, kontak, fasilitas, dan detail profil operasional lainnya.
-                  </div>
+                <ShieldCheck size={16} style={{ color: 'var(--brand)', flexShrink: 0 }} />
+                <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
+                  Unit cabang ini aktif beroperasional ({ (activeItem.operational_reasons || []).join(', ') || 'Aktivitas terdaftar' }). Seluruh field dan konfigurasi cabang terbuka bebas untuk diedit.
                 </div>
               </div>
             )}
@@ -1685,19 +1656,12 @@ export default function BranchesPage() {
                         <input className="erp-input" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Contoh: Royal Heritage Resort & Spa Bali" />
                       </div>
                       <div className="erp-field">
-                        <label className="erp-label">
-                          Kode Cabang / Unit *
-                          {!isAdding && activeItem?.is_operational && (
-                            <span style={{ fontSize: 10, color: '#dc2626', fontWeight: 600, marginLeft: 6 }}>🔒 (Terkunci)</span>
-                          )}
-                        </label>
+                        <label className="erp-label">Kode Cabang / Unit *</label>
                         <input 
                           className="erp-input" 
                           value={formData.code || ''} 
                           onChange={e => setFormData({...formData, code: e.target.value})} 
                           placeholder="Contoh: RH-BALI" 
-                          disabled={!isAdding && !!activeItem?.is_operational}
-                          style={!isAdding && activeItem?.is_operational ? { background: 'var(--surface-hover)', cursor: 'not-allowed' } : {}}
                         />
                       </div>
                     </div>
@@ -1705,19 +1669,13 @@ export default function BranchesPage() {
                     {/* Row 2: Jenis Bisnis & No. Telepon (2 Kolom) */}
                     <div className="erp-form-row" style={{ marginTop: 16 }}>
                       <div className="erp-field">
-                        <label className="erp-label">
-                          Jenis Bisnis Hospitality
-                          {!isAdding && activeItem?.is_operational && (
-                            <span style={{ fontSize: 10, color: '#dc2626', fontWeight: 600, marginLeft: 6 }}>🔒 (Terkunci)</span>
-                          )}
-                        </label>
+                        <label className="erp-label">Jenis Bisnis Hospitality</label>
                         <Select
                           options={jenisBisnisList.filter(jb => jb.is_active).map(jb => ({ value: jb.name, label: jb.name }))}
                           value={jenisBisnisList.filter(jb => jb.is_active).map(jb => ({ value: jb.name, label: jb.name })).find(o => o.value === formData.jenis_bisnis) || null}
                           onChange={o => setFormData({...formData, jenis_bisnis: o?.value || ''})}
                           isSearchable
-                          isClearable={isAdding || !activeItem?.is_operational}
-                          isDisabled={!isAdding && !!activeItem?.is_operational}
+                          isClearable={true}
                           placeholder="Pilih Jenis Bisnis..."
                           styles={selectCustomStyles}
                           menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
@@ -1754,13 +1712,9 @@ export default function BranchesPage() {
                           id="is_main_branch" 
                           checked={formData.is_main_branch || false} 
                           onChange={e => setFormData({...formData, is_main_branch: e.target.checked})} 
-                          disabled={!isAdding && !!activeItem?.is_main_branch}
                         />
                         <label htmlFor="is_main_branch" className="erp-label" style={{ marginBottom: 0, cursor: 'pointer' }}>
                           Cabang Utama (Headquarters)
-                          {!isAdding && activeItem?.is_main_branch && (
-                            <span style={{ fontSize: 10, color: '#dc2626', fontWeight: 600, marginLeft: 6 }}>🔒 (Terkunci)</span>
-                          )}
                         </label>
                       </div>
                       <div className="erp-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -2728,18 +2682,12 @@ export default function BranchesPage() {
               justifyContent: 'space-between',
               alignItems: 'center',
               borderBottom: '1px solid var(--border)',
-              background: deleteConfirmModal.operationalBranches.length > 0 ? 'rgba(239, 68, 68, 0.06)' : 'var(--surface)'
+              background: 'var(--surface)'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {deleteConfirmModal.operationalBranches.length > 0 ? (
-                  <ShieldAlert size={18} color="#dc2626" />
-                ) : (
-                  <Trash2 size={18} color="#dc2626" />
-                )}
-                <span className="erp-modal-title" style={{ fontWeight: 700, color: deleteConfirmModal.operationalBranches.length > 0 ? '#b91c1c' : 'var(--text-main)' }}>
-                  {deleteConfirmModal.operationalBranches.length > 0
-                    ? 'Proteksi Operasional: Unit Terkunci'
-                    : 'Konfirmasi Hapus Unit Properti'}
+                <Trash2 size={18} color="#dc2626" />
+                <span className="erp-modal-title" style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                  Konfirmasi Hapus Unit Cabang
                 </span>
               </div>
               <button
@@ -2753,72 +2701,41 @@ export default function BranchesPage() {
             </div>
 
             <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Scenario 1: Ada unit yang beroperasional */}
-              {deleteConfirmModal.operationalBranches.length > 0 && (
-                <div style={{
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8
-                }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#b91c1c', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Lock size={14} />
-                    <span>{deleteConfirmModal.operationalBranches.length} unit tidak dapat dihapus (Operasional Aktif):</span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
-                    {deleteConfirmModal.operationalBranches.map(b => (
-                      <div key={b.id} style={{ fontSize: 11.5, background: 'var(--surface)', padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{b.name} ({b.code || 'Tanpa Kode'})</div>
-                        <div style={{ fontSize: 10.5, color: '#b91c1c', marginTop: 2 }}>
-                          {(b.operational_reasons || []).join(', ') || 'Memiliki data operasional / Cabang Utama'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
-                    Demi integritas audit dan pembukuan, cabang yang telah memiliki data operasional tidak dapat dihapus dari sistem.
-                  </div>
-                </div>
-              )}
+              <div style={{ fontSize: 13, color: 'var(--text-main)', lineHeight: 1.5 }}>
+                Apakah Anda yakin ingin menghapus <strong>{deleteConfirmModal.branches.length} unit cabang</strong> ini secara permanen?
+              </div>
 
-              {/* Unit yang bersih / belum beroperasional */}
-              {deleteConfirmModal.cleanBranches.length > 0 && (
-                <div style={{
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  background: 'var(--surface-hover)',
-                  border: '1px solid var(--border)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8
-                }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Sparkles size={14} color="#16a34a" />
-                    <span>{deleteConfirmModal.cleanBranches.length} unit baru (belum beroperasional):</span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 140, overflowY: 'auto' }}>
-                    {deleteConfirmModal.cleanBranches.map(b => (
-                      <div key={b.id} style={{ fontSize: 11.5, color: 'var(--text-sub)', padding: '4px 8px', background: 'var(--surface)', borderRadius: 4, border: '1px solid var(--border)' }}>
-                        • <strong>{b.name}</strong> {b.code && `(${b.code})`}
+              {/* Daftar Cabang Yang Akan Dihapus */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                {deleteConfirmModal.branches.map(b => (
+                  <div key={b.id} style={{ fontSize: 11.5, background: 'var(--surface-hover)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--text-main)', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{b.name}</span>
+                      <span style={{ fontFamily: 'monospace', color: 'var(--text-faint)' }}>{b.code || 'Tanpa Kode'}</span>
+                    </div>
+                    {b.operational_reasons && b.operational_reasons.length > 0 && (
+                      <div style={{ fontSize: 10.5, color: 'var(--text-sub)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span>Aktivitas terdaftar: {b.operational_reasons.join(', ')}</span>
                       </div>
-                    ))}
+                    )}
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                    Unit-unit di atas belum memiliki aktivitas transaksi/karyawan dan dapat dihapus dengan aman.
-                  </div>
-                </div>
-              )}
+                ))}
+              </div>
 
-              {/* Scenario 3: Semua unit yang dipilih bersih */}
-              {deleteConfirmModal.operationalBranches.length === 0 && (
-                <div style={{ fontSize: 13, color: 'var(--text-main)', lineHeight: 1.5 }}>
-                  Apakah Anda yakin ingin menghapus <strong>{deleteConfirmModal.branches.length} unit cabang</strong> ini secara permanen?
-                  Tindakan ini tidak dapat dibatalkan.
-                </div>
-              )}
+              <div style={{
+                padding: '10px 12px',
+                borderRadius: 6,
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+                fontSize: 11.5,
+                color: '#b91c1c',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8
+              }}>
+                <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                <span>Tindakan ini permanen dan akan menghapus unit cabang terpilih dari sistem.</span>
+              </div>
             </div>
 
             <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -2827,27 +2744,23 @@ export default function BranchesPage() {
                 className="erp-btn"
                 onClick={() => setDeleteConfirmModal(prev => ({ ...prev, isOpen: false }))}
               >
-                {deleteConfirmModal.operationalBranches.length > 0 && deleteConfirmModal.cleanBranches.length === 0 ? 'Tutup' : 'Batal'}
+                Batal
               </button>
 
-              {deleteConfirmModal.cleanBranches.length > 0 && (
-                <button
-                  type="button"
-                  className="erp-btn erp-btn-danger"
-                  disabled={deleteConfirmModal.isDeleting}
-                  onClick={() => handleExecuteDelete(deleteConfirmModal.cleanBranches)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                >
-                  {deleteConfirmModal.isDeleting ? <Loader2 className="erp-spin" size={14} /> : <Trash2 size={14} />}
-                  <span>
-                    {deleteConfirmModal.isDeleting
-                      ? 'Menghapus...'
-                      : deleteConfirmModal.operationalBranches.length > 0
-                        ? `Hapus Hanya ${deleteConfirmModal.cleanBranches.length} Unit Belum Operasional`
-                        : `Ya, Hapus (${deleteConfirmModal.cleanBranches.length} Unit)`}
-                  </span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="erp-btn erp-btn-danger"
+                disabled={deleteConfirmModal.isDeleting}
+                onClick={() => handleExecuteDelete(deleteConfirmModal.branches)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                {deleteConfirmModal.isDeleting ? <Loader2 className="erp-spin" size={14} /> : <Trash2 size={14} />}
+                <span>
+                  {deleteConfirmModal.isDeleting
+                    ? 'Menghapus...'
+                    : `Ya, Hapus (${deleteConfirmModal.branches.length} Unit)`}
+                </span>
+              </button>
             </div>
           </div>
         </div>

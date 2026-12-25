@@ -363,7 +363,7 @@ export default function SettlementTypesPage() {
             onClick={handleOpenCreate}
             title="Tambah metode pembayaran baru"
           >
-            <Plus size={14} /> + Tambah Metode Pembayaran
+            <Plus size={14} /> Tambah Metode Pembayaran
           </button>
         </div>
       </div>

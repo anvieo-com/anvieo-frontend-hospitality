@@ -102,6 +102,7 @@ const MOCK_MENU_CONFIG = {
         { title: 'Master Wilayah (Hierarki)', href: '/settings/wilayah' },
         { title: 'Posisi Menu', href: '/settings/menu-position' },
         { title: 'Monitoring Login', href: '/settings/login-monitoring' },
+        { title: 'Aktifitas Terbaru', href: '/settings/audit' },
       ]
     },
   ],

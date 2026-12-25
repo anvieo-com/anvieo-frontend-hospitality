@@ -248,6 +248,7 @@ export function Select2({
             top: dropdownPos.placement === 'bottom' ? dropdownPos.top : undefined,
             bottom: dropdownPos.placement === 'top' ? dropdownPos.bottom : undefined,
             maxHeight,
+            zIndex: 35000,
             ...dropdownStyle
           }}
         >
@@ -556,7 +557,8 @@ export function Select2Multi({
             width: dropdownPos.width,
             top: dropdownPos.placement === 'bottom' ? dropdownPos.top : undefined,
             bottom: dropdownPos.placement === 'top' ? dropdownPos.bottom : undefined,
-            maxHeight
+            maxHeight,
+            zIndex: 35000
           }}
         >
           <div className="erp-select2-search">

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { useLayout } from '@/components/LayoutProvider';
 import {
   getAllLandmarkCatalog,
   getFloorViewport,
@@ -129,6 +130,16 @@ export const toCenterAngle = (deg: number): number => {
 };
 
 export default function RoomOperationDrawingPage() {
+  const { setSidebarCollapsed } = useLayout();
+
+  // Auto-collapse side menu on mount so the drawing canvas has maximum screen space
+  useEffect(() => {
+    setSidebarCollapsed(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('collapse-sidebar'));
+    }
+  }, [setSidebarCollapsed]);
+
   // ── Data States ────────────────────────────────────────────
   const [floors, setFloors] = useState<FloorItem[]>([]);
   const [rooms, setRooms] = useState<RoomItem[]>([]);

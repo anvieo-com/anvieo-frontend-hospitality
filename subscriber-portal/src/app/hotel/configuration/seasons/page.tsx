@@ -730,7 +730,7 @@ export default function SeasonsPage() {
                         style={{ fontSize: 12, height: 34 }}
                       >
                         <Plus size={13} />
-                        <span>+ Tambah Season Baru</span>
+                        <span>Tambah Season Baru</span>
                       </button>
                     </div>
                   </td>
@@ -916,7 +916,7 @@ export default function SeasonsPage() {
               style={{ height: 28, fontSize: 11.5, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
               <Plus size={12} />
-              <span>+ Tambah Season</span>
+              <span>Tambah Season</span>
             </button>
           </div>
         </div>

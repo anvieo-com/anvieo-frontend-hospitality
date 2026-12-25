@@ -82,7 +82,7 @@ const SHIFTS_LIST = [
 ];
 
 export default function FollowUpOperationalPage() {
-  const [activeTab, setActiveTab] = useState<'queue' | 'interceptor' | 'types' | 'ddl'>('queue');
+  const [activeTab, setActiveTab] = useState<'queue' | 'interceptor' | 'types'>('queue');
   const [loading, setLoading] = useState<boolean>(true);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
@@ -441,73 +441,6 @@ export default function FollowUpOperationalPage() {
     }
   };
 
-  // DDL SQL
-  const ddlSql = `-- 1. Master Kategori & Warna Follow Up
-CREATE TABLE IF NOT EXISTS hotel_follow_up_types (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id UUID NOT NULL,
-    code VARCHAR(50) NOT NULL,
-    alias VARCHAR(20),
-    name VARCHAR(150) NOT NULL,
-    hex_color VARCHAR(20) NOT NULL DEFAULT '#3B82F6',
-    icon VARCHAR(50) DEFAULT 'Bell',
-    description TEXT,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    sort_order INT DEFAULT 0,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-);
-
--- 2. Transaksi Operasional Follow Up & Action Guardrail
-CREATE TABLE IF NOT EXISTS hotel_operational_follow_ups (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id UUID NOT NULL,
-    follow_up_no VARCHAR(50) NOT NULL,
-    reservation_id VARCHAR(100) NOT NULL,
-    room_number VARCHAR(50),
-    guest_name VARCHAR(150) NOT NULL,
-    guest_profile_id VARCHAR(100),
-    folio_no VARCHAR(50),
-    follow_up_type_id UUID REFERENCES hotel_follow_up_types(id) ON DELETE RESTRICT,
-    type_name VARCHAR(100) NOT NULL DEFAULT 'General',
-    hex_color VARCHAR(20) NOT NULL DEFAULT '#3B82F6',
-    priority VARCHAR(20) NOT NULL DEFAULT 'NORMAL', -- 'LOW', 'NORMAL', 'HIGH', 'URGENT'
-    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',  -- 'PENDING', 'IN_PROGRESS', 'RESOLVED', 'DISMISSED'
-    instruction TEXT NOT NULL,
-    trigger_events JSON NOT NULL DEFAULT '[]'::json, -- e.g. ["CHECK_IN", "CHECK_OUT", "PAYMENT"]
-    is_blocking BOOLEAN NOT NULL DEFAULT FALSE,
-    due_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    target_shift VARCHAR(30) DEFAULT 'ALL',         -- 'MORNING', 'EVENING', 'NIGHT', 'NIGHT_AUDIT', 'ALL'
-    
-    -- Audit Staf Pembuat
-    created_by_staff VARCHAR(100) NOT NULL DEFAULT 'FrontDesk1',
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-
-    -- Audit Staf Penyelesai (Resolve)
-    resolved_by_staff VARCHAR(100),
-    resolved_at TIMESTAMPTZ,
-    resolution_remarks TEXT,
-
-    -- Audit Staf Pengarsip (Dismiss)
-    dismissed_by_staff VARCHAR(100),
-    dismissed_at TIMESTAMPTZ,
-    dismiss_reason TEXT
-);
-
--- 3. Indexes untuk Performa Tinggi Queue & Interceptor
-CREATE INDEX IF NOT EXISTS idx_op_followup_status_due 
-    ON hotel_operational_follow_ups(tenant_id, status, due_date);
-CREATE INDEX IF NOT EXISTS idx_op_followup_res_active 
-    ON hotel_operational_follow_ups(tenant_id, reservation_id, status);
-CREATE INDEX IF NOT EXISTS idx_op_followup_room 
-    ON hotel_operational_follow_ups(tenant_id, room_number);
-`;
-
-  const copyDDL = () => {
-    navigator.clipboard.writeText(ddlSql);
-    notify('Skema SQL DDL berhasil disalin ke clipboard!');
-  };
-
   return (
     <div className="erp-page">
       {/* Toast Notification */}
@@ -593,7 +526,7 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
             style={{ background: '#2563eb', color: '#ffffff', fontWeight: 700 }}
           >
             <Plus size={15} />
-            <span>+ Buat Follow Up Baru</span>
+            <span>Buat Follow Up Baru</span>
           </button>
         </div>
       </div>
@@ -744,27 +677,6 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
             <span>Master Katalog (Follow-up Types)</span>
             <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: 2 }}>({types.length})</span>
           </button>
-
-          <button
-            type="button"
-            className="erp-btn"
-            style={{
-              padding: '10px 18px',
-              borderRadius: '8px 8px 0 0',
-              borderBottom: activeTab === 'ddl' ? '3px solid #2563eb' : '3px solid transparent',
-              background: activeTab === 'ddl' ? 'var(--bg-card)' : 'transparent',
-              color: activeTab === 'ddl' ? '#2563eb' : 'var(--text-sub)',
-              fontWeight: activeTab === 'ddl' ? 800 : 600,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: 13
-            }}
-            onClick={() => setActiveTab('ddl')}
-          >
-            <FileText size={15} />
-            <span>Skema PostgreSQL (DDL)</span>
-          </button>
         </div>
 
         {/* ── TAB 1: OPERATIONAL QUEUE DASHBOARD ── */}
@@ -904,7 +816,7 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                       <th style={{ width: 110 }}>Jatuh Tempo</th>
                       <th>Instruksi Staf</th>
                       <th style={{ width: 110 }}>Status</th>
-                      <th style={{ width: 130, textAlign: 'center' }}>Aksi Operasional</th>
+                      <th style={{ width: 110, textAlign: 'center' }}>Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1145,24 +1057,27 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
 
                             {/* Actions */}
                             <td style={{ textAlign: 'center' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
                                 {isPending && (
                                   <button
                                     type="button"
                                     className="erp-btn"
                                     style={{
-                                      padding: '4px 8px',
-                                      fontSize: 11,
-                                      fontWeight: 800,
+                                      width: 26,
+                                      height: 26,
+                                      padding: 0,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
                                       background: '#10b981',
                                       color: '#ffffff',
                                       border: 'none',
                                       borderRadius: 4
                                     }}
                                     onClick={() => handleOpenResolve(item)}
-                                    title="Selesaikan tugas ini untuk membuka blokir transaksi"
+                                    title="Selesaikan tugas (Resolve)"
                                   >
-                                    <Check size={12} /> Resolve
+                                    <Check size={13} />
                                   </button>
                                 )}
 
@@ -1170,7 +1085,7 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                                   <button
                                     type="button"
                                     className="erp-btn"
-                                    style={{ padding: '4px 6px', fontSize: 11 }}
+                                    style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                                     onClick={() => handleSetInProgress(item)}
                                     title="Tandai sedang dikerjakan"
                                   >
@@ -1182,9 +1097,9 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                                   <button
                                     type="button"
                                     className="erp-btn"
-                                    style={{ padding: '4px 6px', fontSize: 11, color: 'var(--text-sub)' }}
+                                    style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-sub)' }}
                                     onClick={() => handleDismiss(item)}
-                                    title="Dismiss soft reminder"
+                                    title="Abaikan (Dismiss)"
                                   >
                                     <X size={12} />
                                   </button>
@@ -1193,7 +1108,7 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                                 <button
                                   type="button"
                                   className="erp-btn"
-                                  style={{ padding: '4px 6px', fontSize: 11 }}
+                                  style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                                   onClick={() => { setSelectedTask(item); setShowDetailModal(true); }}
                                   title="Lihat riwayat audit lengkap"
                                 >
@@ -1203,7 +1118,7 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                                 <button
                                   type="button"
                                   className="erp-btn"
-                                  style={{ padding: '4px 6px', fontSize: 11, color: '#dc2626' }}
+                                  style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}
                                   onClick={() => handleDelete(item)}
                                   title="Hapus task"
                                 >
@@ -1562,45 +1477,6 @@ CREATE INDEX IF NOT EXISTS idx_op_followup_room
                   ))}
                 </tbody>
               </table>
-            </div>
-          </div>
-        )}
-
-        {/* ── TAB 4: DDL POSTGRESQL SCHEMA ── */}
-        {activeTab === 'ddl' && (
-          <div style={{ maxWidth: 960, margin: '0 auto' }}>
-            <div className="erp-card" style={{ padding: '20px 24px', marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div>
-                  <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
-                    Skema Database PostgreSQL DDL
-                  </h3>
-                  <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: '2px 0 0' }}>
-                    Struktur tabel master follow_up_types, operational_follow_ups, dan indexing performa antrean.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="erp-btn erp-btn-primary"
-                  onClick={copyDDL}
-                  style={{ background: '#2563eb', color: '#ffffff', fontWeight: 700 }}
-                >
-                  <Copy size={14} /> Salin SQL DDL
-                </button>
-              </div>
-
-              <pre style={{
-                background: '#0f172a',
-                color: '#e2e8f0',
-                padding: '16px 20px',
-                borderRadius: 8,
-                fontSize: 12,
-                fontFamily: 'monospace',
-                overflowX: 'auto',
-                lineHeight: 1.5
-              }}>
-                {ddlSql}
-              </pre>
             </div>
           </div>
         )}

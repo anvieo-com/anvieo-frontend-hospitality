@@ -323,7 +323,7 @@ export default function FeedbacksPage() {
                   <th>Fasilitas</th>
                   <th>Komentar Tamu</th>
                   <th>Saluran</th>
-                  <th style={{ textAlign: 'right' }}>Follow-Up</th>
+                  <th style={{ textAlign: 'right', width: 80 }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -355,13 +355,16 @@ export default function FeedbacksPage() {
                       {f.follow_up_needed ? (
                         <button
                           className="erp-btn erp-btn-primary"
-                          style={{ height: 26, padding: '0 8px', fontSize: 10 }}
+                          style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          title={`Hubungi Tamu ${f.guest_name} (Follow-Up)`}
                           onClick={() => notify(`Tiket follow-up untuk ${f.guest_name} telah diterbitkan ke Duty Manager.`)}
                         >
-                          Hubungi Tamu
+                          <Phone size={12} />
                         </button>
                       ) : (
-                        <span style={{ color: '#10b981', fontSize: 11 }}>Puas</span>
+                        <span title="Tamu Puas" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, color: '#10b981' }}>
+                          <CheckCircle2 size={13} />
+                        </span>
                       )}
                     </td>
                   </tr>

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { useLayout } from '@/components/LayoutProvider';
 import LoadingOverlay from "@/components/LoadingOverlay";
-import { Save, List as ListIcon, RefreshCw, ChevronRight, ChevronDown, GripVertical } from 'lucide-react';
+import { Save, List as ListIcon, RefreshCw, ChevronRight, ChevronDown, GripVertical, ChevronsDown, ChevronsUp } from 'lucide-react';
 
 interface MenuItem {
   title: string;
@@ -69,6 +69,26 @@ export default function MenuPositionPage() {
       else next.add(id);
       return next;
     });
+  };
+
+  const handleExpandAll = () => {
+    const allIds = new Set<string>();
+    const collectIds = (items: MenuItem[], parentPath: number[]) => {
+      items.forEach((item, idx) => {
+        const currentPath = [...parentPath, idx];
+        const nodeId = `node.${currentPath.join('.')}`;
+        allIds.add(nodeId);
+        if (item.subItems?.length) {
+          collectIds(item.subItems, currentPath);
+        }
+      });
+    };
+    collectIds(menuData, []);
+    setExpandedNodes(allIds);
+  };
+
+  const handleCollapseAll = () => {
+    setExpandedNodes(new Set());
   };
 
   // Get item at path
@@ -335,9 +355,31 @@ export default function MenuPositionPage() {
                 <ListIcon size={16} />
                 <span style={{ fontWeight: 600 }}>Struktur Menu</span>
               </span>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {totalItems} menu items
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-sub, #64748b)' }}>
+                  {totalItems} menu items
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="erp-btn-icon erp-btn-icon-sm"
+                    onClick={handleExpandAll}
+                    title="Buka Semua Hirarki"
+                    aria-label="Buka Semua Hirarki"
+                  >
+                    <ChevronsDown size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="erp-btn-icon erp-btn-icon-sm"
+                    onClick={handleCollapseAll}
+                    title="Tutup Semua Hirarki"
+                    aria-label="Tutup Semua Hirarki"
+                  >
+                    <ChevronsUp size={14} />
+                  </button>
+                </div>
+              </div>
             </div>
             
             <div style={{ padding: '12px' }}>

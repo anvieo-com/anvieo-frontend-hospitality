@@ -34,3 +34,7 @@ yarn-error.log*
 
 # Tiles & large offline assets
 **/public/tiles/
+
+# Local agent artifacts
+**/.agents/
+

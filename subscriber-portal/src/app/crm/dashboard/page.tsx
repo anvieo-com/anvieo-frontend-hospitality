@@ -71,9 +71,16 @@ export default function CrmDashboardPage() {
   };
 
   const kpis = data?.kpi || {};
-  const pacing = data?.hospitality_pacing || [];
-  const stages = data?.by_stage || [];
-  const businessUnits = data?.by_business_unit || [];
+  const rawPacing = data?.pacing || data?.hospitality_pacing;
+  const pacing: any[] = Array.isArray(rawPacing)
+    ? rawPacing
+    : Array.isArray(rawPacing?.monthly)
+    ? rawPacing.monthly
+    : [];
+  const rawStages = data?.by_stage || data?.by_pipeline_stage;
+  const stages: any[] = Array.isArray(rawStages) ? rawStages : [];
+  const rawBUs = data?.by_business_unit;
+  const businessUnits: any[] = Array.isArray(rawBUs) ? rawBUs : [];
 
   return (
     <div className="erp-page">
@@ -198,7 +205,7 @@ export default function CrmDashboardPage() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {pacing.slice(0, 6).map((p: any) => {
+              {(Array.isArray(pacing) ? pacing : []).slice(0, 6).map((p: any) => {
                 const target = Number(p.target || 0);
                 const won = Number(p.won || 0);
                 const pct = target > 0 ? (won / target) * 100 : 0;
@@ -222,7 +229,7 @@ export default function CrmDashboardPage() {
                   </div>
                 );
               })}
-              {pacing.length === 0 && (
+              {(!Array.isArray(pacing) || pacing.length === 0) && (
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>
                   Belum ada data target pacing tahun ini.
                 </div>
@@ -240,7 +247,7 @@ export default function CrmDashboardPage() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {businessUnits.map((bu: any) => (
+              {(Array.isArray(businessUnits) ? businessUnits : []).map((bu: any) => (
                 <div
                   key={bu.business_unit}
                   style={{
@@ -258,13 +265,13 @@ export default function CrmDashboardPage() {
                   </span>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>
-                      {fmtIDR(bu.total_value)}
+                      {fmtIDR(bu.total_value || bu.value)}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{bu.count} prospek</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{bu.count ?? bu.total_deals ?? 0} prospek</div>
                   </div>
                 </div>
               ))}
-              {businessUnits.length === 0 && (
+              {(!Array.isArray(businessUnits) || businessUnits.length === 0) && (
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>
                   Tidak ada prospek aktif untuk ditampilkan.
                 </div>
@@ -279,7 +286,7 @@ export default function CrmDashboardPage() {
             Progres Deals Menurut Tahapan Pipeline
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-            {stages.map((st: any) => (
+            {(Array.isArray(stages) ? stages : []).map((st: any) => (
               <div
                 key={st.stage_id || st.stage_name}
                 style={{
@@ -294,10 +301,15 @@ export default function CrmDashboardPage() {
                   {st.count}
                 </div>
                 <div style={{ fontSize: 12, color: '#16a34a', fontWeight: 600, marginTop: 2 }}>
-                  {fmtIDR(st.total_value)}
+                  {fmtIDR(st.total_value || st.value)}
                 </div>
               </div>
             ))}
+            {(!Array.isArray(stages) || stages.length === 0) && (
+              <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13, gridColumn: '1 / -1' }}>
+                Tidak ada data tahapan pipeline.
+              </div>
+            )}
           </div>
         </div>
       </div>

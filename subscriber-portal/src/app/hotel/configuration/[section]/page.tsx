@@ -3644,7 +3644,7 @@ export default function DedicatedConfigurationSectionPage() {
                             style={{ fontSize: 12, height: 34 }}
                           >
                             <Plus size={13} />
-                            <span>+ Tambah Season Baru</span>
+                            <span>Tambah Season Baru</span>
                           </button>
                         </div>
                       </td>
@@ -3815,7 +3815,7 @@ export default function DedicatedConfigurationSectionPage() {
                   style={{ height: 30, fontSize: 12, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                 >
                   <Plus size={13} />
-                  <span>+ Tambah Season Baru</span>
+                  <span>Tambah Season Baru</span>
                 </button>
               </div>
             </div>

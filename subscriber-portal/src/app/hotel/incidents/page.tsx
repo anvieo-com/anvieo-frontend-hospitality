@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle, Plus, Search, RefreshCw, Clock, CheckCircle2,
   AlertCircle, ShieldAlert, User, Home, Sparkles, Filter, X, Save,
-  MessageSquare, Gift, ArrowRight, Wrench, Coffee, Utensils
+  MessageSquare, Gift, ArrowRight, Wrench, Coffee, Utensils, Trash2, Eye
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -355,7 +355,7 @@ export default function IncidentsPage() {
                   <th>Masalah / Komplain</th>
                   <th>Sisa SLA</th>
                   <th>Status</th>
-                  <th style={{ textAlign: 'right' }}>Aksi Penanganan</th>
+                  <th style={{ textAlign: 'right', width: 90 }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -393,22 +393,31 @@ export default function IncidentsPage() {
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      {inc.status !== 'RESOLVED' ? (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {inc.status !== 'RESOLVED' && (
+                          <button
+                            className="erp-btn erp-btn-primary"
+                            style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Selesaikan Tiket Insiden"
+                            onClick={() => {
+                              setResolveIncident(inc);
+                              setActionTaken('');
+                              setCompensation('Fruit Basket VIP');
+                              setGuestResponse('SATISFIED');
+                            }}
+                          >
+                            <CheckCircle2 size={13} />
+                          </button>
+                        )}
                         <button
-                          className="erp-btn erp-btn-primary"
-                          style={{ height: 26, padding: '0 10px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => {
-                            setResolveIncident(inc);
-                            setActionTaken('');
-                            setCompensation('Fruit Basket VIP');
-                            setGuestResponse('SATISFIED');
-                          }}
+                          className="erp-btn erp-btn-danger"
+                          style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          title="Hapus Tiket Insiden"
+                          onClick={() => handleDeleteIncident(inc.id)}
                         >
-                          <CheckCircle2 size={11} /> Selesaikan Tiket
+                          <Trash2 size={13} />
                         </button>
-                      ) : (
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Telah Ditutup</span>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}

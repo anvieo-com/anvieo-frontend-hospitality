@@ -1,0 +1,428 @@
+"use client";
+
+import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import {
+  ArrowRightLeft, Plus, RefreshCw, Search, X, CheckCircle2,
+  Calendar, Building, ArrowLeft, Boxes, Layers
+} from "lucide-react";
+import { api } from "@/lib/accountingApi";
+import { Select2, Select2Option } from "@/components/Select2";
+
+export default function TransferGudangPage() {
+  const [products, setProducts] = useState<any[]>([]);
+  const [warehouses, setWarehouses] = useState<any[]>([]);
+  const [transferList, setTransferList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Search & Filter
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [transferForm, setTransferForm] = useState({
+    from_warehouse_id: "",
+    to_warehouse_id: "",
+    transfer_date: new Date().toISOString().split("T")[0],
+    notes: "",
+    product_id: "",
+    qty: "1",
+  });
+
+  // Detail Modal
+  const [selectedTrf, setSelectedTrf] = useState<any | null>(null);
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  async function loadData() {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const [pList, wList, journals] = await Promise.all([
+        api.listProducts(),
+        api.listWarehouses(),
+        api.listJournals(),
+      ]);
+      setProducts(pList || []);
+      setWarehouses(wList || []);
+
+      if (wList && wList.length >= 2 && !transferForm.from_warehouse_id) {
+        setTransferForm((p) => ({
+          ...p,
+          from_warehouse_id: wList[0].id,
+          to_warehouse_id: wList[1].id,
+        }));
+      }
+      if (pList && pList.length > 0 && !transferForm.product_id) {
+        setTransferForm((p) => ({ ...p, product_id: pList[0].id }));
+      }
+
+      // Filter Stock Transfer journals
+      const transfers = (journals || []).filter((j: any) =>
+        j.voucher_number?.startsWith("TRF-STK") ||
+        j.reference_type === "STOCK_TRANSFER" ||
+        j.description?.toLowerCase().includes("transfer gudang") ||
+        j.description?.toLowerCase().includes("mutasi stok")
+      );
+      setTransferList(transfers);
+    } catch (err: any) {
+      setErrorMessage("Gagal memuat data Transfer Gudang: " + err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const warehouseOptions: Select2Option[] = useMemo(() => {
+    return warehouses.map((w) => ({
+      value: w.id,
+      label: `${w.code} - ${w.name}`,
+      badge: "GUDANG",
+      badgeClass: "chip chip-warning",
+    }));
+  }, [warehouses]);
+
+  const productOptions: Select2Option[] = useMemo(() => {
+    return products.map((p) => ({
+      value: p.id,
+      label: `${p.sku || p.code || ""} - ${p.name}`,
+      subLabel: `Stok: ${p.stock ?? 0} • Biaya: Rp ${Number(p.cost_price || 0).toLocaleString("id-ID")}`,
+    }));
+  }, [products]);
+
+  async function handleTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!transferForm.from_warehouse_id || !transferForm.to_warehouse_id || !transferForm.product_id || parseFloat(transferForm.qty) <= 0) {
+      setErrorMessage("Mohon lengkapi gudang asal, gudang tujuan, dan kuantitas valid.");
+      return;
+    }
+    if (transferForm.from_warehouse_id === transferForm.to_warehouse_id) {
+      setErrorMessage("Gudang asal dan gudang tujuan tidak boleh sama.");
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await api.createStockTransfer({
+        from_warehouse_id: transferForm.from_warehouse_id,
+        to_warehouse_id: transferForm.to_warehouse_id,
+        transfer_date: transferForm.transfer_date,
+        notes: transferForm.notes,
+        items: [{ product_id: transferForm.product_id, qty: transferForm.qty }],
+      });
+      setSuccessMessage(`Transfer Antar Gudang #${res.transfer_number || "TRF-" + Date.now().toString().slice(-6)} berhasil dieksekusi!`);
+      setIsModalOpen(false);
+      loadData();
+    } catch (err: any) {
+      setErrorMessage(err.message || "Gagal mengeksekusi transfer fisik antar gudang.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const displayList = useMemo(() => {
+    return transferList.filter((item) => {
+      const matchSearch = !searchQuery.trim() ||
+        (item.voucher_number || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.description || "").toLowerCase().includes(searchQuery.toLowerCase());
+      return matchSearch;
+    });
+  }, [transferList, searchQuery]);
+
+  return (
+    <div className="erp-page">
+      {/* Topbar */}
+      <div className="erp-topbar">
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <Link
+            href="/finance/inventory"
+            className="erp-btn erp-btn-secondary"
+            style={{ padding: "6px 10px" }}
+            title="Kembali ke Katalog Persediaan"
+          >
+            <ArrowLeft size={14} />
+          </Link>
+          <div>
+            <div className="erp-topbar-title">Transfer Antar Gudang Fisik</div>
+            <div className="erp-topbar-sub">
+              Mutasi perpindahan barang antar lokasi gudang atau cabang tanpa mengubah saldo laba/rugi
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button
+            onClick={loadData}
+            disabled={loading}
+            className="erp-btn erp-btn-secondary"
+            title="Refresh Data"
+          >
+            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+            <span>Refresh</span>
+          </button>
+          <button
+            onClick={() => { setIsModalOpen(true); setSuccessMessage(null); setErrorMessage(null); }}
+            className="erp-btn erp-btn-primary"
+          >
+            <Plus size={13} />
+            <span>+ Transfer Fisik Baru</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="erp-scroll">
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          {/* Notifications */}
+          {successMessage && (
+            <div className="erp-card" style={{ padding: "12px 16px", borderLeft: "4px solid var(--success)", color: "var(--success)", background: "var(--success-light)", fontSize: 13, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={16} />
+                <span>{successMessage}</span>
+              </div>
+              <button onClick={() => setSuccessMessage(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit" }}><X size={14} /></button>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div className="erp-card" style={{ padding: "12px 16px", borderLeft: "4px solid var(--danger)", color: "var(--danger)", background: "var(--danger-light)", fontSize: 13, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <X size={16} />
+                <span>{errorMessage}</span>
+              </div>
+              <button onClick={() => setErrorMessage(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit" }}><X size={14} /></button>
+            </div>
+          )}
+
+          {/* KPI Cards */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
+            <div className="erp-card" style={{ padding: 16 }}>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL TRANSFER GUDANG</div>
+              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--brand)" }}>
+                {transferList.length} Mutasi
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Perpindahan stok tercatat</div>
+            </div>
+
+            <div className="erp-card" style={{ padding: 16 }}>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>LOKASI GUDANG TERSEDIA</div>
+              <div style={{ fontSize: 24, fontWeight: 700, color: "#8b5cf6" }}>
+                {warehouses.length} Titik
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Gudang logistik & cabang</div>
+            </div>
+
+            <div className="erp-card" style={{ padding: 16 }}>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>INTEGRITAS SALDO LABA/RUGI</div>
+              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--success)" }}>
+                Netral (Rp 0)
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Hanya mutasi kuantitas lokasi</div>
+            </div>
+          </div>
+
+          {/* Filter Bar */}
+          <div className="erp-card" style={{ padding: 16, display: "flex", gap: 12, alignItems: "center" }}>
+            <div style={{ position: "relative", flex: 1, maxWidth: 360 }}>
+              <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
+              <input
+                type="text"
+                placeholder="Cari No. Transfer atau Catatan..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="erp-input font-mono"
+                style={{ paddingLeft: 30, fontSize: 13, height: 38 }}
+              />
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="erp-card" style={{ padding: 0, overflow: "hidden" }}>
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-main)" }}>
+                Daftar Transfer Antar Gudang ({displayList.length})
+              </span>
+            </div>
+
+            <div style={{ overflowX: "auto" }}>
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>NO. VOUCHER TRF</th>
+                    <th>TANGGAL MUTASI</th>
+                    <th>KETERANGAN / CATATAN</th>
+                    <th style={{ textAlign: "right" }}>NILAI TRANSFER</th>
+                    <th style={{ textAlign: "center" }}>STATUS</th>
+                    <th style={{ textAlign: "center" }}>AKSI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                        Memuat data Transfer Antar Gudang...
+                      </td>
+                    </tr>
+                  ) : displayList.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                        Belum ada riwayat transfer antar gudang. Klik "+ Transfer Fisik Baru" untuk memindahkan stok.
+                      </td>
+                    </tr>
+                  ) : (
+                    displayList.map((trf) => (
+                      <tr key={trf.id || trf.voucher_number}>
+                        <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{trf.voucher_number}</td>
+                        <td style={{ color: "var(--text-muted)" }}>{trf.voucher_date}</td>
+                        <td>{trf.description || trf.memo || "Transfer Antar Gudang"}</td>
+                        <td style={{ textAlign: "right", fontWeight: 600 }}>
+                          Rp {Number(trf.total_debit || 0).toLocaleString("id-ID")}
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <span className="chip chip-success">COMPLETED</span>
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <button
+                            onClick={() => setSelectedTrf(trf)}
+                            className="erp-btn erp-btn-secondary"
+                            style={{ padding: "4px 8px", fontSize: 11 }}
+                          >
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Input Transfer Antar Gudang */}
+      {isModalOpen && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" style={{ width: "min(720px, 94vw)" }}>
+            <div className="erp-modal-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <ArrowRightLeft size={18} style={{ color: "var(--brand)" }} />
+                <span className="erp-modal-title">Formulir Transfer Fisik Antar Gudang</span>
+              </div>
+              <button onClick={() => setIsModalOpen(false)} className="erp-modal-close"><X size={16} /></button>
+            </div>
+
+            <form onSubmit={handleTransfer}>
+              <div className="erp-modal-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                  <div>
+                    <label className="erp-label">Gudang Asal (Keluar)</label>
+                    <Select2
+                      value={transferForm.from_warehouse_id}
+                      onChange={(val) => setTransferForm({ ...transferForm, from_warehouse_id: val })}
+                      options={warehouseOptions}
+                      placeholder="Pilih Gudang Asal..."
+                    />
+                  </div>
+                  <div>
+                    <label className="erp-label">Gudang Tujuan (Masuk)</label>
+                    <Select2
+                      value={transferForm.to_warehouse_id}
+                      onChange={(val) => setTransferForm({ ...transferForm, to_warehouse_id: val })}
+                      options={warehouseOptions}
+                      placeholder="Pilih Gudang Tujuan..."
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                  <div>
+                    <label className="erp-label">Tanggal Transfer</label>
+                    <input
+                      type="date"
+                      value={transferForm.transfer_date}
+                      onChange={(e) => setTransferForm({ ...transferForm, transfer_date: e.target.value })}
+                      className="erp-input font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="erp-label">Catatan Pengiriman</label>
+                    <input
+                      type="text"
+                      value={transferForm.notes}
+                      onChange={(e) => setTransferForm({ ...transferForm, notes: e.target.value })}
+                      className="erp-input"
+                      placeholder="Contoh: Pemindahan stok pajang ke toko..."
+                    />
+                  </div>
+                </div>
+
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                  <label className="erp-label">Produk yang Ditransfer</label>
+                  <Select2
+                    value={transferForm.product_id}
+                    onChange={(val) => setTransferForm({ ...transferForm, product_id: val })}
+                    options={productOptions}
+                    placeholder="Pilih Produk..."
+                  />
+                </div>
+
+                <div>
+                  <label className="erp-label">Jumlah Kuantitas</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.001"
+                    value={transferForm.qty}
+                    onChange={(e) => setTransferForm({ ...transferForm, qty: e.target.value })}
+                    className="erp-input font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="erp-modal-footer">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="erp-btn erp-btn-secondary">
+                  Batal
+                </button>
+                <button type="submit" disabled={submitting} className="erp-btn erp-btn-primary">
+                  {submitting ? "Memproses..." : "Eksekusi Transfer Fisik"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail TRF */}
+      {selectedTrf && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" style={{ width: "min(600px, 92vw)" }}>
+            <div className="erp-modal-header">
+              <span className="erp-modal-title">Detail Transfer Gudang #{selectedTrf.voucher_number}</span>
+              <button onClick={() => setSelectedTrf(null)} className="erp-modal-close"><X size={16} /></button>
+            </div>
+            <div className="erp-modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 13 }}>
+                <div><strong>Tanggal Mutasi:</strong> {selectedTrf.voucher_date}</div>
+                <div><strong>Status:</strong> <span className="chip chip-success">COMPLETED</span></div>
+                <div style={{ gridColumn: "1 / -1" }}><strong>Memo:</strong> {selectedTrf.description || "-"}</div>
+                <div style={{ gridColumn: "1 / -1" }}><strong>Nilai Transfer:</strong> Rp {Number(selectedTrf.total_debit || 0).toLocaleString("id-ID")}</div>
+              </div>
+            </div>
+            <div className="erp-modal-footer">
+              <button onClick={() => setSelectedTrf(null)} className="erp-btn erp-btn-secondary">Tutup</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

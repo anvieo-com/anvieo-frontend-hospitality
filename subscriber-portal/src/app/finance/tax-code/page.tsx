@@ -1,9 +1,10 @@
 'use client';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus, Search, Edit, Trash2, Save, X, Loader2, CheckCircle, AlertCircle, Receipt } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Select2, Select2Option } from '@/components/Select2';
 
 const emptyForm = { code: '', name: '', tax_type: 'PPN', rate: 0, description: '', is_active: true, payable_account_id: '', receivable_account_id: '', expense_account_id: '' };
 
@@ -18,6 +19,13 @@ export default function TaxCodePage() {
   const [form, setForm] = useState<any>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+
+  const coaOptions: Select2Option[] = useMemo(() => {
+    return coaList.map((c: any) => ({
+      value: c.id,
+      label: `${c.code} - ${c.name}`,
+    }));
+  }, [coaList]);
 
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
@@ -158,17 +166,25 @@ export default function TaxCodePage() {
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>
                 <label className="erp-label">Akun Hutang Pajak</label>
-                <select className="erp-select" value={form.payable_account_id} onChange={e => setForm({ ...form, payable_account_id: e.target.value })}>
-                  <option value="">-- Pilih Akun --</option>
-                  {coaList.map((c: any) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                </select>
+                <Select2
+                  value={form.payable_account_id}
+                  onChange={(val) => setForm({ ...form, payable_account_id: val })}
+                  options={coaOptions}
+                  placeholder="-- Pilih Akun Hutang Pajak --"
+                  searchPlaceholder="Cari kode atau nama akun..."
+                  allowClear
+                />
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>
                 <label className="erp-label">Akun Piutang Pajak</label>
-                <select className="erp-select" value={form.receivable_account_id} onChange={e => setForm({ ...form, receivable_account_id: e.target.value })}>
-                  <option value="">-- Pilih Akun --</option>
-                  {coaList.map((c: any) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                </select>
+                <Select2
+                  value={form.receivable_account_id}
+                  onChange={(val) => setForm({ ...form, receivable_account_id: val })}
+                  options={coaOptions}
+                  placeholder="-- Pilih Akun Piutang Pajak --"
+                  searchPlaceholder="Cari kode atau nama akun..."
+                  allowClear
+                />
               </div>
               <div style={{ display: 'flex', gap: 16, marginTop: 14, padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid var(--border)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
