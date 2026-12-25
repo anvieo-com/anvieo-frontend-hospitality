@@ -33,6 +33,7 @@ import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/ho
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
 import { Select2, Select2Option } from '@/components/Select2';
 import { cookieHelper } from '@/lib/cookieHelper';
+import { buildBackendWsUrl } from '@/lib/wsUrl';
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 export interface FrontDeskGuestMessage {
@@ -4584,10 +4585,9 @@ export default function StayViewPage() {
 
       const token = cookieHelper.get('auth_token') || '';
       const tenantId = cookieHelper.get('tenant_id') || '';
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = window.location.hostname;
-      const backendPort = '8001';
-      const wsUrl = `${protocol}//${host}:${backendPort}/api/v1/hotel/ws?token=${encodeURIComponent(token)}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const wsUrl = buildBackendWsUrl(
+        `/api/v1/hotel/ws?token=${encodeURIComponent(token)}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`
+      );
 
       try {
         const ws = new WebSocket(wsUrl);

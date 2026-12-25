@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { buildBackendWsUrl } from '@/lib/wsUrl';
 
 interface WebSocketMessage {
   type: string;
@@ -18,8 +19,7 @@ export function useWebSocket(tenantId: string | null) {
   const connect = useCallback(() => {
     if (!tenantId) return;
     
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.hostname}:8001/ws/${tenantId}`;
+    const wsUrl = buildBackendWsUrl(`/ws/${tenantId}`);
     
     try {
       const ws = new WebSocket(wsUrl);
