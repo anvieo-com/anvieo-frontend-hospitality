@@ -9,7 +9,7 @@ import {
 
 import styles from './hotel-reports.module.css';
 import { cookieHelper } from '@/lib/cookieHelper';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import {
   HOTEL_REPORT_CATEGORIES,
   ALL_HOTEL_REPORTS,
@@ -140,11 +140,11 @@ function HotelReportsView() {
   }, []);
 
   const hotelName = useMemo(() => {
-    return currentTenant?.name || 'Agnia Guesthouse Syariah Balikpapan';
+    return currentTenant?.name || 'Hotel';
   }, [currentTenant]);
 
   const printedBy = useMemo(() => {
-    const fullName = currentUser?.full_name || 'Pak Arya';
+    const fullName = currentUser?.full_name || '-';
     const jabatan =
       currentUser?.group?.name ||
       currentUser?.roles?.[0] ||
@@ -173,9 +173,11 @@ function HotelReportsView() {
   // Real Data State from Live PostgreSQL Backend
   const [realData, setRealData] = useState<any>(null);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [dataError, setDataError] = useState('');
 
   const fetchRealData = React.useCallback(async () => {
     setIsLoadingData(true);
+    setDataError('');
     try {
       const res = await api.get('/hotel/reports/real-data');
       if (res && res.success) {
@@ -185,7 +187,8 @@ function HotelReportsView() {
         }
       }
     } catch (e) {
-      console.warn('Real data fetch error, using local SSOT:', e);
+      setRealData(null);
+      setDataError(apiErrorMessage(e, 'Data laporan gagal dimuat. Coba segarkan halaman.'));
     } finally {
       setIsLoadingData(false);
     }
@@ -199,6 +202,13 @@ function HotelReportsView() {
   const reportData = useMemo(() => {
     return generateReportData(activeReport, filterValues, hotelName, realData);
   }, [activeReport, filterValues, hotelName, realData]);
+
+  const emptyMessage = isLoadingData
+    ? 'Memuat data laporan...'
+    : dataError ||
+      (!realData?.rooms?.length
+        ? 'Belum ada data hotel untuk laporan ini.'
+        : reportData.emptyMessage || 'Tidak ada record data untuk filter periode ini.');
 
   // Order By Options based on report type
   const orderByOptions = useMemo(() => {
@@ -1123,7 +1133,7 @@ function HotelReportsView() {
                     ) : reportData.rows.length === 0 ? (
                       <tr>
                         <td colSpan={reportData.headers.length} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
-                          Tidak ada record data untuk filter periode ini.
+                          {emptyMessage}
                         </td>
                       </tr>
                     ) : (
@@ -1694,6 +1704,12 @@ function HotelReportsView() {
                             )}
                           </React.Fragment>
                         ))
+                      ) : reportData.rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={reportData.headers.length} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
+                            {emptyMessage}
+                          </td>
+                        </tr>
                       ) : (
                         reportData.rows.map((row, rIdx) => (
                           <tr key={rIdx}>

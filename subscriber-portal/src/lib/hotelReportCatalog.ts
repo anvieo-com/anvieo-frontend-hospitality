@@ -1,4 +1,3 @@
-import realDataSSOT from './hotelRealDataSSOT.json';
 // Master Catalog for Front Desk > Report View (16 Categories, 166 Reports)
 // Auto-generated from /Users/kerasakti/Documents/HOTEL/modul/report_view
 
@@ -21941,6 +21940,8 @@ export interface CrystalReportDataResult {
     rows: (string | number)[][];
     totals?: (string | number)[];
   }>;
+  /** Penjelasan yang tampil saat rows kosong */
+  emptyMessage?: string;
   summary: {
     totalRecords: number;
     subtotals?: Record<string, number>;
@@ -23195,7 +23196,7 @@ export function generateReportData(
   const repCode = report?.code || '';
   const repId = String(report?.id || '');
   const repName = report?.name || 'Report';
-  const companyName = customCompanyName || 'Agnia Guesthouse Syariah Balikpapan';
+  const companyName = customCompanyName || 'Hotel';
 
   const asOnDateFmt = formatDateDMY(filters.asOnDate || '2026-11-23');
   const startFmt = formatDateDMY(filters.startDate || '2026-11-20');
@@ -23205,8 +23206,49 @@ export function generateReportData(
   const yearNum = Number(filters.year) || 2026;
   const daysInMonth = new Date(yearNum, mIndex + 1, 0).getDate();
 
-  // Active Real Data SSOT (Bridged from live backend or local database snapshot)
-  const ds = liveData && Array.isArray(liveData.rooms) && liveData.rooms.length > 0 ? liveData : (realDataSSOT as any);
+  const schema = REAL_CRYSTAL_REPORT_SCHEMAS[repCode] ||
+                 REAL_CRYSTAL_REPORT_SCHEMAS[repName] ||
+                 Object.values(REAL_CRYSTAL_REPORT_SCHEMAS).find(s => s.title.toLowerCase() === repName.toLowerCase()) ||
+                 {
+                   title: repName,
+                   searchType: 'date_range' as const,
+                   defaultOrderBy: 'Standard',
+                   criteriaRaw: '',
+                   columns: report?.columns || ['Room', 'Folio No', 'Guest Name', 'Arrival', 'Departure', 'Total Amount', 'Status']
+                 };
+
+  const reportTitle = schema.title || repName;
+  const searchType = schema.searchType || 'date_range';
+  const defaultOrderBy = filters.orderBy || schema.defaultOrderBy || 'Standard';
+
+  let schemaCriteria = '';
+  if (searchType === 'single_date') {
+    schemaCriteria = `Date As On : ${asOnDateFmt}  Order By : ${defaultOrderBy}`;
+  } else if (searchType === 'month_year') {
+    schemaCriteria = `Date As On : ${monthName}, ${yearNum}  Booking status : ${filters.bookingStatus || 'All'}`;
+  } else {
+    schemaCriteria = `Date From : ${startFmt} to ${endFmt}  Status : ${filters.bookingStatus || 'All'}  Order By : ${defaultOrderBy}`;
+  }
+
+  const schemaHeaders = schema.columns && schema.columns.length >= 3
+    ? schema.columns
+    : (report?.columns && report.columns.length >= 3 ? report.columns : ['Room', 'Folio No', 'Guest Name', 'Arrival', 'Departure', 'Total Amount', 'Status']);
+
+  // Tanpa data dari server, laporan harus kosong. Jangan pernah mengisinya dengan data contoh.
+  if (!liveData || !Array.isArray(liveData.rooms) || liveData.rooms.length === 0) {
+    return {
+      title: reportTitle,
+      companyName,
+      criteriaText: schemaCriteria,
+      searchType,
+      defaultOrderBy,
+      headers: schemaHeaders,
+      rows: [],
+      summary: { totalRecords: 0 }
+    };
+  }
+
+  const ds = liveData;
   const realReservations: any[] = ds.reservations || [];
   const realRooms: any[] = ds.rooms || [];
   const realRoomTypes: any[] = ds.room_types || [];
@@ -24435,7 +24477,7 @@ export function generateReportData(
       f.room_number || '-',
       idx % 2 === 0 ? 'Cash' : 'Bank Transfer BCA',
       formatIDR(f.total_payments || 250000),
-      'Pak Arya (FOM)'
+      '-'
     ]);
 
     const totalCollected = pmtList.reduce((s, f) => s + (Number(f.total_payments) || 250000), 0);
@@ -24724,21 +24766,6 @@ export function generateReportData(
     const headers = [
       'Group Name', 'Leader / Contact', 'Rooms Booked', 'Total Pax', 'Arrival Date', 'Departure Date', 'Status'
     ];
-    const rows = [
-      ['Rombongan PT Timah Balikpapan', 'Bpk. Rendy Ariawindana', 4, 8, startFmt, endFmt, 'In House'],
-      ['Keluarga Besar Bpk Ahmad', 'Bpk. Ahmad Fauzi', 2, 4, startFmt, endFmt, 'Checked Out']
-    ];
-    const summaryTables = [
-      {
-        title: 'Group Booking Summary',
-        headers: ['Group Category', 'Total Groups', 'Total Rooms', 'Total Pax'],
-        rows: [
-          ['Corporate Groups', '1', '4', '8'],
-          ['Family Groups', '1', '2', '4']
-        ],
-        totals: ['Grand Total :', '2', '6', '12']
-      }
-    ];
     return {
       title: 'Group Inhouse Report',
       companyName,
@@ -24746,13 +24773,9 @@ export function generateReportData(
       searchType: 'single_date',
       defaultOrderBy: 'Group Name',
       headers,
-      rows,
-      summaryTables,
-      summary: {
-        totalRecords: rows.length,
-        grandTotalLabel: 'Total Group Rooms :',
-        grandTotalValue: '6 Rooms (12 Pax)'
-      }
+      rows: [],
+      emptyMessage: 'Data rombongan belum tersedia di laporan ini.',
+      summary: { totalRecords: 0 }
     };
   }
 
@@ -24958,7 +24981,7 @@ export function generateReportData(
       r.reservation_no || 'AGH-0001',
       `${r.total_nights || 1} Malam`,
       formatIDR(r.grand_total || 275000),
-      realMaids[Math.abs(Number(r.room_number) || 0) % (realMaids.length || 1)]?.name || 'Siti Rahmawati'
+      realMaids[Math.abs(Number(r.room_number) || 0) % (realMaids.length || 1)]?.name || '-'
     ]);
     const totHistoryRev = realReservations.reduce((s, r) => s + (Number(r.grand_total) || 0), 0);
     const summaryTables = [
@@ -25072,24 +25095,6 @@ export function generateReportData(
     const defaultOrder = filters.orderBy || 'Time';
     const criteriaText = `Date From : ${startFmt} to ${endFmt} Order By : ${defaultOrder}`;
     const headers = ['Time', 'User', 'Action', 'Entity', 'Reference', 'Details'];
-    const rows = [
-      ['08:14:22', 'Pak Arya (FOM)', 'Check In', 'Reservation', 'AGH-202611-0001', 'Tamu Bpk. Rendy Ariawindana check-in ke kamar #104'],
-      ['08:45:10', 'Pak Arya (FOM)', 'Folio Charge', 'Folio Transaction', 'FOL-202611-0001', 'Posting sewa kamar 4 malam Rp 1.100.000'],
-      ['09:12:05', 'FrontDesk Staff', 'Check In', 'Reservation', 'AGH-202611-0002', 'Tamu Ibu Nurul Hidayah check-in ke kamar #101'],
-      ['10:30:19', 'Pak Arya (FOM)', 'Check Out', 'Reservation', 'AGH-202611-0003', 'Tamu Bpk. Ahmad Fauzi check-out dari kamar #102, saldo lunas'],
-      ['11:05:40', 'Housekeeping Staff', 'Room Cleaned', 'Room Status', 'Room #102', 'Kamar 102 selesai dibersihkan oleh Siti Rahma']
-    ];
-    const summaryTables = [
-      {
-        title: 'Audit Action Log Summary',
-        headers: ['Action Category', 'Events Recorded', 'System Status'],
-        rows: [
-          ['Operational Front Desk Mutations', '4', 'Success & Audited'],
-          ['Housekeeping Status Updates', '1', 'Logged & Verified']
-        ],
-        totals: ['Total Audited Events :', '5', 'SSOT Validated']
-      }
-    ];
     return {
       title: repName,
       companyName,
@@ -25097,13 +25102,9 @@ export function generateReportData(
       searchType: 'date_range',
       defaultOrderBy: 'Time',
       headers,
-      rows,
-      summaryTables,
-      summary: {
-        totalRecords: rows.length,
-        grandTotalLabel: 'Total Audited Actions :',
-        grandTotalValue: `${rows.length} Events`
-      }
+      rows: [],
+      emptyMessage: 'Riwayat audit belum tersedia di laporan ini.',
+      summary: { totalRecords: 0 }
     };
   }
 
@@ -25175,7 +25176,7 @@ export function generateReportData(
       formatDateDMY(r.check_in_date),
       r.guest_phone || '081346599152',
       formatDateDMY(r.check_in_date),
-      'Pak Arya (FOM)',
+      '-',
       r.status === 'confirmed' ? 'Due' : 'Paid'
     ]);
 
@@ -25237,7 +25238,7 @@ export function generateReportData(
         formatDateDMY(r.check_in_date),
         formatDateDMY(r.check_out_date),
         r.total_nights || 1,
-        'Pak Arya (FOM)',
+        '-',
         r.status === 'in_house' ? 'In House' : (r.status === 'confirmed' ? 'Confirmed' : 'Checked Out'),
         r.special_requests || 'Standard Reservation'
       ];
@@ -25294,7 +25295,7 @@ export function generateReportData(
         isClean ? '-' : 'Guest Checkout',
         isClean ? '-' : asOnDateFmt,
         isClean ? (room.front_desk_status === 'occupied' ? 'Occupied Daily Clean' : 'Vacant Ready') : 'Room Turnover Dirty',
-        isClean ? (maid?.name || 'Siti Rahmawati') : '-',
+        isClean ? (maid?.name || '-') : '-',
         isClean ? asOnDateFmt : '-'
       ];
     });
@@ -25411,7 +25412,7 @@ export function generateReportData(
       const dirty = 0;
       const inspected = assigned;
       return [
-        maid.name || 'Siti Rahmawati',
+        maid.name || '-',
         maid.shift || 'MORNING',
         String(assigned),
         String(cleaned),
@@ -25453,33 +25454,8 @@ export function generateReportData(
   }
 
   // 11. ════════ UNIVERSAL AUTHENTIC CRYSTAL REPORTS ENGINE (ALL REMAINING REPORTS) ════════
-  const schema = REAL_CRYSTAL_REPORT_SCHEMAS[repCode] ||
-                 REAL_CRYSTAL_REPORT_SCHEMAS[repName] ||
-                 Object.values(REAL_CRYSTAL_REPORT_SCHEMAS).find(s => s.title.toLowerCase() === repName.toLowerCase()) ||
-                 {
-                   title: repName,
-                   searchType: 'date_range' as const,
-                   defaultOrderBy: 'Standard',
-                   criteriaRaw: '',
-                   columns: report?.columns || ['Room', 'Folio No', 'Guest Name', 'Arrival', 'Departure', 'Total Amount', 'Status']
-                 };
-
-  const reportTitle = schema.title || repName;
-  const searchType = schema.searchType || 'date_range';
-  const defaultOrderBy = filters.orderBy || schema.defaultOrderBy || 'Standard';
-
-  let criteriaText = '';
-  if (searchType === 'single_date') {
-    criteriaText = `Date As On : ${asOnDateFmt}  Order By : ${defaultOrderBy}`;
-  } else if (searchType === 'month_year') {
-    criteriaText = `Date As On : ${monthName}, ${yearNum}  Booking status : ${filters.bookingStatus || 'All'}`;
-  } else {
-    criteriaText = `Date From : ${startFmt} to ${endFmt}  Status : ${filters.bookingStatus || 'All'}  Order By : ${defaultOrderBy}`;
-  }
-
-  const headers = schema.columns && schema.columns.length >= 3
-    ? schema.columns
-    : (report?.columns && report.columns.length >= 3 ? report.columns : ['Room', 'Folio No', 'Guest Name', 'Arrival', 'Departure', 'Total Amount', 'Status']);
+  const headers = schemaHeaders;
+  const criteriaText = schemaCriteria;
 
   // Classify report target domain based on headers, category, and title
   const catLow = (report?.categoryId || '').toLowerCase();
@@ -25509,7 +25485,7 @@ export function generateReportData(
         } else if (col.includes('floor')) {
           row.push(`Floor ${room.floor_number}`);
         } else if (col.includes('maid') || col.includes('cleaner') || col.includes('housekeeper')) {
-          row.push(maid?.name || 'Siti Rahmawati');
+          row.push(maid?.name || '-');
         } else if (col.includes('hk') || col.includes('clean') || col.includes('housekeeping')) {
           row.push(room.housekeeping_status === 'clean' ? 'Clean' : (room.housekeeping_status === 'dirty' ? 'Dirty' : 'Inspecting'));
         } else if (col.includes('fd') || col.includes('front desk') || col.includes('room status') || col.includes('state')) {
@@ -25560,7 +25536,7 @@ export function generateReportData(
         } else if (col.includes('date') || col.includes('time')) {
           row.push(formatDateDMY(folio.opened_at ? folio.opened_at.split('T')[0] : '2026-11-22'));
         } else if (col.includes('user') || col.includes('cashier')) {
-          row.push('Pak Arya (FOM)');
+          row.push('-');
         } else if (col.includes('ref')) {
           row.push(`TRX-${folio.folio_no.replace('FOL-', '')}`);
         } else {
@@ -25633,7 +25609,7 @@ export function generateReportData(
         } else if (col.includes('remark') || col.includes('note') || col.includes('special')) {
           row.push(r.special_requests || '');
         } else if (col.includes('user') || col.includes('by') || col.includes('staff')) {
-          row.push('Pak Arya (FOM)');
+          row.push('-');
         } else if (col.includes('date') || col.includes('time')) {
           row.push(asOnDateFmt);
         } else {
