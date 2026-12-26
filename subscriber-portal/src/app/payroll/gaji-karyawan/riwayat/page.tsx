@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import { StatusBadge } from '@/components/payroll/shared';
 import { History, Search, Loader2 } from 'lucide-react';
 
 export default function RiwayatGajiKaryawan() {
@@ -15,10 +16,10 @@ export default function RiwayatGajiKaryawan() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(data || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -29,7 +30,7 @@ export default function RiwayatGajiKaryawan() {
 
   const filtered = items.filter((item: any) => {
     const matchSearch =
-      item.employee_id?.toLowerCase().includes(search.toLowerCase()) ||
+      `${item.employee_name || ''} ${item.nip || ''}`.toLowerCase().includes(search.toLowerCase()) ||
       item.ptkp_status?.toLowerCase().includes(search.toLowerCase());
     const matchStatus = filterStatus === '' ||
       (filterStatus === 'active' && item.is_active) ||
@@ -55,7 +56,7 @@ export default function RiwayatGajiKaryawan() {
             <Search size={16} />
             <input
               type="text"
-              placeholder="Cari Employee ID..."
+              placeholder="Cari karyawan..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -81,7 +82,7 @@ export default function RiwayatGajiKaryawan() {
               <thead>
                 <tr>
                   <th>No</th>
-                  <th>Employee ID</th>
+                  <th>Karyawan</th>
                   <th>Gaji Pokok</th>
                   <th>PTKP Status</th>
                   <th>Tax Method</th>
@@ -98,7 +99,7 @@ export default function RiwayatGajiKaryawan() {
                   filtered.map((item: any, idx: number) => (
                     <tr key={item.id}>
                       <td>{idx + 1}</td>
-                      <td>{item.employee_id}</td>
+                      <td>{item.employee_name || '-'} <span style={{ fontSize: 10, color: '#94a3b8' }}>{item.nip}</span></td>
                       <td>Rp {new Intl.NumberFormat('id-ID').format(item.basic_salary)}</td>
                       <td>{item.ptkp_status}</td>
                       <td>{item.tax_method}</td>
@@ -110,9 +111,7 @@ export default function RiwayatGajiKaryawan() {
                         </span>
                       </td>
                       <td>
-                        <span className={`erp-badge erp-badge-${item.approval_status === 'APPROVED' ? 'active' : item.approval_status === 'REJECTED' ? 'inactive' : 'pending'}`}>
-                          {item.approval_status || '-'}
-                        </span>
+                        <StatusBadge row={{ status: item.approval_status, rejection_reason: item.rejection_reason }} />
                       </td>
                     </tr>
                   ))

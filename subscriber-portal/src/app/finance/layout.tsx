@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import "./finance.css";
 import CopilotFloatingWidget from "./CopilotFloatingWidget";
 
 export default function FinanceLayout({
@@ -9,7 +10,7 @@ export default function FinanceLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative h-full w-full flex flex-col overflow-hidden">
+    <div className="erp-finance-workspace relative h-full w-full flex flex-col overflow-hidden">
       {children}
       <CopilotFloatingWidget />
     </div>

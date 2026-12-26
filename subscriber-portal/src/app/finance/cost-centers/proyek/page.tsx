@@ -1,6 +1,9 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect } from "react";
+import { FinanceWorkflowNav } from "../../FinanceWorkflow";
 import Link from "next/link";
 import { ArrowLeft, Briefcase, Plus, CheckCircle2, AlertCircle, RefreshCw, Calendar, Search, TrendingUp, DollarSign, X } from "lucide-react";
 import { api } from "@/lib/accountingApi";
@@ -105,10 +108,11 @@ export default function CostCentersProyekPage() {
       </div>
 
       <div className="erp-scroll p-6 space-y-6">
+        <FinanceWorkflowNav workflow="cost-centers" />
         {alert && (
           <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
-            alert.type === "success" 
-              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" 
+            alert.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
               : "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
           }`}>
             {alert.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
@@ -135,54 +139,56 @@ export default function CostCentersProyekPage() {
 
         {/* Table Proyek */}
         <div className="erp-card p-5">
-          <div className="erp-table-container">
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>KODE PROYEK</th>
-                  <th>NAMA PROYEK</th>
-                  <th className="text-right">NILAI KONTRAK</th>
-                  <th>TANGGAL MULAI</th>
-                  <th className="text-center">STATUS</th>
-                  <th className="text-right">AKSI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredProjects.length === 0 ? (
+          <FinanceGrid rows={filteredProjects} label="Proyek">
+            {pageRows => (
+              <table className="erp-table">
+                <thead>
                   <tr>
-                    <td colSpan={6} className="text-center py-8 text-xs text-[var(--text-muted)]">
-                      {loading ? "Memuat data proyek..." : "Tidak ada proyek kontrak terdaftar."}
-                    </td>
+                    <th>KODE PROYEK</th>
+                    <th>NAMA PROYEK</th>
+                    <th className="text-right">NILAI KONTRAK</th>
+                    <th>TANGGAL MULAI</th>
+                    <th className="text-center">STATUS</th>
+                    <th className="text-right">AKSI</th>
                   </tr>
-                ) : (
-                  filteredProjects.map((p) => (
-                    <tr key={p.id}>
-                      <td className="font-mono text-xs font-bold text-primary">{p.code}</td>
-                      <td className="text-xs font-medium text-[var(--text-main)]">{p.name}</td>
-                      <td className="text-xs font-mono font-bold text-right text-emerald-600 dark:text-emerald-400">
-                        Rp {Number(p.contract_amount || 0).toLocaleString("id-ID")}
-                      </td>
-                      <td className="text-xs text-[var(--text-muted)] font-mono">
-                        {p.start_date || "-"}
-                      </td>
-                      <td className="text-center">
-                        <span className="chip chip-success text-[10px]">{p.status || "ACTIVE"}</span>
-                      </td>
-                      <td className="text-right">
-                        <button
-                          onClick={() => handleViewProjectProfit(p)}
-                          className="erp-btn erp-btn-secondary text-[11px] py-1"
-                        >
-                          <TrendingUp className="w-3 h-3 mr-1 text-emerald-600" />
-                          Job Profitability
-                        </button>
+                </thead>
+                <tbody>
+                  {filteredProjects.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-8 text-xs text-[var(--text-muted)]">
+                        {loading ? "Memuat data proyek..." : "Tidak ada proyek kontrak terdaftar."}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    pageRows.map((p) => (
+                      <tr key={p.id}>
+                        <td className="font-mono text-xs font-bold text-primary">{p.code}</td>
+                        <td className="text-xs font-medium text-[var(--text-main)]">{p.name}</td>
+                        <td className="text-xs font-mono font-bold text-right text-emerald-600 dark:text-emerald-400">
+                          Rp {Number(p.contract_amount || 0).toLocaleString("id-ID")}
+                        </td>
+                        <td className="text-xs text-[var(--text-muted)] font-mono">
+                          {p.start_date || "-"}
+                        </td>
+                        <td className="text-center">
+                          <span className="chip chip-success text-[10px]">{p.status || "ACTIVE"}</span>
+                        </td>
+                        <td className="text-right">
+                          <button
+                            onClick={() => handleViewProjectProfit(p)}
+                            className="erp-btn erp-btn-secondary text-[11px] py-1"
+                          >
+                            <TrendingUp className="w-3 h-3 mr-1 text-emerald-600" />
+                            Job Profitability
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </FinanceGrid>
         </div>
 
         {/* Modal Tambah Proyek */}
@@ -200,7 +206,7 @@ export default function CostCentersProyekPage() {
                   ✕
                 </button>
               </div>
-              <form onSubmit={handleCreateProject} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCreateProject} className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="erp-label">Kode Proyek</label>
@@ -291,7 +297,7 @@ export default function CostCentersProyekPage() {
                   ✕
                 </button>
               </div>
-              <div className="p-5 space-y-4 text-xs">
+              <div className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div className="grid grid-cols-3 gap-3">
                   <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border)]">
                     <span className="text-[11px] text-[var(--text-muted)] block">Nilai Kontrak</span>

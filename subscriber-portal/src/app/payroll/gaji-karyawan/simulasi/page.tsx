@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, FlaskConical, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -22,16 +22,17 @@ export default function SimulasiGajiPage() {
   const [selectedEmployees, setSelectedEmployees] = useState<string[]>([]);
   const [selectAll, setSelectAll] = useState(false);
   const [scenario, setScenario] = useState({ salary_increase_pct: 0, bonus: 0, new_allowance: 0 });
+  const [effectiveDate, setEffectiveDate] = useState('');
   const [results, setResults] = useState<SimResult[]>([]);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const fetchEmployees = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/payroll/employee-salary').catch(() => []);
-      setEmployees(Array.isArray(data) ? data : data?.items || []);
+      const data = await apiRequest<any[]>('/payroll/employee-salary?approval_status=approved');
+      setEmployees([...new Map(data.map(d => [d.employee_id, d])).values()]);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data karyawan', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data karyawan'), type: 'error' });
     } finally { setLoading(false); }
   }, []);
 
@@ -64,21 +65,22 @@ export default function SimulasiGajiPage() {
         setToast({ message: 'Tidak ada hasil simulasi', type: 'error' });
       }
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menjalankan simulasi', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menjalankan simulasi'), type: 'error' });
     } finally { setSimulating(false); }
   };
 
   const handleApply = async () => {
     if (results.length === 0) return;
-    if (!confirm(`Yakin ingin menerapkan skema simulasi ke ${results.length} karyawan?`)) return;
+    if (!effectiveDate) { setToast({ message: 'Tanggal berlaku wajib diisi', type: 'error' }); return; }
+    if (!confirm(`Ajukan skema simulasi untuk ${results.length} karyawan? Perubahan baru berlaku setelah disetujui.`)) return;
     setApplying(true);
     try {
-      await apiRequest('/payroll/employee-salary/simulate/apply', { method: 'POST', body: JSON.stringify({ results, scenario }) });
-      setToast({ message: 'Skema simulasi berhasil diterapkan!', type: 'success' });
+      await apiRequest('/payroll/employee-salary/simulate/apply', { method: 'POST', body: JSON.stringify({ employee_ids: results.map(r => r.employee_id), ...scenario, effective_date: effectiveDate }) });
+      setToast({ message: 'Perubahan diajukan, menunggu persetujuan', type: 'success' });
       setResults([]);
       fetchEmployees();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menerapkan skema', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menerapkan skema'), type: 'error' });
     } finally { setApplying(false); }
   };
 
@@ -137,6 +139,10 @@ export default function SimulasiGajiPage() {
               <div className="erp-field">
                 <label className="erp-label">Tunjangan Baru (Rp)</label>
                 <input className="erp-input" type="number" value={scenario.new_allowance} onChange={e => setScenario({ ...scenario, new_allowance: parseFloat(e.target.value) || 0 })} placeholder="0" />
+              </div>
+              <div className="erp-field">
+                <label className="erp-label">Berlaku mulai</label>
+                <input className="erp-input" type="date" value={effectiveDate} onChange={e => setEffectiveDate(e.target.value)} />
               </div>
               <button className="erp-btn erp-btn-primary" style={{ width: '100%', marginTop: 8 }} onClick={handleSimulate} disabled={simulating}>
                 {simulating ? <Loader2 size={14} className="erp-spin" /> : <FlaskConical size={14} />}

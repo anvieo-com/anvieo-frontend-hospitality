@@ -1,8 +1,13 @@
 "use client";
 
+import FinanceGrid from "../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import { Wallet, Plus, ArrowUpRight, ArrowDownLeft, CheckCircle2, Clock, Check, RefreshCw, X, AlertCircle } from "lucide-react";
-import { api } from "@/lib/accountingApi";
+import { api, type FinanceDocument } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
+import { fmtCurrency } from "@/lib/styles";
+import { orderStatusLabel } from "../orderStatus";
 import { Select2, Select2Option } from "@/components/Select2";
 
 export default function DownPaymentsPage() {
@@ -25,21 +30,22 @@ export default function DownPaymentsPage() {
   });
   const [applyAmount, setApplyAmount] = useState("");
   const [targetInvoiceId, setTargetInvoiceId] = useState("");
+  const [invoices, setInvoices] = useState<FinanceDocument[]>([]);
+  const [applyError, setApplyError] = useState("");
 
   const [partners, setPartners] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
 
   const partnerOptions: Select2Option[] = useMemo(() => {
-    return partners.map((p) => ({
+    return partners.filter((p) => [formData.dp_type, "BOTH"].includes(p.partner_type)).map((p) => ({
       value: p.id,
       label: p.name,
       badge: p.partner_type,
     }));
-  }, [partners]);
+  }, [partners, formData.dp_type]);
 
   const accountOptions: Select2Option[] = useMemo(() => {
     return accounts
-      .filter((a) => !a.is_header)
       .map((a) => ({
         value: a.id,
         label: `${a.account_code} - ${a.account_name}`,
@@ -63,17 +69,10 @@ export default function DownPaymentsPage() {
     try {
       const [pList, aList] = await Promise.all([
         api.listPartners(),
-        api.listAccounts(),
+        api.listCashBankAccounts(),
       ]);
       setPartners(pList);
       setAccounts(aList);
-      if (pList.length > 0 && !formData.partner_id) {
-        setFormData((prev) => ({ ...prev, partner_id: pList[0].id }));
-      }
-      const assetAcc = aList.find((a: any) => a.classification === "ASSET" && !a.is_header);
-      if (assetAcc && !formData.account_id) {
-        setFormData((prev) => ({ ...prev, account_id: assetAcc.id }));
-      }
     } catch (e: any) {
       console.error(e);
     }
@@ -86,6 +85,10 @@ export default function DownPaymentsPage() {
 
   const handleCreateDP = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.partner_id || !formData.account_id) {
+      setAlert({ type: "error", message: "Pilih mitra dan akun kas atau bank lebih dulu." });
+      return;
+    }
     try {
       const res = await api.createDownPayment({
         ...formData,
@@ -102,9 +105,28 @@ export default function DownPaymentsPage() {
     }
   };
 
+  const openApply = async (dp: any) => {
+    setApplyError("");
+    setTargetInvoiceId("");
+    setApplyAmount("");
+    try {
+      setInvoices(await api.listDocuments(
+        dp.dp_type === "CUSTOMER" ? "/sales/invoices" : "/purchases/invoices", { open_only: true, partner_id: dp.partner_id },
+      ));
+      setSelectedDp(dp);
+      setShowApplyModal(true);
+    } catch (e) {
+      setAlert({ type: "error", message: apiErrorMessage(e, "Daftar faktur gagal dimuat.") });
+    }
+  };
+
   const handleApplyDP = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDp) return;
+    if (!targetInvoiceId) {
+      setApplyError("Pilih faktur lebih dulu.");
+      return;
+    }
     try {
       await api.applyDownPayment(selectedDp.id, {
         invoice_id: targetInvoiceId,
@@ -117,7 +139,7 @@ export default function DownPaymentsPage() {
       });
       fetchDownPayments();
     } catch (e: any) {
-      setAlert({ type: "error", message: e.message || "Gagal mengalokasikan Down Payment" });
+      setApplyError(apiErrorMessage(e, "Uang muka gagal dipotongkan ke faktur."));
     }
   };
 
@@ -192,83 +214,83 @@ export default function DownPaymentsPage() {
           {/* Table Container */}
           <div className="erp-card overflow-hidden p-0">
             <div className="overflow-x-auto">
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>No. Bukti DP</th>
-                    <th>Tipe DP</th>
-                    <th>Tanggal</th>
-                    <th>Mitra / Partner</th>
-                    <th className="text-right">Nilai Total (Rp)</th>
-                    <th className="text-right">Sisa Saldo DP (Rp)</th>
-                    <th className="text-center">Status</th>
-                    <th className="text-center">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dpList.length > 0 ? (
-                    dpList.map((dp) => (
-                      <tr key={dp.id}>
-                        <td className="font-bold font-mono text-primary">{dp.dp_number}</td>
-                        <td>
-                          {dp.dp_type === "CUSTOMER" ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium text-xs">
-                              <ArrowDownLeft className="w-3.5 h-3.5" /> Pelanggan
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium text-xs">
-                              <ArrowUpRight className="w-3.5 h-3.5" /> Pemasok
-                            </span>
-                          )}
-                        </td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{dp.payment_date}</td>
-                        <td className="font-medium text-[var(--text-main)]">
-                          {partners.find((p) => p.id === dp.partner_id)?.name || "Partner"}
-                        </td>
-                        <td className="text-right font-mono text-[var(--text-muted)]">
-                          {Number(dp.total_amount).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="text-right font-mono font-bold text-[var(--text-main)]">
-                          {Number(dp.remaining_amount).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="text-center">
-                          <span
-                            className={`chip ${
-                              dp.status === "ACTIVE"
-                                ? "chip-success"
-                                : dp.status === "PARTIALLY_APPLIED"
-                                ? "chip-warning"
-                                : "chip-default"
-                            }`}
-                          >
-                            {dp.status}
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          {Number(dp.remaining_amount) > 0 && (
-                            <button
-                              onClick={() => {
-                                setSelectedDp(dp);
-                                setApplyAmount(String(dp.remaining_amount));
-                                setShowApplyModal(true);
-                              }}
-                              className="erp-btn erp-btn-secondary erp-btn-sm"
-                            >
-                              Potong Faktur
-                            </button>
-                          )}
-                        </td>
+              <FinanceGrid rows={dpList} label="Uang Muka">
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th>No. Bukti DP</th>
+                        <th>Tipe DP</th>
+                        <th>Tanggal</th>
+                        <th>Mitra / Partner</th>
+                        <th className="text-right">Nilai Total (Rp)</th>
+                        <th className="text-right">Sisa Saldo DP (Rp)</th>
+                        <th className="text-center">Status</th>
+                        <th className="text-center">Aksi</th>
                       </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
-                        {loading ? "Memuat transaksi uang muka..." : "Belum ada transaksi uang muka yang tercatat."}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody>
+                      {dpList.length > 0 ? (
+                        pageRows.map((dp) => (
+                          <tr key={dp.id}>
+                            <td className="font-bold font-mono text-primary">{dp.dp_number}</td>
+                            <td>
+                              {dp.dp_type === "CUSTOMER" ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium text-xs">
+                                  <ArrowDownLeft className="w-3.5 h-3.5" /> Pelanggan
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium text-xs">
+                                  <ArrowUpRight className="w-3.5 h-3.5" /> Pemasok
+                                </span>
+                              )}
+                            </td>
+                            <td className="font-mono text-xs text-[var(--text-muted)]">{dp.payment_date}</td>
+                            <td className="font-medium text-[var(--text-main)]">
+                              {partners.find((p) => p.id === dp.partner_id)?.name || "Partner"}
+                            </td>
+                            <td className="text-right font-mono text-[var(--text-muted)]">
+                              {Number(dp.total_amount).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="text-right font-mono font-bold text-[var(--text-main)]">
+                              {Number(dp.remaining_amount).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="text-center">
+                              <span
+                                className={`chip ${
+                                  dp.status === "ACTIVE"
+                                    ? "chip-success"
+                                    : dp.status === "PARTIALLY_APPLIED"
+                                    ? "chip-warning"
+                                    : "chip-default"
+                                }`}
+                              >
+                                {orderStatusLabel(dp.status)}
+                              </span>
+                            </td>
+                            <td className="text-center">
+                              {Number(dp.remaining_amount) > 0 && (
+                                <button
+                                  onClick={() => void openApply(dp)}
+                                  className="erp-btn erp-btn-secondary erp-btn-sm"
+                                >
+                                  Potong Faktur
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
+                            {loading ? "Memuat transaksi uang muka..." : "Belum ada transaksi uang muka yang tercatat."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             </div>
           </div>
         </div>
@@ -277,7 +299,7 @@ export default function DownPaymentsPage() {
       {/* Modal Catat DP */}
       {showCreateModal && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal max-w-lg">
+          <div className="erp-modal max-w-lg" style={{ padding: 20, overflowY: "auto" }}>
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <h3 className="font-bold text-base text-[var(--text-main)] flex items-center gap-2">
                 <Wallet className="w-5 h-5 text-primary" />
@@ -288,12 +310,12 @@ export default function DownPaymentsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateDP} className="space-y-4 pt-2">
+            <form onSubmit={handleCreateDP} className="flex flex-col gap-4" style={{ paddingTop: 12 }}>
               <div>
                 <label className="erp-label">Jenis Uang Muka</label>
                 <select
                   value={formData.dp_type}
-                  onChange={(e) => setFormData({ ...formData, dp_type: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, dp_type: e.target.value, partner_id: "" })}
                   className="erp-select"
                 >
                   <option value="CUSTOMER">Uang Muka Penjualan (Diterima dari Pelanggan)</option>
@@ -379,7 +401,7 @@ export default function DownPaymentsPage() {
       {/* Modal Potong Faktur */}
       {showApplyModal && selectedDp && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal max-w-md">
+          <div className="erp-modal max-w-md" style={{ padding: 20, overflowY: "auto" }}>
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <h3 className="font-bold text-base text-[var(--text-main)]">Alokasi Pemotongan Uang Muka</h3>
               <button onClick={() => setShowApplyModal(false)} className="text-[var(--text-muted)] hover:text-[var(--text-main)]">
@@ -387,7 +409,7 @@ export default function DownPaymentsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleApplyDP} className="space-y-4 pt-2">
+            <form onSubmit={handleApplyDP} className="flex flex-col gap-4" style={{ paddingTop: 12 }}>
               <div className="p-3 bg-[var(--surface-sunken)] rounded-xl border border-[var(--border)] space-y-1">
                 <div className="text-xs text-[var(--text-muted)]">Voucher Uang Muka</div>
                 <div className="font-bold text-primary font-mono">{selectedDp.dp_number}</div>
@@ -400,15 +422,22 @@ export default function DownPaymentsPage() {
               </div>
 
               <div>
-                <label className="erp-label">Target UUID Faktur (SI/PI)</label>
-                <input
-                  type="text"
+                <label className="erp-label">Faktur {selectedDp.dp_type === "CUSTOMER" ? "penjualan" : "pembelian"} mitra ini</label>
+                <Select2
                   value={targetInvoiceId}
-                  onChange={(e) => setTargetInvoiceId(e.target.value)}
-                  placeholder="Masukkan UUID Faktur Penjualan / Pembelian"
-                  required
-                  className="erp-input font-mono text-xs"
+                  onChange={(id) => {
+                    setTargetInvoiceId(id);
+                    const invoice = invoices.find((item) => item.id === id);
+                    if (invoice) setApplyAmount(String(Math.min(Number(selectedDp.remaining_amount), Number(invoice.remaining_amount))));
+                  }}
+                  options={invoices.map((invoice) => ({
+                    value: invoice.id,
+                    label: `${invoice.number} · ${invoice.date}`,
+                    subLabel: `Sisa ${fmtCurrency(invoice.remaining_amount ?? 0)}`,
+                  }))}
+                  placeholder={invoices.length ? "Pilih faktur" : "Tidak ada faktur yang belum lunas"}
                 />
+                {applyError && <p role="alert" className="erp-hint mt-2">{applyError}</p>}
               </div>
 
               <div>

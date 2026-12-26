@@ -310,7 +310,7 @@ export function exportReportToWord(
           <div>Printed Date: ${escapeXml(printDate)}</div>
         </td>
         <td style="width: 40%; text-align: center;">
-          <div class="company">${escapeXml(reportData.companyName || 'HOTEL RESORT')}</div>
+          <div class="company">${escapeXml(reportData.companyName)}</div>
           <div class="title">${escapeXml(reportData.title)}</div>
         </td>
         <td style="width: 30%; text-align: right; font-size: 8pt; color: #444444;">
@@ -487,7 +487,11 @@ export async function exportElementToPdf(
     scale: 2,
     useCORS: true,
     logging: false,
-    backgroundColor: '#ffffff'
+    backgroundColor: '#ffffff',
+    onclone: (_document, report) => {
+      if (!report.querySelector('.erp-grid-scroll')) return;
+      report.classList.add('erp-finance-export');
+    },
   });
 
   const isLandscape = orientation === 'landscape';

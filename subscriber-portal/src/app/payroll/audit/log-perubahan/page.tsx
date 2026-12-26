@@ -1,9 +1,10 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Search, Loader2, FileEdit, Download } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import { statusLabel } from '@/components/payroll/shared';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
 
@@ -20,45 +21,44 @@ export default function LogPerubahanPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/payroll/employee-salary').catch(() => []);
+      const data = await apiRequest('/payroll/employee-salary');
       const salaryList = Array.isArray(data) ? data : data?.items || [];
 
-      const logs: any[] = [];
-      salaryList.forEach((salary: any) => {
-        const fields = [
-          { key: 'basic_salary', label: 'Gaji Pokok' },
-          { key: 'ptkp_status', label: 'PTKP Status' },
-          { key: 'tax_method', label: 'Metode Pajak' },
-          { key: 'bank_code', label: 'Bank' },
-          { key: 'bank_account_no', label: 'No Rekening' },
-          { key: 'bank_account_name', label: 'Nama Rekening' },
-          { key: 'effective_date', label: 'Tanggal Efektif' },
-          { key: 'approval_status', label: 'Status Approval' },
-          { key: 'is_active', label: 'Status Aktif' },
-        ];
+      const fields: { key: string; label: string; money?: boolean }[] = [
+        { key: 'basic_salary', label: 'Gaji Pokok', money: true },
+        { key: 'allowances', label: 'Tunjangan', money: true },
+        { key: 'ptkp_status', label: 'PTKP Status' },
+        { key: 'tax_method', label: 'Metode Pajak' },
+        { key: 'bank_code', label: 'Bank' },
+        { key: 'bank_account_no', label: 'No Rekening' },
+        { key: 'bank_account_name', label: 'Nama Rekening' },
+      ];
+      const show = (value: any, money?: boolean) => (value === null || value === undefined || value === '' ? '-' : money ? fmt(value) : String(value));
 
-        fields.forEach(f => {
-          const val = salary[f.key];
-          if (val !== undefined && val !== null && val !== '') {
-            logs.push({
-              id: `${salary.id}-${f.key}`,
-              timestamp: salary.updated_at || salary.created_at || salary.effective_date || '-',
-              user: salary.updated_by || salary.created_by || 'System',
-              field: f.label,
-              old_value: salary[`prev_${f.key}`] || '-',
-              new_value: typeof val === 'number' ? fmt(val) : String(val),
-              employee_name: salary.employee_name || salary.name || salary.employee_id || '-',
-              employee_id: salary.employee_id || '-',
-              raw: salary,
-            });
-          }
+      // Tiap pengajuan gaji adalah versi baru; yang ditampilkan hanya kolom yang berbeda dari versi disetujui sebelumnya.
+      const logs: any[] = [];
+      const approved: Record<string, any> = {};
+      [...salaryList].sort((a: any, b: any) => a.id - b.id).forEach((salary: any) => {
+        const before = approved[salary.employee_id];
+        fields.filter(f => (before ? before[f.key] !== salary[f.key] : f.key === 'basic_salary')).forEach(f => {
+          logs.push({
+            id: `${salary.id}-${f.key}`,
+            timestamp: salary.created_at || salary.effective_date || '-',
+            user: salary.submitted_by || '-',
+            field: `${f.label} (${statusLabel(salary.approval_status)})`,
+            old_value: before ? show(before[f.key], f.money) : '-',
+            new_value: show(salary[f.key], f.money),
+            employee_name: salary.employee_name || '-',
+            employee_id: salary.employee_id,
+          });
         });
+        if (salary.approval_status === 'APPROVED') approved[salary.employee_id] = salary;
       });
 
       logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
       setItems(logs);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -144,7 +144,7 @@ export default function LogPerubahanPage() {
                 {filtered.map((item: any, idx: number) => (
                   <tr key={item.id}>
                     <td>{idx + 1}</td>
-                    <td style={{ fontFamily: 'monospace', fontSize: 12, whiteSpace: 'nowrap' }}>{item.timestamp}</td>
+                    <td style={{ fontFamily: 'monospace', fontSize: 12, whiteSpace: 'nowrap' }}>{item.timestamp.slice(0, 16).replace('T', ' ')}</td>
                     <td style={{ fontWeight: 600, fontSize: 12 }}>{item.user}</td>
                     <td style={{ fontWeight: 600, fontSize: 12 }}>{item.employee_name}</td>
                     <td style={{ fontSize: 12 }}>{item.field}</td>

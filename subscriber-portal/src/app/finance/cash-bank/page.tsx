@@ -9,6 +9,8 @@ import {
   Search, Building, CreditCard, DollarSign
 } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { usePerm } from "@/components/PermissionGate";
+import FinanceGrid from "../FinanceGrid";
 import { Select2, Select2Option } from "@/components/Select2";
 
 interface LiquidAccount {
@@ -27,9 +29,14 @@ interface TransactionItem {
   total_debit: number;
   total_credit: number;
   is_posted: boolean;
+  kind: "BKM" | "BKK" | "TRF";
 }
 
 function CashBankContent() {
+  const cashPermissions = usePerm("/finance/cash-bank");
+  const { canCreate: canCreateAccount } = usePerm("/finance/coa");
+  const { canRead: canReadCurrencies } = usePerm("/finance/currencies");
+  const { canRead: canReadJournals } = usePerm("/finance/journals");
   const searchParams = useSearchParams();
   const tabParam = searchParams ? searchParams.get("tab") || searchParams.get("action") : null;
 
@@ -37,13 +44,13 @@ function CashBankContent() {
   const [activeModal, setActiveModal] = useState<"DEPOSIT" | "PAYMENT" | "TRANSFER" | "RECONCILE" | "CREATE_ACCOUNT" | null>(null);
 
   useEffect(() => {
-    if (tabParam) {
+    if (tabParam && cashPermissions.canCreate) {
       const p = tabParam.toUpperCase();
       if (["DEPOSIT", "PAYMENT", "TRANSFER", "RECONCILE"].includes(p)) {
         setActiveModal(p as any);
       }
     }
-  }, [tabParam]);
+  }, [tabParam, cashPermissions.canCreate]);
 
   const [liquidAccounts, setLiquidAccounts] = useState<LiquidAccount[]>([]);
   const [allAccounts, setAllAccounts] = useState<any[]>([]);
@@ -167,13 +174,20 @@ function CashBankContent() {
         setReconForm((p) => ({ ...p, bank_account_id: p.bank_account_id || mergedLiquid[0].id }));
       }
 
-      // Filter recent transactions
-      const filteredJournals = (jList || []).filter((j: any) =>
-        j.voucher_number?.startsWith("BKM") ||
-        j.voucher_number?.startsWith("BKK") ||
-        j.voucher_number?.startsWith("TRF")
-      );
-      setRecentTransactions(filteredJournals);
+      const cashVoucherTypes: Record<string, TransactionItem["kind"]> = {
+        CASH_DEPOSIT: "BKM", CASH_PAYMENT: "BKK", CASH_TRANSFER: "TRF",
+      };
+      setRecentTransactions((jList || []).flatMap((journal: any) => {
+        const kind = cashVoucherTypes[journal.reference_type] ??
+          (["BKM", "BKK", "TRF"] as const).find(prefix => journal.voucher_number?.startsWith(prefix));
+        if (!kind) return [];
+        return [{
+          ...journal,
+          kind,
+          description: journal.memo || journal.description || "",
+          total_debit: (journal.lines || []).reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0),
+        }];
+      }));
     } catch (err: any) {
       setErrorMessage("Gagal memuat data kas & bank: " + err.message);
     } finally {
@@ -388,9 +402,9 @@ function CashBankContent() {
   // Filtered transactions
   const filteredTransactions = useMemo(() => {
     return recentTransactions.filter((tx) => {
-      const isBKM = tx.voucher_number?.startsWith("BKM");
-      const isBKK = tx.voucher_number?.startsWith("BKK");
-      const isTRF = tx.voucher_number?.startsWith("TRF");
+      const isBKM = tx.kind === "BKM";
+      const isBKK = tx.kind === "BKK";
+      const isTRF = tx.kind === "TRF";
 
       if (filterType === "BKM" && !isBKM) return false;
       if (filterType === "BKK" && !isBKK) return false;
@@ -424,6 +438,8 @@ function CashBankContent() {
         </div>
 
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" className="erp-btn" onClick={loadData} disabled={loading}>Muat ulang</button>
+          {canCreateAccount && (
           <button
             onClick={() => { setActiveModal("CREATE_ACCOUNT"); setSuccessMessage(null); setErrorMessage(null); }}
             className="erp-btn erp-btn-secondary"
@@ -432,7 +448,9 @@ function CashBankContent() {
             <Plus size={13} />
             <span>Tambah Akun</span>
           </button>
+          )}
 
+          {canReadCurrencies && <Link href="/finance/currencies" className="erp-btn erp-btn-secondary">Kurs Valas</Link>}
           <Link
             href="/finance/cash-bank/rekonsiliasi"
             className="erp-btn erp-btn-secondary"
@@ -448,16 +466,16 @@ function CashBankContent() {
             title="Buka Halaman Transfer Kas/Bank"
           >
             <ArrowLeftRight size={13} style={{ color: "var(--brand)" }} />
-            <span>Transfer Dana</span>
+            <span>Transfer</span>
           </Link>
 
           <Link
             href="/finance/cash-bank/kas-keluar"
-            className="erp-btn erp-btn-danger"
+            className="erp-btn erp-btn-secondary"
             title="Buka Halaman Pengeluaran Kas (BKK)"
           >
             <ArrowUpRight size={13} />
-            <span>+ Kas Keluar (BKK)</span>
+            <span>Kas Keluar</span>
           </Link>
 
           <Link
@@ -466,7 +484,7 @@ function CashBankContent() {
             title="Buka Halaman Penerimaan Kas (BKM)"
           >
             <ArrowDownRight size={13} />
-            <span>+ Kas Masuk (BKM)</span>
+            <span>Kas Masuk</span>
           </Link>
         </div>
       </div>
@@ -498,151 +516,6 @@ function CashBankContent() {
               </button>
             </div>
           )}
-
-          {/* SECTION 1: DAFTAR REKENING KAS & BANK OPERASIONAL (GRID CARDS) */}
-          <div className="erp-card" style={{ padding: 20 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div>
-                <div className="erp-card-label">
-                  <Wallet size={16} style={{ color: "var(--brand)" }} />
-                  Daftar Rekening Kas & Bank Aktif
-                </div>
-                <p style={{ fontSize: 12, color: "var(--text-sub)", margin: "4px 0 0" }}>
-                  Buku kas pembantu dan rekening giro/operasional yang digunakan dalam transaksi harian.
-                </p>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-sub)", textTransform: "uppercase", fontWeight: 700 }}>
-                    Total Saldo Likuid
-                  </div>
-                  <div style={{ fontSize: 16, fontWeight: 800, fontFamily: "monospace", color: "var(--text-main)" }}>
-                    Rp {totalLiquidBalance.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-
-                <button className="erp-btn erp-btn-secondary erp-btn-sm" onClick={loadData} disabled={loading} title="Segarkan Data">
-                  <RefreshCw size={12} className={loading ? "erp-spin" : ""} />
-                </button>
-              </div>
-            </div>
-
-            {liquidAccounts.length === 0 ? (
-              <div style={{ padding: 28, textAlign: "center", fontSize: 13, color: "var(--text-sub)", background: "var(--surface-hover)", borderRadius: "var(--radius)" }}>
-                Belum ada akun kas atau bank terdaftar. Silakan klik tombol <strong>"Tambah Akun"</strong> di atas.
-              </div>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 14 }}>
-                {liquidAccounts.map((acc) => {
-                  const isBank = acc.account_name.toLowerCase().includes("bank") || acc.account_code.startsWith("1-1101") || acc.account_code.startsWith("1-1102");
-                  return (
-                    <div
-                      key={acc.id}
-                      className="erp-card"
-                      style={{
-                        padding: 16,
-                        background: "var(--surface)",
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        border: "1px solid var(--border)",
-                        transition: "border-color 0.15s ease",
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <div
-                              style={{
-                                width: 32,
-                                height: 32,
-                                borderRadius: 6,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                background: isBank ? "var(--brand-light)" : "var(--success-light)",
-                                color: isBank ? "var(--brand)" : "var(--success)",
-                              }}
-                            >
-                              {isBank ? <Building size={16} /> : <Wallet size={16} />}
-                            </div>
-                            <div>
-                              <div style={{ fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--text-sub)" }}>
-                                {acc.account_code}
-                              </div>
-                              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-main)", lineHeight: 1.2 }}>
-                                {acc.account_name}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="chip chip-success" style={{ fontSize: 10, padding: "1px 6px" }}>AKTIF</span>
-                        </div>
-
-                        <div style={{ marginTop: 12, padding: "8px 10px", background: "var(--surface-sunken)", borderRadius: "var(--radius)" }}>
-                          <div style={{ fontSize: 10, textTransform: "uppercase", color: "var(--text-sub)", fontWeight: 700 }}>
-                            Saldo Berjalan
-                          </div>
-                          <div style={{ fontSize: 15, fontWeight: 800, fontFamily: "monospace", color: "var(--text-main)", marginTop: 2 }}>
-                            Rp {(acc.balance || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Row Action Buttons per Account */}
-                      <div style={{ display: "flex", gap: 6, marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)", flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className="erp-btn erp-btn-sm erp-btn-secondary"
-                          style={{ flex: 1, minWidth: 70, justifyContent: "center", fontSize: 11, padding: "4px 8px" }}
-                          onClick={() => openDepositFor(acc.id)}
-                          title="Setor Dana ke Akun Ini"
-                        >
-                          <ArrowDownRight size={11} style={{ color: "var(--success)" }} />
-                          <span>Setor</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="erp-btn erp-btn-sm erp-btn-secondary"
-                          style={{ flex: 1, minWidth: 70, justifyContent: "center", fontSize: 11, padding: "4px 8px" }}
-                          onClick={() => openPaymentFor(acc.id)}
-                          title="Tarik Dana dari Akun Ini"
-                        >
-                          <ArrowUpRight size={11} style={{ color: "var(--danger)" }} />
-                          <span>Tarik</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="erp-btn erp-btn-sm erp-btn-secondary"
-                          style={{ flex: 1, minWidth: 70, justifyContent: "center", fontSize: 11, padding: "4px 8px" }}
-                          onClick={() => openTransferFor(acc.id)}
-                          title="Transfer dari Akun Ini"
-                        >
-                          <ArrowLeftRight size={11} style={{ color: "var(--brand)" }} />
-                          <span>Transfer</span>
-                        </button>
-
-                        {isBank && (
-                          <button
-                            type="button"
-                            className="erp-btn erp-btn-sm erp-btn-secondary"
-                            style={{ flex: 1, minWidth: 70, justifyContent: "center", fontSize: 11, padding: "4px 8px" }}
-                            onClick={() => openReconcileFor(acc.id)}
-                            title="Rekonsiliasi Bank"
-                          >
-                            <CheckSquare size={11} style={{ color: "#8b5cf6" }} />
-                            <span>Rekon</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
 
           {/* SECTION 2: TABEL RIWAYAT MUTASI TRANSAKSI KAS & BANK TERAKHIR */}
           <div className="erp-card" style={{ overflow: "hidden" }}>
@@ -707,7 +580,7 @@ function CashBankContent() {
                 </div>
 
                 <a href="/finance/journals" className="erp-btn erp-btn-sm erp-btn-secondary">
-                  <span>Jurnal Memorial</span>
+                  <span>Jurnal Umum</span>
                   <ArrowRight size={12} />
                 </a>
               </div>
@@ -720,77 +593,103 @@ function CashBankContent() {
                   : "Belum ada riwayat mutasi kas & bank. Gunakan tombol di atas untuk membuat Kas Masuk, Kas Keluar, atau Transfer."}
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 140 }}>No. Voucher</th>
-                      <th style={{ width: 110 }}>Tanggal</th>
-                      <th style={{ width: 120 }}>Tipe Mutasi</th>
-                      <th>Keterangan / Memo</th>
-                      <th style={{ textAlign: "right", width: 160 }}>Nominal (Rp)</th>
-                      <th style={{ textAlign: "center", width: 120 }}>Status Jurnal</th>
-                      <th style={{ textAlign: "center", width: 80 }}>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTransactions.map((tx) => {
-                      const isBKM = tx.voucher_number?.startsWith("BKM");
-                      const isBKK = tx.voucher_number?.startsWith("BKK");
-                      const isTRF = tx.voucher_number?.startsWith("TRF");
-                      return (
-                        <tr key={tx.id}>
-                          <td style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                            {tx.voucher_number}
-                          </td>
-                          <td style={{ fontFamily: "monospace", fontSize: 12 }}>
-                            {tx.voucher_date}
-                          </td>
-                          <td>
-                            {isBKM && (
-                              <span className="chip chip-success">
-                                <ArrowDownRight size={11} style={{ marginRight: 3 }} />
-                                Kas Masuk
+              <FinanceGrid rows={filteredTransactions} label="Mutasi Kas" filterKey={JSON.stringify([searchQuery, filterType])}>
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 140 }}>No. Voucher</th>
+                        <th style={{ width: 110 }}>Tanggal</th>
+                        <th style={{ width: 120 }}>Tipe Mutasi</th>
+                        <th>Keterangan / Memo</th>
+                        <th style={{ textAlign: "right", width: 160 }}>Nominal (Rp)</th>
+                        <th style={{ textAlign: "center", width: 120 }}>Status Jurnal</th>
+                        <th style={{ textAlign: "center", width: 80 }}>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map((tx) => {
+                        const isBKM = tx.kind === "BKM";
+                        const isBKK = tx.kind === "BKK";
+                        const isTRF = tx.kind === "TRF";
+                        return (
+                          <tr key={tx.id}>
+                            <td style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
+                              {tx.voucher_number}
+                            </td>
+                            <td style={{ fontFamily: "monospace", fontSize: 12 }}>
+                              {tx.voucher_date}
+                            </td>
+                            <td>
+                              {isBKM && (
+                                <span className="chip chip-success">
+                                  <ArrowDownRight size={11} style={{ marginRight: 3 }} />
+                                  Kas Masuk
+                                </span>
+                              )}
+                              {isBKK && (
+                                <span className="chip chip-danger">
+                                  <ArrowUpRight size={11} style={{ marginRight: 3 }} />
+                                  Kas Keluar
+                                </span>
+                              )}
+                              {isTRF && (
+                                <span className="chip chip-info">
+                                  <ArrowLeftRight size={11} style={{ marginRight: 3 }} />
+                                  Transfer
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {tx.description}
+                            </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
+                              Rp {parseFloat(String(tx.total_debit || 0)).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ textAlign: "center" }}>
+                              <span className={`chip ${tx.is_posted ? "chip-success" : "chip-warning"}`}>
+                                {tx.is_posted ? "Terposting" : "Draf"}
                               </span>
-                            )}
-                            {isBKK && (
-                              <span className="chip chip-danger">
-                                <ArrowUpRight size={11} style={{ marginRight: 3 }} />
-                                Kas Keluar
-                              </span>
-                            )}
-                            {isTRF && (
-                              <span className="chip chip-info">
-                                <ArrowLeftRight size={11} style={{ marginRight: 3 }} />
-                                Transfer
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {tx.description}
-                          </td>
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
-                            Rp {parseFloat(String(tx.total_debit || 0)).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            <span className="chip chip-success">
-                              <CheckCircle2 size={11} style={{ marginRight: 3 }} />
-                              BALANCED
-                            </span>
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            <a href="/finance/journals" className="erp-btn erp-btn-sm erp-btn-secondary" style={{ padding: "0 8px" }}>
-                              Lihat
-                            </a>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                            <td style={{ textAlign: "center" }}>
+                              {canReadJournals && <Link href={`/finance/journals?entry=${tx.id}`} className="erp-btn erp-btn-sm erp-btn-secondary">
+                                Lihat jurnal
+                              </Link>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             )}
           </div>
+          <details className="erp-card">
+            <summary className="erp-card-header cursor-pointer">
+              Rekening Kas & Bank · Rp {totalLiquidBalance.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+            </summary>
+            <FinanceGrid rows={liquidAccounts} label="Rekening Kas & Bank">
+              {rows => <table className="erp-table">
+                <thead><tr><th>Kode Akun</th><th>Nama Akun</th><th>Saldo (Rp)</th>{cashPermissions.canCreate && <th>Aksi</th>}</tr></thead>
+                <tbody>
+                  {rows.length === 0 && <tr><td colSpan={cashPermissions.canCreate ? 4 : 3}>Belum ada rekening.</td></tr>}
+                  {rows.map(account => <tr key={account.id}>
+                    <td>{account.account_code}</td><td>{account.account_name}</td>
+                    <td className="tabular-nums">{Number(account.balance || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</td>
+                    {cashPermissions.canCreate && <td><div className="flex flex-wrap gap-2">
+                      <button type="button" className="erp-btn erp-btn-sm" onClick={() => openDepositFor(account.id)}>Kas masuk</button>
+                      <button type="button" className="erp-btn erp-btn-sm" onClick={() => openPaymentFor(account.id)}>Kas keluar</button>
+                      <button type="button" className="erp-btn erp-btn-sm" disabled={liquidAccounts.length < 2} onClick={() => openTransferFor(account.id)}>Transfer</button>
+                      {(account.account_name.toLowerCase().includes("bank") || /^1-110[12]/.test(account.account_code)) && (
+                        <button type="button" className="erp-btn erp-btn-sm" onClick={() => openReconcileFor(account.id)}>Rekonsiliasi</button>
+                      )}
+                    </div></td>}
+                  </tr>)}
+                </tbody>
+              </table>}
+            </FinanceGrid>
+          </details>
         </div>
       </div>
 

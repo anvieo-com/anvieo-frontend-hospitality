@@ -4,10 +4,12 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, FileSpreadsheet, RefreshCw, Download, FileText, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from "@/lib/reportExportHelper";
 
 export default function ReportsTrialBalancePage() {
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split("T")[0]);
+  const [startDate, setStartDate] = useState("");
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -19,33 +21,36 @@ export default function ReportsTrialBalancePage() {
   async function loadReport() {
     setLoading(true);
     setError(null);
+    setData(null);
     try {
-      const res = await api.getTrialBalance(asOfDate);
+      const res = await api.getTrialBalance(asOfDate, startDate || undefined);
       setData(res);
-    } catch (err: any) {
-      setError(err.message || "Gagal memuat Neraca Saldo");
+    } catch (err) {
+      setError(apiErrorMessage(err, "Gagal memuat Neraca Saldo"));
     } finally {
       setLoading(false);
     }
   }
 
-  const isBalanced = data && Math.abs(Number(data.total_mutation_debit || 0) - Number(data.total_mutation_credit || 0)) < 0.01;
+  const isBalanced = data?.is_balanced;
+  const periodLabel = data?.start_date ? `${data.start_date} s.d. ${data.as_of_date}` : `Posisi Per Tanggal: ${data?.as_of_date || asOfDate}`;
 
   const handleExportExcel = () => {
     if (!data?.items) return;
-    const headers = ['Kode Akun', 'Nama Akun', 'Mutasi Debit (Rp)', 'Mutasi Kredit (Rp)', 'Saldo Akhir (Rp)'];
+    const headers = ['Kode Akun', 'Nama Akun', 'Saldo Awal (Rp)', 'Mutasi Debit (Rp)', 'Mutasi Kredit (Rp)', 'Saldo Akhir (Rp)'];
     const rows = data.items.map((i: any) => [
       i.account_code,
       i.account_name,
+      parseFloat(i.beginning_balance || 0),
       parseFloat(i.debit_mutation || 0),
       parseFloat(i.credit_mutation || 0),
       parseFloat(i.ending_balance || 0)
     ]);
-    const totals = ['TOTAL', '', parseFloat(data.total_mutation_debit || 0), parseFloat(data.total_mutation_credit || 0), ''];
+    const totals = ['TOTAL', '', '', parseFloat(data.total_mutation_debit || 0), parseFloat(data.total_mutation_credit || 0), ''];
     exportGenericTableToExcel({
-      filename: `Neraca_Saldo_${asOfDate}`,
+      filename: `Neraca_Saldo_${data.as_of_date}`,
       title: 'NERACA SALDO (TRIAL BALANCE)',
-      subtitle: `Posisi Per Tanggal: ${asOfDate} | Standar SAK EMKM`,
+      subtitle: periodLabel,
       headers,
       rows,
       totals
@@ -54,19 +59,20 @@ export default function ReportsTrialBalancePage() {
 
   const handleExportWord = () => {
     if (!data?.items) return;
-    const headers = ['Kode Akun', 'Nama Akun', 'Mutasi Debit (Rp)', 'Mutasi Kredit (Rp)', 'Saldo Akhir (Rp)'];
+    const headers = ['Kode Akun', 'Nama Akun', 'Saldo Awal (Rp)', 'Mutasi Debit (Rp)', 'Mutasi Kredit (Rp)', 'Saldo Akhir (Rp)'];
     const rows = data.items.map((i: any) => [
       i.account_code,
       i.account_name,
+      parseFloat(i.beginning_balance || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }),
       parseFloat(i.debit_mutation || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }),
       parseFloat(i.credit_mutation || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }),
       parseFloat(i.ending_balance || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })
     ]);
-    const totals = ['TOTAL', '', parseFloat(data.total_mutation_debit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }), parseFloat(data.total_mutation_credit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }), ''];
+    const totals = ['TOTAL', '', '', parseFloat(data.total_mutation_debit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }), parseFloat(data.total_mutation_credit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 }), ''];
     exportGenericTableToWord({
-      filename: `Neraca_Saldo_${asOfDate}`,
+      filename: `Neraca_Saldo_${data.as_of_date}`,
       title: 'NERACA SALDO (TRIAL BALANCE)',
-      subtitle: `Posisi Per Tanggal: ${asOfDate} | Standar SAK EMKM`,
+      subtitle: periodLabel,
       headers,
       rows,
       totals
@@ -76,7 +82,7 @@ export default function ReportsTrialBalancePage() {
   const handleExportPdf = () => {
     const el = document.getElementById('report-canvas');
     if (el) {
-      exportElementToPdf(el, `Neraca_Saldo_${asOfDate}`, 'portrait');
+      exportElementToPdf(el, `Neraca_Saldo_${data.as_of_date}`, 'portrait');
     }
   };
 
@@ -96,15 +102,15 @@ export default function ReportsTrialBalancePage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleExportPdf} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
+          <button onClick={handleExportPdf} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
             <Download className="w-3.5 h-3.5 mr-1" />
             Unduh PDF
           </button>
-          <button onClick={handleExportWord} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
+          <button onClick={handleExportWord} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
             <FileText className="w-3.5 h-3.5 mr-1" />
             Unduh Word
           </button>
-          <button onClick={handleExportExcel} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
+          <button onClick={handleExportExcel} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
             <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
             Unduh Excel
           </button>
@@ -120,6 +126,10 @@ export default function ReportsTrialBalancePage() {
           <div className="flex items-center gap-3">
             <Calendar className="w-4 h-4 text-primary" />
             <div className="flex items-center gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <span className="text-[var(--text-muted)]">Mutasi sejak (opsional):</span>
+                <input type="date" max={asOfDate} value={startDate} onChange={(e) => setStartDate(e.target.value)} className="erp-input text-xs py-1" />
+              </label>
               <span className="text-[var(--text-muted)]">Posisi Per Tanggal:</span>
               <input
                 type="date"
@@ -148,15 +158,16 @@ export default function ReportsTrialBalancePage() {
               NERACA SALDO (TRIAL BALANCE)
             </h2>
             <p className="text-xs font-mono text-[var(--text-muted)] mt-1">
-              Posisi Per Tanggal: {data?.as_of_date || asOfDate} | Standar SAK EMKM
+              {periodLabel}
             </p>
           </div>
 
-          <div className="erp-table-container">
+          <div className="erp-grid-scroll" role="region" aria-label="Tabel trial balance" tabIndex={0}>
             <table className="erp-table erp-table-compact">
               <thead>
                 <tr>
                   <th>KODE & NAMA AKUN</th>
+                  <th className="text-right">SALDO AWAL (RP)</th>
                   <th className="text-right">MUTASI DEBIT (RP)</th>
                   <th className="text-right">MUTASI KREDIT (RP)</th>
                   <th className="text-right">SALDO AKHIR (RP)</th>
@@ -165,14 +176,14 @@ export default function ReportsTrialBalancePage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={4} className="text-center py-10 text-xs text-[var(--text-muted)]">
+                    <td colSpan={5} className="text-center py-10 text-xs text-[var(--text-muted)]">
                       Mengkalkulasi saldo neraca saldo...
                     </td>
                   </tr>
                 ) : !data || (data.items || []).length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="text-center py-10 text-xs text-[var(--text-muted)]">
-                      Tidak ada mutasi transaksi pada periode ini.
+                    <td colSpan={5} className="text-center py-10 text-xs text-[var(--text-muted)]">
+                      Belum ada akun atau transaksi sampai tanggal ini.
                     </td>
                   </tr>
                 ) : (
@@ -185,7 +196,14 @@ export default function ReportsTrialBalancePage() {
                         <span className="font-mono font-bold text-primary mr-2">
                           {item.account_code}
                         </span>
-                        <span className="text-[var(--text-main)]">{item.account_name}</span>
+                        {item.is_header
+                          ? <span className="text-[var(--text-main)]">{item.account_name}</span>
+                          : <Link className="hover:underline" title="Buka buku besar akun ini" href={`/finance/reports/buku-besar?${new URLSearchParams({ account: item.account_id, start: data.start_date || `${data.as_of_date.slice(0, 4)}-01-01`, end: data.as_of_date })}`}>{item.account_name}</Link>}
+                      </td>
+                      <td className="text-right font-mono text-xs">
+                        {parseFloat(item.beginning_balance || 0) !== 0
+                          ? parseFloat(item.beginning_balance).toLocaleString("id-ID", { minimumFractionDigits: 2 })
+                          : "-"}
                       </td>
                       <td className="text-right font-mono text-xs">
                         {parseFloat(item.debit_mutation || 0) > 0
@@ -209,7 +227,8 @@ export default function ReportsTrialBalancePage() {
               {data && (
                 <tfoot>
                   <tr className="font-bold border-t-2 border-primary bg-primary/5">
-                    <td className="uppercase text-xs text-primary">TOTAL MUTASI SEIMBANG</td>
+                    <td className="uppercase text-xs text-primary">TOTAL MUTASI</td>
+                    <td />
                     <td className="text-right font-mono text-xs text-primary">
                       Rp {parseFloat(data.total_mutation_debit || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
                     </td>

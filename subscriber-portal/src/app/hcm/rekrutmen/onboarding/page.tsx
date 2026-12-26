@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, ClipboardList, CheckSquare, AlertTriangle, BarChart3 } from 'lucide-react';
 
@@ -21,6 +22,7 @@ const CATEGORIES = [
 
 export default function OnboardingPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/rekrutmen/onboarding');
+  const { employees, nameOf } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -76,7 +78,7 @@ export default function OnboardingPage() {
   };
 
   const handleSave = async () => {
-    if (!form.employee_id) { notify('Employee ID wajib diisi', false); return; }
+    if (!form.employee_id) { notify('Karyawan wajib dipilih', false); return; }
     setSaving(true);
     try {
       const payload = { ...form, pipeline_id: form.pipeline_id || null, offer_id: form.offer_id || null, buddy_id: form.buddy_id || null, onboarding_date: form.onboarding_date || null };
@@ -113,7 +115,7 @@ export default function OnboardingPage() {
       <div className="erp-scroll">
         <div className="erp-card">
           <table className="erp-table erp-table-compact">
-            <thead><tr><th style={{ width: 50 }}>No</th><th>Karyawan ID</th><th style={{ width: 120 }}>Tanggal</th><th style={{ width: 100 }}>Progress</th><th style={{ textAlign: 'center', width: 80 }}>Status</th><th style={{ width: 140, textAlign: 'right' }}>Aksi</th></tr></thead>
+            <thead><tr><th style={{ width: 50 }}>No</th><th>Karyawan</th><th style={{ width: 120 }}>Tanggal</th><th style={{ width: 100 }}>Progress</th><th style={{ textAlign: 'center', width: 80 }}>Status</th><th style={{ width: 140, textAlign: 'right' }}>Aksi</th></tr></thead>
             <tbody>
               {items.length === 0 ? <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}><ClipboardList size={32} style={{ opacity: 0.2, marginBottom: 8 }} /><p>Belum ada data</p></td></tr> : items.map((item: any, idx: number) => {
                 const st = statusObj(item.status);
@@ -121,7 +123,7 @@ export default function OnboardingPage() {
                 return (
                   <tr key={item.id}>
                     <td>{(page - 1) * 20 + idx + 1}</td>
-                    <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{item.employee_id}</td>
+                    <td style={{ fontSize: 12 }}>{nameOf(item.employee_id)}</td>
                     <td style={{ fontSize: 12 }}>{item.onboarding_date ? new Date(item.onboarding_date).toLocaleDateString('id-ID') : '-'}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -217,14 +219,14 @@ export default function OnboardingPage() {
           <div className="erp-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
             <div className="erp-modal-header"><span className="erp-modal-title">{editId ? 'Edit' : 'Tambah'} Onboarding</span><button className="erp-btn-icon" onClick={() => setShowModal(false)}><X size={16} /></button></div>
             <div className="erp-modal-body">
-              <div className="erp-field" style={{ marginBottom: 12 }}><label className="erp-label">Employee ID <span style={{ color: '#ef4444' }}>*</span></label><input className="erp-input" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} placeholder="UUID karyawan" /></div>
+              <div className="erp-field" style={{ marginBottom: 12 }}><label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label><EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} /></div>
               <div className="erp-form-row">
                 <div className="erp-field"><label className="erp-label">Pipeline ID</label><input className="erp-input" value={form.pipeline_id} onChange={e => setForm({ ...form, pipeline_id: e.target.value })} placeholder="UUID pipeline" /></div>
                 <div className="erp-field"><label className="erp-label">Offer ID</label><input className="erp-input" value={form.offer_id} onChange={e => setForm({ ...form, offer_id: e.target.value })} placeholder="UUID offer" /></div>
               </div>
               <div className="erp-form-row" style={{ marginTop: 12 }}>
                 <div className="erp-field"><label className="erp-label">Tanggal Onboarding</label><input className="erp-input" type="date" value={form.onboarding_date} onChange={e => setForm({ ...form, onboarding_date: e.target.value })} /></div>
-                <div className="erp-field"><label className="erp-label">Buddy ID</label><input className="erp-input" value={form.buddy_id} onChange={e => setForm({ ...form, buddy_id: e.target.value })} placeholder="UUID buddy" /></div>
+                <div className="erp-field"><label className="erp-label">Pendamping (Buddy)</label><EmployeeSelect employees={employees} value={form.buddy_id} onChange={id => setForm({ ...form, buddy_id: id })} placeholder="-- Tanpa Pendamping --" /></div>
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}><label className="erp-label">Status</label><select className="erp-select" value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>{STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
               <div className="erp-field" style={{ marginTop: 12 }}><label className="erp-label">Catatan</label><textarea className="erp-textarea" rows={2} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Catatan..." /></div>

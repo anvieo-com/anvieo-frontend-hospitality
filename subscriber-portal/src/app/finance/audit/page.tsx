@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../FinanceGrid";
+
 import React, { useState, useEffect } from "react";
 import { ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, RefreshCw, Eye, Lock, FileText, X } from "lucide-react";
 import { api } from "@/lib/accountingApi";
@@ -140,52 +142,56 @@ export default function AuditTrailPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>Waktu Kejadian</th>
-                    <th>Aksi</th>
-                    <th>Entitas</th>
-                    <th>IP Address</th>
-                    <th>User ID</th>
-                    <th className="text-center">Snapshot Diff</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
-                        {loading ? "Memuat catatan log..." : "Belum ada catatan aktivitas audit yang tersimpan."}
-                      </td>
-                    </tr>
-                  ) : (
-                    logs.map((log) => (
-                      <tr key={log.id}>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">
-                          {new Date(log.created_at).toLocaleString("id-ID")}
-                        </td>
-                        <td className="font-bold text-primary">{log.action}</td>
-                        <td className="text-[var(--text-main)] font-medium">{log.entity_name}</td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{log.ip_address || "127.0.0.1"}</td>
-                        <td className="font-mono text-xs text-[var(--text-muted)] truncate max-w-[120px]">{log.user_id || "SYSTEM"}</td>
-                        <td className="text-center">
-                          {(log.old_values || log.new_values) ? (
-                            <button
-                              onClick={() => setSelectedLog(log)}
-                              className="erp-btn erp-btn-secondary erp-btn-sm"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Lihat Snapshot</span>
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">-</span>
-                          )}
-                        </td>
+              <FinanceGrid rows={logs} label="Jejak Audit">
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th>Waktu Kejadian</th>
+                        <th>Aksi</th>
+                        <th>Entitas</th>
+                        <th>IP Address</th>
+                        <th>User ID</th>
+                        <th className="text-center">Snapshot Diff</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody>
+                      {logs.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
+                            {loading ? "Memuat catatan log..." : "Belum ada catatan aktivitas audit yang tersimpan."}
+                          </td>
+                        </tr>
+                      ) : (
+                        pageRows.map((log) => (
+                          <tr key={log.id}>
+                            <td className="font-mono text-xs text-[var(--text-muted)]">
+                              {new Date(log.created_at).toLocaleString("id-ID")}
+                            </td>
+                            <td className="font-bold text-primary">{log.action}</td>
+                            <td className="text-[var(--text-main)] font-medium">{log.entity_name}</td>
+                            <td className="font-mono text-xs text-[var(--text-muted)]">{log.ip_address || "127.0.0.1"}</td>
+                            <td className="font-mono text-xs text-[var(--text-muted)] truncate max-w-[120px]">{log.user_id || "SYSTEM"}</td>
+                            <td className="text-center">
+                              {(log.old_values || log.new_values) ? (
+                                <button
+                                  onClick={() => setSelectedLog(log)}
+                                  className="erp-btn erp-btn-secondary erp-btn-sm"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Lihat Snapshot</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-[var(--text-muted)]">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             </div>
           </div>
         </div>

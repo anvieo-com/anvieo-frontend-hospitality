@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   UploadCloud, Download, CheckCircle2, AlertCircle,
   FileSpreadsheet, RefreshCw, FileCheck
 } from "lucide-react";
-import { api, getStoredTenantId } from "@/lib/accountingApi";
+import Link from "next/link";
+import { api, apiErrorMessage } from "@/lib/api";
+import { usePerm } from "@/components/PermissionGate";
 
 const API_BASE = "/api/proxy/finance";
+const setupUrl = "/settings/profile?tab=accounting";
 
 export default function ImportExportPage() {
   const [selectedType, setSelectedType] = useState<"coa" | "partners" | "products" | "opening-balance">("coa");
@@ -15,10 +18,24 @@ export default function ImportExportPage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
 
+  const [voucherDate, setVoucherDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
+  const [error, setError] = useState("");
+  const { canRead: canReadSetup } = usePerm("/settings/profile");
+  const { canCreate } = usePerm("/finance/import-export");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("type") === "opening-balance") setSelectedType("opening-balance");
+    const initialDate = params.get("date");
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) setVoucherDate(initialDate);
+  }, []);
+
   const handleDownloadTemplate = async () => {
+    setError("");
     try {
       const typeKey = selectedType === "opening-balance" ? "opening_balance" : selectedType;
       const res = await fetch(`${API_BASE}/import/templates/${typeKey}`);
+      if (!res.ok) throw new Error("Template tidak dapat diunduh.");
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -27,44 +44,33 @@ export default function ImportExportPage() {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.URL.revokeObjectURL(url);
     } catch (err) {
-      alert("Gagal mendownload template");
+      setError(apiErrorMessage(err, "Gagal mengunduh template."));
     }
   };
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
-      alert("Pilih file CSV atau Excel terlebih dahulu");
+      setError("Pilih file CSV atau Excel terlebih dahulu.");
       return;
     }
 
     setLoading(true);
     setResult(null);
+    setError("");
 
     const formData = new FormData();
     formData.append("file", file);
     if (selectedType === "opening-balance") {
-      formData.append("voucher_date", new Date().toISOString().split("T")[0]);
+      formData.append("voucher_date", voucherDate);
     }
 
-    const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : "";
-    const tenantId = typeof window !== "undefined" ? (getStoredTenantId() || localStorage.getItem("active_tenant_id")) : "";
-
     try {
-      const endpoint = `${API_BASE}/import/${selectedType}`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "X-Tenant-Id": tenantId || "",
-        },
-        body: formData,
-      });
-      const data = await res.json();
-      setResult(data);
+      setResult(await api.upload(`/finance/import/${selectedType}`, formData));
     } catch (err) {
-      setResult({ success: false, errors: [{ row: 0, field: "network", error: "Gagal terhubung ke API Gateway" }] });
+      setError(apiErrorMessage(err, "Impor gagal. Periksa koneksi dan coba lagi."));
     } finally {
       setLoading(false);
     }
@@ -75,20 +81,20 @@ export default function ImportExportPage() {
     { key: "partners", label: "Kontak & Mitra", desc: "Pelanggan & Pemasok (NPWP 16)" },
     { key: "products", label: "Katalog Produk", desc: "Persediaan FIFO & Jasa" },
     { key: "opening-balance", label: "Saldo Awal Neraca", desc: "Penetapan Saldo Awal Buku Besar" },
-  ];
+  ] as const;
 
   return (
     <div className="erp-page">
       {/* Topbar */}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Impor & Ekspor Data Massal (Atomic Rollback)</div>
-          <div className="erp-topbar-sub">Migrasi Master Data COA, Mitra, Produk & Saldo Awal Neraca dari Excel/CSV</div>
+          <div className="erp-topbar-title">Impor & Ekspor Data</div>
+          <div className="erp-topbar-sub">Bagan akun, mitra, produk, dan saldo awal dari Excel atau CSV</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button onClick={handleDownloadTemplate} className="erp-btn erp-btn-secondary">
             <Download size={13} />
-            <span>Download Template CSV ({selectedType.toUpperCase()})</span>
+            <span>Unduh template CSV</span>
           </button>
         </div>
       </div>
@@ -105,8 +111,10 @@ export default function ImportExportPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => {
-                    setSelectedType(tab.key as any);
+                    setSelectedType(tab.key);
                     setResult(null);
+                    setError("");
+                    setFile(null);
                   }}
                   className="erp-card"
                   style={{
@@ -133,6 +141,14 @@ export default function ImportExportPage() {
           {/* Upload Drop Zone Card */}
           <div className="erp-card" style={{ padding: 24 }}>
             <form onSubmit={handleUpload} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {selectedType === "opening-balance" && (
+                <label className="erp-field max-w-xs">
+                  <span className="erp-label">Tanggal saldo awal</span>
+                  <input type="date" className="erp-input" required value={voucherDate} onChange={event => setVoucherDate(event.target.value)} />
+                  <span className="erp-topbar-sub">Untuk pembukuan baru, samakan dengan tanggal mulai di Pengaturan Akuntansi.</span>
+                  {!canCreate && <span className="erp-topbar-sub">Impor saldo awal memerlukan izin membuat data.</span>}
+                </label>
+              )}
               <div
                 style={{
                   border: "2px dashed var(--border)",
@@ -157,6 +173,7 @@ export default function ImportExportPage() {
                 </p>
                 <input
                   type="file"
+                  key={selectedType}
                   accept=".csv, .xlsx, .xls"
                   onChange={(e) => setFile(e.target.files ? e.target.files[0] : null)}
                   className="erp-input"
@@ -172,7 +189,7 @@ export default function ImportExportPage() {
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button
                   type="submit"
-                  disabled={loading || !file}
+                  disabled={loading || !file || (selectedType === "opening-balance" && !canCreate)}
                   className="erp-btn erp-btn-primary"
                 >
                   {loading ? (
@@ -183,7 +200,7 @@ export default function ImportExportPage() {
                   ) : (
                     <>
                       <CheckCircle2 size={13} />
-                      <span>Eksekusi Impor Atomik</span>
+                      <span>Impor data</span>
                     </>
                   )}
                 </button>
@@ -192,6 +209,7 @@ export default function ImportExportPage() {
           </div>
 
           {/* Result Status & Row Error Highlights */}
+          {error && <p className="erp-card p-4! text-[var(--danger)]" role="alert">{error}</p>}
           {result && (
             <div
               className="erp-card"
@@ -208,7 +226,7 @@ export default function ImportExportPage() {
                   <AlertCircle size={20} style={{ color: "var(--danger)" }} />
                 )}
                 <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: result.success ? "var(--success)" : "var(--danger)" }}>
-                  {result.success ? "Impor Data Berhasil Disimpan!" : "Impor Dibatalkan (Atomic Rollback)"}
+                  {result.success ? "Impor Data Berhasil Disimpan!" : "Impor dibatalkan"}
                 </h3>
               </div>
 
@@ -225,28 +243,33 @@ export default function ImportExportPage() {
                     Harap perbaiki baris berikut dan unggah kembali:
                   </p>
                   <div className="erp-card" style={{ overflow: "hidden" }}>
-                    <table className="erp-table erp-table-compact">
-                      <thead>
-                        <tr>
-                          <th>Baris Excel</th>
-                          <th>Kolom</th>
-                          <th>Pesan Kesalahan</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(result.errors || []).map((err: any, i: number) => (
-                          <tr key={i}>
-                            <td style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
-                              Baris #{err.row}
-                            </td>
-                            <td style={{ fontWeight: 600 }}>{err.field}</td>
-                            <td style={{ color: "var(--danger)" }}>{err.error}</td>
+                    <div className="erp-grid-scroll" role="region" aria-label="Tabel import export" tabIndex={0}>
+                      <table className="erp-table erp-table-compact">
+                        <thead>
+                          <tr>
+                            <th>Baris Excel</th>
+                            <th>Kolom</th>
+                            <th>Pesan Kesalahan</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {(result.errors || []).map((err: any, i: number) => (
+                            <tr key={i}>
+                              <td style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
+                                Baris #{err.row}
+                              </td>
+                              <td style={{ fontWeight: 600 }}>{err.field}</td>
+                              <td style={{ color: "var(--danger)" }}>{err.error}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
+              )}
+              {result.success && selectedType === "opening-balance" && canReadSetup && (
+                <Link href={setupUrl} className="erp-btn erp-btn-secondary mt-3!">Kembali ke pengaturan Akuntansi</Link>
               )}
             </div>
           )}

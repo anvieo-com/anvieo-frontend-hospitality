@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import { cookieHelper } from '@/lib/cookieHelper';
 import { Loader2, FileDown, Eye, Banknote } from 'lucide-react';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
@@ -27,10 +28,11 @@ export default function GenerateBankFilePage() {
   const fetchRuns = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/payroll/run').catch(() => []);
-      const items = Array.isArray(data) ? data : data?.items || [];
-      setRuns(items.filter((r: any) => r.status === 'approved' || r.status === 'posted'));
-    } catch {} finally {
+      const data = await apiRequest('/payroll/disbursements');
+      setRuns(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat pencairan'), type: 'error' });
+    } finally {
       setLoading(false);
     }
   }, []);
@@ -39,31 +41,35 @@ export default function GenerateBankFilePage() {
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
 
   const handlePreview = async () => {
-    if (!selectedRun) { setToast({ message: 'Pilih payroll run terlebih dahulu', type: 'error' }); return; }
+    if (!selectedRun) { setToast({ message: 'Pilih pencairan terlebih dahulu', type: 'error' }); return; }
     try {
-      const data = await apiRequest(`/payroll/run/${selectedRun}/details`).catch(() => []);
-      const items = Array.isArray(data) ? data : data?.items || [];
-      setPreview(items);
+      const data = await apiRequest(`/payroll/disbursements/${selectedRun}`);
+      setPreview(data?.details || []);
       setShowPreview(true);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat preview', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat preview'), type: 'error' });
     }
   };
 
   const handleGenerate = async () => {
-    if (!selectedRun) { setToast({ message: 'Pilih payroll run terlebih dahulu', type: 'error' }); return; }
+    if (!selectedRun) { setToast({ message: 'Pilih pencairan terlebih dahulu', type: 'error' }); return; }
     setGenerating(true);
     try {
-      const res = await apiRequest(`/payroll/disbursements/${selectedRun}/generate`, {
+      const res = await fetch(`/api/proxy/payroll/disbursements/${selectedRun}/generate`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cookieHelper.get('auth_token')}` },
         body: JSON.stringify({ bank_format: bankFormat }),
       });
-      if (res?.url) {
-        window.open(res.url, '_blank');
-      }
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail || '');
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `payroll_${bankFormat}_${selectedRun}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
       setToast({ message: 'File bank berhasil di-generate!', type: 'success' });
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal generate file bank', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal generate file bank'), type: 'error' });
     } finally {
       setGenerating(false);
     }
@@ -87,9 +93,9 @@ export default function GenerateBankFilePage() {
           <div style={{ padding: '16px 20px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 12, alignItems: 'end' }}>
               <div className="erp-field">
-                <label className="erp-label">Payroll Run <span style={{ color: '#ef4444' }}>*</span></label>
+                <label className="erp-label">Pencairan <span style={{ color: '#ef4444' }}>*</span></label>
                 <select className="erp-select" value={selectedRun} onChange={e => { setSelectedRun(e.target.value); setShowPreview(false); }} style={{ width: '100%' }}>
-                  <option value="">-- Pilih Payroll Run --</option>
+                  <option value="">-- Pilih Pencairan --</option>
                   {runs.map((r: any) => (
                     <option key={r.id} value={r.id}>{r.periode} — {r.status} ({r.employee_count || 0} karyawan)</option>
                   ))}

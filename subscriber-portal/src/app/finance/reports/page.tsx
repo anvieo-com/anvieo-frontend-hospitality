@@ -1,160 +1,51 @@
-"use client";
+'use client';
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import { BarChart3, FileSpreadsheet, TrendingUp, Calendar, Landmark, Layers, ChevronRight, CheckCircle2, ShieldCheck, RefreshCw } from "lucide-react";
-import { api } from "@/lib/accountingApi";
+import Link from 'next/link';
+import { usePerm } from '@/components/PermissionGate';
+
+const reports = [
+  ['trial-balance', 'Neraca Saldo', 'Mutasi debit, kredit, dan saldo per akun.'],
+  ['buku-besar', 'Buku Besar', 'Saldo awal, setiap mutasi, dan saldo berjalan satu akun.'],
+  ['laba-rugi', 'Laba Rugi', 'Pendapatan dan beban selama periode yang dipilih.'],
+  ['neraca', 'Neraca', 'Posisi aset, kewajiban, dan ekuitas pada tanggal laporan.'],
+  ['perubahan-ekuitas', 'Perubahan Ekuitas', 'Modal, laba, dan prive dari saldo awal sampai saldo akhir.'],
+  ['arus-kas', 'Arus Kas', 'Kas dari operasi, investasi, dan pendanaan beserta saldonya.'],
+  ['pajak', 'Rekap PPN Faktur', 'Nilai PPN pada faktur penjualan dan pembelian untuk rekonsiliasi internal.'],
+] as const;
 
 export default function ReportsOverviewPage() {
-  const [loading, setLoading] = useState(false);
+  const { canRead } = usePerm('/finance/reports');
+  const taxes = [
+    ['income', 'PPh & Pajak Daerah', 'Pajak terutang, setoran, dan bukti potong per masa pajak.', usePerm('/finance/taxes/income').canRead],
+    ['annual', 'PPh Badan Tahunan', 'Kertas kerja SPT Tahunan: koreksi fiskal, kredit pajak, dan PPh 29.', usePerm('/finance/taxes/annual').canRead],
+    ['coretax', 'Ekspor Data Pajak', 'Faktur keluaran dan rekap SPT Masa PPN.', usePerm('/finance/taxes/coretax').canRead],
+  ] as const;
 
   return (
     <div className="erp-page">
-      <div className="erp-topbar">
+      <header className="erp-topbar">
         <div>
-          <h1 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-primary" />
-            <span>Laporan Keuangan Standar SAK (EMKM / ETAP)</span>
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Kompilasi laporan keuangan resmi perhotelan & korporat sesuai standar akuntansi keuangan Republik Indonesia
-          </p>
+          <h1 className="erp-topbar-title">Laporan Keuangan</h1>
+          <p className="erp-topbar-sub">Pilih laporan dan periode yang ingin ditinjau</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link href="/finance/reports/neraca" className="erp-btn erp-btn-primary text-xs">
-            <Landmark className="w-3.5 h-3.5 mr-1" />
-            Buka Neraca
-          </Link>
-        </div>
-      </div>
-
-      <div className="erp-scroll p-6 space-y-6">
-        {/* Quality Badges */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Standar Akuntansi</span>
-            <div className="text-xl font-bold font-mono text-primary mt-1">
-              SAK EMKM / ETAP
-            </div>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">
-              PSAK 72 / 73 Compliant
-            </span>
+      </header>
+      <div className="erp-scroll">
+        {canRead ? (
+          <div className="erp-card divide-y divide-[var(--border)]">
+            {reports.map(([path, label, description]) => (
+              <Link key={path} href={`/finance/reports/${path}`} className="block px-4 py-3 hover:bg-[var(--surface-hover)]">
+                <span className="font-semibold">{label}</span>
+                <span className="erp-topbar-sub block">{description}</span>
+              </Link>
+            ))}
+            {taxes.filter(([, , , allowed]) => allowed).map(([path, label, description]) => (
+              <Link key={path} href={`/finance/taxes/${path}`} className="block px-4 py-3 hover:bg-[var(--surface-hover)]">
+                <span className="font-semibold">{label}</span>
+                <span className="erp-topbar-sub block">{description}</span>
+              </Link>
+            ))}
           </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Integritas Ledger</span>
-            <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Balanced (0 Diff)</span>
-            </div>
-            <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-              Double-entry guard aktif
-            </span>
-          </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Pajak Pertambahan Nilai</span>
-            <div className="text-xl font-bold font-mono text-[var(--text-main)] mt-1">
-              PPN 11% Terpadu
-            </div>
-            <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-              Sinkron ke Coretax DJP
-            </span>
-          </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Format Ekspor</span>
-            <div className="text-xl font-bold font-mono text-primary mt-1">
-              PDF / Excel / CSV
-            </div>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">
-              Siap cetak & audit eksternal
-            </span>
-          </div>
-        </div>
-
-        {/* Navigation Grid to 5 Standalone Reports */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <Link
-            href="/finance/reports/trial-balance"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center mb-3">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Neraca Saldo (Trial Balance)</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Daftar seluruh akun COA beserta saldo awal, pergerakan mutasi debit/kredit, dan saldo akhir dengan verifikasi keseimbangan double-entry.
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/reports/laba-rugi"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Laba Rugi Komprehensif</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Kinerja profitabilitas: Pendapatan operasional kamar & resto, Beban Pokok Pendapatan (HPP), Beban Operasional, dan Laba Bersih (Net Income).
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/reports/neraca"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-purple-500/10 text-purple-600 flex items-center justify-center mb-3">
-              <Landmark className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Laporan Posisi Keuangan (Neraca)</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Posisi Aset Lancar & Tetap, Kewajiban Jangka Pendek/Panjang, dan Ekuitas Pemilik dengan dukungan tampilan Stafel (Vertikal) & Skontro (2-Kolom).
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/reports/arus-kas"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-cyan-500/10 text-cyan-600 flex items-center justify-center mb-3">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Laporan Arus Kas (Cash Flow)</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Arus kas masuk dan keluar metode langsung yang diklasifikasikan ke dalam 3 aktivitas: Operasi, Investasi, dan Pendanaan.
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/reports/pajak"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center mb-3">
-              <Layers className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Rekap Pajak e-Faktur 11%</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Rekonsiliasi Pajak Keluaran (Faktur Penjualan) vs Pajak Masukan (Faktur Pembelian) dan ekspor data CSV siap impor Coretax DJP.
-            </p>
-          </Link>
-        </div>
+        ) : <p>Akses Laporan Keuangan diperlukan untuk membuka daftar laporan.</p>}
       </div>
     </div>
   );

@@ -113,8 +113,8 @@ export default function TukarShiftPage() {
 
   const fetchEmployees = async () => {
     try {
-      const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-      setEmployees(data.items || data || []);
+      const data = await apiRequest('/hrm/employees/dropdown');
+      setEmployees(Array.isArray(data) ? data : []);
     } catch { }
   };
 
@@ -251,7 +251,7 @@ export default function TukarShiftPage() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {filteredSwaps.map(swap => {
-                  const sc = STATUS_CONFIG[swap.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[swap.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   return (
                     <div key={swap.id} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'visible', display: 'flex', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', transition: 'all 0.2s' }}>
                       <div style={{ width: 6, background: sc.color, borderRadius: '12px 0 0 12px', flexShrink: 0 }} />
@@ -288,7 +288,7 @@ export default function TukarShiftPage() {
                         </div>
 
                         <div style={{ display: 'flex', gap: 6, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
-                          {canUpdate && swap.status === 'PENDING' && (
+                          {canUpdate && swap.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button onClick={() => handleStatusChange(swap.id, 'APPROVED')} style={{ background: '#dcfce7', border: '1px solid #bbf7d0', borderRadius: 6, padding: '4px 10px', fontSize: 10, fontWeight: 700, color: '#166534', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
                                 <Check size={10} />Setujui

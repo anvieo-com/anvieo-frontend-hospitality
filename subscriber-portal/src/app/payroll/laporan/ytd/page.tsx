@@ -26,7 +26,7 @@ export default function YTDPage() {
       const employeeMap: Record<string, { name: string; bruto: number; pph21: number; bpjs: number; net: number; months: number }> = {};
 
       for (const run of runsList) {
-        if (run.status !== 'approved' && run.status !== 'posted') continue;
+        if (run.status !== 'approved' && run.status !== 'disbursed') continue;
         try {
           const details = await apiRequest(`/payroll/run/${run.id}/details`).catch(() => []);
           const detailList = Array.isArray(details) ? details : details?.items || [];

@@ -133,49 +133,51 @@ export default function IntegrationsPage() {
           {activeTab === "keys" && (
             <div className="erp-card overflow-hidden p-0">
               <div className="overflow-x-auto">
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th>Nama Kunci</th>
-                      <th>API Key Token</th>
-                      <th>Cakupan (Scopes)</th>
-                      <th className="text-center">Status</th>
-                      <th>Dibuat</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {apiKeys.map((k) => (
-                      <tr key={k.id}>
-                        <td className="font-semibold text-[var(--text-main)]">{k.key_name}</td>
-                        <td className="font-mono text-xs text-primary font-semibold">{k.api_key}</td>
-                        <td>
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {k.scopes?.map((sc: string) => (
-                              <span key={sc} className="chip chip-default text-[10px]">
-                                {sc}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="text-center">
-                          {k.is_active ? (
-                            <span className="chip chip-success">Aktif</span>
-                          ) : (
-                            <span className="chip chip-danger">Dicabut</span>
-                          )}
-                        </td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{k.created_at?.split("T")[0]}</td>
-                      </tr>
-                    ))}
-                    {apiKeys.length === 0 && (
+                <div className="erp-grid-scroll" role="region" aria-label="Tabel integrations" tabIndex={0}>
+                  <table className="erp-table">
+                    <thead>
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
-                          {loading ? "Memuat API Keys..." : "Belum ada API Key eksternal."}
-                        </td>
+                        <th>Nama Kunci</th>
+                        <th>API Key Token</th>
+                        <th>Cakupan (Scopes)</th>
+                        <th className="text-center">Status</th>
+                        <th>Dibuat</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {apiKeys.map((k) => (
+                        <tr key={k.id}>
+                          <td className="font-semibold text-[var(--text-main)]">{k.key_name}</td>
+                          <td className="font-mono text-xs text-primary font-semibold">{k.api_key}</td>
+                          <td>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {k.scopes?.map((sc: string) => (
+                                <span key={sc} className="chip chip-default text-[10px]">
+                                  {sc}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="text-center">
+                            {k.is_active ? (
+                              <span className="chip chip-success">Aktif</span>
+                            ) : (
+                              <span className="chip chip-danger">Dicabut</span>
+                            )}
+                          </td>
+                          <td className="font-mono text-xs text-[var(--text-muted)]">{k.created_at?.split("T")[0]}</td>
+                        </tr>
+                      ))}
+                      {apiKeys.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
+                            {loading ? "Memuat API Keys..." : "Belum ada API Key eksternal."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
@@ -184,43 +186,45 @@ export default function IntegrationsPage() {
           {activeTab === "webhooks" && (
             <div className="erp-card overflow-hidden p-0">
               <div className="overflow-x-auto">
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th>Endpoint URL</th>
-                      <th>Events</th>
-                      <th className="text-center">Status</th>
-                      <th>Dibuat</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {webhooks.map((w) => (
-                      <tr key={w.id}>
-                        <td className="font-mono text-xs text-[var(--text-main)]">{w.endpoint_url}</td>
-                        <td>
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {w.events?.map((ev: string) => (
-                              <span key={ev} className="chip chip-purple text-[10px]">
-                                {ev}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="text-center">
-                          <span className="chip chip-success">Aktif</span>
-                        </td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{w.created_at?.split("T")[0]}</td>
-                      </tr>
-                    ))}
-                    {webhooks.length === 0 && (
+                <div className="erp-grid-scroll" role="region" aria-label="Tabel integrations" tabIndex={0}>
+                  <table className="erp-table">
+                    <thead>
                       <tr>
-                        <td colSpan={4} className="py-8 text-center text-[var(--text-muted)]">
-                          {loading ? "Memuat webhooks..." : "Belum ada pendaftaran webhook."}
-                        </td>
+                        <th>Endpoint URL</th>
+                        <th>Events</th>
+                        <th className="text-center">Status</th>
+                        <th>Dibuat</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {webhooks.map((w) => (
+                        <tr key={w.id}>
+                          <td className="font-mono text-xs text-[var(--text-main)]">{w.endpoint_url}</td>
+                          <td>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {w.events?.map((ev: string) => (
+                                <span key={ev} className="chip chip-purple text-[10px]">
+                                  {ev}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="text-center">
+                            <span className="chip chip-success">Aktif</span>
+                          </td>
+                          <td className="font-mono text-xs text-[var(--text-muted)]">{w.created_at?.split("T")[0]}</td>
+                        </tr>
+                      ))}
+                      {webhooks.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-[var(--text-muted)]">
+                            {loading ? "Memuat webhooks..." : "Belum ada pendaftaran webhook."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
@@ -229,38 +233,40 @@ export default function IntegrationsPage() {
           {activeTab === "attachments" && (
             <div className="erp-card overflow-hidden p-0">
               <div className="overflow-x-auto">
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th>Nama Berkas</th>
-                      <th>Voucher Terkait</th>
-                      <th>Ukuran</th>
-                      <th>SHA-256 Checksum</th>
-                      <th>Waktu Unggah</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {attachments.map((a) => (
-                      <tr key={a.id}>
-                        <td className="font-semibold text-[var(--text-main)] flex items-center gap-2">
-                          <Paperclip className="w-4 h-4 text-primary" />
-                          <span>{a.file_name}</span>
-                        </td>
-                        <td className="font-mono text-xs text-primary">{a.voucher_type} #{a.voucher_id?.substring(0, 8)}</td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{(a.file_size / 1024).toFixed(1)} KB</td>
-                        <td className="font-mono text-xs text-[var(--text-muted)] truncate max-w-xs">{a.file_hash}</td>
-                        <td className="font-mono text-xs text-[var(--text-muted)]">{a.uploaded_at?.split("T")[0]}</td>
-                      </tr>
-                    ))}
-                    {attachments.length === 0 && (
+                <div className="erp-grid-scroll" role="region" aria-label="Tabel integrations" tabIndex={0}>
+                  <table className="erp-table">
+                    <thead>
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
-                          {loading ? "Memuat berkas dokumen..." : "Belum ada lampiran dokumen diunggah."}
-                        </td>
+                        <th>Nama Berkas</th>
+                        <th>Voucher Terkait</th>
+                        <th>Ukuran</th>
+                        <th>SHA-256 Checksum</th>
+                        <th>Waktu Unggah</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {attachments.map((a) => (
+                        <tr key={a.id}>
+                          <td className="font-semibold text-[var(--text-main)] flex items-center gap-2">
+                            <Paperclip className="w-4 h-4 text-primary" />
+                            <span>{a.file_name}</span>
+                          </td>
+                          <td className="font-mono text-xs text-primary">{a.voucher_type} #{a.voucher_id?.substring(0, 8)}</td>
+                          <td className="font-mono text-xs text-[var(--text-muted)]">{(a.file_size / 1024).toFixed(1)} KB</td>
+                          <td className="font-mono text-xs text-[var(--text-muted)] truncate max-w-xs">{a.file_hash}</td>
+                          <td className="font-mono text-xs text-[var(--text-muted)]">{a.uploaded_at?.split("T")[0]}</td>
+                        </tr>
+                      ))}
+                      {attachments.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
+                            {loading ? "Memuat berkas dokumen..." : "Belum ada lampiran dokumen diunggah."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

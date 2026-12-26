@@ -1,7 +1,7 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Search, Loader2, CheckCircle, XCircle } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -23,7 +23,7 @@ export default function ApprovalDisbursementPage() {
       const data = await apiRequest('/payroll/run?status=approved').catch(() => []);
       setItems(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -35,11 +35,11 @@ export default function ApprovalDisbursementPage() {
   const handleApprove = async (id: string) => {
     setActionLoading(id);
     try {
-      await apiRequest(`/payroll/run/${id}/disburse`, { method: 'POST' });
-      setToast({ message: 'Disbursement berhasil di-approve', type: 'success' });
+      const res = await apiRequest(`/payroll/run/${id}/disburse`, { method: 'POST' });
+      setToast({ message: ['Pencairan disetujui dan pembayarannya dijurnal.', ...(res.warnings || [])].join(' '), type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal approve', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal approve'), type: 'error' });
     } finally { setActionLoading(null); }
   };
 
@@ -48,12 +48,12 @@ export default function ApprovalDisbursementPage() {
     setActionLoading(rejectModal);
     try {
       await apiRequest(`/payroll/run/${rejectModal}/reject-disbursement?reason=${encodeURIComponent(rejectReason)}`, { method: 'POST' });
-      setToast({ message: 'Disbursement ditolak', type: 'success' });
+      setToast({ message: 'Pencairan ditolak, jurnal gajinya dibalik', type: 'success' });
       setRejectModal(null);
       setRejectReason('');
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal reject', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal reject'), type: 'error' });
     } finally { setActionLoading(null); }
   };
 
@@ -61,8 +61,7 @@ export default function ApprovalDisbursementPage() {
     if (!search) return true;
     const s = search.toLowerCase();
     return (item.periode || item.period_name || '').toLowerCase().includes(s)
-      || (item.bank_name || item.bank || '').toLowerCase().includes(s)
-      || (item.submitted_by || '').toLowerCase().includes(s);
+      || (item.journal_number || '').toLowerCase().includes(s);
   });
 
   return (
@@ -92,9 +91,9 @@ export default function ApprovalDisbursementPage() {
                 <tr>
                   <th>Periode</th>
                   <th style={{ textAlign: 'right' }}>Total</th>
-                  <th>Bank</th>
+                  <th>No. Jurnal</th>
                   <th style={{ textAlign: 'center' }}>Jumlah Karyawan</th>
-                  <th>Submitted By</th>
+                  <th>Tanggal Bayar</th>
                   <th style={{ textAlign: 'right', width: 160 }}>Aksi</th>
                 </tr>
               </thead>
@@ -105,9 +104,9 @@ export default function ApprovalDisbursementPage() {
                     <tr key={item.id}>
                       <td style={{ fontWeight: 600, fontSize: 12 }}>{item.period_name || item.periode || '-'}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>Rp {fmt(item.total_net || item.total)}</td>
-                      <td style={{ fontSize: 12 }}>{item.bank_name || item.bank || '-'}</td>
+                      <td style={{ fontSize: 12 }}>{item.journal_number || '-'}</td>
                       <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: 12 }}>{item.total_employees || item.employee_count || 0}</td>
-                      <td style={{ fontSize: 12 }}>{item.submitted_by || '-'}</td>
+                      <td style={{ fontSize: 12 }}>{item.pay_date || '-'}</td>
                       <td style={{ textAlign: 'right' }}>
                         {canUpdate && (
                           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>

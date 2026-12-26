@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   Lock,
   Mail,
+  ShieldCheck,
   Loader2,
   ChevronRight,
   Eye,
@@ -13,7 +14,7 @@ import {
   Sun,
   Moon
 } from 'lucide-react';
-import { api } from "@/lib/api";
+import { api, apiErrorMessage } from "@/lib/api";
 import { setAuthCookie, cookieHelper } from "@/lib/cookieHelper";
 import { useToast } from "@/components/ToastProvider";
 import { useTheme } from "@/components/ThemeProvider";
@@ -28,6 +29,8 @@ function LoginPageContent() {
   const [pendingInfo, setPendingInfo] = useState<{ expiresIn: number; ip?: string | null; browser?: string | null; os?: string | null; deviceType?: string | null } | null>(null);
   const [pendingCountdown, setPendingCountdown] = useState<number>(0);
   const [showPassword, setShowPassword] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
 
   const router = useRouter();
@@ -114,7 +117,11 @@ function LoginPageContent() {
         ? { phone: emailOrPhone, password }
         : { email: emailOrPhone, password };
 
-      const res = await api.post("/auth/login", payload);
+      const res = await api.post("/auth/login", otpRequired ? { ...payload, otp_code: otpCode } : payload);
+      if (res?.status === 'otp_required') {
+        setOtpRequired(true);
+        return;
+      }
       if (res?.status === 'pending_approval' && res?.request_id) {
         setPendingRequestId(String(res.request_id));
         setPendingInfo({
@@ -143,7 +150,7 @@ function LoginPageContent() {
       }
       setError("Response login tidak valid.");
     } catch (err: any) {
-      setError(err.message || "Email/No HP atau password salah");
+      setError(apiErrorMessage(err, "Email/No HP atau password salah"));
     } finally {
       setLoading(false);
     }
@@ -309,7 +316,7 @@ function LoginPageContent() {
                         value={emailOrPhone}
                         onChange={(e) => setEmailOrPhone(e.target.value)}
                         required
-                        disabled={!!pendingRequestId}
+                        disabled={!!pendingRequestId || otpRequired}
                         autoComplete="username"
                       />
                     </div>
@@ -327,7 +334,7 @@ function LoginPageContent() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
-                        disabled={!!pendingRequestId}
+                        disabled={!!pendingRequestId || otpRequired}
                         autoComplete="current-password"
                       />
                       <button
@@ -342,6 +349,32 @@ function LoginPageContent() {
                       </button>
                     </div>
                   </div>
+
+                  {otpRequired && (
+                    <div className={styles.inputGroup}>
+                      <label className={styles.inputLabel} htmlFor="otp-code">Kode verifikasi</label>
+                      <div className={styles.inputWrapper}>
+                        <ShieldCheck size={15} className={styles.inputIcon} />
+                        <input
+                          id="otp-code"
+                          type="text"
+                          autoFocus
+                          required
+                          minLength={6}
+                          maxLength={20}
+                          autoComplete="one-time-code"
+                          placeholder="6 angka dari aplikasi autentikator"
+                          value={otpCode}
+                          onChange={(e) => setOtpCode(e.target.value)}
+                          disabled={!!pendingRequestId}
+                        />
+                      </div>
+                      <button type="button" className={styles.forgotLink} style={{ background: 'none', border: 0, padding: 0, marginTop: 8, cursor: 'pointer', textAlign: 'left' }}
+                        onClick={() => { setOtpRequired(false); setOtpCode(''); setError(''); }}>
+                        Ganti akun. Ponsel hilang? Pakai kode cadangan di kolom ini.
+                      </button>
+                    </div>
+                  )}
 
                   {/* Remember Me & Forgot Password */}
                   <div className={styles.rememberRow}>

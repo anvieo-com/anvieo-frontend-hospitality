@@ -1,7 +1,7 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Search, Loader2, List, CheckCircle, XCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -11,8 +11,8 @@ const statusConfig: Record<string, { bg: string; text: string; label: string }> 
   draft: { bg: '#f1f5f9', text: '#475569', label: 'Draft' },
   calculated: { bg: '#dbeafe', text: '#1d4ed8', label: 'Calculated' },
   approved: { bg: '#dcfce7', text: '#166534', label: 'Approved' },
-  posted: { bg: '#f3e8ff', text: '#7c3aed', label: 'Posted' },
-  rejected: { bg: '#fef2f2', text: '#991b1b', label: 'Rejected' },
+  disbursed: { bg: '#f3e8ff', text: '#7c3aed', label: 'Dicairkan' },
+  rejected: { bg: '#fef2f2', text: '#991b1b', label: 'Ditolak' },
 };
 
 export default function ApprovalPayrollRunPage() {
@@ -35,7 +35,7 @@ export default function ApprovalPayrollRunPage() {
       const allRuns = Array.isArray(data) ? data : [];
       setItems(allRuns.filter((r: any) => r.status === 'calculated'));
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -60,11 +60,11 @@ export default function ApprovalPayrollRunPage() {
   const handleApprove = async (id: string) => {
     setActionLoading(id);
     try {
-      await apiRequest(`/payroll/run/${id}/approve`, { method: 'POST' });
-      setToast({ message: 'Payroll run berhasil di-approve', type: 'success' });
+      const res = await apiRequest(`/payroll/run/${id}/approve`, { method: 'POST' });
+      setToast({ message: `Payroll disetujui dan dijurnal (${res.journal_number})`, type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal approve', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal approve'), type: 'error' });
     } finally { setActionLoading(null); }
   };
 
@@ -78,7 +78,7 @@ export default function ApprovalPayrollRunPage() {
       setRejectReason('');
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal reject', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal reject'), type: 'error' });
     } finally { setActionLoading(null); }
   };
 

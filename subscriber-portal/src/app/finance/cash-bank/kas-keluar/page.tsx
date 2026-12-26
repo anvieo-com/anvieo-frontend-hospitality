@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -34,6 +36,7 @@ export default function KasKeluarPage() {
   const [submitting, setSubmitting] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
     payment_account_id: "",
+    currency_amount: "",
     voucher_date: new Date().toISOString().split("T")[0],
     payee: "",
     memo: "",
@@ -80,6 +83,9 @@ export default function KasKeluarPage() {
     }
   }
 
+  const liquidCurrency = liquidAccounts.find((a) => a.id === paymentForm.payment_account_id)?.currency;
+  const foreignCurrency = liquidCurrency && liquidCurrency !== "IDR" ? liquidCurrency : null;
+
   // Select2 Options
   const liquidOptions: Select2Option[] = useMemo(() => {
     return liquidAccounts.map((a) => ({
@@ -111,7 +117,7 @@ export default function KasKeluarPage() {
       const matchSearch = !searchQuery.trim() ||
         (item.voucher_number || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
         (item.memo || "").toLowerCase().includes(searchQuery.toLowerCase());
-      
+
       const matchAccount = !accountFilter ||
         (item.lines || []).some((l: any) => l.account_id === accountFilter);
 
@@ -147,6 +153,7 @@ export default function KasKeluarPage() {
     try {
       await api.createCashPayment({
         payment_account_id: paymentForm.payment_account_id,
+        currency_amount: foreignCurrency && paymentForm.currency_amount ? paymentForm.currency_amount : null,
         voucher_date: paymentForm.voucher_date,
         payee: paymentForm.payee,
         memo: paymentForm.memo,
@@ -161,6 +168,7 @@ export default function KasKeluarPage() {
       setIsModalOpen(false);
       setPaymentForm({
         payment_account_id: liquidAccounts[0]?.id || "",
+        currency_amount: "",
         voucher_date: new Date().toISOString().split("T")[0],
         payee: "",
         memo: "",
@@ -197,7 +205,7 @@ export default function KasKeluarPage() {
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="erp-btn erp-btn-secondary" onClick={loadData} disabled={loading}>
             <RefreshCw size={13} className={loading ? "erp-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
           <button className="erp-btn erp-btn-primary" onClick={() => setIsModalOpen(true)}>
             <Plus size={13} />
@@ -214,33 +222,6 @@ export default function KasKeluarPage() {
               {errorMessage}
             </div>
           )}
-
-          {/* KPI Summary Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid var(--danger)" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Total Pengeluaran (BKK)</div>
-              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", color: "var(--danger)", marginTop: 4 }}>
-                Rp {totalNominal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Total akumulasi Kas Keluar sesuai filter</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid var(--brand)" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Total Voucher BKK</div>
-              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", color: "var(--brand)", marginTop: 4 }}>
-                {displayList.length} <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-sub)" }}>Voucher</span>
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Transaksi pengeluaran terverifikasi</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid #7c3aed" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Rekening Kas & Bank Tersedia</div>
-              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", color: "#7c3aed", marginTop: 4 }}>
-                {liquidAccounts.length} <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-sub)" }}>Rekening</span>
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Akun kas & bank sumber dana</div>
-            </div>
-          </div>
 
           {/* Filters Bar */}
           <div className="erp-card" style={{ padding: "12px 16px" }}>
@@ -321,95 +302,97 @@ export default function KasKeluarPage() {
                 Belum ada transaksi Bukti Kas Keluar (BKK) pada rentang tanggal ini.
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 150 }}>No. Voucher & Tanggal</th>
-                      <th style={{ minWidth: 220 }}>Keterangan / Memo</th>
-                      <th style={{ minWidth: 200 }}>Alokasi Pos Beban / Hutang</th>
-                      <th style={{ width: 160, textAlign: "right" }}>Nominal Keluar (Rp)</th>
-                      <th style={{ width: 120, textAlign: "center" }}>Status Jurnal</th>
-                      <th style={{ width: 80, textAlign: "center" }}>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayList.map((item) => {
-                      const creditLine = (item.lines || []).find((l: any) => parseFloat(l.credit) > 0);
-                      const debitLines = (item.lines || []).filter((l: any) => parseFloat(l.debit) > 0);
-                      const totalKeluar = (item.lines || []).reduce((acc: number, l: any) => acc + (parseFloat(l.credit) || 0), 0);
+              <FinanceGrid rows={displayList} label="Kas Keluar" filterKey={JSON.stringify([searchQuery, accountFilter])}>
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 150 }}>No. Voucher & Tanggal</th>
+                        <th style={{ minWidth: 220 }}>Keterangan / Memo</th>
+                        <th style={{ minWidth: 200 }}>Alokasi Pos Beban / Hutang</th>
+                        <th style={{ width: 160, textAlign: "right" }}>Nominal Keluar (Rp)</th>
+                        <th style={{ width: 120, textAlign: "center" }}>Status Jurnal</th>
+                        <th style={{ width: 80, textAlign: "center" }}>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map((item) => {
+                        const creditLine = (item.lines || []).find((l: any) => parseFloat(l.credit) > 0);
+                        const debitLines = (item.lines || []).filter((l: any) => parseFloat(l.debit) > 0);
+                        const totalKeluar = (item.lines || []).reduce((acc: number, l: any) => acc + (parseFloat(l.credit) || 0), 0);
 
-                      return (
-                        <tr
-                          key={item.id}
-                          onClick={() => { setSelectedBkk(item); setIsDetailOpen(true); }}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <td>
-                            <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
-                              {item.voucher_number}
-                            </div>
-                            <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
-                              {item.voucher_date}
-                            </div>
-                          </td>
-
-                          <td>
-                            <div style={{ fontWeight: 500, color: "var(--text-main)" }}>
-                              {item.memo || "-"}
-                            </div>
-                            {creditLine && (
-                              <div style={{ fontSize: 11, color: "var(--text-sub)", marginTop: 2 }}>
-                                Rekening Sumber: <strong>{creditLine.account_code} - {creditLine.account_name}</strong>
+                        return (
+                          <tr
+                            key={item.id}
+                            onClick={() => { setSelectedBkk(item); setIsDetailOpen(true); }}
+                            style={{ cursor: "pointer" }}
+                          >
+                            <td>
+                              <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
+                                {item.voucher_number}
                               </div>
-                            )}
-                          </td>
+                              <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
+                                {item.voucher_date}
+                              </div>
+                            </td>
 
-                          <td>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                              {debitLines.slice(0, 2).map((dl: any, idx: number) => (
-                                <div key={idx} style={{ fontSize: 11, color: "var(--text-sub)" }}>
-                                  • {dl.account_code} - {dl.account_name} ({parseFloat(dl.debit).toLocaleString("id-ID")})
-                                </div>
-                              ))}
-                              {debitLines.length > 2 && (
-                                <div style={{ fontSize: 10, color: "var(--brand)", fontStyle: "italic" }}>
-                                  +{debitLines.length - 2} pos alokasi beban lainnya...
+                            <td>
+                              <div style={{ fontWeight: 500, color: "var(--text-main)" }}>
+                                {item.memo || "-"}
+                              </div>
+                              {creditLine && (
+                                <div style={{ fontSize: 11, color: "var(--text-sub)", marginTop: 2 }}>
+                                  Rekening Sumber: <strong>{creditLine.account_code} - {creditLine.account_name}</strong>
                                 </div>
                               )}
-                            </div>
-                          </td>
+                            </td>
 
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
-                            Rp {totalKeluar.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </td>
+                            <td>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                                {debitLines.slice(0, 2).map((dl: any, idx: number) => (
+                                  <div key={idx} style={{ fontSize: 11, color: "var(--text-sub)" }}>
+                                    • {dl.account_code} - {dl.account_name} ({parseFloat(dl.debit).toLocaleString("id-ID")})
+                                  </div>
+                                ))}
+                                {debitLines.length > 2 && (
+                                  <div style={{ fontSize: 10, color: "var(--brand)", fontStyle: "italic" }}>
+                                    +{debitLines.length - 2} pos alokasi beban lainnya...
+                                  </div>
+                                )}
+                              </div>
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <span className="chip chip-success">
-                              <CheckCircle2 size={11} style={{ marginRight: 3 }} />
-                              TERPOSTING
-                            </span>
-                          </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
+                              Rp {totalKeluar.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn-sm erp-btn-secondary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedBkk(item);
-                                setIsDetailOpen(true);
-                              }}
-                            >
-                              Detail
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <td style={{ textAlign: "center" }}>
+                              <span className="chip chip-success">
+                                <CheckCircle2 size={11} style={{ marginRight: 3 }} />
+                                TERPOSTING
+                              </span>
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm erp-btn-secondary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedBkk(item);
+                                  setIsDetailOpen(true);
+                                }}
+                              >
+                                Detail
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             )}
           </div>
         </div>
@@ -436,19 +419,24 @@ export default function KasKeluarPage() {
 
             <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", flex: 1, overflow: "hidden" }}>
               <div className="erp-modal-body" style={{ maxHeight: "72vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
-                
+
                 {/* Header Inputs */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
                   <div className="erp-field">
                     <label className="erp-label">Bayar dari Rekening Kas/Bank *</label>
                     <Select2
                       value={paymentForm.payment_account_id}
-                      onChange={(val) => setPaymentForm({ ...paymentForm, payment_account_id: val })}
+                      onChange={(val) => setPaymentForm({ ...paymentForm, payment_account_id: val, currency_amount: "" })}
                       options={liquidOptions}
                       placeholder="-- Pilih Rekening Kas / Bank --"
                       searchPlaceholder="Cari rekening..."
                     />
                   </div>
+                  {foreignCurrency && <label className="erp-field">
+                    <span className="erp-label">Nominal {foreignCurrency} (kosong = dari kurs)</span>
+                    <input type="number" min="0" step="any" className="erp-input font-mono" value={paymentForm.currency_amount}
+                      onChange={(e) => setPaymentForm({ ...paymentForm, currency_amount: e.target.value })} />
+                  </label>}
 
                   <div className="erp-field">
                     <label className="erp-label">Tanggal Transaksi *</label>

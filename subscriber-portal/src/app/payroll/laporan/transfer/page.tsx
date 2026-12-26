@@ -10,7 +10,7 @@ const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
 const statusConfig: Record<string, { bg: string; text: string; label: string }> = {
   pending: { bg: '#fffbeb', text: '#92400e', label: 'Pending' },
   approved: { bg: '#dcfce7', text: '#166534', label: 'Approved' },
-  posted: { bg: '#dbeafe', text: '#1d4ed8', label: 'Posted' },
+  disbursed: { bg: '#dbeafe', text: '#1d4ed8', label: 'Dicairkan' },
   transferred: { bg: '#f3e8ff', text: '#7c3aed', label: 'Transferred' },
   rejected: { bg: '#fef2f2', text: '#991b1b', label: 'Rejected' },
 };
@@ -31,7 +31,7 @@ export default function TransferReportPage() {
     try {
       const data = await apiRequest('/payroll/run').catch(() => []);
       const all = Array.isArray(data) ? data : data?.items || [];
-      setItems(all.filter((r: any) => r.status === 'approved' || r.status === 'posted' || r.status === 'transferred'));
+      setItems(all.filter((r: any) => r.status === 'approved' || r.status === 'disbursed'));
     } catch (err: any) {
       setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
     } finally {
@@ -109,7 +109,7 @@ export default function TransferReportPage() {
           {loading ? (
               <LoadingOverlay loading text="Memuat data..." />
             ) : filtered.length === 0 ? (
-            <div className="erp-empty"><ArrowRightLeft size={32} style={{ marginBottom: 8 }} /><p style={{ fontWeight: 600, margin: '0 0 4px' }}>Belum Ada Data Transfer</p><p style={{ fontSize: 12, margin: 0 }}>Tidak ada payroll yang sudah di-approve/posted.</p></div>
+            <div className="erp-empty"><ArrowRightLeft size={32} style={{ marginBottom: 8 }} /><p style={{ fontWeight: 600, margin: '0 0 4px' }}>Belum Ada Data Transfer</p><p style={{ fontSize: 12, margin: 0 }}>Tidak ada payroll yang sudah disetujui atau dicairkan.</p></div>
           ) : (
             <table className="erp-table erp-table-compact">
               <thead>

@@ -162,8 +162,8 @@ export default function ClaimRequestPage() {
 
   const fetchEmployees = async () => {
     try {
-      const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-      setEmployees(data.items || data || []);
+      const data = await apiRequest('/hrm/employees/dropdown');
+      setEmployees(Array.isArray(data) ? data : []);
     } catch {}
   };
 
@@ -403,7 +403,7 @@ export default function ClaimRequestPage() {
             ) : (
               <div className={styles.cardList}>
                 {filteredClaims.map(claim => {
-                  const sc = STATUS_CONFIG[claim.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[claim.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const empName = claim.employee_name || '-';
                   const empPhoto = getValidImage(claim.employee_foto);
                   const proofImg = getValidImage(claim.attachment_url);
@@ -568,7 +568,7 @@ export default function ClaimRequestPage() {
                     </span>
                   )}
                   {(() => {
-                    const sc = STATUS_CONFIG[selectedClaim.status] || STATUS_CONFIG.PENDING;
+                    const sc = STATUS_CONFIG[selectedClaim.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                     return (
                       <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 10, fontWeight: 800, background: sc.bg, color: sc.color, border: `1px solid ${sc.border}`, textTransform: 'uppercase' }}>
                         {sc.label}

@@ -10,6 +10,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 
 interface TerminalLogEntry {
   timestamp: string;
@@ -41,6 +42,7 @@ interface AuditSummary {
 
 // Status pembukuan berasal dari backend, dicocokkan dengan jurnal yang benar-benar ada di GL
 const GL_STATUS: Record<string, { label: string; color: string; background: string }> = {
+  review: { label: 'Perlu ditinjau', color: '#d97706', background: 'rgba(217, 119, 6, 0.1)' },
   posted: { label: 'Terbukukan GL', color: '#10b981', background: 'rgba(16, 185, 129, 0.1)' },
   failed: { label: 'Jurnal gagal', color: '#ef4444', background: 'rgba(239, 68, 68, 0.1)' },
   no_transactions: { label: 'Tidak ada transaksi', color: '#64748b', background: 'rgba(100, 116, 139, 0.1)' },
@@ -49,19 +51,21 @@ const GL_STATUS: Record<string, { label: string; color: string; background: stri
 };
 
 function GlStatusChip({ log }: { log: any }) {
+  const { canRead } = usePerm('/finance/journals');
+  const warnings: string[] = log.details_json?.gl_warnings ?? [];
   const status = GL_STATUS[log.gl_status] || GL_STATUS.unposted;
   const chip = (
     <span
       className="chip"
-      title={log.gl_status === 'failed' ? log.details_json?.gl_error : undefined}
+      title={log.gl_status === 'failed' ? log.details_json?.gl_error : warnings.join('\n') || undefined}
       style={{ fontSize: 10, background: status.background, color: status.color, borderColor: status.color, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
     >
       {log.gl_status === 'posted' ? <CheckCircle2 size={10} /> : null} {status.label}
     </span>
   );
-  if (log.gl_status !== 'posted') return chip;
+  if (!canRead || !['posted', 'review'].includes(log.gl_status)) return chip;
   return (
-    <a href="/finance/journal" style={{ textDecoration: 'none' }} title="Buka Jurnal Umum Akuntansi">
+    <a href="/finance/journals" style={{ textDecoration: 'none' }} title="Buka Jurnal Umum Akuntansi">
       {chip}
     </a>
   );
@@ -84,6 +88,7 @@ const WIZARD_STEPS = [
 ];
 
 export default function NightAuditTerminalPage() {
+  const { canUpdate, canCreate, canRollback } = usePerm('/hotel/night-audit');
   const [activeTab, setActiveTab] = useState<'wizard' | 'history'>('wizard');
 
   // Business date & system status
@@ -160,6 +165,10 @@ export default function NightAuditTerminalPage() {
       const failed: any[] = res?.failed || [];
       if (failed.length > 0) {
         notify(`${failed.length} tanggal gagal dijurnal. ${failed[0].audit_date}: ${failed[0].error}`, false);
+      } else if (res?.total_with_warnings > 0) {
+        notify(`${res.total_with_warnings} tanggal perlu ditinjau. Lihat status Akuntansi pada riwayat.`, false);
+      } else if (!res?.details?.length) {
+        notify('Belum ada tanggal bisnis tertutup untuk disinkronkan.');
       } else if (res?.total_journals_posted > 0) {
         notify(`${res.total_journals_posted} jurnal baru dibukukan ke akuntansi.`);
       } else {
@@ -167,7 +176,7 @@ export default function NightAuditTerminalPage() {
       }
       fetchAuditLogs();
     } catch (e: any) {
-      notify('Gagal sinkronisasi akuntansi: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal sinkronisasi akuntansi.'), false);
     } finally {
       setSyncingAccounting(false);
     }
@@ -232,6 +241,7 @@ export default function NightAuditTerminalPage() {
 
   // Fetch 13-step wizard live dataset
   const fetchWizardData = async () => {
+    setWizardData(null);
     setLoadingWizard(true);
     try {
       const data = await api.get('/hotel/night-audit/wizard-data');
@@ -243,7 +253,7 @@ export default function NightAuditTerminalPage() {
       }
     } catch (e: any) {
       console.error('Failed to load wizard dataset:', e);
-      notify('Gagal memuat data Wizard Night Audit: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Data Wizard Night Audit gagal dimuat.'), false);
     } finally {
       setLoadingWizard(false);
     }
@@ -394,6 +404,8 @@ export default function NightAuditTerminalPage() {
       });
       if (res?.accounting?.status === 'failed') {
         notify(`Night Audit selesai, tetapi jurnal akuntansi gagal: ${res.accounting.error}`, false);
+      } else if (res?.accounting?.warnings?.length) {
+        notify('Night Audit selesai. Ada catatan jurnal yang perlu ditinjau di Riwayat.', false);
       } else {
         notify(res?.message || 'Night Audit Berhasil Difinalisasi!');
       }
@@ -506,6 +518,8 @@ export default function NightAuditTerminalPage() {
 
       if (response?.accounting?.status === 'failed') {
         notify(`Night Audit selesai, tetapi jurnal akuntansi gagal: ${response.accounting.error}`, false);
+      } else if (response?.accounting?.warnings?.length) {
+        notify('Night Audit selesai. Ada catatan jurnal yang perlu ditinjau di Riwayat.', false);
       } else {
         notify(`Quick Night Audit Berhasil! Tanggal operasional telah berganti ke ${response.new_business_date || nextBusinessDate}.`);
       }
@@ -1586,59 +1600,9 @@ export default function NightAuditTerminalPage() {
 
                 {/* ════ SCREEN 9: REOCCURRING EXTRA CHARGES ════ */}
                 {currentStep === 9 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                      Biaya ekstra yang diset dengan opsi <em>re-occur</em> untuk dibebankan otomatis setiap hari selama periode menginap:
-                    </div>
-
-                    <div style={{ maxHeight: 380, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
-                      <table className="erp-table erp-table-compact">
-                        <thead>
-                          <tr>
-                            <th style={{ width: 36, textAlign: 'center' }}>#</th>
-                            <th>ID</th>
-                            <th>Room</th>
-                            <th>Guest Name</th>
-                            <th>Charge Name</th>
-                            <th>Rate / Day (Rp)</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {wizardData?.step9_reoccurring?.map((rec: any) => (
-                            <tr key={rec.id}>
-                              <td style={{ textAlign: 'center' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={selectedRowIds.has(rec.id)}
-                                  onChange={() => toggleSelectRow(rec.id)}
-                                />
-                              </td>
-                              <td style={{ fontWeight: 700, color: 'var(--brand)' }}>{rec.id}</td>
-                              <td style={{ fontWeight: 600 }}>{rec.room_number}</td>
-                              <td>{rec.guest_name}</td>
-                              <td>{rec.charge_name}</td>
-                              <td style={{ fontWeight: 700, color: '#10b981' }}>Rp {Number(rec.rate_per_day).toLocaleString('id-ID')}</td>
-                              <td><span className="chip" style={{ fontSize: 10 }}>{rec.status}</span></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-                      <button className="erp-btn" onClick={() => handlePrint('Reoccurring Charges')} style={{ height: 28, fontSize: 11 }}>
-                        <Printer size={12} /> Print
-                      </button>
-                      <button
-                        className="erp-btn erp-btn-primary"
-                        onClick={() => notify('Seluruh paket biaya ekstra berulang harian berhasil diposting ke folio!')}
-                        style={{ height: 28, fontSize: 11, background: '#10b981', borderColor: '#10b981' }}
-                      >
-                        <Zap size={12} fill="#fff" /> Post Reoccurring Extra Charges
-                      </button>
-                    </div>
-                  </div>
+                  <p className="erp-topbar-sub">
+                    Biaya ekstra berulang belum tersedia untuk Night Audit. Tagihan yang sudah tercatat di folio dapat diperiksa pada langkah Extra Charge Posted.
+                  </p>
                 )}
 
                 {/* ════ SCREEN 10: POST EXTRA CHARGES (STAY-OVER) ════ */}
@@ -1959,22 +1923,23 @@ export default function NightAuditTerminalPage() {
                 </h3>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
+                {(canUpdate || canCreate) && <button
                   className="erp-btn erp-btn-secondary"
                   onClick={handleSyncAccounting}
                   disabled={syncingAccounting}
                   style={{ height: 28, fontSize: 11, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  title="Sinkronkan seluruh pendapatan kamar dan kasir audit malam ke Jurnal Umum Akuntansi (GL)"
+                  title="Sinkronkan ulang jurnal folio dan kasir dari tanggal bisnis yang sudah ditutup"
                 >
                   <RefreshCw size={12} className={syncingAccounting ? 'animate-spin' : ''} />
                   {syncingAccounting ? 'Sinkronisasi GL...' : 'Sinkronkan ke Akuntansi (GL)'}
-                </button>
+                </button>}
                 <span className="chip" style={{ fontSize: 11 }}>
                   {auditHistory.length} catatan audit tersimpan
                 </span>
               </div>
             </div>
 
+            <p className="erp-topbar-sub mb-3">Status GL meliputi jurnal pendapatan folio dan penyelesaian kasir yang diproses oleh Night Audit.</p>
             {auditHistory.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '36px 10px', color: 'var(--text-muted)', fontSize: 13 }}>
                 Belum ada riwayat audit malam tersimpan.
@@ -2013,7 +1978,7 @@ export default function NightAuditTerminalPage() {
                           {formatDateLabel(log.next_business_date)}
                         </td>
                         <td>
-                          {log.rooms_sold || 0} / {log.total_available_rooms || 26} Kamar
+                          {log.rooms_sold ?? 0} / {log.total_available_rooms ?? 0} Kamar
                         </td>
                         <td style={{ color: '#10b981', fontWeight: 700 }}>
                           {Number(log.occupancy_rate || 0)}%
@@ -2042,7 +2007,7 @@ export default function NightAuditTerminalPage() {
                             >
                               <Eye size={12} /> Rincian
                             </button>
-                            {log.details_json?.action !== 'ROLLBACK_NIGHT_AUDIT' && (
+                            {canRollback && !['posted', 'review', 'not_applicable'].includes(log.gl_status) && (
                               <button
                                 className="erp-btn"
                                 onClick={() => setRollbackModal({

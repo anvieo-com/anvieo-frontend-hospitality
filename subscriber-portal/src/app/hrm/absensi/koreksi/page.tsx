@@ -90,12 +90,7 @@ export default function KoreksiAbsensiPage() {
     try {
       const data = await apiRequest('/hrm/employees/dropdown');
       setEmployees(Array.isArray(data) ? data : data.items || []);
-    } catch {
-      try {
-        const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-        setEmployees(data.items || data || []);
-      } catch {}
-    }
+    } catch {}
   };
 
   useEffect(() => { fetchData(); fetchEmployees(); }, []);
@@ -122,6 +117,13 @@ export default function KoreksiAbsensiPage() {
       showToast('Penanggung jawab wajib diisi', 'error');
       return;
     }
+    // Server menyimpan waktu lengkap dengan zona; jam keluar yang lebih kecil berarti shift lewat tengah malam.
+    const at = (time: string, start?: string) => {
+      if (!time) return null;
+      const value = new Date(`${formDate}T${time}`);
+      if (start && time < start) value.setDate(value.getDate() + 1);
+      return value.toISOString();
+    };
     setSaving(true);
     try {
       await apiRequest('/hrm/attendance-corrections', {
@@ -129,10 +131,10 @@ export default function KoreksiAbsensiPage() {
         body: JSON.stringify({
           employee_id: formEmployee,
           attendance_date: formDate,
-          original_time_in: formOrigTimeIn || null,
-          original_time_out: formOrigTimeOut || null,
-          proposed_time_in: formProposedTimeIn,
-          proposed_time_out: formProposedTimeOut,
+          original_time_in: at(formOrigTimeIn),
+          original_time_out: at(formOrigTimeOut, formOrigTimeIn),
+          proposed_time_in: at(formProposedTimeIn),
+          proposed_time_out: at(formProposedTimeOut, formProposedTimeIn),
           reason: formReason,
           edited_by: formEditedBy.trim(),
         }),
@@ -218,7 +220,7 @@ export default function KoreksiAbsensiPage() {
 
   const formatTime = (t?: string) => {
     if (!t) return '-';
-    if (t.includes('T')) return t.split('T')[1]?.substring(0, 5) || t;
+    if (t.includes('T')) return new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     return t;
   };
 
@@ -312,7 +314,7 @@ export default function KoreksiAbsensiPage() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {filteredCorrections.map(corr => {
-                  const sc = STATUS_CONFIG[corr.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[corr.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const id = corr.id || '';
                   return (
                     <div key={id} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'visible', display: 'flex', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>

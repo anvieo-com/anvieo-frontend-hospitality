@@ -5,7 +5,7 @@ import Sidebar from '@/components/Sidebar/Sidebar';
 import Footer from '@/components/Footer/Footer';
 import RouteGuard from '@/components/RouteGuard';
 import { useLayout } from '@/components/LayoutProvider';
-import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon, Utensils, Flame, ChefHat } from 'lucide-react';
+import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon, Utensils, Flame, ChefHat, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import GardaAISphere from '@/components/GardaAISphere';
 import NotificationCenter from '@/components/NotificationCenter/NotificationCenter';
@@ -23,6 +23,7 @@ import LocationTreeDropdown from '@/components/LocationTreeDropdown';
 import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
 import UserProfileModal from '@/components/UserProfileModal';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
+import TwoFactorModal from '@/components/TwoFactorModal';
 
 type Branch = BranchLike;
 
@@ -167,6 +168,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showTwoFactor, setShowTwoFactor] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   const [user, setUser] = useState<{
@@ -654,6 +656,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <Key size={14}/><span>Change Password</span>
                 </div>
+                <div
+                  className={styles.ddItem}
+                  onClick={() => {
+                    setShowTwoFactor(true);
+                    setShowProfileMenu(false);
+                  }}
+                >
+                  <ShieldCheck size={14}/><span>Verifikasi Dua Langkah</span>
+                </div>
                 <hr className={styles.ddSep}/>
                 <div 
                   className={`${styles.ddItem} ${styles.ddLogout}`}
@@ -740,6 +751,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       onClose={() => setShowPasswordModal(false)}
       userEmail={user.email}
     />
+    {showTwoFactor && <TwoFactorModal onClose={() => setShowTwoFactor(false)} />}
     </>
   );
 }

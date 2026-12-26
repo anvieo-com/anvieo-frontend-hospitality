@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, ClipboardCheck, Calculator, Send, ThumbsUp, ThumbsDown } from 'lucide-react';
 
@@ -16,6 +17,7 @@ const APPRAISAL_TYPES = [
 
 export default function AppraisalPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/pengembangan/appraisal');
+  const { employees, nameOf } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('');
@@ -160,8 +162,8 @@ export default function AppraisalPage() {
                 return (
                   <tr key={item.id}>
                     <td>{(page - 1) * 20 + idx + 1}</td>
-                    <td style={{ fontSize: 12 }}>{item.employee_id?.substring(0, 8)}...</td>
-                    <td style={{ fontSize: 12 }}>{item.evaluator_id?.substring(0, 8)}...</td>
+                    <td style={{ fontSize: 12 }}>{nameOf(item.employee_id)}</td>
+                    <td style={{ fontSize: 12 }}>{nameOf(item.evaluator_id)}</td>
                     <td style={{ fontSize: 11 }}>{APPRAISAL_TYPES.find(t => t.value === item.appraisal_type)?.label || item.appraisal_type}</td>
                     <td style={{ fontSize: 12 }}>{item.appraisal_date || '-'}</td>
                     <td style={{ fontSize: 14, fontWeight: 700 }}>{item.overall_score ?? '-'}</td>
@@ -206,12 +208,12 @@ export default function AppraisalPage() {
             <div className="erp-modal-body">
               <div className="erp-form-row">
                 <div className="erp-field">
-                  <label className="erp-label">Employee ID <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input className="erp-input" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} placeholder="UUID karyawan" />
+                  <label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label>
+                  <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />
                 </div>
                 <div className="erp-field">
-                  <label className="erp-label">Evaluator ID <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input className="erp-input" value={form.evaluator_id} onChange={e => setForm({ ...form, evaluator_id: e.target.value })} placeholder="UUID evaluator" />
+                  <label className="erp-label">Penilai <span style={{ color: '#ef4444' }}>*</span></label>
+                  <EmployeeSelect employees={employees} value={form.evaluator_id} onChange={id => setForm({ ...form, evaluator_id: id })} placeholder="-- Pilih Penilai --" />
                 </div>
               </div>
               <div className="erp-form-row" style={{ marginTop: 12 }}>
@@ -258,11 +260,11 @@ export default function AppraisalPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
                 <div style={{ padding: 10, background: 'var(--bg-muted)', borderRadius: 8, fontSize: 12 }}>
                   <div style={{ color: 'var(--text-faint)', marginBottom: 4 }}>Employee</div>
-                  <div style={{ fontWeight: 600 }}>{detailItem.data?.employee_id}</div>
+                  <div style={{ fontWeight: 600 }}>{nameOf(detailItem.data?.employee_id)}</div>
                 </div>
                 <div style={{ padding: 10, background: 'var(--bg-muted)', borderRadius: 8, fontSize: 12 }}>
                   <div style={{ color: 'var(--text-faint)', marginBottom: 4 }}>Evaluator</div>
-                  <div style={{ fontWeight: 600 }}>{detailItem.data?.evaluator_id}</div>
+                  <div style={{ fontWeight: 600 }}>{nameOf(detailItem.data?.evaluator_id)}</div>
                 </div>
                 <div style={{ padding: 10, background: 'var(--bg-muted)', borderRadius: 8, fontSize: 12 }}>
                   <div style={{ color: 'var(--text-faint)', marginBottom: 4 }}>Overall Score</div>

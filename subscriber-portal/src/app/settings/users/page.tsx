@@ -5,9 +5,10 @@ import { createPortal } from 'react-dom';
 import { 
   Users, UserPlus, Search, Edit3, Trash2, Shield, 
   Building2, Crown, X, ChevronRight, ChevronLeft, Phone,
-  ChevronDown, Check, Mail, Key, Map, MapPin
+  ChevronDown, Check, Mail, Key, Map, MapPin, ShieldOff
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 import { useLayout } from '@/components/LayoutProvider';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import UserFormDrawer from '@/components/UserFormDrawer';
@@ -305,6 +306,21 @@ export default function UserAccessPage() {
       console.error("Submit Error:", e);
       showToast(e.message || "Gagal menyimpan data", 'error'); 
     } finally { setSaving(false); }
+  };
+
+  const resetTwoFactor = (id: string, name: string) => {
+    confirm({
+      title: 'Matikan Verifikasi Dua Langkah',
+      message: `${name} akan bisa masuk hanya dengan password sampai mengaktifkannya lagi. Pastikan permintaan ini benar dari yang bersangkutan.`,
+      onConfirm: async () => {
+        try {
+          await api.delete(`/users/${id}/two-factor`);
+          showToast('Verifikasi dua langkah dimatikan', 'success');
+        } catch (e) {
+          showToast(apiErrorMessage(e, 'Verifikasi dua langkah gagal dimatikan'), 'error');
+        }
+      }
+    });
   };
 
   const remove = (id: string) => {
@@ -658,6 +674,7 @@ export default function UserAccessPage() {
                       <td>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
                           {canUpdate && <button className="erp-btn erp-btn-icon" onClick={() => openEdit(u)} title="Edit"><Edit3 size={14} /></button>}
+                          {canUpdate && <button className="erp-btn erp-btn-icon" onClick={() => resetTwoFactor(u.id, u.full_name)} title="Matikan verifikasi dua langkah" aria-label={`Matikan verifikasi dua langkah ${u.full_name}`}><ShieldOff size={14} /></button>}
                           {canDelete && <button className="erp-btn erp-btn-icon" style={{ color: 'var(--danger)' }} onClick={() => remove(u.id)} title="Hapus"><Trash2 size={14} /></button>}
                         </div>
                       </td>

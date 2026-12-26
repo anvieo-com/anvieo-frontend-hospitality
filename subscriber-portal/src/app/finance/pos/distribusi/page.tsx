@@ -266,7 +266,7 @@ export default function POSDistribusiPage() {
                   ✕
                 </button>
               </div>
-              <form onSubmit={handleCreateTO} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCreateTO} className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="erp-label">Gudang Asal (HO Pusat)</label>

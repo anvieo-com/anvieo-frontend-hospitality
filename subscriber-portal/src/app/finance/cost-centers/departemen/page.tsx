@@ -1,6 +1,9 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect } from "react";
+import { FinanceWorkflowNav } from "../../FinanceWorkflow";
 import Link from "next/link";
 import { ArrowLeft, Layers, Plus, CheckCircle2, AlertCircle, RefreshCw, Calendar, Search } from "lucide-react";
 import { api } from "@/lib/accountingApi";
@@ -76,10 +79,11 @@ export default function CostCentersDepartemenPage() {
       </div>
 
       <div className="erp-scroll p-6 space-y-6">
+        <FinanceWorkflowNav workflow="cost-centers" />
         {alert && (
           <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
-            alert.type === "success" 
-              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" 
+            alert.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
               : "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
           }`}>
             {alert.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
@@ -106,40 +110,42 @@ export default function CostCentersDepartemenPage() {
 
         {/* Table */}
         <div className="erp-card p-5">
-          <div className="erp-table-container">
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>KODE DEPARTEMEN</th>
-                  <th>NAMA DEPARTEMEN</th>
-                  <th>TANGGAL REGISTRASI</th>
-                  <th className="text-center">STATUS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDepts.length === 0 ? (
+          <FinanceGrid rows={filteredDepts} label="Departemen">
+            {pageRows => (
+              <table className="erp-table">
+                <thead>
                   <tr>
-                    <td colSpan={4} className="text-center py-8 text-xs text-[var(--text-muted)]">
-                      {loading ? "Memuat data departemen..." : "Tidak ada departemen ditemukan."}
-                    </td>
+                    <th>KODE DEPARTEMEN</th>
+                    <th>NAMA DEPARTEMEN</th>
+                    <th>TANGGAL REGISTRASI</th>
+                    <th className="text-center">STATUS</th>
                   </tr>
-                ) : (
-                  filteredDepts.map((d) => (
-                    <tr key={d.id}>
-                      <td className="font-mono text-xs font-bold text-primary">{d.code}</td>
-                      <td className="text-xs font-medium text-[var(--text-main)]">{d.name}</td>
-                      <td className="text-xs text-[var(--text-muted)] font-mono">
-                        {d.created_at ? new Date(d.created_at).toLocaleDateString("id-ID") : "-"}
-                      </td>
-                      <td className="text-center">
-                        <span className="chip chip-success text-[10px]">Aktif</span>
+                </thead>
+                <tbody>
+                  {filteredDepts.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-center py-8 text-xs text-[var(--text-muted)]">
+                        {loading ? "Memuat data departemen..." : "Tidak ada departemen ditemukan."}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    pageRows.map((d) => (
+                      <tr key={d.id}>
+                        <td className="font-mono text-xs font-bold text-primary">{d.code}</td>
+                        <td className="text-xs font-medium text-[var(--text-main)]">{d.name}</td>
+                        <td className="text-xs text-[var(--text-muted)] font-mono">
+                          {d.created_at ? new Date(d.created_at).toLocaleDateString("id-ID") : "-"}
+                        </td>
+                        <td className="text-center">
+                          <span className="chip chip-success text-[10px]">Aktif</span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </FinanceGrid>
         </div>
 
         {/* Modal Tambah Departemen */}
@@ -157,7 +163,7 @@ export default function CostCentersDepartemenPage() {
                   ✕
                 </button>
               </div>
-              <form onSubmit={handleCreateDept} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCreateDept} className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div>
                   <label className="erp-label">Kode Departemen</label>
                   <input

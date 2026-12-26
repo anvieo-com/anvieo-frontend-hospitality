@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, Wrench, Target, Grid3X3, TrendingDown } from 'lucide-react';
+import { useEmployees } from '@/components/EmployeeSelect';
 
 const METHODS = [
   { value: 'self_assessment', label: 'Self Assessment' },
@@ -16,6 +17,7 @@ const METHODS = [
 
 export default function SkillsPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/assessment/skills');
+  const { nameOf } = useEmployees();
   const [tab, setTab] = useState<'categories' | 'definitions' | 'matrix' | 'gap'>('categories');
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -161,7 +163,7 @@ export default function SkillsPage() {
                       <tr><td colSpan={(matrixData.skills?.length || 0) + 1} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>Belum ada data skill</td></tr>
                     ) : matrixData.employees?.map((emp: any) => (
                       <tr key={emp.employee_id}>
-                        <td style={{ fontSize: 12, fontWeight: 600 }}>{emp.employee_id.substring(0, 8)}...</td>
+                        <td style={{ fontSize: 12, fontWeight: 600 }}>{nameOf(emp.employee_id)}</td>
                         {matrixData.skills?.map((s: any) => {
                           const sk = emp.skills[s.id];
                           return (

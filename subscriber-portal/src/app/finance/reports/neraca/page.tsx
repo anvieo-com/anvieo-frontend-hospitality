@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, Landmark, RefreshCw, Download, FileText, FileSpreadsheet, Calendar, CheckCircle2, AlertCircle, Columns, AlignJustify } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from "@/lib/reportExportHelper";
 
 export default function ReportsNeracaPage() {
@@ -20,17 +21,18 @@ export default function ReportsNeracaPage() {
   async function loadReport() {
     setLoading(true);
     setError(null);
+    setData(null);
     try {
       const res = await api.getBalanceSheet(asOfDate);
       setData(res);
-    } catch (err: any) {
-      setError(err.message || "Gagal memuat Laporan Posisi Keuangan");
+    } catch (err) {
+      setError(apiErrorMessage(err, "Gagal memuat Laporan Posisi Keuangan"));
     } finally {
       setLoading(false);
     }
   }
 
-  const isEquationBalanced = data && Math.abs(Number(data.total_assets || 0) - (Number(data.total_liabilities || 0) + Number(data.total_equity || 0))) < 0.01;
+  const isEquationBalanced = data?.is_balanced;
 
   const handleExportExcel = () => {
     if (!data) return;
@@ -54,7 +56,7 @@ export default function ReportsNeracaPage() {
     rows.push([]);
 
     rows.push(['II. KEWAJIBAN (LIABILITIES)', '']);
-    (data.current_liabilities || data.liabilities || []).forEach((l: any) => {
+    [...data.current_liabilities, ...data.long_term_liabilities].forEach((l: any) => {
       rows.push([`      ${l.account_code || ''} ${l.name || l.account_name}`, parseFloat(l.amount || 0)]);
     });
     rows.push(['TOTAL KEWAJIBAN', parseFloat(data.total_liabilities || 0)]);
@@ -64,13 +66,14 @@ export default function ReportsNeracaPage() {
     (data.equity || []).forEach((e: any) => {
       rows.push([`      ${e.account_code || ''} ${e.name || e.account_name}`, parseFloat(e.amount || 0)]);
     });
+    rows.push(['Laba / rugi tahun berjalan', Number(data.current_net_income)]);
     rows.push(['TOTAL EKUITAS', parseFloat(data.total_equity || 0)]);
     rows.push(['TOTAL KEWAJIBAN & EKUITAS (PASIVA)', (parseFloat(data.total_liabilities || 0) + parseFloat(data.total_equity || 0))]);
 
     exportGenericTableToExcel({
-      filename: `Neraca_${asOfDate}`,
+      filename: `Neraca_${data.as_of_date}`,
       title: 'LAPORAN POSISI KEUANGAN (NERACA)',
-      subtitle: `Posisi Per Tanggal: ${asOfDate} | Standar SAK EMKM`,
+      subtitle: `Posisi Per Tanggal: ${data.as_of_date}`,
       headers,
       rows
     });
@@ -98,7 +101,7 @@ export default function ReportsNeracaPage() {
     rows.push(['', '']);
 
     rows.push(['II. KEWAJIBAN (LIABILITIES)', '']);
-    (data.current_liabilities || data.liabilities || []).forEach((l: any) => {
+    [...data.current_liabilities, ...data.long_term_liabilities].forEach((l: any) => {
       rows.push([`      ${l.account_code || ''} ${l.name || l.account_name}`, parseFloat(l.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
     });
     rows.push(['TOTAL KEWAJIBAN', parseFloat(data.total_liabilities || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
@@ -108,13 +111,14 @@ export default function ReportsNeracaPage() {
     (data.equity || []).forEach((e: any) => {
       rows.push([`      ${e.account_code || ''} ${e.name || e.account_name}`, parseFloat(e.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
     });
+    rows.push(['Laba / rugi tahun berjalan', Number(data.current_net_income)]);
     rows.push(['TOTAL EKUITAS', parseFloat(data.total_equity || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
     rows.push(['TOTAL KEWAJIBAN & EKUITAS (PASIVA)', (parseFloat(data.total_liabilities || 0) + parseFloat(data.total_equity || 0)).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
 
     exportGenericTableToWord({
-      filename: `Neraca_${asOfDate}`,
+      filename: `Neraca_${data.as_of_date}`,
       title: 'LAPORAN POSISI KEUANGAN (NERACA)',
-      subtitle: `Posisi Per Tanggal: ${asOfDate} | Standar SAK EMKM`,
+      subtitle: `Posisi Per Tanggal: ${data.as_of_date}`,
       headers,
       rows
     });
@@ -123,7 +127,7 @@ export default function ReportsNeracaPage() {
   const handleExportPdf = () => {
     const el = document.getElementById('report-canvas');
     if (el) {
-      exportElementToPdf(el, `Neraca_${asOfDate}`, 'portrait');
+      exportElementToPdf(el, `Neraca_${data.as_of_date}`, 'portrait');
     }
   };
 
@@ -161,15 +165,15 @@ export default function ReportsNeracaPage() {
             </button>
           </div>
 
-          <button onClick={handleExportPdf} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
+          <button onClick={handleExportPdf} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
             <Download className="w-3.5 h-3.5 mr-1" />
             Unduh PDF
           </button>
-          <button onClick={handleExportWord} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
+          <button onClick={handleExportWord} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
             <FileText className="w-3.5 h-3.5 mr-1" />
             Unduh Word
           </button>
-          <button onClick={handleExportExcel} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
+          <button onClick={handleExportExcel} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
             <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
             Unduh Excel
           </button>
@@ -276,7 +280,7 @@ export default function ReportsNeracaPage() {
                 </h3>
                 <div className="space-y-2">
                   <span className="font-bold text-[11px] text-[var(--text-muted)]">KEWAJIBAN JANGKA PENDEK</span>
-                  {(data.current_liabilities || []).map((l: any, idx: number) => (
+                  {[...data.current_liabilities, ...data.long_term_liabilities].map((l: any, idx: number) => (
                     <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)] pl-2">
                       <span>{l.name || l.account_name}</span>
                       <span className="font-mono">Rp {parseFloat(l.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
@@ -296,6 +300,10 @@ export default function ReportsNeracaPage() {
                       <span className="font-mono">Rp {parseFloat(e.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
                     </div>
                   ))}
+                  <div className="flex justify-between py-1">
+                    <span>Laba / rugi tahun berjalan</span>
+                    <span>Rp {Number(data.current_net_income).toLocaleString('id-ID')}</span>
+                  </div>
                   <div className="flex justify-between py-1 font-semibold text-purple-600 pl-2">
                     <span>Subtotal Ekuitas</span>
                     <span className="font-mono">Rp {parseFloat(data.total_equity || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
@@ -346,7 +354,7 @@ export default function ReportsNeracaPage() {
                   2. KEWAJIBAN (LIABILITAS)
                 </h3>
                 <div className="space-y-1 pl-4">
-                  {(data.current_liabilities || []).map((l: any, idx: number) => (
+                  {[...data.current_liabilities, ...data.long_term_liabilities].map((l: any, idx: number) => (
                     <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)] pl-2">
                       <span>{l.name || l.account_name}</span>
                       <span className="font-mono">Rp {parseFloat(l.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>

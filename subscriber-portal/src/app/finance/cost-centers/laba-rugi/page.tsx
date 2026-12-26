@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { FinanceWorkflowNav } from "../../FinanceWorkflow";
 import Link from "next/link";
 import { ArrowLeft, BarChart2, CheckCircle2, AlertCircle, RefreshCw, Calendar, Download, FileText, FileSpreadsheet } from "lucide-react";
 import { api } from "@/lib/accountingApi";
@@ -101,10 +102,11 @@ export default function CostCentersLabaRugiPage() {
       </div>
 
       <div className="erp-scroll p-6 space-y-6">
+        <FinanceWorkflowNav workflow="cost-centers" />
         {alert && (
           <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
-            alert.type === "success" 
-              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" 
+            alert.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
               : "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
           }`}>
             {alert.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
@@ -149,7 +151,7 @@ export default function CostCentersLabaRugiPage() {
             </p>
           </div>
 
-          <div className="erp-table-container">
+          <div className="erp-grid-scroll" role="region" aria-label="Tabel laba rugi" tabIndex={0}>
             <table className="erp-table">
               <thead>
                 <tr>

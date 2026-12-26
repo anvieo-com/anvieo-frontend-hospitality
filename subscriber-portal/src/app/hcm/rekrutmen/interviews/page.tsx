@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, Calendar, CheckCircle2, XCircle, Clock } from 'lucide-react';
 
@@ -20,6 +21,7 @@ const STATUSES = [
 
 export default function InterviewsPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/rekrutmen/interviews');
+  const { employees } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [todayItems, setTodayItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -179,7 +181,7 @@ export default function InterviewsPage() {
                 </div>
                 {participants.map((p, i) => (
                   <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6, padding: 6, background: 'var(--surface-hover, #f8fafc)', borderRadius: 6 }}>
-                    <input className="erp-input" value={p.employee_id} onChange={e => updateParticipant(i, 'employee_id', e.target.value)} placeholder="Employee UUID" style={{ flex: 1, fontSize: 11 }} />
+                    <EmployeeSelect employees={employees} value={p.employee_id} onChange={id => updateParticipant(i, 'employee_id', id)} style={{ flex: 1, fontSize: 11 }} />
                     <select className="erp-select" value={p.role} onChange={e => updateParticipant(i, 'role', e.target.value)} style={{ width: 110, fontSize: 11 }}>
                       <option value="interviewer">Interviewer</option><option value="observer">Observer</option><option value="note_taker">Note Taker</option><option value="decision_maker">Decision Maker</option>
                     </select>

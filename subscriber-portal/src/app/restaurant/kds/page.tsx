@@ -5,147 +5,80 @@ import { useRouter } from 'next/navigation';
 import { 
   ArrowLeft, Flame, Clock, Volume2, VolumeX, ChevronDown, 
   ArrowUpDown, Play, Check, CheckCircle2, User, Utensils,
-  ShoppingBag, Car, Search, X, ChefHat, Sun, Moon, Table, FileText, Sparkles
+  ShoppingBag, Car, Search, AlertCircle, X, ChefHat, Sun, Moon, Table, FileText, Sparkles
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
+import { formatServerTime, ORDER_TYPE_LABELS, OrderType, serverTime } from '@/lib/restaurant';
 import styles from './kds.module.css';
 
-export type OrderType = 'dine_in' | 'takeaway' | 'pickup';
-export type OrderStatus = 'new' | 'preparing' | 'ready' | 'delayed' | 'completed';
+type TicketStatus = 'new' | 'preparing' | 'ready' | 'completed';
+type ItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
 
-export interface KdsOrderItem {
+/** Satu baris menu dari `/restaurant/kds/tickets`. */
+interface KdsItem {
   id: string;
-  name: string;
-  quantity: number;
-  status: 'new' | 'preparing' | 'ready';
-  time_tag: string;
-  details?: string;
-}
-
-export interface KdsTicket {
-  id: string;
+  order_id: string;
   order_number: string;
   order_type: OrderType;
-  table_number?: string;
-  customer_name: string;
-  elapsed_time: string;
-  status: OrderStatus;
-  is_delayed: boolean;
-  target_time_str: string;
-  order_code: string;
-  created_time_str: string;
-  items: KdsOrderItem[];
+  table_number: string | null;
+  customer_name: string | null;
+  order_notes: string | null;
+  sent_at: string;
+  prep_time_minutes: number | null;
+  modifiers: string[];
+  product_name: string;
+  quantity: number;
+  status: ItemStatus;
+  special_notes: string | null;
+  started_cooking_at: string | null;
 }
 
-// Initial demo tickets matching Image #2 and User Specifications
-const INITIAL_DEMO_TICKETS: KdsTicket[] = [
-  {
-    id: 'kds-ticket-413',
-    order_number: '#413',
-    order_type: 'pickup',
-    customer_name: 'Hettie Wyman',
-    elapsed_time: '04:15:22',
-    status: 'new',
-    is_delayed: true,
-    target_time_str: 'Target 29 min',
-    order_code: 'ORD-20261123-0413',
-    created_time_str: '2026-11-23 · 04:20 PM',
-    items: [
-      {
-        id: 'it-413-1',
-        name: 'Spicy Lentil Soup',
-        quantity: 2,
-        status: 'new',
-        time_tag: '29 min',
-        details: 'Extra spicy, serve hot with crispy crackers'
-      },
-      {
-        id: 'it-413-2',
-        name: 'Grilled Chicken Burger',
-        quantity: 2,
-        status: 'new',
-        time_tag: '26 min',
-        details: 'Well done chicken breast, no pickles, extra cheese'
-      }
-    ]
-  },
-  {
-    id: 'kds-ticket-409',
-    order_number: '#409',
-    order_type: 'dine_in',
-    table_number: 'T02',
-    customer_name: 'Hettie Wyman',
-    elapsed_time: '04:07:22',
-    status: 'preparing',
-    is_delayed: true,
-    target_time_str: 'Target 47 min',
-    order_code: 'ORD-20261123-0409',
-    created_time_str: '2026-11-23 · 04:28 PM',
-    items: [
-      {
-        id: 'it-409-1',
-        name: 'Caesar Salad',
-        quantity: 1,
-        status: 'preparing',
-        time_tag: '+03:18:22',
-        details: 'Dressing on the side, extra croutons'
-      },
-      {
-        id: 'it-409-2',
-        name: 'Beef Stew',
-        quantity: 1,
-        status: 'preparing',
-        time_tag: '+03:31:22',
-        details: 'Tender cut, extra rosemary broth'
-      },
-      {
-        id: 'it-409-3',
-        name: 'Shrimp Tacos',
-        quantity: 1,
-        status: 'preparing',
-        time_tag: '+03:47:22',
-        details: 'Spicy mayo sauce, double lime wedges'
-      }
-    ]
-  },
-  {
-    id: 'kds-ticket-415',
-    order_number: '#415',
-    order_type: 'takeaway',
-    customer_name: 'Sarah Jenkins',
-    elapsed_time: '00:08:14',
-    status: 'new',
-    is_delayed: false,
-    target_time_str: 'Target 15 min',
-    order_code: 'ORD-20261123-0415',
-    created_time_str: '2026-11-23 · 04:45 PM',
-    items: [
-      {
-        id: 'it-415-1',
-        name: 'Vanilla Berries Cake',
-        quantity: 1,
-        status: 'new',
-        time_tag: '10 min',
-        details: 'Pack in takeaway bakery box with ribbon'
-      },
-      {
-        id: 'it-415-2',
-        name: 'Strawberry Milkshake',
-        quantity: 2,
-        status: 'new',
-        time_tag: '8 min',
-        details: 'Less sugar, seal cup with tamper-proof sticker'
-      }
-    ]
-  }
-];
+interface KdsTicket {
+  id: string;
+  order: KdsItem;
+  status: TicketStatus;
+  elapsedMs: number;
+  targetMinutes: number;
+  isDelayed: boolean;
+  items: KdsItem[];
+}
+
+const REFRESH_MS = 8000;
+
+const duration = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds >= 86400) return `${Math.floor(seconds / 86400)} hari`;
+  return [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(part => String(Math.floor(part)).padStart(2, '0')).join(':');
+};
+
+const toTickets = (rows: KdsItem[], now: number): KdsTicket[] => {
+  const grouped = new Map<string, KdsItem[]>();
+  rows.forEach(row => grouped.set(row.order_id, [...(grouped.get(row.order_id) || []), row]));
+  return [...grouped].map(([id, items]) => {
+    const all = (...statuses: ItemStatus[]) => items.every(item => statuses.includes(item.status));
+    const status: TicketStatus = all('served') ? 'completed' : all('ready', 'served') ? 'ready' : all('pending') ? 'new' : 'preparing';
+    const elapsedMs = now - serverTime(items[0].sent_at).getTime();
+    const targetMinutes = Math.max(...items.map(item => item.prep_time_minutes || 15));
+    return {
+      id, order: items[0], items, status, elapsedMs, targetMinutes,
+      isDelayed: (status === 'new' || status === 'preparing') && elapsedMs > targetMinutes * 60000,
+    };
+  });
+};
 
 export default function KitchenDisplaySystemPage() {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [isClosing, setIsClosing] = useState(false);
-  const [tickets, setTickets] = useState<KdsTicket[]>(INITIAL_DEMO_TICKETS);
+  const [rows, setRows] = useState<KdsItem[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const tickets = useMemo(() => toTickets(rows, now), [rows, now]);
   
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -155,7 +88,6 @@ export default function KitchenDisplaySystemPage() {
   // Audio & sorting controls
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [prioritySort, setPrioritySort] = useState('Priority first');
-  const [timeFilter, setTimeFilter] = useState('15 min');
 
   // Handle Back to Overview
   const handleBack = () => {
@@ -183,132 +115,38 @@ export default function KitchenDisplaySystemPage() {
     } catch {}
   }, [soundEnabled]);
 
-  // Load from backend API if available
-  const fetchLiveTickets = useCallback(async () => {
+  const fetchTickets = useCallback(async () => {
     try {
-      const res = await api.get('/restaurant/kds/tickets');
-      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
-        // Group raw items into tickets
-        const groupedMap = new Map<string, any[]>();
-        res.data.forEach((raw: any) => {
-          const ordId = raw.order_id || 'general';
-          if (!groupedMap.has(ordId)) groupedMap.set(ordId, []);
-          groupedMap.get(ordId)!.push(raw);
-        });
-
-        const liveTickets: KdsTicket[] = [];
-        groupedMap.forEach((rawItems, ordId) => {
-          const first = rawItems[0];
-          liveTickets.push({
-            id: ordId,
-            order_number: `#${ordId.slice(0, 4)}`,
-            order_type: 'dine_in',
-            table_number: 'T01',
-            customer_name: 'Guest Diner',
-            elapsed_time: '00:12:45',
-            status: first.status === 'ready' ? 'ready' : first.status === 'preparing' ? 'preparing' : 'new',
-            is_delayed: false,
-            target_time_str: 'Target 25 min',
-            order_code: `ORD-${ordId.slice(0, 8)}`,
-            created_time_str: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-            items: rawItems.map((it: any) => ({
-              id: it.id,
-              name: it.product_name,
-              quantity: Number(it.quantity) || 1,
-              status: it.status || 'new',
-              time_tag: '12 min',
-              details: it.notes || undefined
-            }))
-          });
-        });
-
-        if (liveTickets.length > 0) {
-          setTickets([...liveTickets, ...INITIAL_DEMO_TICKETS]);
-        }
-      }
+      const res = await api.get('/restaurant/kds/tickets?station=all');
+      setRows(res.data);
+      setLoadError('');
     } catch (e) {
-      console.error('Failed to load KDS tickets', e);
+      setLoadError(apiErrorMessage(e, 'Pesanan dapur gagal dimuat.'));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchLiveTickets();
-    const interval = setInterval(fetchLiveTickets, 8000);
-    return () => clearInterval(interval);
-  }, [fetchLiveTickets]);
+    void fetchTickets();
+    const refresh = setInterval(fetchTickets, REFRESH_MS);
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(refresh); clearInterval(clock); };
+  }, [fetchTickets]);
 
-  // Actions: Start single item
-  const handleStartItem = async (ticketId: string, itemId: string) => {
-    playBeep();
-    setTickets(prev => prev.map(t => {
-      if (t.id !== ticketId) return t;
-      return {
-        ...t,
-        status: 'preparing',
-        items: t.items.map(it => it.id === itemId ? { ...it, status: 'preparing', time_tag: '+00:01:00' } : it)
-      };
-    }));
-
+  /** Simpan status baru ke server, lalu tampilkan yang benar-benar tersimpan. */
+  const setItems = async (items: KdsItem[], status: ItemStatus) => {
+    setBusy(true);
+    setError('');
     try {
-      await api.patch(`/restaurant/kds/items/${itemId}/status`, { status: 'preparing' });
-    } catch {}
-  };
-
-  // Actions: Done single item
-  const handleReadyItem = async (ticketId: string, itemId: string) => {
-    playBeep();
-    setTickets(prev => prev.map(t => {
-      if (t.id !== ticketId) return t;
-      const updatedItems = t.items.map(it => it.id === itemId ? { ...it, status: 'ready' as const } : it);
-      const allReady = updatedItems.every(it => it.status === 'ready');
-      return {
-        ...t,
-        status: allReady ? 'ready' : t.status,
-        items: updatedItems
-      };
-    }));
-
-    try {
-      await api.patch(`/restaurant/kds/items/${itemId}/status`, { status: 'ready' });
-    } catch {}
-  };
-
-  // Actions: Start Order (Marks whole order as preparing)
-  const handleStartOrder = (ticketId: string) => {
-    playBeep();
-    setTickets(prev => prev.map(t => {
-      if (t.id !== ticketId) return t;
-      return {
-        ...t,
-        status: 'preparing',
-        items: t.items.map(it => it.status === 'new' ? { ...it, status: 'preparing', time_tag: '+00:01:00' } : it)
-      };
-    }));
-  };
-
-  // Actions: Done Order (Marks order as ready for serving or pickup)
-  const handleDoneOrder = (ticketId: string) => {
-    playBeep();
-    setTickets(prev => prev.map(t => {
-      if (t.id !== ticketId) return t;
-      return {
-        ...t,
-        status: 'ready',
-        items: t.items.map(it => ({ ...it, status: 'ready' as const }))
-      };
-    }));
-  };
-
-  // Actions: Complete / Deliver Order
-  const handleCompleteOrder = (ticketId: string) => {
-    playBeep();
-    setTickets(prev => prev.map(t => {
-      if (t.id !== ticketId) return t;
-      return {
-        ...t,
-        status: 'completed'
-      };
-    }));
+      for (const item of items) await api.patch(`/restaurant/kds/items/${item.id}/status`, { status });
+      playBeep();
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Status pesanan gagal disimpan.'));
+    } finally {
+      await fetchTickets();
+      setBusy(false);
+    }
   };
 
   // Filter tab counts
@@ -317,7 +155,7 @@ export default function KitchenDisplaySystemPage() {
     const newCount = tickets.filter(t => t.status === 'new').length;
     const preparing = tickets.filter(t => t.status === 'preparing').length;
     const ready = tickets.filter(t => t.status === 'ready').length;
-    const delayed = tickets.filter(t => t.is_delayed).length;
+    const delayed = tickets.filter(t => t.isDelayed).length;
     const completed = tickets.filter(t => t.status === 'completed').length;
     return { active, newCount, preparing, ready, delayed, completed };
   }, [tickets]);
@@ -328,18 +166,14 @@ export default function KitchenDisplaySystemPage() {
       // 1. Search filter: search by order number, code, item names, customer name
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const matchNumber = t.order_number.toLowerCase().includes(q);
-        const matchCode = t.order_code.toLowerCase().includes(q);
-        const matchCustomer = t.customer_name.toLowerCase().includes(q);
-        const matchTable = t.table_number ? t.table_number.toLowerCase().includes(q) : false;
-        const matchItem = t.items.some(it => it.name.toLowerCase().includes(q));
-        if (!matchNumber && !matchCode && !matchCustomer && !matchTable && !matchItem) {
+        const texts = [t.order.order_number, t.order.customer_name, t.order.table_number, ...t.items.map(it => it.product_name)];
+        if (!texts.some(text => text?.toLowerCase().includes(q))) {
           return false;
         }
       }
 
       // 2. Order type filter: all, dine_in, takeaway, pickup
-      if (selectedTypeFilter !== 'all' && t.order_type !== selectedTypeFilter) {
+      if (selectedTypeFilter !== 'all' && t.order.order_type !== selectedTypeFilter) {
         return false;
       }
 
@@ -348,11 +182,11 @@ export default function KitchenDisplaySystemPage() {
       if (activeTab === 'new') return t.status === 'new';
       if (activeTab === 'preparing') return t.status === 'preparing';
       if (activeTab === 'ready') return t.status === 'ready';
-      if (activeTab === 'delayed') return t.is_delayed;
+      if (activeTab === 'delayed') return t.isDelayed;
       if (activeTab === 'completed') return t.status === 'completed';
       return true;
-    });
-  }, [tickets, searchQuery, selectedTypeFilter, activeTab]);
+    }).sort((a, b) => (prioritySort === 'Priority first' ? Number(b.isDelayed) - Number(a.isDelayed) : 0) || b.elapsedMs - a.elapsedMs);
+  }, [tickets, searchQuery, selectedTypeFilter, activeTab, prioritySort]);
 
   return (
     <div data-theme={theme} className={`${styles.sliderOverlay} ${theme === 'dark' ? 'dark' : ''} ${isClosing ? styles.sliderClosing : ''}`}>
@@ -381,7 +215,7 @@ export default function KitchenDisplaySystemPage() {
             <Search size={15} color="#64748b" />
             <input
               type="text"
-              placeholder="Search by order # (e.g. #409), item, table..."
+              placeholder="Cari nomor order, menu, meja..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               className={styles.searchInput}
@@ -525,15 +359,6 @@ export default function KitchenDisplaySystemPage() {
             <ChevronDown size={14} color="#94a3b8" />
           </div>
 
-          <div 
-            className={styles.selectPill}
-            onClick={() => setTimeFilter(v => v === '15 min' ? '30 min' : '15 min')}
-          >
-            <Clock size={13} color="#64748b" />
-            <span>{timeFilter}</span>
-            <ChevronDown size={14} color="#94a3b8" />
-          </div>
-
           <button
             type="button"
             onClick={() => setSoundEnabled(v => !v)}
@@ -557,27 +382,34 @@ export default function KitchenDisplaySystemPage() {
       {/* ─────────────────────────────────────────────────────────── */}
       {/* TICKET COLUMNS GRID (EXACT MATCH IMAGE #2) */}
       {/* ─────────────────────────────────────────────────────────── */}
+      {(loadError || error) && (
+        <div role="alert" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
+          <AlertCircle size={16} />
+          <span style={{ flex: 1 }}>{loadError || error}</span>
+          <button type="button" className={styles.typeFilterBtn} onClick={() => { setError(''); void fetchTickets(); }}>{loadError ? 'Coba lagi' : 'Tutup'}</button>
+        </div>
+      )}
       <main className={styles.ticketGrid}>
         {filteredTickets.length === 0 ? (
           <div className={styles.emptyGrid}>
             <div className={styles.emptyIcon}>
               <ChefHat size={32} />
             </div>
-            <h3 className={styles.emptyTitle}>Tidak Ada Pesanan Dapur</h3>
+            <h3 className={styles.emptyTitle}>{loading ? 'Memuat pesanan...' : loadError ? 'Pesanan tidak bisa dimuat' : 'Tidak Ada Pesanan Dapur'}</h3>
             <p className={styles.emptySub}>
               {searchQuery 
                 ? `Tidak ditemukan pesanan yang sesuai kata kunci "${searchQuery}". Coba bersihkan pencarian.`
-                : 'Semua pesanan di stasiun dapur sudah selesai diproses.'}
+                : loading || loadError ? '' : 'Tidak ada pesanan di daftar ini.'}
             </p>
           </div>
         ) : (
           filteredTickets.map(ticket => {
-            const readyCount = ticket.items.filter(it => it.status === 'ready').length;
-            const totalCount = ticket.items.reduce((acc, it) => acc + it.quantity, 0);
+            const readyCount = ticket.items.filter(it => it.status === 'ready' || it.status === 'served').length;
+            const totalCount = ticket.items.length;
 
             // Determine border top accent style
             let stripeClass = styles.ticketNewStripe;
-            if (ticket.is_delayed) {
+            if (ticket.isDelayed) {
               stripeClass = styles.ticketDelayedStripe;
             } else if (ticket.status === 'preparing') {
               stripeClass = styles.ticketPreparingStripe;
@@ -591,38 +423,38 @@ export default function KitchenDisplaySystemPage() {
                 <div className={styles.ticketHeader}>
                   <div className={styles.orderHeaderLeft}>
                     <div className={styles.orderIdRow}>
-                      <span className={styles.orderNumber}>{ticket.order_number}</span>
+                      <span className={styles.orderNumber} title={ticket.order.order_number}>#{ticket.order.order_number.split('-').pop()}</span>
 
                       {/* Visual Tags: Dine-In (with table #), Takeaway, Pick-up */}
-                      {ticket.order_type === 'dine_in' && (
+                      {ticket.order.order_type === 'dine_in' && (
                         <>
                           <span className={styles.typeBadgeDineIn}>
                             <Utensils size={12} /> Dine-In
                           </span>
-                          {ticket.table_number && (
+                          {ticket.order.table_number && (
                             <span className={styles.tableBadge}>
-                              <Table size={12} /> {ticket.table_number}
+                              <Table size={12} /> {ticket.order.table_number}
                             </span>
                           )}
                         </>
                       )}
 
-                      {ticket.order_type === 'takeaway' && (
+                      {ticket.order.order_type === 'takeaway' && (
                         <span className={styles.typeBadgeTakeaway}>
                           <ShoppingBag size={12} /> Takeaway
                         </span>
                       )}
 
-                      {ticket.order_type === 'pickup' && (
+                      {ticket.order.order_type !== 'dine_in' && ticket.order.order_type !== 'takeaway' && (
                         <span className={styles.typeBadgePickup}>
-                          <Car size={12} /> Pick-up
+                          <Car size={12} /> {ORDER_TYPE_LABELS[ticket.order.order_type]}
                         </span>
                       )}
                     </div>
 
                     <div className={styles.customerText}>
                       <User size={14} color="#64748b" />
-                      <span>{ticket.customer_name}</span>
+                      <span>{ticket.order.customer_name}</span>
                     </div>
                   </div>
 
@@ -632,7 +464,7 @@ export default function KitchenDisplaySystemPage() {
                       <Clock size={11} /> elapsed
                     </span>
                     <span className={styles.timerDigits}>
-                      {ticket.elapsed_time}
+                      {duration(ticket.elapsedMs)}
                     </span>
                   </div>
                 </div>
@@ -655,7 +487,7 @@ export default function KitchenDisplaySystemPage() {
                         <Check size={11} strokeWidth={2.5} /> Ready
                       </span>
                     )}
-                    {ticket.is_delayed && (
+                    {ticket.isDelayed && (
                       <span className={styles.badgeDelayed}>
                         <Clock size={11} /> Delayed
                       </span>
@@ -663,41 +495,49 @@ export default function KitchenDisplaySystemPage() {
                   </div>
 
                   <span className={styles.targetText}>
-                    {ticket.target_time_str}
+                    Target {ticket.targetMinutes} menit
                   </span>
                 </div>
 
+                {ticket.order.order_notes && (
+                  <div className={styles.itemDetails} style={{ padding: '0 14px' }}><FileText size={11} style={{ display: 'inline' }} /> {ticket.order.order_notes}</div>
+                )}
                 {/* Items List */}
                 <div className={styles.itemList}>
-                  {ticket.items.map(item => (
+                  {ticket.items.map(item => {
+                    const details = [...item.modifiers, item.special_notes].filter(Boolean).join(' · ');
+                    const timeTag = item.status === 'preparing' && item.started_cooking_at
+                      ? duration(now - serverTime(item.started_cooking_at).getTime())
+                      : `${item.prep_time_minutes || 15} menit`;
+                    return (
                     <div key={item.id} className={styles.itemRow}>
                       <div className={styles.itemLeft}>
                         <div className={styles.qtyBox}>
                           {item.quantity}
                         </div>
                         <div className={styles.itemMeta}>
-                          <h4 className={styles.itemTitle}>{item.name}</h4>
-                          {item.details && (
+                          <h4 className={styles.itemTitle}>{item.product_name}</h4>
+                          {details && (
                             <span className={styles.itemDetails}>
                               <FileText size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} />
-                              {item.details}
+                              {details}
                             </span>
                           )}
                           <div className={styles.itemTags}>
-                            {item.status === 'new' ? (
+                            {item.status === 'pending' ? (
                               <>
                                 <span className={styles.badgeNew}><Sparkles size={10} /> New</span>
-                                <span className={styles.timeTag}><Clock size={10} /> {item.time_tag}</span>
+                                <span className={styles.timeTag}><Clock size={10} /> {timeTag}</span>
                               </>
                             ) : item.status === 'preparing' ? (
                               <>
                                 <span className={styles.badgePreparing}><ChefHat size={10} /> Preparing</span>
-                                <span className={styles.timeTagPreparing}><Clock size={10} /> {item.time_tag}</span>
+                                <span className={styles.timeTagPreparing}><Clock size={10} /> {timeTag}</span>
                               </>
                             ) : (
                               <>
                                 <span className={styles.badgeReady}><Check size={10} strokeWidth={2.5} /> Ready</span>
-                                <span className={styles.timeTagReady}><Check size={10} strokeWidth={2.5} /> Siap Saji</span>
+                                <span className={styles.timeTagReady}><Check size={10} strokeWidth={2.5} /> {item.status === 'served' ? 'Disajikan' : 'Siap Saji'}</span>
                               </>
                             )}
                           </div>
@@ -706,10 +546,11 @@ export default function KitchenDisplaySystemPage() {
 
                       {/* Item-level action buttons */}
                       <div>
-                        {item.status === 'new' ? (
+                        {item.status === 'pending' ? (
                           <button
                             type="button"
-                            onClick={() => handleStartItem(ticket.id, item.id)}
+                            disabled={busy}
+                            onClick={() => setItems([item], 'preparing')}
                             className={styles.startBtn}
                             title="Mulai siapkan menu ini"
                           >
@@ -718,7 +559,8 @@ export default function KitchenDisplaySystemPage() {
                         ) : item.status === 'preparing' ? (
                           <button
                             type="button"
-                            onClick={() => handleReadyItem(ticket.id, item.id)}
+                            disabled={busy}
+                            onClick={() => setItems([item], 'ready')}
                             className={styles.readyBtn}
                             title="Tandai menu ini siap"
                           >
@@ -731,24 +573,26 @@ export default function KitchenDisplaySystemPage() {
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Footer: Order Code, Timestamp, Items ready counter, Actions: Start Order / Done Order */}
                 <div className={styles.cardFooter}>
                   <div className={styles.footerMeta}>
-                    <span>{ticket.order_code}</span>
-                    <span>{ticket.created_time_str}</span>
+                    <span>{ticket.order.order_number}</span>
+                    <span>{formatServerTime(ticket.order.sent_at)}</span>
                   </div>
 
                   <div className={styles.progressText}>
-                    {readyCount} / {totalCount} items ready
+                    {readyCount} / {totalCount} menu siap
                   </div>
 
                   {ticket.status === 'new' && (
                     <button
                       type="button"
-                      onClick={() => handleStartOrder(ticket.id)}
+                      disabled={busy}
+                      onClick={() => setItems(ticket.items.filter(it => it.status === 'pending'), 'preparing')}
                       className={styles.btnStartAll}
                       title="Start Order – Begin preparing the order"
                     >
@@ -760,7 +604,8 @@ export default function KitchenDisplaySystemPage() {
                   {ticket.status === 'preparing' && (
                     <button
                       type="button"
-                      onClick={() => handleDoneOrder(ticket.id)}
+                      disabled={busy}
+                      onClick={() => setItems(ticket.items.filter(it => it.status === 'pending' || it.status === 'preparing'), 'ready')}
                       className={styles.btnReadyAll}
                       title="Done Order – Mark the order as ready"
                     >
@@ -772,7 +617,8 @@ export default function KitchenDisplaySystemPage() {
                   {ticket.status === 'ready' && (
                     <button
                       type="button"
-                      onClick={() => handleCompleteOrder(ticket.id)}
+                      disabled={busy}
+                      onClick={() => setItems(ticket.items.filter(it => it.status !== 'served'), 'served')}
                       className={styles.btnDoneOrder}
                       title="Selesaikan & Antarkan pesanan"
                     >

@@ -7,7 +7,7 @@ import {
   Edit, Trash2, X, Check, Phone, MapPin, Clock, Briefcase,
   ExternalLink, ShieldCheck, Mail, DollarSign
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface HrmEmployee {
@@ -63,7 +63,6 @@ export default function HousekeepingMaidsPage() {
     shift: 'MORNING',
     assigned_floor: 'Floor 1',
     is_active: true,
-    sync_to_hrm: true,
   });
 
   const notify = (msg: string, ok = true) => {
@@ -108,8 +107,7 @@ export default function HousekeepingMaidsPage() {
       shift: 'MORNING',
       assigned_floor: 'Floor 1',
       is_active: true,
-      sync_to_hrm: true,
-    });
+      });
     setIsModalOpen(true);
   };
 
@@ -127,8 +125,7 @@ export default function HousekeepingMaidsPage() {
       shift: maid.shift,
       assigned_floor: maid.assigned_floor,
       is_active: maid.is_active,
-      sync_to_hrm: true,
-    });
+      });
     setIsModalOpen(true);
   };
 
@@ -170,7 +167,7 @@ export default function HousekeepingMaidsPage() {
       setIsModalOpen(false);
       loadData();
     } catch (err: any) {
-      notify(err.message || 'Gagal menyimpan attendant', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan attendant'), false);
     }
   };
 
@@ -181,7 +178,7 @@ export default function HousekeepingMaidsPage() {
       notify(`Attendant ${m.name} berhasil dihapus!`);
       loadData();
     } catch (err: any) {
-      notify(err.message || 'Gagal menghapus attendant', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus attendant'), false);
     }
   };
 
@@ -276,7 +273,7 @@ export default function HousekeepingMaidsPage() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Link
-              href="/hrm/employees"
+              href="/hrm/karyawan/personal-data"
               className="erp-btn erp-btn-secondary"
               style={{ padding: '6px 12px', height: 30, fontSize: 11.5, textDecoration: 'none' }}
               title="Buka Modul HRM Master Karyawan"
@@ -622,20 +619,6 @@ export default function HousekeepingMaidsPage() {
                   <option value="Floor 4">Floor 4</option>
                   <option value="Public Area / Banquet">Public Area / Banquet</option>
                 </select>
-              </div>
-
-              {/* HRM & Payroll Checkbox */}
-              <div style={{ paddingLeft: 110, marginBottom: 12 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 11 }}>
-                  <input
-                    type="checkbox"
-                    checked={formData.sync_to_hrm}
-                    onChange={e => setFormData({ ...formData, sync_to_hrm: e.target.checked })}
-                  />
-                  <span style={{ fontWeight: 600, color: 'var(--brand, #2563eb)' }}>
-                    Sinkronkan ke Modul HRM &amp; Skema Penggajian (Payroll)
-                  </span>
-                </label>
               </div>
 
               {/* Buttons */}

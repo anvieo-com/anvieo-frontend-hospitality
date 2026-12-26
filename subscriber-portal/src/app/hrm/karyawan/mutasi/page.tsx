@@ -1,24 +1,23 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import { Plus, Edit2, Trash2, Search, Loader2, ArrowRightLeft, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
 export default function KaryawanMutasiPage() {
   const [items, setItems] = useState<any[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
+  const { employees } = useEmployees();
+  const [positions, setPositions] = useState<any[]>([]);
+  const [organisasi, setOrganisasi] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showDrawer, setShowDrawer] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({
     employee_id: '', mutation_type: '', effective_date: '',
-    prev_position_id: '', new_position_id: '',
-    prev_id_organisasi: '', new_id_organisasi: '',
-    prev_id_wilayah: '', new_id_wilayah: '',
-    prev_id_cabang: '', new_id_cabang: '',
-    prev_id_gudang: '', new_id_gudang: '',
+    new_position_id: '', new_id_organisasi: '',
     reason: '', document_url: ''
   });
   const [saving, setSaving] = useState(false);
@@ -26,38 +25,33 @@ export default function KaryawanMutasiPage() {
 
   const { canCreate, canUpdate, canDelete } = usePerm('/hrm/karyawan/mutasi');
 
-  const endpoint = '/hrm/karyawan/mutasi';
+  const endpoint = '/hrm/mutations';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(data || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const fetchEmployees = useCallback(async () => {
-    try {
-      const data = await apiRequest('/hrm/employees?limit=1000').catch(() => ({ items: [] }));
-      setEmployees(data?.items || []);
-    } catch (err: any) {}
-  }, []);
-
-  useEffect(() => { fetchData(); fetchEmployees(); }, [fetchData, fetchEmployees]);
+  useEffect(() => {
+    fetchData();
+    const load = (path: string, set: (rows: any[]) => void) =>
+      apiRequest(path).then((rows: any) => set(Array.isArray(rows) ? rows : [])).catch(() => {});
+    load('/hrm/org/positions', setPositions);
+    load('/hrm/masters/organisasi', setOrganisasi);
+  }, [fetchData]);
 
   const openAdd = () => {
     setEditId(null);
     setForm({
       employee_id: '', mutation_type: '', effective_date: '',
-      prev_position_id: '', new_position_id: '',
-      prev_id_organisasi: '', new_id_organisasi: '',
-      prev_id_wilayah: '', new_id_wilayah: '',
-      prev_id_cabang: '', new_id_cabang: '',
-      prev_id_gudang: '', new_id_gudang: '',
+      new_position_id: '', new_id_organisasi: '',
       reason: '', document_url: ''
     });
     setShowDrawer(true);
@@ -69,16 +63,8 @@ export default function KaryawanMutasiPage() {
       employee_id: item.employee_id || '',
       mutation_type: item.mutation_type || '',
       effective_date: item.effective_date || '',
-      prev_position_id: item.prev_position_id || '',
       new_position_id: item.new_position_id || '',
-      prev_id_organisasi: item.prev_id_organisasi || '',
-      new_id_organisasi: item.new_id_organisasi || '',
-      prev_id_wilayah: item.prev_id_wilayah || '',
-      new_id_wilayah: item.new_id_wilayah || '',
-      prev_id_cabang: item.prev_id_cabang || '',
-      new_id_cabang: item.new_id_cabang || '',
-      prev_id_gudang: item.prev_id_gudang || '',
-      new_id_gudang: item.new_id_gudang || '',
+      new_id_organisasi: String(item.new_id_organisasi ?? ''),
       reason: item.reason || '',
       document_url: item.document_url || ''
     });
@@ -92,22 +78,17 @@ export default function KaryawanMutasiPage() {
     }
     setSaving(true);
     try {
+      // Penempatan berpindah saat mutasi dibuat; edit hanya memperbaiki catatannya.
       const body: any = {
-        employee_id: form.employee_id,
         mutation_type: form.mutation_type,
         effective_date: form.effective_date,
-        prev_position_id: form.prev_position_id || null,
-        new_position_id: form.new_position_id || null,
-        prev_id_organisasi: form.prev_id_organisasi || null,
-        new_id_organisasi: form.new_id_organisasi || null,
-        prev_id_wilayah: form.prev_id_wilayah || null,
-        new_id_wilayah: form.new_id_wilayah || null,
-        prev_id_cabang: form.prev_id_cabang || null,
-        new_id_cabang: form.new_id_cabang || null,
-        prev_id_gudang: form.prev_id_gudang || null,
-        new_id_gudang: form.new_id_gudang || null,
-        reason: form.reason || null,
-        document_url: form.document_url || null
+        reason: form.reason || '',
+        document_url: form.document_url || null,
+        ...(editId ? {} : {
+          employee_id: form.employee_id,
+          new_position_id: form.new_position_id || null,
+          new_id_organisasi: form.new_id_organisasi || null,
+        }),
       };
       const url = editId ? `${endpoint}/${editId}` : endpoint;
       await apiRequest(url, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(body) });
@@ -115,18 +96,18 @@ export default function KaryawanMutasiPage() {
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan data'), type: 'error' });
     } finally { setSaving(false); }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Yakin ingin menghapus mutasi ini?')) return;
+    if (!confirm('Hapus catatan mutasi ini? Penempatan karyawan tidak ikut dikembalikan.')) return;
     try {
       await apiRequest(`${endpoint}/${id}`, { method: 'DELETE' });
       setToast({ message: 'Data berhasil dihapus!', type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menghapus data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menghapus data'), type: 'error' });
     }
   };
 
@@ -142,7 +123,7 @@ export default function KaryawanMutasiPage() {
       approved: 'chip-success',
       rejected: 'chip-danger'
     };
-    return <span className={`chip ${colors[status] || 'chip-info'}`}>{status || 'pending'}</span>;
+    return <span className={`chip ${colors[status || 'approved'] || 'chip-info'}`}>{status || 'approved'}</span>;
   };
 
   return (
@@ -221,12 +202,9 @@ export default function KaryawanMutasiPage() {
               <div className="erp-form-row" style={{ marginTop: 16, marginBottom: 16 }}>
                 <div className="erp-field">
                   <label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label>
-                  <select className="erp-select" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} disabled={!!editId}>
-                    <option value="">Pilih karyawan...</option>
-                    {employees.map((emp: any) => (
-                      <option key={emp.id} value={emp.id}>{emp.name}</option>
-                    ))}
-                  </select>
+                  {editId
+                    ? <input className="erp-input" value={items.find(i => i.id === editId)?.employee_name || ''} disabled />
+                    : <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />}
                 </div>
                 <div className="erp-field">
                   <label className="erp-label">Tipe Mutasi <span style={{ color: '#ef4444' }}>*</span></label>
@@ -248,15 +226,17 @@ export default function KaryawanMutasiPage() {
                 <div className="erp-form-row" style={{ marginTop: 8 }}>
                   <div className="erp-field">
                     <label className="erp-label">Posisi</label>
-                    <input className="erp-input" value={form.new_position_id} onChange={e => setForm({ ...form, new_position_id: e.target.value })} placeholder="ID Posisi" />
+                    <select className="erp-select" value={form.new_position_id} disabled={!!editId} onChange={e => setForm({ ...form, new_position_id: e.target.value })}>
+                      <option value="">Tidak berubah</option>
+                      {positions.map((o: any) => <option key={o.id} value={o.id}>{o.title}</option>)}
+                    </select>
                   </div>
                   <div className="erp-field">
                     <label className="erp-label">Organisasi</label>
-                    <input className="erp-input" value={form.new_id_organisasi} onChange={e => setForm({ ...form, new_id_organisasi: e.target.value })} placeholder="ID Organisasi" />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Wilayah</label>
-                    <input className="erp-input" value={form.new_id_wilayah} onChange={e => setForm({ ...form, new_id_wilayah: e.target.value })} placeholder="ID Wilayah" />
+                    <select className="erp-select" value={form.new_id_organisasi} disabled={!!editId} onChange={e => setForm({ ...form, new_id_organisasi: e.target.value })}>
+                      <option value="">Tidak berubah</option>
+                      {organisasi.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
                   </div>
                 </div>
               </div>
