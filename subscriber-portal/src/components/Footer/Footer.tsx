@@ -8,6 +8,7 @@ import {
 import styles from './Footer.module.css';
 import { api } from '@/lib/api';
 import { cookieHelper } from '@/lib/cookieHelper';
+import { useLayout } from '@/components/LayoutProvider';
 
 interface ActiveSession {
   id: string;
@@ -54,12 +55,23 @@ function formatWaktu(d: Date) {
   return { tanggal: `${hari}, ${tanggal} ${bulan} ${tahun}`, waktu: `${jam}:${menit}:${detik}` };
 }
 
-export default function Footer({ tenantName, branchSelector }: { tenantName?: string; branchSelector?: React.ReactNode }) {
+export default function Footer({
+  tenantName,
+  branchSelector,
+  backendOnline = true,
+}: {
+  tenantName?: string;
+  branchSelector?: React.ReactNode;
+  backendOnline?: boolean;
+}) {
+  const { isServerOffline } = useLayout();
   const [showSessions, setShowSessions] = useState(false);
   const [showModules, setShowModules] = useState(false);
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [modules, setModules] = useState<ModuleMenuItem[]>([]);
   const [mounted, setMounted] = useState(false);
+  const [isBrowserOnline, setIsBrowserOnline] = useState(true);
+  const [stayViewWsConnected, setStayViewWsConnected] = useState<boolean | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [clock, setClock] = useState(() => formatWaktu(new Date()));
   const [auditInfo, setAuditInfo] = useState<{
@@ -190,6 +202,19 @@ export default function Footer({ tenantName, branchSelector }: { tenantName?: st
     };
     window.addEventListener('active-sessions-changed', handleChanged);
 
+    if (typeof navigator !== 'undefined') {
+      setIsBrowserOnline(navigator.onLine);
+    }
+    const handleBrowserOnline = () => setIsBrowserOnline(true);
+    const handleBrowserOffline = () => setIsBrowserOnline(false);
+    const handleStayViewWs = (e: Event) => {
+      const detail = (e as CustomEvent<boolean | null>).detail;
+      setStayViewWsConnected(detail === undefined ? null : detail);
+    };
+    window.addEventListener('online', handleBrowserOnline);
+    window.addEventListener('offline', handleBrowserOffline);
+    window.addEventListener('stay-view-ws-status', handleStayViewWs);
+
     return () => {
       clearInterval(clockInterval);
       clearInterval(interval);
@@ -197,6 +222,9 @@ export default function Footer({ tenantName, branchSelector }: { tenantName?: st
       window.removeEventListener('active-sessions-changed', handleChanged);
       window.removeEventListener('user-data-updated', handleUserUpdate as EventListener);
       window.removeEventListener('business-date-changed', handleBDateChange);
+      window.removeEventListener('online', handleBrowserOnline);
+      window.removeEventListener('offline', handleBrowserOffline);
+      window.removeEventListener('stay-view-ws-status', handleStayViewWs);
     };
   }, []);
 
@@ -268,6 +296,15 @@ export default function Footer({ tenantName, branchSelector }: { tenantName?: st
   };
 
   const role = getRoleDisplay();
+  const isSystemOnline = isBrowserOnline && backendOnline && !isServerOffline;
+  const isWsSyncing = isSystemOnline && stayViewWsConnected === false;
+  const onlineTitle = !isSystemOnline
+    ? 'Koneksi ke server terputus / offline'
+    : stayViewWsConnected === true
+    ? 'Server Online • Live WebSocket Terhubung (Sinkronisasi Real-time Aktif)'
+    : stayViewWsConnected === false
+    ? 'Server Online • WebSocket sedang menyambungkan ke server real-time...'
+    : 'Server Online & Terhubung';
 
   return (
     <footer className={styles.footer}>
@@ -405,6 +442,34 @@ export default function Footer({ tenantName, branchSelector }: { tenantName?: st
           <span style={{ fontWeight: 400 }}>{clock.waktu}</span>
         </span>}
         <span style={{ display: 'inline-block', width: 1, height: 14, background: 'var(--border)', marginRight: 8 }} />
+        {mounted && (
+          <>
+            <span
+              className={`${styles.onlineBadge} ${
+                !isSystemOnline
+                  ? styles.onlineBadgeOffline
+                  : isWsSyncing
+                  ? styles.onlineBadgeSyncing
+                  : styles.onlineBadgeOnline
+              }`}
+              title={onlineTitle}
+            >
+              <span
+                className={`${styles.onlineDotBase} ${
+                  !isSystemOnline
+                    ? styles.onlineDotOffline
+                    : isWsSyncing
+                    ? styles.onlineDotSyncing
+                    : styles.onlineDot
+                }`}
+              />
+              <span>{!isSystemOnline ? 'Offline' : isWsSyncing ? 'Sync...' : 'Online'}</span>
+            </span>
+            {sessions.length > 0 && (
+              <span style={{ display: 'inline-block', width: 1, height: 14, background: 'var(--border)', marginLeft: 8, marginRight: 6 }} />
+            )}
+          </>
+        )}
         {mounted && sessions.length > 0 && (
           <div 
             className={`${styles.actionItem} ${styles.sessionsToggle}`}

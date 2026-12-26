@@ -4705,6 +4705,13 @@ export default function StayViewPage() {
     };
   }, [fetchTimeline]);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('stay-view-ws-status', { detail: wsConnected }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('stay-view-ws-status', { detail: null }));
+    };
+  }, [wsConnected]);
+
   // Shift Dates (Dari - Sampai) by Days
   const shiftDays = (offset: number) => {
     const cur = parseLocalDate(startDate);
@@ -6726,35 +6733,6 @@ export default function StayViewPage() {
           >
             <RefreshCw size={13} className={(loading || refreshing) ? 'erp-spin' : ''} />
           </button>
-          {/* Indikator Status WebSocket Real-time (dot indicator tanpa wording) */}
-          <div
-            style={{
-              padding: '0 8px',
-              borderLeft: '1px solid var(--border)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              userSelect: 'none',
-              background: wsConnected ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-              borderRadius: '0 6px 6px 0',
-              height: 28,
-            }}
-            title={wsConnected
-              ? "Live WebSocket Terhubung: Perubahan status kamar & reservasi tersinkronisasi otomatis secara realtime tanpa polling HTTP."
-              : "WebSocket sedang menyambungkan ke server real-time..."}
-          >
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                backgroundColor: wsConnected ? '#10b981' : '#f59e0b',
-                boxShadow: wsConnected ? '0 0 8px #10b981' : 'none',
-                display: 'inline-block',
-                animation: wsConnected ? 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite' : 'none',
-              }}
-            />
-          </div>
         </div>
       </div>
 

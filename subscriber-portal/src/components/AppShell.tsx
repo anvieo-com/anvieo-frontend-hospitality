@@ -683,6 +683,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <Footer
         tenantName={tenant?.name}
+        backendOnline={backendOnline}
         branchSelector={
           mounted && user.allowed_branches && user.allowed_branches.length > 0 ? (
             <LocationTreeDropdown
