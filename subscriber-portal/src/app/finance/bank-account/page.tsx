@@ -160,7 +160,7 @@ export default function BankAccountPage() {
               <div className="erp-form-row" style={{ marginTop: 12 }}>
                 <div className="erp-field">
                   <label className="erp-label">Atas Nama</label>
-                  <input className="erp-input" value={form.account_name} onChange={e => setForm({ ...form, account_name: e.target.value })} placeholder="PT Anvieo Indonesia" />
+                  <input className="erp-input" value={form.account_name} onChange={e => setForm({ ...form, account_name: e.target.value })} placeholder="PT Indonesia Teknologi Maju Bersama" />
                 </div>
                 <div className="erp-field">
                   <label className="erp-label">Cabang</label>

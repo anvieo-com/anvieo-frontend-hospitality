@@ -205,7 +205,7 @@ class MockApiClient {
         { module_id: 'settings', can_read: true, can_create: true, can_update: true, can_delete: true, can_print: true },
       ] as T;
     }
-    if (path === '/organization/profile') return { name: 'ANVIEO ERP x GARDA AI — Composite ERP & AI Engine dalam Satu Platform untuk #UMKMNaikKelas - PT Anvieo Indonesia', logo_base64: '' } as T;
+    if (path === '/organization/profile') return { name: 'ANVIEO ERP x GARDA AI — Composite ERP & AI Engine dalam Satu Platform untuk #UMKMNaikKelas - PT Indonesia Teknologi Maju Bersama', logo_base64: '' } as T;
 
     console.warn(`[MockAPI] Unhandled GET: ${endpoint}`);
     return [] as T;

@@ -388,7 +388,7 @@ function LoginPageContent() {
 
           {/* TEKS DI BAWAH KOTAK (Bentuk teks saja, bukan kotak footer) */}
           <div className={styles.bottomMetaText}>
-            <span>&copy; 2026 ANVIEO &middot; PT Anvieo Indonesia. All rights reserved.</span>
+            <span>&copy; 2026 ANVIEO &middot; PT Indonesia Teknologi Maju Bersama. All rights reserved.</span>
             <div className={styles.bottomMetaLinks}>
               <a href="#">Bantuan Teknis</a>
               <span className={styles.metaDot}>&middot;</span>
