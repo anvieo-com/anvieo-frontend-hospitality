@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { dataApi as api } from '@/lib/dataApi';
 import { removeAuthCookie } from '@/lib/cookieHelper';
 import { cookieHelper } from '@/lib/cookieHelper';
-import { buildBackendWsUrl } from '@/lib/wsUrl';
+import { openBackendWs } from '@/lib/wsUrl';
 
 interface LayoutContextType {
   sidebarCollapsed: boolean;
@@ -110,10 +110,7 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
     if (!token || isLoginPage) return;
 
     // Construct WebSocket URL dynamically - direct connection to backend
-    const wsUrl = buildBackendWsUrl(
-      `/api/v1/auth/ws/login-requests?token=${encodeURIComponent(token)}`
-    );
-    const ws = new WebSocket(wsUrl);
+    const ws = openBackendWs('/api/v1/auth/ws/login-requests', token);
 
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);

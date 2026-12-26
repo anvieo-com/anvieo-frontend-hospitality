@@ -27,3 +27,11 @@ export function buildBackendWsUrl(path: string): string {
   const host = window.location.port ? `${window.location.hostname}:8001` : window.location.host;
   return `${protocol}//${host}${normalizedPath}`;
 }
+
+/**
+ * Open an authenticated WebSocket to the backend.
+ * The token travels as a subprotocol, never in the URL: Nginx and the backend log full URLs.
+ */
+export function openBackendWs(path: string, token: string): WebSocket {
+  return new WebSocket(buildBackendWsUrl(path), token ? ['bearer', token] : []);
+}

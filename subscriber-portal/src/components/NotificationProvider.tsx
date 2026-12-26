@@ -4,7 +4,7 @@ import React, { createContext, useContext, useEffect, useState, ReactNode } from
 import { usePathname } from 'next/navigation';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper } from '@/lib/cookieHelper';
-import { buildBackendWsUrl } from '@/lib/wsUrl';
+import { openBackendWs } from '@/lib/wsUrl';
 
 export interface AppNotification {
   id: string;
@@ -133,13 +133,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     // Construct WebSocket URL dynamically based on current page
     // WebSocket needs direct connection to backend (can't proxy through HTTP)
-    const wsUrl = buildBackendWsUrl(
-      `/api/v1/notifications/ws?token=${encodeURIComponent(token)}`
-    );
-    
     let ws: WebSocket;
     try {
-      ws = new WebSocket(wsUrl);
+      ws = openBackendWs('/api/v1/notifications/ws', token);
     } catch (e) {
       console.warn('WebSocket connection failed, will retry in 10s', e);
       setTimeout(setupWebSocket, 10000);
