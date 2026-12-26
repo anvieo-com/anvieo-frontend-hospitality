@@ -162,8 +162,8 @@ export default function DinasRequestPage() {
 
   const fetchEmployees = async () => {
     try {
-      const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-      setEmployees(data.items || data || []);
+      const data = await apiRequest('/hrm/employees/dropdown');
+      setEmployees(Array.isArray(data) ? data : []);
     } catch {}
   };
 
@@ -367,7 +367,7 @@ export default function DinasRequestPage() {
             ) : (
               <div className={styles.cardList}>
                 {filteredDinas.map(dinas => {
-                  const sc = STATUS_CONFIG[dinas.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[dinas.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const empName = dinas.employee_name || '-';
                   const empPhoto = getValidImage(dinas.employee_foto);
                   const proofImg = getValidImage(dinas.attachment_url);
@@ -534,7 +534,7 @@ export default function DinasRequestPage() {
                     </span>
                   )}
                   {(() => {
-                    const sc = STATUS_CONFIG[selectedDinas.status] || STATUS_CONFIG.PENDING;
+                    const sc = STATUS_CONFIG[selectedDinas.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                     return (
                       <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 10, fontWeight: 800, background: sc.bg, color: sc.color, border: `1px solid ${sc.border}`, textTransform: 'uppercase' }}>
                         {sc.label}

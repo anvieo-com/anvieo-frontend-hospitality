@@ -173,8 +173,8 @@ export default function PermissionRequestPage() {
 
   const fetchEmployees = async () => {
     try {
-      const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-      setEmployees(data.items || data || []);
+      const data = await apiRequest('/hrm/employees/dropdown');
+      setEmployees(Array.isArray(data) ? data : []);
     } catch {}
   };
 
@@ -422,7 +422,7 @@ export default function PermissionRequestPage() {
             ) : (
               <div className={styles.cardList}>
                 {filteredPermissions.map(perm => {
-                  const sc = STATUS_CONFIG[perm.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[perm.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const empName = perm.employee_name || '-';
                   const empPhoto = getValidImage(perm.employee_foto);
                   const proofImg = getValidImage(perm.attachment_url);
@@ -589,7 +589,7 @@ export default function PermissionRequestPage() {
                     </span>
                   )}
                   {(() => {
-                    const sc = STATUS_CONFIG[selectedPerm.status] || STATUS_CONFIG.PENDING;
+                    const sc = STATUS_CONFIG[selectedPerm.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                     return (
                       <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 10, fontWeight: 800, background: sc.bg, color: sc.color, border: `1px solid ${sc.border}`, textTransform: 'uppercase' }}>
                         {sc.label}

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import { Search, X, CheckCircle, AlertCircle, ChevronRight, UserX, Star, ClipboardCheck, Eye } from 'lucide-react';
 
 const STAGES = [
@@ -25,6 +26,7 @@ export default function PipelinePage() {
   const [detail, setDetail] = useState<any>(null);
   const [showEvalModal, setShowEvalModal] = useState(false);
   const [evalForm, setEvalForm] = useState({ evaluator_id: '', overall_score: '', recommendation: 'recommend', strengths: '', weaknesses: '', comments: '', status: 'draft' });
+  const { employees } = useEmployees();
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
@@ -34,7 +36,7 @@ export default function PipelinePage() {
   }, []);
 
   const fetchKanban = useCallback(async () => {
-    if (!selectedVacancy) { setKanban({}); return; }
+    if (!selectedVacancy) { setKanban({}); setLoading(false); return; }
     setLoading(true);
     try { const res = await api.get(`/hcm/rekrutmen/pipeline/kanban/${selectedVacancy}`); setKanban(res.data || {}); }
     catch { setKanban({}); } finally { setLoading(false); }
@@ -62,6 +64,7 @@ export default function PipelinePage() {
 
   const submitEvaluation = async () => {
     if (!detail) return;
+    if (!evalForm.evaluator_id) { notify('Pilih penilai terlebih dahulu', false); return; }
     try {
       await api.post(`/hcm/rekrutmen/pipeline/${detail.id}/evaluations`, { ...evalForm, overall_score: evalForm.overall_score ? parseFloat(evalForm.overall_score) : null });
       notify('Evaluasi ditambahkan'); setShowEvalModal(false); loadDetail(detail.id);
@@ -195,6 +198,7 @@ export default function PipelinePage() {
           <div className="erp-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
             <div className="erp-modal-header"><span className="erp-modal-title">Tambah Evaluasi</span><button className="erp-btn-icon" onClick={() => setShowEvalModal(false)}><X size={16} /></button></div>
             <div className="erp-modal-body">
+              <div className="erp-field" style={{ marginBottom: 12 }}><label className="erp-label">Penilai *</label><EmployeeSelect employees={employees} value={evalForm.evaluator_id} onChange={id => setEvalForm({ ...evalForm, evaluator_id: id })} placeholder="-- Pilih Penilai --" /></div>
               <div className="erp-form-row">
                 <div className="erp-field"><label className="erp-label">Skor</label><input className="erp-input" type="number" min="0" max="100" value={evalForm.overall_score} onChange={e => setEvalForm({ ...evalForm, overall_score: e.target.value })} placeholder="0-100" /></div>
                 <div className="erp-field"><label className="erp-label">Rekomendasi</label><select className="erp-select" value={evalForm.recommendation} onChange={e => setEvalForm({ ...evalForm, recommendation: e.target.value })}>

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
 import { Loader2, ArrowLeft, Printer, Download, FileText } from 'lucide-react';
 import { useRouter, useParams } from 'next/navigation';
 
@@ -22,7 +23,7 @@ export default function DetailSlipGajiPage() {
       const res = await apiRequest(`/payroll/payslips/${id}`);
       setData(res);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -37,11 +38,10 @@ export default function DetailSlipGajiPage() {
 
   const handleDownloadPDF = async () => {
     try {
-      const res = await apiRequest(`/payroll/payslips/${id}/pdf`);
-      if (res?.url) window.open(res.url, '_blank');
-      else setToast({ message: 'PDF berhasil diunduh', type: 'success' });
+      await downloadFile(`/payroll/payslips/${id}/pdf`);
+      setToast({ message: 'PDF berhasil diunduh', type: 'success' });
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal download PDF', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal download PDF'), type: 'error' });
     }
   };
 
@@ -63,8 +63,11 @@ export default function DetailSlipGajiPage() {
     );
   }
 
-  const earnings = data.earnings || data.components?.filter((c: any) => c.type === 'earning') || [];
-  const deductions = data.deductions_list || data.components?.filter((c: any) => c.type === 'deduction') || [];
+  const earnings = [{ name: 'Gaji Pokok', amount: data.basic_salary }, ...(data.earnings || [])];
+  const deductions = [
+    { name: 'BPJS Kesehatan', amount: data.bpjs_kesehatan }, { name: 'BPJS JHT', amount: data.bpjs_jht },
+    { name: 'BPJS JP', amount: data.bpjs_jp }, { name: 'PPh 21', amount: data.pph21 }, ...(data.deductions_list || []),
+  ].filter(d => d.amount);
 
   return (
     <div className="erp-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -101,19 +104,12 @@ export default function DetailSlipGajiPage() {
               <h4 style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: '#166534', textTransform: 'uppercase', borderBottom: '1px solid #e2e8f0', paddingBottom: 4 }}>Penghasilan</h4>
               <table style={{ width: '100%', fontSize: 12 }}>
                 <tbody>
-                  {earnings.length > 0 ? earnings.map((e: any, i: number) => (
+                  {earnings.map((e: any, i: number) => (
                     <tr key={i}>
                       <td style={{ padding: '3px 0', color: '#475569' }}>{e.name || e.component_name}</td>
                       <td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(e.amount)}</td>
                     </tr>
-                  )) : (
-                    <>
-                      <tr><td style={{ padding: '3px 0', color: '#475569' }}>Gaji Pokok</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(data.basic_salary)}</td></tr>
-                      {data.allowances?.map((a: any, i: number) => (
-                        <tr key={i}><td style={{ padding: '3px 0', color: '#475569' }}>{a.name}</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(a.amount)}</td></tr>
-                      ))}
-                    </>
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -121,19 +117,12 @@ export default function DetailSlipGajiPage() {
               <h4 style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: '#991b1b', textTransform: 'uppercase', borderBottom: '1px solid #e2e8f0', paddingBottom: 4 }}>Potongan</h4>
               <table style={{ width: '100%', fontSize: 12 }}>
                 <tbody>
-                  {deductions.length > 0 ? deductions.map((d: any, i: number) => (
+                  {deductions.map((d: any, i: number) => (
                     <tr key={i}>
                       <td style={{ padding: '3px 0', color: '#475569' }}>{d.name || d.component_name}</td>
                       <td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(d.amount)}</td>
                     </tr>
-                  )) : (
-                    <>
-                      {data.bpjs_kesehatan != null && <tr><td style={{ padding: '3px 0', color: '#475569' }}>BPJS Kes</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(data.bpjs_kesehatan)}</td></tr>}
-                      {data.bpjs_jht != null && <tr><td style={{ padding: '3px 0', color: '#475569' }}>BPJS JHT</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(data.bpjs_jht)}</td></tr>}
-                      {data.bpjs_jp != null && <tr><td style={{ padding: '3px 0', color: '#475569' }}>BPJS JP</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(data.bpjs_jp)}</td></tr>}
-                      {data.pph21 != null && <tr><td style={{ padding: '3px 0', color: '#475569' }}>PPh 21</td><td style={{ padding: '3px 0', textAlign: 'right', fontFamily: 'monospace' }}>{fmtCurrency(data.pph21)}</td></tr>}
-                    </>
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>

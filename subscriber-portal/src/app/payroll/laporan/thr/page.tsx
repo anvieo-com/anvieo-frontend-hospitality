@@ -1,9 +1,10 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Search, Loader2, List, Printer, Gift } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import { StatusBadge, statusLabel } from '@/components/payroll/shared';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
 
@@ -18,10 +19,10 @@ export default function THRReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/payroll/thr-config').catch(() => []);
+      const data = await apiRequest('/payroll/thr');
       setItems(Array.isArray(data) ? data : data?.items || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data THR', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data THR'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -49,13 +50,6 @@ export default function THRReportPage() {
   const totalThr = filtered.reduce((s: number, i: any) => s + Number(i.thr_amount || i.amount || 0), 0);
   const totalBasic = filtered.reduce((s: number, i: any) => s + Number(i.basic_salary || i.gaji_pokok || 0), 0);
 
-  const statusConfig: Record<string, { bg: string; text: string; label: string }> = {
-    pending: { bg: '#fffbeb', text: '#92400e', label: 'Pending' },
-    approved: { bg: '#dcfce7', text: '#166534', label: 'Approved' },
-    paid: { bg: '#dbeafe', text: '#1d4ed8', label: 'Paid' },
-    rejected: { bg: '#fef2f2', text: '#991b1b', label: 'Rejected' },
-  };
-
   const handlePrint = () => {
     const w = window.open('', '_blank');
     if (!w) return;
@@ -63,8 +57,7 @@ export default function THRReportPage() {
     w.document.write(`<h2 style="margin:0">Laporan THR ${filterYear}</h2><p>Dicetak: ${new Date().toLocaleDateString('id-ID')}</p>`);
     w.document.write('<table><thead><tr><th>Nama</th><th>Masa Kerja</th><th class="right">Gaji Pokok</th><th class="right">THR</th><th>Status</th></tr></thead><tbody>');
     filtered.forEach((r: any) => {
-      const sc = statusConfig[r.status] || statusConfig.pending;
-      w.document.write(`<tr><td>${r.employee_name || r.name || '-'}</td><td>${r.tenure || r.masa_kerja || '-'}</td><td class="right">${fmt(r.basic_salary || r.gaji_pokok || 0)}</td><td class="right bold">${fmt(r.thr_amount || r.amount || 0)}</td><td>${sc.label}</td></tr>`);
+      w.document.write(`<tr><td>${r.employee_name || r.name || '-'}</td><td>${`${r.work_months} bulan`}</td><td class="right">${fmt(r.basic_salary || r.gaji_pokok || 0)}</td><td class="right bold">${fmt(r.thr_amount || r.amount || 0)}</td><td>${statusLabel(r.status)}</td></tr>`);
     });
     w.document.write(`<tr style="background:#f0fdf4;font-weight:700"><td colspan="2">TOTAL (${filtered.length} karyawan)</td><td class="right">${fmt(totalBasic)}</td><td class="right">${fmt(totalThr)}</td><td></td></tr>`);
     w.document.write('</tbody></table></body></html>');
@@ -142,16 +135,15 @@ export default function THRReportPage() {
               </thead>
               <tbody>
                 {filtered.map((item: any, idx: number) => {
-                  const sc = statusConfig[item.status] || statusConfig.pending;
                   return (
                     <tr key={idx}>
                       <td style={{ fontWeight: 600, fontSize: 12 }}>{item.employee_name || item.name || '-'}</td>
                       <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{item.nip || '-'}</td>
-                      <td style={{ fontSize: 12 }}>{item.tenure || item.masa_kerja || '-'}</td>
+                      <td style={{ fontSize: 12 }}>{`${item.work_months} bulan`}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>Rp {fmt(item.basic_salary || item.gaji_pokok || 0)}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>Rp {fmt(item.thr_amount || item.amount || 0)}</td>
                       <td style={{ textAlign: 'center' }}>
-                        <span style={{ display: 'inline-block', padding: '2px 10px', borderRadius: 8, fontSize: 10, fontWeight: 600, background: sc.bg, color: sc.text }}>{sc.label}</span>
+                        <StatusBadge row={item} />
                       </td>
                     </tr>
                   );

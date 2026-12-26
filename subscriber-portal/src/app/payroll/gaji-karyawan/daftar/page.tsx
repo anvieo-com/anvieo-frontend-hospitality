@@ -1,10 +1,17 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
+import { usePerm } from '@/components/PermissionGate';
+import { StatusBadge } from '@/components/payroll/shared';
 import { Plus, Edit2, Trash2, Search, Loader2, Users, X } from 'lucide-react';
 
+const PTKP = ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'];
+
 export default function DaftarGajiKaryawanPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/payroll/gaji-karyawan/daftar');
+  const { employees } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -37,19 +44,13 @@ export default function DaftarGajiKaryawanPage() {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(val || 0);
   };
 
-  const approvalColorMap: Record<string, { bg: string; text: string }> = {
-    approved: { bg: '#dcfce7', text: '#166534' },
-    pending: { bg: '#fef3c7', text: '#92400e' },
-    rejected: { bg: '#fef2f2', text: '#991b1b' },
-  };
-
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(data || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -60,7 +61,7 @@ export default function DaftarGajiKaryawanPage() {
 
   const openAdd = () => {
     setEditId(null);
-    setForm({ employee_id: '', basic_salary: 0, ptkp_status: '', npwp: '', tax_method: 'GROSS', bank_code: '', bank_account_no: '', bank_account_name: '', effective_date: '', notes: '' });
+    setForm({ employee_id: '', basic_salary: 0, ptkp_status: 'TK/0', npwp: '', tax_method: 'GROSS', bank_code: '', bank_account_no: '', bank_account_name: '', effective_date: '', notes: '' });
     setShowDrawer(true);
   };
 
@@ -82,18 +83,18 @@ export default function DaftarGajiKaryawanPage() {
   };
 
   const handleSave = async () => {
-    if (!form.employee_id.trim()) { setToast({ message: 'Employee ID wajib diisi!', type: 'error' }); return; }
+    if (!form.employee_id.trim()) { setToast({ message: 'Karyawan wajib dipilih!', type: 'error' }); return; }
     if (!form.basic_salary || form.basic_salary <= 0) { setToast({ message: 'Gaji pokok wajib diisi!', type: 'error' }); return; }
     if (!form.ptkp_status.trim()) { setToast({ message: 'PTKP Status wajib diisi!', type: 'error' }); return; }
     if (!form.effective_date) { setToast({ message: 'Tanggal efektif wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
-      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ id: editId, ...form }) });
-      setToast({ message: 'Data berhasil disimpan!', type: 'success' });
+      const saved = await apiRequest(editId ? `${endpoint}/${editId}` : endpoint, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(form) });
+      setToast({ message: saved.approval_status === 'APPROVED' ? 'Data disimpan' : 'Tersimpan, berlaku setelah disetujui di Approval Perubahan Gaji', type: 'success' });
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan data'), type: 'error' });
     } finally { setSaving(false); }
   };
 
@@ -104,13 +105,13 @@ export default function DaftarGajiKaryawanPage() {
       setToast({ message: 'Data berhasil dihapus!', type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menghapus data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menghapus data'), type: 'error' });
     }
   };
 
   const filtered = items.filter((item: any) =>
     !search ||
-    (item.employee_id || '').toLowerCase().includes(search.toLowerCase()) ||
+    `${item.employee_name || ''} ${item.nip || ''}`.toLowerCase().includes(search.toLowerCase()) ||
     (item.ptkp_status || '').toLowerCase().includes(search.toLowerCase()) ||
     (item.bank_account_name || '').toLowerCase().includes(search.toLowerCase())
   );
@@ -128,7 +129,7 @@ export default function DaftarGajiKaryawanPage() {
             <input className="erp-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari karyawan..."
               style={{ paddingLeft: 32, width: 220 }} />
           </div>
-          <button className="erp-btn erp-btn-primary" onClick={openAdd}><Plus size={14} /> Tambah</button>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={openAdd}><Plus size={14} /> Tambah</button>}
         </div>
       </div>
 
@@ -143,7 +144,7 @@ export default function DaftarGajiKaryawanPage() {
               <thead>
                 <tr>
                   <th style={{ width: 50 }}>No</th>
-                  <th>Employee ID</th>
+                  <th>Karyawan</th>
                   <th style={{ textAlign: 'right' }}>Gaji Pokok</th>
                   <th>PTKP Status</th>
                   <th>Metode Pajak</th>
@@ -155,11 +156,10 @@ export default function DaftarGajiKaryawanPage() {
               </thead>
               <tbody>
                 {filtered.map((item: any, idx: number) => {
-                  const ac = approvalColorMap[item.approval_status] || approvalColorMap.pending;
                   return (
                     <tr key={item.id}>
                       <td>{idx + 1}</td>
-                      <td style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: 12 }}>{item.employee_id || '—'}</td>
+                      <td style={{ fontWeight: 600, fontSize: 12 }}>{item.employee_name || '—'}<div style={{ fontSize: 10, fontWeight: 400, color: '#94a3b8' }}>{item.nip}</div></td>
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(item.basic_salary)}</td>
                       <td>{item.ptkp_status || '—'}</td>
                       <td>{item.tax_method || '—'}</td>
@@ -171,15 +171,12 @@ export default function DaftarGajiKaryawanPage() {
                         }}>{item.is_active ? 'Aktif' : 'Tidak'}</span>
                       </td>
                       <td style={{ textAlign: 'center' }}>
-                        <span style={{
-                          display: 'inline-block', padding: '2px 8px', borderRadius: 8, fontSize: 10, fontWeight: 600,
-                          background: ac.bg, color: ac.text,
-                        }}>{item.approval_status || 'pending'}</span>
+                        <StatusBadge row={{ status: item.approval_status, rejection_reason: item.rejection_reason }} />
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                          <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>
-                          <button className="erp-btn-icon" onClick={() => handleDelete(item.id)} title="Hapus"><Trash2 size={13} color="#ef4444" /></button>
+                          {canUpdate && <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>}
+                          {canDelete && <button className="erp-btn-icon" onClick={() => handleDelete(item.id)} title="Hapus"><Trash2 size={13} color="#ef4444" /></button>}
                         </div>
                       </td>
                     </tr>
@@ -192,7 +189,7 @@ export default function DaftarGajiKaryawanPage() {
       </div>
 
       <div className="erp-card-footer" style={{ borderTop: '1px solid var(--border)', background: 'var(--surface)', padding: '12px 24px', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: '#94a3b8' }}>{filtered.length} karyawan terdaftar</span>
+        <span style={{ fontSize: 12, color: '#94a3b8' }}>{filtered.length} data gaji</span>
       </div>
 
       {showDrawer && (
@@ -204,8 +201,8 @@ export default function DaftarGajiKaryawanPage() {
             </div>
             <div className="erp-modal-body" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="erp-field" style={{ marginTop: 16 }}>
-                <label className="erp-label">Employee ID <span style={{ color: '#ef4444' }}>*</span></label>
-                <input className="erp-input" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} placeholder="UUID karyawan" />
+                <label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label>
+                <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />
               </div>
               <div style={{ display: 'flex', gap: 12 }}>
                 <div className="erp-field" style={{ flex: 1 }}>
@@ -214,7 +211,9 @@ export default function DaftarGajiKaryawanPage() {
                 </div>
                 <div className="erp-field" style={{ flex: 1 }}>
                   <label className="erp-label">PTKP Status <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input className="erp-input" value={form.ptkp_status} onChange={e => setForm({ ...form, ptkp_status: e.target.value })} placeholder="Contoh: TK/0, K/1" />
+                  <select className="erp-select" value={form.ptkp_status} onChange={e => setForm({ ...form, ptkp_status: e.target.value })}>
+                    {PTKP.map(p => <option key={p} value={p}>{p}</option>)}
+                  </select>
                 </div>
               </div>
               <div className="erp-field">

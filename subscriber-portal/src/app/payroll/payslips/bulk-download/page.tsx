@@ -1,24 +1,25 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
-import { Loader2, Download, FileText, Archive, CheckCircle } from 'lucide-react';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
+import { Loader2, Download, FileText, Archive } from 'lucide-react';
 
 export default function BulkDownloadPayslipsPage() {
   const [periodes, setPeriodes] = useState<string[]>([]);
   const [selectedPeriode, setSelectedPeriode] = useState('');
   const [format, setFormat] = useState('pdf');
   const [downloading, setDownloading] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<any>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const fetchPeriodes = useCallback(async () => {
     try {
-      const data = await apiRequest('/payroll/payslips').catch(() => []);
+      const data = await apiRequest('/payroll/payslips');
       const items = Array.isArray(data) ? data : data?.items || [];
       const uniquePeriodes = [...new Set(items.map((i: any) => i.periode).filter(Boolean))] as string[];
       setPeriodes(uniquePeriodes);
-    } catch {}
+    } catch (err) {
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat periode'), type: 'error' });
+    }
   }, []);
 
   useEffect(() => { fetchPeriodes(); }, [fetchPeriodes]);
@@ -27,29 +28,11 @@ export default function BulkDownloadPayslipsPage() {
   const handleDownload = async () => {
     if (!selectedPeriode) { setToast({ message: 'Pilih periode terlebih dahulu', type: 'error' }); return; }
     setDownloading(true);
-    setProgress(0);
-    setResult(null);
-
-    const progressInterval = setInterval(() => {
-      setProgress(prev => Math.min(prev + Math.random() * 10, 90));
-    }, 800);
-
     try {
-      const res = await apiRequest('/payroll/payslips/bulk-download', {
-        method: 'POST',
-        body: JSON.stringify({ periode: selectedPeriode, format }),
-      });
-      clearInterval(progressInterval);
-      setProgress(100);
-      setResult(res);
-      if (res?.url) {
-        window.open(res.url, '_blank');
-      }
-      setToast({ message: 'File ZIP berhasil diunduh!', type: 'success' });
+      await downloadFile('/payroll/payslips/bulk-download', { periode: selectedPeriode, format });
+      setToast({ message: 'Slip gaji diunduh', type: 'success' });
     } catch (err: any) {
-      clearInterval(progressInterval);
-      setProgress(0);
-      setToast({ message: err.message || 'Gagal download', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal download'), type: 'error' });
     } finally {
       setDownloading(false);
     }
@@ -89,36 +72,14 @@ export default function BulkDownloadPayslipsPage() {
                   </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', padding: '8px 16px', border: `1px solid ${format === 'excel' ? '#3b82f6' : '#e2e8f0'}`, borderRadius: 6, background: format === 'excel' ? '#eff6ff' : '#fff', fontSize: 13, fontWeight: format === 'excel' ? 600 : 400 }}>
                     <input type="radio" name="fmt" value="excel" checked={format === 'excel'} onChange={e => setFormat(e.target.value)} style={{ display: 'none' }} />
-                    <FileText size={14} /> Excel
+                    <FileText size={14} /> CSV (Excel)
                   </label>
                 </div>
               </div>
 
-              {downloading && (
-                <div style={{ margin: '16px 0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
-                    <span style={{ color: '#475569' }}>Mengompres file...</span>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{Math.round(progress)}%</span>
-                  </div>
-                  <div style={{ height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${progress}%`, background: 'linear-gradient(90deg, #8b5cf6, #3b82f6)', borderRadius: 4, transition: 'width 0.3s ease' }} />
-                  </div>
-                </div>
-              )}
-
-              {result && (
-                <div style={{ margin: '16px 0', padding: 16, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <CheckCircle size={20} color="#16a34a" />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: '#166534' }}>Download Berhasil</div>
-                    <div style={{ fontSize: 12, color: '#475569' }}>{result.count || 0} file {format.toUpperCase()} berhasil dikompres</div>
-                  </div>
-                </div>
-              )}
-
               <div style={{ marginTop: 20 }}>
                 <button className="erp-btn erp-btn-primary" onClick={handleDownload} disabled={downloading || !selectedPeriode} style={{ width: '100%', justifyContent: 'center' }}>
-                  {downloading ? <><Loader2 size={14} className="erp-spin" /> Mengompres...</> : <><Download size={14} /> Download ZIP</>}
+                  {downloading ? <><Loader2 size={14} className="erp-spin" /> Mengunduh...</> : <><Download size={14} /> Download</>}
                 </button>
               </div>
             </div>

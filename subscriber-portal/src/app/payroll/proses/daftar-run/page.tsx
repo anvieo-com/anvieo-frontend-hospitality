@@ -11,7 +11,8 @@ const statusConfig: Record<string, { bg: string; text: string; label: string }> 
   draft: { bg: '#f1f5f9', text: '#475569', label: 'Draft' },
   calculated: { bg: '#dbeafe', text: '#1d4ed8', label: 'Calculated' },
   approved: { bg: '#dcfce7', text: '#166534', label: 'Approved' },
-  posted: { bg: '#f3e8ff', text: '#7c3aed', label: 'Posted' },
+  disbursed: { bg: '#f3e8ff', text: '#7c3aed', label: 'Dicairkan' },
+  rejected: { bg: '#fef2f2', text: '#991b1b', label: 'Ditolak' },
 };
 
 export default function DaftarRunPayrollPage() {
@@ -124,6 +125,7 @@ export default function DaftarRunPayrollPage() {
                   <th style={{ textAlign: 'center' }}>Employee Count</th>
                   <th style={{ textAlign: 'right' }}>Total Bruto</th>
                   <th style={{ textAlign: 'right' }}>Total Net</th>
+                  <th>No. Jurnal</th>
                   <th style={{ textAlign: 'center' }}>Status</th>
                   <th style={{ width: 80, textAlign: 'right' }}>Aksi</th>
                 </tr>
@@ -141,6 +143,7 @@ export default function DaftarRunPayrollPage() {
                         <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: 12 }}>{item.employee_count || 0}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>Rp {fmt(item.total_bruto)}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>Rp {fmt(item.total_net)}</td>
+                        <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{item.journal_number || '-'}</td>
                         <td style={{ textAlign: 'center' }}>
                           <span style={{ display: 'inline-block', padding: '2px 10px', borderRadius: 8, fontSize: 10, fontWeight: 600, background: sc.bg, color: sc.text }}>{sc.label}</span>
                         </td>
@@ -150,7 +153,7 @@ export default function DaftarRunPayrollPage() {
                       </tr>
                       {isExpanded && (
                         <tr key={`${item.id}-detail`}>
-                          <td colSpan={8} style={{ padding: 0, background: '#f8fafc' }}>
+                          <td colSpan={9} style={{ padding: 0, background: '#f8fafc' }}>
                             {detailLoading === item.id ? (
                               <div style={{ padding: 16, textAlign: 'center' }}><Loader2 size={18} className="erp-spin" /></div>
                             ) : (runDetails[item.id] || []).length === 0 ? (

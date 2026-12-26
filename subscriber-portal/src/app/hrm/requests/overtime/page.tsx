@@ -180,8 +180,8 @@ export default function OvertimeRequestPage() {
 
   const fetchEmployees = async () => {
     try {
-      const data = await apiRequest('/hrm/karyawan?page=1&limit=9999');
-      setEmployees(data.items || data || []);
+      const data = await apiRequest('/hrm/employees/dropdown');
+      setEmployees(Array.isArray(data) ? data : []);
     } catch {}
   };
 
@@ -413,7 +413,7 @@ export default function OvertimeRequestPage() {
             ) : (
               <div className={styles.cardList}>
                 {filteredOvertimes.map(ot => {
-                  const sc = STATUS_CONFIG[ot.status] || STATUS_CONFIG.PENDING;
+                  const sc = STATUS_CONFIG[ot.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const tc = OT_TYPE_COLORS[ot.overtime_type] || { color: '#64748b', bg: '#f1f5f9' };
                   const empName = ot.employee_name || '-';
                   const empPhoto = getValidImage(ot.employee_foto);
@@ -580,7 +580,7 @@ export default function OvertimeRequestPage() {
                     </span>
                   )}
                   {(() => {
-                    const sc = STATUS_CONFIG[selectedOt.status] || STATUS_CONFIG.PENDING;
+                    const sc = STATUS_CONFIG[selectedOt.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                     return (
                       <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 10, fontWeight: 800, background: sc.bg, color: sc.color, border: `1px solid ${sc.border}`, textTransform: 'uppercase' }}>
                         {sc.label}

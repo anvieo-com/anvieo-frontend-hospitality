@@ -1,9 +1,12 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
+import { StatusBadge } from '@/components/payroll/shared';
 import { UserPlus, Search, Loader2, X, Save } from 'lucide-react';
 
 export default function SetupGajiKaryawan() {
+  const { employees } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -27,10 +30,10 @@ export default function SetupGajiKaryawan() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(data || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -55,6 +58,7 @@ export default function SetupGajiKaryawan() {
   };
 
   const handleSave = async () => {
+    if (!form.employee_id || !form.effective_date || Number(form.basic_salary) <= 0) { setToast({ message: 'Karyawan, gaji pokok, dan tanggal efektif wajib diisi', type: 'error' }); return; }
     setSaving(true);
     try {
       await apiRequest(endpoint, {
@@ -64,18 +68,18 @@ export default function SetupGajiKaryawan() {
           basic_salary: Number(form.basic_salary),
         }),
       });
-      setToast({ message: 'Data berhasil disimpan!', type: 'success' });
+      setToast({ message: 'Tersimpan, berlaku setelah disetujui di Approval Perubahan Gaji', type: 'success' });
       resetForm();
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan data'), type: 'error' });
     } finally {
       setSaving(false);
     }
   };
 
   const filtered = items.filter((item: any) =>
-    item.employee_id?.toLowerCase().includes(search.toLowerCase())
+    `${item.employee_name || ''} ${item.nip || ''}`.toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -97,13 +101,8 @@ export default function SetupGajiKaryawan() {
         <h2 className="erp-card-title">Tambah Setup Gaji Baru</h2>
         <div className="erp-form-grid">
           <div className="erp-form-group">
-            <label>Employee ID <span className="erp-required">*</span></label>
-            <input
-              type="text"
-              className="erp-input"
-              value={form.employee_id}
-              onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-            />
+            <label>Karyawan <span className="erp-required">*</span></label>
+            <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />
           </div>
           <div className="erp-form-group">
             <label>Gaji Pokok <span className="erp-required">*</span></label>
@@ -234,7 +233,7 @@ export default function SetupGajiKaryawan() {
               <thead>
                 <tr>
                   <th>No</th>
-                  <th>Employee ID</th>
+                  <th>Karyawan</th>
                   <th>Gaji Pokok</th>
                   <th>PTKP Status</th>
                   <th>Tax Method</th>
@@ -249,15 +248,13 @@ export default function SetupGajiKaryawan() {
                   filtered.map((item: any, idx: number) => (
                     <tr key={item.id}>
                       <td>{idx + 1}</td>
-                      <td>{item.employee_id}</td>
+                      <td>{item.employee_name || '-'}</td>
                       <td>Rp {new Intl.NumberFormat('id-ID').format(item.basic_salary)}</td>
                       <td>{item.ptkp_status}</td>
                       <td>{item.tax_method}</td>
                       <td>{item.effective_date ? new Date(item.effective_date).toLocaleDateString('id-ID') : '-'}</td>
                       <td>
-                        <span className={`erp-badge erp-badge-${item.is_active ? 'active' : 'inactive'}`}>
-                          {item.is_active ? 'Aktif' : 'Nonaktif'}
-                        </span>
+                        <StatusBadge row={{ status: item.approval_status, rejection_reason: item.rejection_reason }} />
                       </td>
                     </tr>
                   ))

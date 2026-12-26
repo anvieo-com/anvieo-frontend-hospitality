@@ -53,7 +53,7 @@ export default function TemplatePayrollPage() {
     if (!form.name.trim()) { setToast({ message: 'Nama wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
-      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ id: editId, ...form }) });
+      await apiRequest(editId ? `${endpoint}/${editId}` : endpoint, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(form) });
       setToast({ message: 'Data berhasil disimpan!', type: 'success' });
       setShowDrawer(false);
       fetchData();

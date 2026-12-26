@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, Target, Users, Calendar } from 'lucide-react';
 
@@ -9,6 +10,7 @@ const fmt = (n: number | string | null | undefined) => n != null ? new Intl.Numb
 
 export default function TargetKPIPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/pengembangan/target-kpi');
+  const { employees, nameOf } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [periods, setPeriods] = useState<any[]>([]);
   const [definitions, setDefinitions] = useState<any[]>([]);
@@ -25,7 +27,7 @@ export default function TargetKPIPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [evalItem, setEvalItem] = useState<any>(null);
   const [form, setForm] = useState({ employee_id: '', kpi_definition_id: '', period_id: '', target_value: '', weight: '', notes: '' });
-  const [bulkForm, setBulkForm] = useState({ kpi_definition_id: '', period_id: '', target_value: '', weight: '', employee_ids_text: '', notes: '' });
+  const [bulkForm, setBulkForm] = useState({ kpi_definition_id: '', period_id: '', target_value: '', weight: '', employee_ids: [] as string[], notes: '' });
   const [evalForm, setEvalForm] = useState({ actual_value: '', notes: '' });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
@@ -94,16 +96,15 @@ export default function TargetKPIPage() {
   };
 
   const handleBulk = async () => {
-    if (!bulkForm.kpi_definition_id || !bulkForm.period_id || !bulkForm.target_value || !bulkForm.employee_ids_text.trim()) { notify('Field wajib harus diisi', false); return; }
+    if (!bulkForm.kpi_definition_id || !bulkForm.period_id || !bulkForm.target_value || !bulkForm.employee_ids.length) { notify('Field wajib harus diisi', false); return; }
     setSaving(true);
     try {
-      const employee_ids = bulkForm.employee_ids_text.split(',').map(s => s.trim()).filter(Boolean);
       const payload = {
         kpi_definition_id: bulkForm.kpi_definition_id,
         period_id: bulkForm.period_id,
         target_value: parseFloat(bulkForm.target_value),
         weight: bulkForm.weight ? parseFloat(bulkForm.weight) : 0,
-        employee_ids,
+        employee_ids: bulkForm.employee_ids,
         notes: bulkForm.notes || undefined,
       };
       const res = await api.post('/hcm/pengembangan/target-kpi/bulk', payload);
@@ -157,7 +158,7 @@ export default function TargetKPIPage() {
             <option value="cancelled">Cancelled</option>
           </select>
           {canCreate && <button className="erp-btn erp-btn-primary" onClick={openAdd}><Plus size={14} /> Tambah</button>}
-          {canCreate && <button className="erp-btn" onClick={() => { setBulkForm({ kpi_definition_id: '', period_id: '', target_value: '', weight: '', employee_ids_text: '', notes: '' }); setShowBulkModal(true); }}><Users size={14} /> Bulk Assign</button>}
+          {canCreate && <button className="erp-btn" onClick={() => { setBulkForm({ kpi_definition_id: '', period_id: '', target_value: '', weight: '', employee_ids: [] as string[], notes: '' }); setShowBulkModal(true); }}><Users size={14} /> Bulk Assign</button>}
         </div>
       </div>
 
@@ -189,7 +190,7 @@ export default function TargetKPIPage() {
                 return (
                   <tr key={item.id}>
                     <td>{(page - 1) * 20 + idx + 1}</td>
-                    <td style={{ fontSize: 12 }}>{item.employee_id?.substring(0, 8)}...</td>
+                    <td style={{ fontSize: 12 }}>{nameOf(item.employee_id)}</td>
                     <td style={{ fontWeight: 600, fontSize: 12 }}>{item.kpi_definition?.name || '-'}</td>
                     <td style={{ fontSize: 12 }}>{fmt(item.target_value)} {item.kpi_definition?.unit || ''}</td>
                     <td style={{ fontSize: 12 }}>{fmt(item.weight)}%</td>
@@ -231,8 +232,8 @@ export default function TargetKPIPage() {
             </div>
             <div className="erp-modal-body">
               <div className="erp-field">
-                <label className="erp-label">Employee ID <span style={{ color: '#ef4444' }}>*</span></label>
-                <input className="erp-input" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} placeholder="UUID karyawan" />
+                <label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label>
+                <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />
               </div>
               <div className="erp-form-row" style={{ marginTop: 12 }}>
                 <div className="erp-field">
@@ -308,8 +309,10 @@ export default function TargetKPIPage() {
                 </div>
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>
-                <label className="erp-label">Employee IDs (pisahkan koma) <span style={{ color: '#ef4444' }}>*</span></label>
-                <textarea className="erp-textarea" rows={3} value={bulkForm.employee_ids_text} onChange={e => setBulkForm({ ...bulkForm, employee_ids_text: e.target.value })} placeholder="uuid1, uuid2, uuid3" />
+                <label className="erp-label">Karyawan ({bulkForm.employee_ids.length} dipilih) <span style={{ color: '#ef4444' }}>*</span></label>
+                <select className="erp-select" multiple size={6} style={{ height: 'auto' }} value={bulkForm.employee_ids} onChange={e => setBulkForm({ ...bulkForm, employee_ids: Array.from(e.target.selectedOptions, o => o.value) })}>
+                  {employees.map(e => <option key={e.id} value={e.id}>{e.name} ({e.emp_number})</option>)}
+                </select>
               </div>
               <div className="erp-field" style={{ marginTop: 12 }}>
                 <label className="erp-label">Catatan</label>

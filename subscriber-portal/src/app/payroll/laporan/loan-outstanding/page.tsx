@@ -1,7 +1,7 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Search, Loader2, CreditCard, Download } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -17,11 +17,10 @@ export default function LoanOutstandingPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/payroll/loan').catch(() => []);
-      const all = Array.isArray(data) ? data : data?.items || [];
-      setItems(all.filter((i: any) => i.status !== 'paid_off'));
+      const data = await apiRequest('/payroll/employee-loan?status=active');
+      setItems(data.map((i: any) => ({ ...i, nominal: i.loan_amount, paid_amount: i.loan_amount - i.remaining_balance })));
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }

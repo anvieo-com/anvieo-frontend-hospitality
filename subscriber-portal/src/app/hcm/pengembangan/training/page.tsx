@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, GraduationCap, Users, BarChart3, Play, CheckSquare } from 'lucide-react';
+import { useEmployees } from '@/components/EmployeeSelect';
 
 const TRAINING_TYPES = [
   { value: 'internal', label: 'Internal' },
@@ -18,6 +19,7 @@ const fmt = (n: number | string | null | undefined) => n != null ? new Intl.Numb
 
 export default function TrainingPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hcm/pengembangan/training');
+  const { nameOf } = useEmployees();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -301,7 +303,7 @@ export default function TrainingPage() {
                   <thead><tr><th>Employee</th><th>Status</th><th>Attendance</th><th>Pre Test</th><th>Post Test</th></tr></thead>
                   <tbody>{detailItem.enrollments.map((e: any) => (
                     <tr key={e.id}>
-                      <td style={{ fontSize: 12 }}>{e.employee_id?.substring(0, 8)}...</td>
+                      <td style={{ fontSize: 12 }}>{nameOf(e.employee_id)}</td>
                       <td style={{ fontSize: 11 }}>{e.status}</td>
                       <td style={{ fontSize: 12 }}>{e.attendance_pct ? `${e.attendance_pct}%` : '-'}</td>
                       <td style={{ fontSize: 12 }}>{e.pre_test_score ?? '-'}</td>

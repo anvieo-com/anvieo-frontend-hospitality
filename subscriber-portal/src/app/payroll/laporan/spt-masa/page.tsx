@@ -34,9 +34,9 @@ export default function SptMasaPage() {
       setRuns(runList);
 
       const matchingRun = runList.find((r: any) => {
-        const runMonth = String(r.month || '');
-        const runYear = String(r.year || (r.periode || '').split('/')[1] || (r.run_date || '').substring(0, 4));
-        return runMonth === selectedMonth && runYear === selectedYear && (r.status === 'approved' || r.status === 'posted');
+        const runMonth = String(r.period_month || '');
+        const runYear = String(r.period_year || '');
+        return runMonth === selectedMonth && runYear === selectedYear && (r.status === 'approved' || r.status === 'disbursed');
       });
 
       if (matchingRun) {

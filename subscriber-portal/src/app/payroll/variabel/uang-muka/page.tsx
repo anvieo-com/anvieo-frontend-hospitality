@@ -1,9 +1,12 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
+import { ADVANCE_LOAN_TYPE, listEmployeeLoans, saveEmployeeLoan } from '@/lib/employeeLoan';
 import { Plus, Edit2, Trash2, Search, Loader2, Banknote, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import { StatusBadge } from '@/components/payroll/shared';
 
 export default function UangMukaPage() {
   const [items, setItems] = useState<any[]>([]);
@@ -20,32 +23,18 @@ export default function UangMukaPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const { canCreate, canUpdate, canDelete } = usePerm('/payroll/variabel/uang-muka');
+  const { employees, nameOf } = useEmployees();
 
   const endpoint = '/payroll/employee-loan';
 
   const formatCurrency = (val: number) => new Intl.NumberFormat('id-ID').format(val || 0);
 
-  const statusColorMap: Record<string, { bg: string; text: string }> = {
-    pending: { bg: '#fef3c7', text: '#92400e' },
-    approved: { bg: '#dbeafe', text: '#1e40af' },
-    deducted: { bg: '#dcfce7', text: '#166534' },
-    rejected: { bg: '#fef2f2', text: '#991b1b' },
-  };
-
-  const statusLabelMap: Record<string, string> = {
-    pending: 'Pending',
-    approved: 'Approved',
-    deducted: 'Deducted',
-    rejected: 'Rejected',
-  };
-
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(`${endpoint}?type=ADVANCE`).catch(() => []);
-      setItems(Array.isArray(data) ? data : data?.items || []);
+      setItems(await listEmployeeLoans('ADVANCE'));
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -72,21 +61,17 @@ export default function UangMukaPage() {
   };
 
   const handleSave = async () => {
-    if (!form.employee_id.trim()) { setToast({ message: 'Karyawan wajib diisi!', type: 'error' }); return; }
+    if (!form.employee_id) { setToast({ message: 'Karyawan wajib diisi!', type: 'error' }); return; }
     if (!form.nominal || form.nominal <= 0) { setToast({ message: 'Nominal wajib diisi!', type: 'error' }); return; }
+    if (!form.request_date) { setToast({ message: 'Tanggal wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
-      const payload = { ...form, type: 'ADVANCE' };
-      if (editId) {
-        await apiRequest(`${endpoint}/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-      } else {
-        await apiRequest(endpoint, { method: 'POST', body: JSON.stringify(payload) });
-      }
-      setToast({ message: 'Data berhasil disimpan!', type: 'success' });
+      await saveEmployeeLoan(editId, { ...form, loan_type: ADVANCE_LOAN_TYPE, start_date: form.request_date });
+      setToast({ message: 'Tersimpan, menunggu persetujuan di menu Approval Pinjaman', type: 'success' });
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan data'), type: 'error' });
     } finally { setSaving(false); }
   };
 
@@ -97,14 +82,13 @@ export default function UangMukaPage() {
       setToast({ message: 'Data berhasil dihapus!', type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menghapus data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menghapus data'), type: 'error' });
     }
   };
 
   const filtered = items.filter((item: any) =>
     !search ||
-    (item.employee_name || item.name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (item.employee_id || '').toLowerCase().includes(search.toLowerCase())
+    nameOf(item.employee_id).toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -145,25 +129,22 @@ export default function UangMukaPage() {
               </thead>
               <tbody>
                 {filtered.map((item: any, idx: number) => {
-                  const sc = statusColorMap[item.status] || statusColorMap.pending;
                   const remaining = item.remaining ?? item.nominal;
+                  const editable = item.status === 'pending' || item.status === 'rejected';
                   return (
                     <tr key={item.id}>
                       <td>{idx + 1}</td>
-                      <td style={{ fontWeight: 600 }}>{item.employee_name || item.name || '—'}</td>
+                      <td style={{ fontWeight: 600 }}>{nameOf(item.employee_id)}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>{formatCurrency(item.nominal)}</td>
                       <td>{item.request_date || item.start_date || '—'}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: remaining > 0 ? '#dc2626' : '#16a34a' }}>{formatCurrency(remaining)}</td>
                       <td style={{ textAlign: 'center' }}>
-                        <span style={{
-                          display: 'inline-block', padding: '2px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600,
-                          background: sc.bg, color: sc.text,
-                        }}>{statusLabelMap[item.status] || item.status || 'Pending'}</span>
+                        <StatusBadge row={item} />
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                          {canUpdate && <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>}
-                          {canDelete && <button className="erp-btn-icon" onClick={() => handleDelete(item.id)} title="Hapus"><Trash2 size={13} color="#ef4444" /></button>}
+                          {canUpdate && editable && <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>}
+                          {canDelete && editable && <button className="erp-btn-icon" onClick={() => handleDelete(item.id)} title="Hapus"><Trash2 size={13} color="#ef4444" /></button>}
                         </div>
                       </td>
                     </tr>
@@ -177,7 +158,7 @@ export default function UangMukaPage() {
 
       <div className="erp-card-footer" style={{ borderTop: '1px solid var(--border)', background: 'var(--surface)', padding: '12px 24px', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 12, color: '#94a3b8' }}>{filtered.length} uang muka terdaftar</span>
-        <span style={{ fontSize: 13, fontWeight: 700 }}>Total Sisa: Rp {formatCurrency(filtered.reduce((s: number, i: any) => s + (i.remaining ?? i.nominal), 0))}</span>
+        <span style={{ fontSize: 13, fontWeight: 700 }}>Total Sisa: Rp {formatCurrency(filtered.filter(i => i.status === 'active').reduce((s: number, i: any) => s + (i.remaining ?? i.nominal), 0))}</span>
       </div>
 
       {showDrawer && (
@@ -190,7 +171,7 @@ export default function UangMukaPage() {
             <div className="erp-modal-body" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="erp-field" style={{ marginTop: 16 }}>
                 <label className="erp-label">Karyawan <span style={{ color: '#ef4444' }}>*</span></label>
-                <input className="erp-input" value={form.employee_id} onChange={e => setForm({ ...form, employee_id: e.target.value })} placeholder="ID atau nama karyawan" />
+                <EmployeeSelect employees={employees} value={form.employee_id} onChange={id => setForm({ ...form, employee_id: id })} />
               </div>
               <div className="erp-field">
                 <label className="erp-label">Nominal <span style={{ color: '#ef4444' }}>*</span></label>

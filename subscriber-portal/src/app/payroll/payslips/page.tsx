@@ -1,7 +1,8 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
 import { Search, Loader2, FileText, Download, Send, Eye, CheckSquare, Square } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
@@ -30,10 +31,10 @@ export default function DaftarSlipGajiPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(Array.isArray(data) ? data : data?.items || []);
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -80,18 +81,17 @@ export default function DaftarSlipGajiPage() {
       setSelected(new Set());
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal publish', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal publish'), type: 'error' });
     }
   };
 
   const handleBulkDownload = async () => {
     if (selected.size === 0) { setToast({ message: 'Pilih payslip terlebih dahulu', type: 'error' }); return; }
     try {
-      const res = await apiRequest('/payroll/payslips/bulk-download', { method: 'POST', body: JSON.stringify({ ids: Array.from(selected), format: 'pdf' }) });
-      if (res?.url) window.open(res.url, '_blank');
-      setToast({ message: 'Download dimulai...', type: 'success' });
+      await downloadFile('/payroll/payslips/bulk-download', { ids: Array.from(selected), format: 'pdf' });
+      setToast({ message: 'Slip gaji diunduh', type: 'success' });
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal download', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal download'), type: 'error' });
     }
   };
 

@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { apiRequest } from '@/lib/api';
+import { api, apiErrorMessage, apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, Upload, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -9,6 +9,7 @@ const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
 interface PreviewRow {
   employee_id: string;
   employee_name: string;
+  nip: string;
   old_salary: number;
   new_salary: number;
   diff: number;
@@ -21,6 +22,8 @@ export default function BulkUpdateGajiPage() {
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState<PreviewRow[]>([]);
   const [applying, setApplying] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [effectiveDate, setEffectiveDate] = useState('');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -32,11 +35,11 @@ export default function BulkUpdateGajiPage() {
     e.preventDefault();
     setDragging(false);
     const droppedFile = e.dataTransfer.files[0];
-    if (droppedFile && (droppedFile.name.endsWith('.xlsx') || droppedFile.name.endsWith('.xls') || droppedFile.name.endsWith('.csv'))) {
+    if (droppedFile && (droppedFile.name.endsWith('.xlsx') || droppedFile.name.endsWith('.csv'))) {
       setFile(droppedFile);
       handlePreview(droppedFile);
     } else {
-      setToast({ message: 'Format file tidak didukung. Gunakan .xlsx, .xls, atau .csv', type: 'error' });
+      setToast({ message: 'Format file tidak didukung. Gunakan .xlsx atau .csv', type: 'error' });
     }
   };
 
@@ -51,31 +54,37 @@ export default function BulkUpdateGajiPage() {
   const handlePreview = async (f: File) => {
     setUploading(true);
     setPreview([]);
+    setProblems([]);
     try {
       const formData = new FormData();
       formData.append('file', f);
-      const data = await apiRequest('/payroll/employee-salary/bulk-update/preview', { method: 'POST', body: formData } as any).catch(() => []);
-      setPreview(Array.isArray(data) ? data : data?.items || []);
-      if ((Array.isArray(data) ? data : data?.items || []).length === 0) {
+      const data = await api.upload('/payroll/employee-salary/bulk-update/preview', formData);
+      setPreview(data.items);
+      setProblems(data.errors);
+      if (data.items.length === 0) {
         setToast({ message: 'Tidak ada data yang dapat diproses dari file', type: 'error' });
       }
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memproses file', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memproses file'), type: 'error' });
     } finally { setUploading(false); }
   };
 
   const handleApply = async () => {
     if (preview.length === 0) { setToast({ message: 'Tidak ada data untuk diupdate', type: 'error' }); return; }
-    if (!confirm(`Yakin ingin mengupdate gaji ${preview.length} karyawan sekaligus?`)) return;
+    if (!effectiveDate) { setToast({ message: 'Tanggal berlaku wajib diisi', type: 'error' }); return; }
+    if (!confirm(`Ajukan perubahan gaji ${preview.length} karyawan? Gaji baru berlaku setelah disetujui.`)) return;
     setApplying(true);
     try {
-      await apiRequest('/payroll/employee-salary/bulk-update', { method: 'POST', body: JSON.stringify({ items: preview }) });
-      setToast({ message: `${preview.length} data gaji berhasil diupdate!`, type: 'success' });
+      const res = await apiRequest('/payroll/employee-salary/bulk-update', {
+        method: 'POST',
+        body: JSON.stringify({ items: preview.map(r => ({ employee_id: r.employee_id, new_salary: r.new_salary })), effective_date: effectiveDate }),
+      });
+      setToast({ message: `${res.count} perubahan gaji diajukan, menunggu persetujuan`, type: 'success' });
       setPreview([]);
       setFile(null);
       if (fileRef.current) fileRef.current.value = '';
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal mengupdate data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal mengupdate data'), type: 'error' });
     } finally { setApplying(false); }
   };
 
@@ -115,7 +124,7 @@ export default function BulkUpdateGajiPage() {
               transition: 'all 0.2s',
             }}
           >
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleFileSelect} style={{ display: 'none' }} />
+            <input ref={fileRef} type="file" accept=".xlsx,.csv" onChange={handleFileSelect} style={{ display: 'none' }} />
             <Upload size={36} style={{ color: dragging ? '#2563eb' : '#94a3b8', marginBottom: 12 }} />
             {file ? (
               <div>
@@ -125,7 +134,7 @@ export default function BulkUpdateGajiPage() {
             ) : (
               <div>
                 <p style={{ fontWeight: 600, fontSize: 14, margin: '0 0 4px' }}>Drag & drop file Excel di sini</p>
-                <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>atau klik untuk memilih file (.xlsx, .xls, .csv)</p>
+                <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>atau klik untuk memilih file (.xlsx atau .csv). Kolom wajib: NIP dan Gaji Baru.</p>
               </div>
             )}
           </div>
@@ -140,6 +149,13 @@ export default function BulkUpdateGajiPage() {
           <div className="erp-card" style={{ textAlign: 'center', padding: 24 }}>
             <Loader2 size={24} className="erp-spin" />
             <p style={{ margin: '8px 0 0', fontSize: 13 }}>Memproses file...</p>
+          </div>
+        )}
+
+        {problems.length > 0 && (
+          <div style={{ background: '#fef2f2', color: '#991b1b', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12 }}>
+            <strong>{problems.length} baris dilewati</strong>
+            {problems.map(p => <div key={p}>{p}</div>)}
           </div>
         )}
 
@@ -168,7 +184,7 @@ export default function BulkUpdateGajiPage() {
                 <thead>
                   <tr>
                     <th style={{ width: 50 }}>No</th>
-                    <th>Employee ID</th>
+                    <th>NIP</th>
                     <th>Nama Karyawan</th>
                     <th style={{ textAlign: 'right' }}>Gaji Lama</th>
                     <th style={{ textAlign: 'right' }}>Gaji Baru</th>
@@ -182,7 +198,7 @@ export default function BulkUpdateGajiPage() {
                     return (
                       <tr key={row.employee_id || idx}>
                         <td>{idx + 1}</td>
-                        <td style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: 12 }}>{row.employee_id}</td>
+                        <td style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: 12 }}>{row.nip}</td>
                         <td style={{ fontWeight: 600, fontSize: 12 }}>{row.employee_name || '-'}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>Rp {fmt(row.old_salary)}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>Rp {fmt(row.new_salary)}</td>
@@ -196,10 +212,12 @@ export default function BulkUpdateGajiPage() {
             </div>
 
             {canCreate && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 16 }}>
+                <label className="erp-label" htmlFor="berlaku-mulai">Berlaku mulai</label>
+                <input id="berlaku-mulai" className="erp-input" type="date" value={effectiveDate} onChange={e => setEffectiveDate(e.target.value)} style={{ width: 150 }} />
                 <button className="erp-btn erp-btn-primary" onClick={handleApply} disabled={applying}>
                   {applying ? <Loader2 size={14} className="erp-spin" /> : <Upload size={14} />}
-                  {applying ? 'Mengupdate...' : `Apply ${preview.length} Perubahan`}
+                  {applying ? 'Mengajukan...' : `Ajukan ${preview.length} Perubahan`}
                 </button>
               </div>
             )}

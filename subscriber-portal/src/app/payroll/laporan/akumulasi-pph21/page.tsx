@@ -19,7 +19,7 @@ export default function AkumulasiPPh21Page() {
     try {
       const runs = await apiRequest('/payroll/run').catch(() => []);
       const runList = Array.isArray(runs) ? runs : runs?.items || [];
-      const approvedRuns = runList.filter((r: any) => r.status === 'approved' || r.status === 'posted');
+      const approvedRuns = runList.filter((r: any) => r.status === 'approved' || r.status === 'disbursed');
 
       const employeeMap: Record<string, any> = {};
 

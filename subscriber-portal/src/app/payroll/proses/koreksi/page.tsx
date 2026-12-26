@@ -1,7 +1,7 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, FileEdit, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
@@ -17,16 +17,17 @@ export default function KoreksiPayrollPage() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<any>(null);
-  const [form, setForm] = useState({ component: '', new_value: 0, reason: '' });
+  const [form, setForm] = useState({ component: '', new_value: '', reason: '' });
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const fetchRuns = useCallback(async () => {
     setLoading(true);
     try {
       const data = await apiRequest('/payroll/run').catch(() => []);
-      setRuns(Array.isArray(data) ? data : data?.items || []);
+      // Setelah disetujui, gaji sudah dijurnal: koreksi hanya untuk run yang masih direview.
+      setRuns((Array.isArray(data) ? data : data?.items || []).filter((r: any) => r.status === 'calculated' || r.status === 'reviewed'));
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memuat data'), type: 'error' });
     } finally { setLoading(false); }
   }, []);
 
@@ -46,16 +47,16 @@ export default function KoreksiPayrollPage() {
 
   const openKoreksi = (entry: any) => {
     setSelectedEntry(entry);
-    setForm({ component: '', new_value: 0, reason: '' });
+    setForm({ component: '', new_value: '', reason: '' });
     setShowModal(true);
   };
 
   const previewImpact = () => {
-    if (!selectedEntry || !form.component || !form.new_value) return null;
+    if (!selectedEntry || !form.component || form.new_value === '') return null;
     const oldValue = selectedEntry[form.component] || 0;
-    const diff = form.new_value - oldValue;
+    const diff = Number(form.new_value) - oldValue;
     const currentNet = selectedEntry.net_salary || selectedEntry.net_pay || 0;
-    return { oldValue, diff, newNet: currentNet + diff };
+    return { oldValue, diff, newNet: form.component === 'gross_salary' ? currentNet + diff : currentNet - diff };
   };
 
   const impact = previewImpact();
@@ -63,28 +64,24 @@ export default function KoreksiPayrollPage() {
   const handleSubmit = async () => {
     if (!selectedEntry) return;
     if (!form.component) { setToast({ message: 'Pilih komponen yang dikoreksi', type: 'error' }); return; }
-    if (!form.new_value) { setToast({ message: 'Masukkan nilai baru', type: 'error' }); return; }
+    if (form.new_value === '' || Number(form.new_value) < 0) { setToast({ message: 'Masukkan nilai baru', type: 'error' }); return; }
     if (!form.reason.trim()) { setToast({ message: 'Alasan koreksi wajib diisi', type: 'error' }); return; }
     setSaving(true);
     try {
-      await apiRequest(`/payroll/detail/${selectedEntry.id}`, { method: 'PUT', body: JSON.stringify({ component: form.component, new_value: form.new_value, reason: form.reason }) });
-      setToast({ message: 'Koreksi berhasil diajukan untuk approval', type: 'success' });
+      await apiRequest(`/payroll/detail/${selectedEntry.id}`, { method: 'PUT', body: JSON.stringify({ component: form.component, new_value: Number(form.new_value), reason: form.reason }) });
+      setToast({ message: 'Koreksi tersimpan dan total payroll diperbarui', type: 'success' });
       setShowModal(false);
       if (selectedRun) {
         const det = await apiRequest(`/payroll/run/${selectedRun}/details`).catch(() => []);
         setEntries(Array.isArray(det) ? det : det?.items || []);
       }
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal mengajukan koreksi', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal mengajukan koreksi'), type: 'error' });
     } finally { setSaving(false); }
   };
 
   const components = [
     { key: 'gross_salary', label: 'Gaji Bruto' },
-    { key: 'basic_salary', label: 'Gaji Pokok' },
-    { key: 'allowances', label: 'Tunjangan' },
-    { key: 'overtime', label: 'Lembur' },
-    { key: 'bonus', label: 'Bonus' },
     { key: 'pph21', label: 'PPh 21' },
     { key: 'bpjs_employee', label: 'BPJS Karyawan' },
     { key: 'loan_deduction', label: 'Potongan Pinjaman' },
@@ -102,7 +99,7 @@ export default function KoreksiPayrollPage() {
       <div className="erp-topbar" style={{ flexShrink: 0 }}>
         <div>
           <div className="erp-topbar-title">Koreksi Payroll</div>
-          <div className="erp-topbar-sub">Koreksi data payroll yang sudah dijalankan</div>
+          <div className="erp-topbar-sub">Koreksi gaji yang sudah dihitung, sebelum disetujui</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <select className="erp-select" value={selectedRun} onChange={e => setSelectedRun(e.target.value)} style={{ width: 220 }}>
@@ -147,11 +144,11 @@ export default function KoreksiPayrollPage() {
                     <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{fmt(entry.gross_salary || entry.total_gross)}</td>
                     <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{fmt(entry.pph21)}</td>
                     <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{fmt(entry.total_bpjs || entry.bpjs_employee)}</td>
-                    <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{fmt((entry.loan_deduction || 0) + (entry.absence_deduction || 0))}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{fmt((entry.loan_deduction || 0) + (entry.absence_deduction || 0) + (entry.other_deduction || 0))}</td>
                     <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>{fmt(entry.net_salary || entry.net_pay)}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 8, fontSize: 10, fontWeight: 600, background: entry.correction_status === 'corrected' ? '#dbeafe' : '#f1f5f9', color: entry.correction_status === 'corrected' ? '#1d4ed8' : '#475569' }}>
-                        {entry.correction_status === 'corrected' ? 'Dikoreksi' : 'Normal'}
+                      <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 8, fontSize: 10, fontWeight: 600, background: entry.is_manually_adjusted ? '#dbeafe' : '#f1f5f9', color: entry.is_manually_adjusted ? '#1d4ed8' : '#475569' }}>
+                        {entry.is_manually_adjusted ? 'Dikoreksi' : 'Normal'}
                       </span>
                     </td>
                     {canUpdate && (
@@ -193,7 +190,7 @@ export default function KoreksiPayrollPage() {
               )}
               <div className="erp-field">
                 <label className="erp-label">Nilai Baru <span style={{ color: '#ef4444' }}>*</span></label>
-                <input className="erp-input" type="number" value={form.new_value} onChange={e => setForm({ ...form, new_value: parseFloat(e.target.value) || 0 })} placeholder="0" />
+                <input className="erp-input" type="number" min={0} value={form.new_value} onChange={e => setForm({ ...form, new_value: e.target.value })} placeholder="0" />
               </div>
               {impact && (
                 <div style={{ padding: 12, background: impact.diff >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${impact.diff >= 0 ? '#bbf7d0' : '#fecaca'}`, borderRadius: 8, marginBottom: 12, fontSize: 12 }}>
@@ -210,7 +207,7 @@ export default function KoreksiPayrollPage() {
             </div>
             <div className="erp-modal-footer">
               <button className="erp-btn" onClick={() => setShowModal(false)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={handleSubmit} disabled={saving}>{saving ? <Loader2 size={14} className="erp-spin" /> : <Edit2 size={14} />} {saving ? 'Mengajukan...' : 'Ajukan Koreksi'}</button>
+              <button className="erp-btn erp-btn-primary" onClick={handleSubmit} disabled={saving}>{saving ? <Loader2 size={14} className="erp-spin" /> : <Edit2 size={14} />} {saving ? 'Menyimpan...' : 'Simpan Koreksi'}</button>
             </div>
           </div>
         </div>

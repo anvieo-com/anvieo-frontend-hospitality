@@ -30,7 +30,7 @@ export default function RekapBPJSPage() {
       const runList = Array.isArray(data) ? data : data?.items || [];
       setRuns(runList);
       if (runList.length > 0) {
-        const latest = runList.find((r: any) => r.status === 'approved' || r.status === 'posted') || runList[0];
+        const latest = runList.find((r: any) => r.status === 'approved' || r.status === 'disbursed') || runList[0];
         setSelectedRun(latest.id);
       }
     } catch (err: any) {

@@ -29,8 +29,8 @@ export default function BuktiPotongPage() {
 
       const employeeMap: Record<string, any> = {};
       const yearRuns = runList.filter((r: any) => {
-        const runYear = r.year || (r.periode || '').split('/')[1] || (r.run_date || '').substring(0, 4);
-        return String(runYear) === selectedYear && (r.status === 'approved' || r.status === 'posted');
+        const runYear = r.period_year;
+        return String(runYear) === selectedYear && (r.status === 'approved' || r.status === 'disbursed');
       });
 
       for (const run of yearRuns) {
