@@ -7,7 +7,7 @@ export default function JournalNotice({ postings }: { postings?: JournalPosting[
   const pending = pendingJournals(postings);
   if (pending.length === 0) return null;
   return (
-    <div role="status" data-keep-color style={{ display: 'flex', gap: 8, padding: 10, borderRadius: 8, border: '1px solid #fcd34d', background: '#fffbeb', color: '#92400e', fontSize: 12.5 }}>
+    <div role="status" className="erp-pos-notice erp-pos-notice-warning erp-pos-text-warning">
       <AlertTriangle size={16} style={{ flexShrink: 0 }} />
       <div>
         <strong>Transaksi tersimpan, jurnalnya tertunda.</strong>

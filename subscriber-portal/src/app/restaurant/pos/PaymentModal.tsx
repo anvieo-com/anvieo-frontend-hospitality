@@ -6,7 +6,6 @@ import { dataApi as api } from '@/lib/dataApi';
 import { apiErrorMessage } from '@/lib/api';
 import { formatRupiah, PAYMENT_METHOD_LABELS } from '@/lib/restaurant';
 import PosSelect2 from './PosSelect2';
-import styles from './pos.module.css';
 
 export interface PaymentInput {
   payment_method: string;
@@ -32,7 +31,7 @@ interface Row {
 }
 
 const METHODS = ['cash', 'debit_card', 'credit_card', 'qris', 'transfer', 'room_charge'];
-const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#64748b' };
+const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' };
 const newRow = (amount: number): Row => ({ method: 'cash', amount: String(amount), tendered: '', folioId: '', reference: '' });
 
 /** Pembayaran satu order; beberapa baris = pembayaran campuran. `onPay` melempar galat bila server menolak. */
@@ -92,36 +91,36 @@ export default function PaymentModal({ title, due, onPay, onClose }: {
   };
 
   return (
-    <div className={styles.modalBackdrop}>
-      <div className={styles.modalDialog} role="dialog" aria-label="Pembayaran" style={{ width: 560, height: 'auto', minHeight: needsGuests ? 480 : undefined }}>
-        <div className={styles.modalHeader}>
-          <h3 className={styles.modalTitle}><Banknote size={18} color="#ea580c" /> {title}</h3>
-          <button type="button" onClick={onClose} disabled={saving} className={styles.modalCloseBtn} title="Tutup"><X size={18} /></button>
+    <div className="erp-pos-modal-backdrop">
+      <div className="erp-pos-modal-dialog" role="dialog" aria-label="Pembayaran" style={{ width: 560, height: 'auto', minHeight: needsGuests ? 480 : undefined }}>
+        <div className="erp-pos-modal-header">
+          <h3 className="erp-pos-modal-title"><Banknote size={18} className="erp-pos-text-accent" /> {title}</h3>
+          <button type="button" onClick={onClose} disabled={saving} className="erp-pos-modal-close-btn" title="Tutup"><X size={18} /></button>
         </div>
 
         <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <span style={label}>Tagihan</span>
-            <span style={{ fontSize: 24, fontWeight: 900, color: '#ea580c' }}>{formatRupiah(due)}</span>
+            <span className="erp-pos-text-accent" style={{ fontSize: 24, fontWeight: 900 }}>{formatRupiah(due)}</span>
           </div>
 
           {rows.map((row, index) => {
             const change = Number(row.tendered || 0) - Number(row.amount || 0);
             return (
-              <div key={index} style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div key={index} style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   {METHODS.map(method => (
                     <button
                       key={method}
                       type="button"
                       onClick={() => update(index, { method, reference: '' })}
-                      data-keep-color className={`${styles.cashReasonChip} ${row.method === method ? styles.cashReasonChipActive : ''}`}
+                      className={`erp-pos-cash-reason-chip ${row.method === method ? 'erp-pos-cash-reason-chip-active' : ''}`}
                     >
                       {PAYMENT_METHOD_LABELS[method]}
                     </button>
                   ))}
                   {rows.length > 1 && (
-                    <button type="button" onClick={() => setRows(prev => prev.filter((_, i) => i !== index))} className={styles.cartTrashBtn} title="Hapus cara bayar" style={{ marginLeft: 'auto' }}>
+                    <button type="button" onClick={() => setRows(prev => prev.filter((_, i) => i !== index))} className="erp-pos-cart-trash-btn" title="Hapus cara bayar" style={{ marginLeft: 'auto' }}>
                       <Trash2 size={15} />
                     </button>
                   )}
@@ -130,12 +129,12 @@ export default function PaymentModal({ title, due, onPay, onClose }: {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <label>
                     <span style={label}>Nominal</span>
-                    <input type="number" min={0} aria-label="Nominal" value={row.amount} onChange={e => update(index, { amount: e.target.value })} className={styles.dialogInputField} />
+                    <input type="number" min={0} aria-label="Nominal" value={row.amount} onChange={e => update(index, { amount: e.target.value })} className="erp-pos-dialog-input-field" />
                   </label>
                   {row.method === 'cash' ? (
                     <label>
                       <span style={label}>Uang diterima</span>
-                      <input type="number" min={0} aria-label="Uang diterima" placeholder="Uang pas" value={row.tendered} onChange={e => update(index, { tendered: e.target.value })} className={styles.dialogInputField} />
+                      <input type="number" min={0} aria-label="Uang diterima" placeholder="Uang pas" value={row.tendered} onChange={e => update(index, { tendered: e.target.value })} className="erp-pos-dialog-input-field" />
                     </label>
                   ) : row.method === 'room_charge' ? (
                     <div>
@@ -153,29 +152,29 @@ export default function PaymentModal({ title, due, onPay, onClose }: {
                   ) : (
                     <label>
                       <span style={label}>No. referensi (opsional)</span>
-                      <input type="text" maxLength={100} aria-label="Nomor referensi" value={row.reference} onChange={e => update(index, { reference: e.target.value })} className={styles.dialogInputField} />
+                      <input type="text" maxLength={100} aria-label="Nomor referensi" value={row.reference} onChange={e => update(index, { reference: e.target.value })} className="erp-pos-dialog-input-field" />
                     </label>
                   )}
                 </div>
                 {row.method === 'cash' && change > 0 && (
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#15803d' }}>Kembalian {formatRupiah(change)}</div>
+                  <div className="erp-pos-text-success" style={{ fontSize: 13, fontWeight: 800 }}>Kembalian {formatRupiah(change)}</div>
                 )}
-                {row.method === 'room_charge' && guestError && <div style={{ fontSize: 12, color: '#dc2626' }}>{guestError}</div>}
+                {row.method === 'room_charge' && guestError && <div className="erp-pos-text-danger" style={{ fontSize: 12 }}>{guestError}</div>}
                 {row.method === 'room_charge' && guests?.length === 0 && (
-                  <div style={{ fontSize: 12, color: '#dc2626' }}>Tidak ada tamu menginap dengan folio terbuka.</div>
+                  <div className="erp-pos-text-danger" style={{ fontSize: 12 }}>Tidak ada tamu menginap dengan folio terbuka.</div>
                 )}
               </div>
             );
           })}
 
-          <button type="button" onClick={() => setRows(prev => [...prev, { ...newRow(Math.max(0, remaining)), method: 'qris' }])} className={styles.previewPrintBtn} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+          <button type="button" onClick={() => setRows(prev => [...prev, { ...newRow(Math.max(0, remaining)), method: 'qris' }])} className="erp-pos-preview-print-btn" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Plus size={14} /> Tambah cara bayar
           </button>
 
           {(error || problem) && (
-            <div role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: error ? '#dc2626' : '#b45309' }}>{error || problem}</div>
+            <div role="alert" className={error ? 'erp-pos-text-danger' : 'erp-pos-text-warning'} style={{ fontSize: 12.5, fontWeight: 600 }}>{error || problem}</div>
           )}
-          <button type="button" onClick={submit} disabled={saving || Boolean(problem)} className={styles.btnApplyDiscount} style={{ background: '#ea580c', opacity: saving || problem ? 0.5 : 1, flexShrink: 0 }}>
+          <button type="button" onClick={submit} disabled={saving || Boolean(problem)} className="erp-pos-btn-apply-discount" style={{ opacity: saving || problem ? 0.5 : 1, flexShrink: 0 }}>
             {saving ? 'Menyimpan...' : `Bayar ${formatRupiah(due)}`}
           </button>
         </div>

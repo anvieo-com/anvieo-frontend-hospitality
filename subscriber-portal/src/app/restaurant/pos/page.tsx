@@ -12,7 +12,7 @@ import { useTheme } from '@/components/ThemeProvider';
 import { dataApi as api } from '@/lib/dataApi';
 import { apiErrorMessage } from '@/lib/api';
 import { cookieHelper } from '@/lib/cookieHelper';
-import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
+import type { BranchLike } from '@/lib/branchHierarchy';
 import {
   formatRupiah, formatServerTime, itemsSummary, JournalPosting, KITCHEN_LABELS, ORDER_TYPE_LABELS, OrderType, PAYMENT_STATUS_LABELS,
   PB1_PERCENT, pendingJournals, previewTotals, printOrder, RestaurantOrder, SERVICE_PERCENT,
@@ -24,7 +24,7 @@ import PosSelect2 from './PosSelect2';
 import ProductModal, { CartLine, OptionGroup, PosProduct } from './ProductModal';
 import ProductThumb, { CategoryIcon } from './ProductThumb';
 import ShiftModal, { PosRegister, PosSession } from './ShiftModal';
-import styles from './pos.module.css';
+import './pos.css';
 
 type PosOrderType = Extract<OrderType, 'dine_in' | 'takeaway' | 'pickup' | 'drive_thru' | 'pre_order' | 'catering'>;
 
@@ -59,12 +59,12 @@ const ORDER_TABS: { id: PosOrderType; icon: typeof Store }[] = [
 ];
 
 const TABLE_STATUS: Record<string, { label: string; className: string }> = {
-  available: { label: 'Kosong', className: styles.tableStatusAvailable },
-  occupied: { label: 'Terisi', className: styles.tableStatusOccupied },
-  billed: { label: 'Tagihan', className: styles.tableStatusOccupied },
-  reserved: { label: 'Dipesan', className: styles.tableStatusReserved },
-  cleaning: { label: 'Dibersihkan', className: styles.tableStatusCleaning },
-  out_of_order: { label: 'Rusak', className: styles.tableStatusMerged },
+  available: { label: 'Kosong', className: 'erp-pos-table-status-available' },
+  occupied: { label: 'Terisi', className: 'erp-pos-table-status-occupied' },
+  billed: { label: 'Tagihan', className: 'erp-pos-table-status-occupied' },
+  reserved: { label: 'Dipesan', className: 'erp-pos-table-status-reserved' },
+  cleaning: { label: 'Dibersihkan', className: 'erp-pos-table-status-cleaning' },
+  out_of_order: { label: 'Rusak', className: 'erp-pos-table-status-merged' },
 };
 
 /** `purpose` menentukan akun lawan jurnalnya; tanpa itu kasnya masuk akun yang menunggu klasifikasi. */
@@ -75,8 +75,7 @@ const CASH_REASONS = [
 
 const EMPTY_DETAILS = { pax: 1, notes: '', carPlate: '', carDescription: '', scheduledAt: '' };
 const EMPTY_CASH = { direction: 'out' as 'in' | 'out', reason: 'Pay-Out', amount: '', reference: '', notes: '' };
-const FIELD_LABEL: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#64748b' };
-const PLAIN_INPUT: React.CSSProperties = { border: 'none', outline: 'none', background: 'transparent', width: '100%', minWidth: 0, color: 'inherit' };
+const FIELD_LABEL: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' };
 const PAYMENT_HOLD = 'Menunggu pembayaran';
 const REFRESH_MS = 15000;
 
@@ -226,8 +225,6 @@ export default function PosTerminalPage() {
     : (branchRegisters.find(r => !r.open_session) || branchRegisters[0])?.id || '';
 
   const branch = branches.find(b => String(b.id) === branchId);
-  const wilayah = branch ? resolveWilayah(branch).name : '';
-  const cabang = branch ? resolveCabang(branch).name : '';
   const outlet = { name: tenant?.name || '', branch: branch?.name };
 
   const categoryName = useCallback((id: string | null) => categories.find(c => c.id === id)?.name, [categories]);
@@ -476,40 +473,23 @@ export default function PosTerminalPage() {
   const message = loadError || error || refreshError;
 
   return (
-    <div data-theme={theme} className={`${styles.sliderOverlay} ${theme === 'dark' ? 'dark' : ''} ${isClosing ? styles.sliderClosing : ''}`}>
-      <header className={styles.topNav}>
-        <div className={styles.topLeft}>
+    <div data-keep-color className={`erp-restaurant-pos ${isClosing ? 'erp-pos-slider-closing' : ''}`}>
+      <header className="erp-pos-top-nav">
+        <div className="erp-pos-top-left">
           <button
             type="button"
             onClick={() => { setIsClosing(true); setTimeout(() => router.push('/restaurant'), 280); }}
-            className={styles.backBtnIconOnly}
+            className="erp-pos-back-btn-icon-only"
             title="Kembali ke Dashboard Resto"
           >
             <ChevronLeft size={20} strokeWidth={2.5} />
           </button>
 
-          <div className={styles.brandingWrap}>
-            <img
-              src={tenant?.logo_base64 || tenant?.logo_url || (theme === 'dark' ? '/anvieo-dark.png' : '/anvieo-light.png')}
-              alt="Logo"
-              onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/anvieo.png'; }}
-              className={styles.tenantLogo}
-            />
-            <div className={styles.tenantBranding}>
-              <span className={styles.tenantName}>{tenant?.name}</span>
-              <div className={styles.brandSubRow}>
-                <span className={styles.brandSubText}>{[wilayah, cabang].filter(Boolean).join(' • ')}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.brandDivider} />
-
-          <div className={styles.headerDropdownGroup}>
+          <div className="erp-pos-header-dropdown-group">
             <PosSelect2
               value={branchId}
               onChange={id => { setBranchId(id); cookieHelper.set('active_branch_id', id, 7); }}
-              options={branches.map(b => ({ value: String(b.id), label: b.name || String(b.id), icon: <Store size={14} color="#ea580c" /> }))}
+              options={branches.map(b => ({ value: String(b.id), label: b.name || String(b.id), icon: <Store size={14} className="erp-pos-text-accent" /> }))}
               placeholder="Cabang..."
               searchPlaceholder="Cari cabang..."
               minWidth={160}
@@ -518,7 +498,7 @@ export default function PosTerminalPage() {
             <PosSelect2
               value={activeRegisterId}
               onChange={setRegisterId}
-              options={(session ? registers : branchRegisters).map(r => ({ value: r.id, label: r.name, icon: <Monitor size={14} color="#ea580c" /> }))}
+              options={(session ? registers : branchRegisters).map(r => ({ value: r.id, label: r.name, icon: <Monitor size={14} className="erp-pos-text-accent" /> }))}
               placeholder="Mesin kasir..."
               searchPlaceholder="Cari mesin kasir..."
               minWidth={180}
@@ -528,8 +508,7 @@ export default function PosTerminalPage() {
               type="button"
               onClick={() => setShiftOpen(true)}
               disabled={loading || Boolean(loadError)}
-              className={styles.filterBtnPill}
-              style={{ color: session ? '#15803d' : '#dc2626', whiteSpace: 'nowrap' }}
+              className={`erp-pos-filter-btn-pill erp-pos-shift-btn ${session ? 'erp-pos-text-success' : 'erp-pos-text-danger'}`}
               title={session ? `Shift ${session.session_number}` : 'Shift belum dibuka'}
             >
               <Clock size={13} />
@@ -538,51 +517,51 @@ export default function PosTerminalPage() {
           </div>
         </div>
 
-        <div className={styles.topRight}>
-          {toast && <div className={styles.toastSuccess} role="status" style={{ position: 'fixed', top: 58, left: '50%', transform: 'translateX(-50%)', zIndex: 5, boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}><CheckCircle2 size={13} />{toast}</div>}
-          <div className={styles.cartCounterPill}>
+        <div className="erp-pos-top-right">
+          {toast && <div className="erp-pos-toast-success" role="status"><CheckCircle2 size={13} />{toast}</div>}
+          <div className="erp-pos-cart-counter-pill">
             <span>
               <ShoppingBag size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: '-2px' }} />
               {cart.reduce((sum, line) => sum + line.quantity, 0)} Items
             </span>
           </div>
-          <button type="button" onClick={toggleTheme} className={styles.themeToggleBtn} title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}>
+          <button type="button" onClick={toggleTheme} className="erp-pos-theme-toggle-btn" title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}>
             {theme === 'dark' ? <Sun size={17} color="#fbbf24" /> : <Moon size={17} />}
           </button>
         </div>
       </header>
 
       {message && (
-        <div role="alert" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', borderBottom: '1px solid #fecaca', fontSize: 13, fontWeight: 600 }}>
+        <div role="alert" className="erp-pos-error-banner erp-pos-text-danger">
           <AlertCircle size={16} style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>{message}</span>
           {(loadError || (!error && refreshError)) && (
-            <button type="button" onClick={() => { void loadMaster(); void refresh(); }} className={styles.filterBtnPill}>Coba lagi</button>
+            <button type="button" onClick={() => { void loadMaster(); void refresh(); }} className="erp-pos-filter-btn-pill">Coba lagi</button>
           )}
           {!loadError && error && (
-            <button type="button" onClick={() => setError('')} className={styles.modalCloseBtn} title="Tutup pesan"><X size={15} /></button>
+            <button type="button" onClick={() => setError('')} className="erp-pos-modal-close-btn" title="Tutup pesan"><X size={15} /></button>
           )}
         </div>
       )}
 
-      <div className={styles.contentMainThreeCols} style={message ? { height: 'auto', minHeight: 0 } : undefined}>
+      <div className="erp-pos-content-main-three-cols" style={message ? { height: 'auto', minHeight: 0 } : undefined}>
         {/* KOLOM 1: MENU */}
-        <section className={styles.colLeft}>
-          <div className={styles.menuSearchBox}>
-            <Search size={16} color="#94a3b8" />
-            <input type="text" placeholder="Cari menu..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className={styles.menuSearchInput} />
+        <section className="erp-pos-col-left">
+          <div className="erp-pos-menu-search-box">
+            <Search size={16} className="erp-pos-text-muted" />
+            <input type="text" placeholder="Cari menu..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="erp-pos-menu-search-input" />
             {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery('')} title="Hapus pencarian" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={14} /></button>
+              <button type="button" onClick={() => setSearchQuery('')} title="Hapus pencarian" style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={14} /></button>
             )}
           </div>
 
-          <div className={styles.categoryScroll}>
+          <div className="erp-pos-category-scroll">
             {[{ id: 'all', name: 'Semua' }, ...categories].map(cat => (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryId(cat.id)}
-                data-keep-color className={`${styles.categoryCardBtn} ${categoryId === cat.id ? styles.categoryCardBtnActive : ''}`}
+                className={`erp-pos-category-card-btn ${categoryId === cat.id ? 'erp-pos-category-card-btn-active' : ''}`}
               >
                 <CategoryIcon name={cat.id === 'all' ? undefined : cat.name} />
                 <span>{cat.name}</span>
@@ -590,9 +569,9 @@ export default function PosTerminalPage() {
             ))}
           </div>
 
-          <div className={styles.productGrid}>
+          <div className="erp-pos-product-grid">
             {filteredProducts.length === 0 && (
-              <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>
+              <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
                 {loading ? 'Memuat menu...' : loadError ? 'Menu tidak bisa dimuat.' : products.length ? 'Menu tidak ditemukan.' : 'Belum ada menu di master produk restoran.'}
               </div>
             )}
@@ -600,21 +579,21 @@ export default function PosTerminalPage() {
               <button
                 key={product.id}
                 type="button"
-                className={styles.productCard}
+                className="erp-pos-product-card"
                 disabled={!product.is_available}
                 onClick={() => setProductDialog({ product })}
                 style={{ textAlign: 'left', font: 'inherit', opacity: product.is_available ? 1 : 0.5 }}
               >
-                <span className={styles.cardTopRow}>
-                  <span className={styles.cardImgThumb}>
-                    <ProductThumb src={product.image_url} name={product.name} category={categoryName(product.category_id)} className={styles.cardImgPhoto} size={20} />
+                <span className="erp-pos-card-top-row">
+                  <span className="erp-pos-card-img-thumb">
+                    <ProductThumb src={product.image_url} name={product.name} category={categoryName(product.category_id)} className="erp-pos-card-img-photo" size={20} />
                   </span>
                 </span>
-                <span className={styles.productTitle}>{product.name}</span>
-                <span className={styles.cardBottomRow}>
-                  <span className={styles.priceCol}><span className={styles.currentPrice}>{formatRupiah(product.base_price)}</span></span>
+                <span className="erp-pos-product-title">{product.name}</span>
+                <span className="erp-pos-card-bottom-row">
+                  <span className="erp-pos-price-col"><span className="erp-pos-current-price">{formatRupiah(product.base_price)}</span></span>
                   {product.is_available
-                    ? <span className={styles.addBtnCircle}><Plus size={16} strokeWidth={3} /></span>
+                    ? <span className="erp-pos-add-btn-circle"><Plus size={16} strokeWidth={3} /></span>
                     : <span style={{ fontSize: 11, fontWeight: 700 }}>Habis</span>}
                 </span>
               </button>
@@ -623,79 +602,79 @@ export default function PosTerminalPage() {
         </section>
 
         {/* KOLOM 2: KERANJANG */}
-        <section className={styles.colCenter}>
-          <div className={styles.centerOrderTypeTabs} style={{ flexWrap: 'wrap' }}>
+        <section className="erp-pos-col-center">
+          <div className="erp-pos-center-order-type-tabs">
             {ORDER_TABS.map(({ id, icon: Icon }) => (
-              <button key={id} type="button" onClick={() => selectOrderType(id)} data-keep-color className={`${styles.centerTypeTabBtn} ${orderType === id ? styles.centerTypeTabBtnActive : ''}`}>
+              <button key={id} type="button" onClick={() => selectOrderType(id)} className={`erp-pos-center-type-tab-btn ${orderType === id ? 'erp-pos-center-type-tab-btn-active' : ''}`}>
                 <Icon size={14} />
                 <span>{id === 'dine_in' && table ? `Meja ${table.table_number}` : ORDER_TYPE_LABELS[id]}</span>
               </button>
             ))}
           </div>
 
-          <div className={styles.customerSelectContainer}>
-            <div className={styles.customerSelectRow} style={{ cursor: 'default' }}>
-              <div className={styles.customerSelectLeft} style={{ width: '100%' }}>
-                <div className={styles.customerAvatarCircle} style={{ flexShrink: 0 }}><User size={18} /></div>
-                <label className={styles.customerSelectInfo} style={{ flex: 1.3, minWidth: 0 }}>
-                  <span className={styles.customerLabel}>Pelanggan</span>
-                  <input type="text" placeholder="Nama (opsional)" value={customer.name} onChange={e => setCustomer(prev => ({ ...prev, name: e.target.value }))} className={styles.customerName} style={PLAIN_INPUT} />
+          <div className="erp-pos-customer-select-container">
+            <div className="erp-pos-customer-select-row" style={{ cursor: 'default' }}>
+              <div className="erp-pos-customer-select-left" style={{ width: '100%' }}>
+                <div className="erp-pos-customer-avatar-circle" style={{ flexShrink: 0 }}><User size={18} /></div>
+                <label className="erp-pos-customer-select-info" style={{ flex: 1.3, minWidth: 0 }}>
+                  <span className="erp-pos-customer-label">Pelanggan</span>
+                  <input type="text" placeholder="Nama (opsional)" value={customer.name} onChange={e => setCustomer(prev => ({ ...prev, name: e.target.value }))} className="erp-pos-customer-name" />
                 </label>
-                <label className={styles.customerSelectInfo} style={{ flex: 1, minWidth: 0 }}>
-                  <span className={styles.customerLabel}>No. HP</span>
-                  <input type="tel" placeholder="Opsional" value={customer.phone} onChange={e => setCustomer(prev => ({ ...prev, phone: e.target.value }))} className={styles.customerName} style={PLAIN_INPUT} />
+                <label className="erp-pos-customer-select-info" style={{ flex: 1, minWidth: 0 }}>
+                  <span className="erp-pos-customer-label">No. HP</span>
+                  <input type="tel" placeholder="Opsional" value={customer.phone} onChange={e => setCustomer(prev => ({ ...prev, phone: e.target.value }))} className="erp-pos-customer-name" />
                 </label>
               </div>
             </div>
           </div>
 
-          <div className={styles.centerCartList}>
+          <div className="erp-pos-center-cart-list">
             {cart.length === 0 ? (
-              <div className={styles.emptyCartContainer}>
-                <div className={styles.emptyBowlIcon}><Utensils size={26} /></div>
-                <h4 className={styles.emptyCartTitle}>Belum ada pesanan</h4>
-                <p className={styles.emptyCartSub}>Pilih menu di sebelah kiri.</p>
+              <div className="erp-pos-empty-cart-container">
+                <div className="erp-pos-empty-bowl-icon"><Utensils size={26} /></div>
+                <h4 className="erp-pos-empty-cart-title">Belum ada pesanan</h4>
+                <p className="erp-pos-empty-cart-sub">Pilih menu di sebelah kiri.</p>
               </div>
             ) : cart.map((line, index) => (
-              <div key={index} className={styles.cartCardItem}>
-                <div className={styles.cartProductThumbWrap}>
+              <div key={index} className="erp-pos-cart-card-item">
+                <div className="erp-pos-cart-product-thumb-wrap">
                   <ProductThumb src={line.product.image_url} name={line.product.name} category={categoryName(line.product.category_id)} size={24} />
                 </div>
-                <div className={styles.cartCardCenter}>
-                  <h4 className={styles.cartCardName}>{line.product.name}</h4>
-                  <button type="button" className={styles.btnEditOptions} onClick={() => setProductDialog({ product: line.product, index })}>
-                    <SlidersHorizontal size={12} color="#ea580c" />
+                <div className="erp-pos-cart-card-center">
+                  <h4 className="erp-pos-cart-card-name">{line.product.name}</h4>
+                  <button type="button" className="erp-pos-btn-edit-options" onClick={() => setProductDialog({ product: line.product, index })}>
+                    <SlidersHorizontal size={12} className="erp-pos-text-accent" />
                     <span>Ubah pilihan</span>
                   </button>
                   {(line.modifiers.length > 0 || line.note) && (
-                    <div className={styles.cartItemModifiers}>{[...line.modifiers.map(m => m.value), line.note].filter(Boolean).join(' · ')}</div>
+                    <div className="erp-pos-cart-item-modifiers">{[...line.modifiers.map(m => m.value), line.note].filter(Boolean).join(' · ')}</div>
                   )}
-                  <div className={styles.cartCardPriceUnit}>{formatRupiah(lineUnitPrice(line))} × {line.quantity}</div>
+                  <div className="erp-pos-cart-card-price-unit">{formatRupiah(lineUnitPrice(line))} × {line.quantity}</div>
                 </div>
-                <div className={styles.cartCardRight}>
-                  <div className={styles.cartCardTotal}>{formatRupiah(lineUnitPrice(line) * line.quantity)}</div>
-                  <div className={styles.cartCardActionsRow}>
-                    <div className={styles.cartStepperPill}>
-                      <button type="button" onClick={() => changeQuantity(index, -1)} className={styles.cartStepperBtn} title="Kurangi"><Minus size={13} strokeWidth={2.5} /></button>
-                      <span className={styles.cartStepperValue}>{line.quantity}</span>
-                      <button type="button" onClick={() => changeQuantity(index, 1)} className={styles.cartStepperBtnPlus} title="Tambah"><Plus size={13} strokeWidth={2.5} /></button>
+                <div className="erp-pos-cart-card-right">
+                  <div className="erp-pos-cart-card-total">{formatRupiah(lineUnitPrice(line) * line.quantity)}</div>
+                  <div className="erp-pos-cart-card-actions-row">
+                    <div className="erp-pos-cart-stepper-pill">
+                      <button type="button" onClick={() => changeQuantity(index, -1)} className="erp-pos-cart-stepper-btn" title="Kurangi"><Minus size={13} strokeWidth={2.5} /></button>
+                      <span className="erp-pos-cart-stepper-value">{line.quantity}</span>
+                      <button type="button" onClick={() => changeQuantity(index, 1)} className="erp-pos-cart-stepper-btn-plus" title="Tambah"><Plus size={13} strokeWidth={2.5} /></button>
                     </div>
-                    <button type="button" onClick={() => changeQuantity(index, -line.quantity)} className={styles.cartTrashBtn} title="Hapus menu"><Trash2 size={16} strokeWidth={1.8} /></button>
+                    <button type="button" onClick={() => changeQuantity(index, -line.quantity)} className="erp-pos-cart-trash-btn" title="Hapus menu"><Trash2 size={16} strokeWidth={1.8} /></button>
                   </div>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className={styles.centerStickyBottomArea}>
-            <div className={styles.centerMiddleActionRow}>
-              <button type="button" className={styles.btnOrderDetails} onClick={() => setDetailsOpen(true)}>
+          <div className="erp-pos-center-sticky-bottom-area">
+            <div className="erp-pos-center-middle-action-row">
+              <button type="button" className="erp-pos-btn-order-details" onClick={() => setDetailsOpen(true)}>
                 <LayoutGrid size={15} />
                 <span>Order Details</span>
               </button>
               <button
                 type="button"
-                data-keep-color className={`${styles.btnDiscountVoucher} ${discount.percent ? styles.btnDiscountVoucherActive : ''}`}
+                className={`erp-pos-btn-discount-voucher ${discount.percent ? 'erp-pos-btn-discount-voucher-active' : ''}`}
                 onClick={() => {
                   setDiscountDraft({ percent: discount.percent ? String(discount.percent) : '', reason: discount.reason });
                   setDiscountOpen(true);
@@ -706,60 +685,60 @@ export default function PosTerminalPage() {
               </button>
             </div>
 
-            <div className={styles.centerSummaryBox}>
-              <div className={styles.centerSubtotalRow} onClick={() => setTaxExpanded(v => !v)} title="Tampilkan atau sembunyikan rincian">
-                <span><FileText size={15} color="#64748b" /> Subtotal</span>
+            <div className="erp-pos-center-summary-box">
+              <div className="erp-pos-center-subtotal-row" onClick={() => setTaxExpanded(v => !v)} title="Tampilkan atau sembunyikan rincian">
+                <span><FileText size={15} className="erp-pos-text-muted" /> Subtotal</span>
                 <span>
                   {formatRupiah(totals.subtotal)}
-                  {taxExpanded ? <ChevronUp size={15} color="#64748b" /> : <ChevronDown size={15} color="#64748b" />}
+                  {taxExpanded ? <ChevronUp size={15} className="erp-pos-text-muted" /> : <ChevronDown size={15} className="erp-pos-text-muted" />}
                 </span>
               </div>
               {totals.discount > 0 && (
-                <div className={styles.summaryDiscountRow}>
-                  <div className={styles.summaryDiscountLeft}>
-                    <Tag size={14} color="#ea580c" />
+                <div className="erp-pos-summary-discount-row">
+                  <div className="erp-pos-summary-discount-left">
+                    <Tag size={14} className="erp-pos-text-accent" />
                     <span>Diskon {discount.percent}% ({discount.reason})</span>
-                    <button type="button" onClick={() => setDiscount({ percent: 0, reason: '' })} className={styles.btnRemoveDiscountSummary} title="Hapus diskon"><X size={12} /></button>
+                    <button type="button" onClick={() => setDiscount({ percent: 0, reason: '' })} className="erp-pos-btn-remove-discount-summary" title="Hapus diskon"><X size={12} /></button>
                   </div>
-                  <div className={styles.summaryDiscountAmount}>-{formatRupiah(totals.discount)}</div>
+                  <div className="erp-pos-summary-discount-amount">-{formatRupiah(totals.discount)}</div>
                 </div>
               )}
               {taxExpanded && (
                 <>
-                  <div className={styles.summaryTaxRow}>
-                    <div className={styles.taxTitle}>Service {SERVICE_PERCENT}%</div>
+                  <div className="erp-pos-summary-tax-row">
+                    <div className="erp-pos-tax-title">Service {SERVICE_PERCENT}%</div>
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{formatRupiah(totals.service)}</div>
                   </div>
-                  <div className={styles.summaryTaxRow}>
-                    <div className={styles.taxTitle}>PB1 {PB1_PERCENT}%</div>
+                  <div className="erp-pos-summary-tax-row">
+                    <div className="erp-pos-tax-title">PB1 {PB1_PERCENT}%</div>
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{formatRupiah(totals.tax)}</div>
                   </div>
                 </>
               )}
-              <hr className={styles.summaryDottedLine} />
-              <div className={styles.centerTotalRow}>
-                <span className={styles.centerTotalText}>Total</span>
-                <span className={styles.centerTotalAmount}>{formatRupiah(totals.total)}</span>
+              <hr className="erp-pos-summary-dotted-line" />
+              <div className="erp-pos-center-total-row">
+                <span className="erp-pos-center-total-text">Total</span>
+                <span className="erp-pos-center-total-amount">{formatRupiah(totals.total)}</span>
               </div>
             </div>
 
-            <div className={styles.centerBottomActionGrid}>
-              <div className={styles.cancelHoldCol}>
-                <button type="button" onClick={resetDraft} className={styles.btnCancelOrder} title="Kosongkan pesanan yang sedang disusun">
+            <div className="erp-pos-center-bottom-action-grid">
+              <div className="erp-pos-cancel-hold-col">
+                <button type="button" onClick={resetDraft} className="erp-pos-btn-cancel-order" title="Kosongkan pesanan yang sedang disusun">
                   <Trash2 size={14} strokeWidth={1.8} />
                   <span>Kosongkan</span>
                 </button>
-                <button type="button" disabled={busy} onClick={() => submitOrder('Ditahan kasir')} className={styles.btnHoldOrder} title="Simpan order tanpa mengirim ke dapur">
+                <button type="button" disabled={busy} onClick={() => submitOrder('Ditahan kasir')} className="erp-pos-btn-hold-order" title="Simpan order tanpa mengirim ke dapur">
                   <Clock size={14} strokeWidth={1.8} />
                   <span>Hold Order</span>
                 </button>
               </div>
-              <button type="button" disabled={busy} onClick={() => submitOrder()} className={styles.btnSendToKitchen} title="Kirim ke dapur, bayar nanti">
-                <div className={styles.chefHatBadge}><ChefHat size={18} color="#f97316" strokeWidth={1.8} /></div>
+              <button type="button" disabled={busy} onClick={() => submitOrder()} className="erp-pos-btn-send-to-kitchen" title="Kirim ke dapur, bayar nanti">
+                <div className="erp-pos-chef-hat-badge"><ChefHat size={18} className="erp-pos-text-accent" strokeWidth={1.8} /></div>
                 <span>Send to Kitchen</span>
               </button>
-              <button type="button" disabled={busy || cart.length === 0} onClick={() => openPayment(null)} className={styles.btnPayAndFire} title="Terima pembayaran, lalu kirim ke dapur">
-                <div className={styles.flameBadge}><Flame size={20} color="#ffffff" fill="rgba(255,255,255,0.2)" strokeWidth={2} /></div>
+              <button type="button" disabled={busy || cart.length === 0} onClick={() => openPayment(null)} className="erp-pos-btn-pay-and-fire" title="Terima pembayaran, lalu kirim ke dapur">
+                <div className="erp-pos-flame-badge"><Flame size={20} color="#ffffff" fill="rgba(255,255,255,0.2)" strokeWidth={2} /></div>
                 <span>Pay & Fire</span>
               </button>
             </div>
@@ -767,55 +746,55 @@ export default function PosTerminalPage() {
         </section>
 
         {/* KOLOM 3: MEJA, ORDER, KAS */}
-        <section className={styles.colRight}>
-          <div className={styles.rightTabsRow}>
+        <section className="erp-pos-col-right">
+          <div className="erp-pos-right-tabs-row">
             {([['tables', 'Tables', Table], ['orders', `Orders${orders.length ? ` (${orders.length})` : ''}`, ClipboardList], ['cash', 'Cash Movement', Wallet]] as const).map(([id, label, Icon]) => (
-              <button key={id} type="button" onClick={() => setRightTab(id)} data-keep-color className={`${styles.rightTabBtn} ${rightTab === id ? styles.rightTabBtnActive : ''}`}>
+              <button key={id} type="button" onClick={() => setRightTab(id)} className={`erp-pos-right-tab-btn ${rightTab === id ? 'erp-pos-right-tab-btn-active' : ''}`}>
                 <Icon size={14} />
                 <span>{label}</span>
               </button>
             ))}
           </div>
 
-          <div className={styles.rightScrollableContent}>
+          <div className="erp-pos-right-scrollable-content">
             {rightTab === 'tables' && (
               <>
-                <div className={styles.tablesToolbar}>
+                <div className="erp-pos-tables-toolbar">
                   <PosSelect2
                     value={zone}
                     onChange={setZone}
                     options={[{ value: 'all', label: 'Semua zona' }, ...zones.map(name => ({ value: name, label: name }))]}
-                    icon={<MapPin size={13} color="#ea580c" />}
+                    icon={<MapPin size={13} className="erp-pos-text-accent" />}
                     placeholder="Zona..."
                     searchPlaceholder="Cari zona..."
                     minWidth={135}
                   />
-                  <button type="button" aria-pressed={onlyAvailable} className={styles.filterBtnPill} onClick={() => setOnlyAvailable(v => !v)} style={onlyAvailable ? { color: '#ea580c', borderColor: '#ea580c' } : undefined}>
+                  <button type="button" aria-pressed={onlyAvailable} className="erp-pos-filter-btn-pill" onClick={() => setOnlyAvailable(v => !v)}>
                     <SlidersHorizontal size={13} />
                     <span>Kosong saja</span>
                   </button>
-                  <div className={styles.layoutTogglePill}>
-                    <button type="button" onClick={() => setTableView('grid')} data-keep-color className={`${styles.layoutToggleBtn} ${tableView === 'grid' ? styles.layoutToggleBtnActive : ''}`} title="Kotak"><Grid size={13} /></button>
-                    <button type="button" onClick={() => setTableView('list')} data-keep-color className={`${styles.layoutToggleBtn} ${tableView === 'list' ? styles.layoutToggleBtnActive : ''}`} title="Daftar"><List size={13} /></button>
+                  <div className="erp-pos-layout-toggle-pill">
+                    <button type="button" onClick={() => setTableView('grid')} className={`erp-pos-layout-toggle-btn ${tableView === 'grid' ? 'erp-pos-layout-toggle-btn-active' : ''}`} title="Kotak"><Grid size={13} /></button>
+                    <button type="button" onClick={() => setTableView('list')} className={`erp-pos-layout-toggle-btn ${tableView === 'list' ? 'erp-pos-layout-toggle-btn-active' : ''}`} title="Daftar"><List size={13} /></button>
                   </div>
                 </div>
 
-                <div className={styles.tablesMainArea}>
+                <div className="erp-pos-tables-main-area">
                   {filteredTables.length === 0 ? (
-                    <div className={styles.tableEmptyArea}>
-                      <div className={styles.tableAlertCircleIcon}><AlertCircle size={28} strokeWidth={2} /></div>
-                      <h4 className={styles.tableEmptyTitle}>{refreshError ? 'Meja tidak bisa dimuat' : 'Tidak ada meja'}</h4>
-                      <p className={styles.tableEmptySub}>{tables.length ? 'Tidak ada meja yang cocok dengan filter.' : 'Belum ada meja yang terdaftar.'}</p>
+                    <div className="erp-pos-table-empty-area">
+                      <div className="erp-pos-table-alert-circle-icon"><AlertCircle size={28} strokeWidth={2} /></div>
+                      <h4 className="erp-pos-table-empty-title">{refreshError ? 'Meja tidak bisa dimuat' : 'Tidak ada meja'}</h4>
+                      <p className="erp-pos-table-empty-sub">{tables.length ? 'Tidak ada meja yang cocok dengan filter.' : 'Belum ada meja yang terdaftar.'}</p>
                     </div>
                   ) : (
-                    <div className={tableView === 'grid' ? styles.tablesGridDisplay : styles.ordersCardsList}>
+                    <div className={tableView === 'grid' ? 'erp-pos-tables-grid-display' : 'erp-pos-orders-cards-list'}>
                       {filteredTables.map(tbl => (
                         <div
                           key={tbl.id}
                           role="button"
                           tabIndex={0}
-                          className={`${styles.tableMiniCard} ${TABLE_STATUS[tbl.status]?.className || ''}`}
-                          style={tbl.id === tableId ? { outline: '2px solid #ea580c' } : undefined}
+                          className={`erp-pos-table-mini-card ${TABLE_STATUS[tbl.status]?.className || ''}`}
+                          data-selected={tbl.id === tableId || undefined}
                           onClick={() => setTableDialogId(tbl.id)}
                           onKeyDown={e => { if (e.key === 'Enter') setTableDialogId(tbl.id); }}
                         >
@@ -823,11 +802,11 @@ export default function PosTerminalPage() {
                             <span style={{ fontWeight: 900, fontSize: 15 }}>{tbl.table_number}</span>
                             <span style={{ fontSize: 10, fontWeight: 800 }}>{TABLE_STATUS[tbl.status]?.label || tbl.status}</span>
                           </div>
-                          <div style={{ fontSize: 11, color: '#64748b' }}>
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                             <div>{tbl.zone_name || tbl.floor_name || '-'}</div>
                             <div>{tbl.capacity} Pax</div>
                             {tableOrders(tbl.id).map(o => (
-                              <div key={o.id} style={{ fontWeight: 700, color: '#ea580c' }}>{formatRupiah(o.total_amount)} · {PAYMENT_STATUS_LABELS[o.payment_status]}</div>
+                              <div key={o.id} className="erp-pos-text-accent" style={{ fontWeight: 700 }}>{formatRupiah(o.total_amount)} · {PAYMENT_STATUS_LABELS[o.payment_status]}</div>
                             ))}
                           </div>
                         </div>
@@ -840,19 +819,19 @@ export default function PosTerminalPage() {
 
             {rightTab === 'orders' && (
               <>
-                <div className={styles.ordersSubTabsRow}>
+                <div className="erp-pos-orders-sub-tabs-row">
                   {([['active', 'Order Aktif', FileText], ['upcoming', 'Terjadwal', Calendar]] as const).map(([id, label, Icon]) => (
-                    <button key={id} type="button" onClick={() => setOrdersTab(id)} data-keep-color className={`${styles.ordersSubTabBtn} ${ordersTab === id ? styles.ordersSubTabBtnActive : ''}`}>
-                      <Icon size={15} color={ordersTab === id ? '#ea580c' : '#64748b'} />
+                    <button key={id} type="button" onClick={() => setOrdersTab(id)} className={`erp-pos-orders-sub-tab-btn ${ordersTab === id ? 'erp-pos-orders-sub-tab-btn-active' : ''}`}>
+                      <Icon size={15} />
                       <span>{label}</span>
                     </button>
                   ))}
                 </div>
 
-                <div className={styles.ordersSearchFilterRow}>
-                  <div className={styles.ordersSearchInputWrap}>
-                    <Search size={14} color="#94a3b8" />
-                    <input type="text" placeholder="Cari nomor, nama, meja..." value={orderSearch} onChange={e => setOrderSearch(e.target.value)} className={styles.ordersSearchInput} />
+                <div className="erp-pos-orders-search-filter-row">
+                  <div className="erp-pos-orders-search-input-wrap">
+                    <Search size={14} className="erp-pos-text-muted" />
+                    <input type="text" placeholder="Cari nomor, nama, meja..." value={orderSearch} onChange={e => setOrderSearch(e.target.value)} className="erp-pos-orders-search-input" />
                   </div>
                   <PosSelect2
                     value={orderFilter}
@@ -868,54 +847,54 @@ export default function PosTerminalPage() {
                   />
                 </div>
 
-                <div className={styles.ordersCardsList}>
+                <div className="erp-pos-orders-cards-list">
                   {filteredOrders.length === 0 && (
-                    <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>
+                    <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
                       {refreshError ? 'Order tidak bisa dimuat.' : 'Tidak ada order di daftar ini.'}
                     </div>
                   )}
                   {filteredOrders.map(order => {
                     const TypeIcon = order.order_type === 'delivery' ? Truck : order.order_type === 'dine_in' ? Utensils : ShoppingBag;
                     return (
-                      <div key={order.id} className={styles.orderCardItem}>
-                        <div className={styles.orderCardTopRow}>
-                          <div className={styles.orderTypeBadgeBox}>
-                            <div className={`${styles.orderTypeIconWrap} ${order.order_type === 'dine_in' ? styles.orderTypeDineIn : styles.orderTypeTakeaway}`}><TypeIcon size={20} /></div>
-                            <span className={styles.orderTypeLabel}>{order.table_number || ORDER_TYPE_LABELS[order.order_type]}</span>
+                      <div key={order.id} className="erp-pos-order-card-item">
+                        <div className="erp-pos-order-card-top-row">
+                          <div className="erp-pos-order-type-badge-box">
+                            <div className={`erp-pos-order-type-icon-wrap ${order.order_type === 'dine_in' ? 'erp-pos-order-type-dine-in' : 'erp-pos-order-type-takeaway'}`}><TypeIcon size={20} /></div>
+                            <span className="erp-pos-order-type-label">{order.table_number || ORDER_TYPE_LABELS[order.order_type]}</span>
                           </div>
-                          <div className={styles.orderCardDetailsBlock}>
-                            <div className={styles.orderCardRowOne}>
-                              <span className={styles.orderCardTime}>
+                          <div className="erp-pos-order-card-details-block">
+                            <div className="erp-pos-order-card-row-one">
+                              <span className="erp-pos-order-card-time">
                                 {ordersTab === 'upcoming'
                                   ? new Date(order.metadata_json!.scheduled_at!).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
                                   : formatServerTime(order.created_at)}
                               </span>
-                              <span className={styles.orderCardPrice}>{formatRupiah(order.total_amount)}</span>
+                              <span className="erp-pos-order-card-price">{formatRupiah(order.total_amount)}</span>
                             </div>
-                            <div className={styles.orderCardRowTwo} style={{ flexWrap: 'wrap' }}>
-                              <span className={styles.orderCardTitle}>{order.order_number} - {order.customer_name}</span>
-                              <div className={styles.orderCardBadges}>
-                                {order.kitchen_status && <span className={styles.badgeConfirmed}>{KITCHEN_LABELS[order.kitchen_status]}</span>}
-                                <span className={order.payment_status === 'paid' ? styles.badgePaid : styles.badgeUnpaid}>{PAYMENT_STATUS_LABELS[order.payment_status]}</span>
+                            <div className="erp-pos-order-card-row-two" style={{ flexWrap: 'wrap' }}>
+                              <span className="erp-pos-order-card-title">{order.order_number} - {order.customer_name}</span>
+                              <div className="erp-pos-order-card-badges">
+                                {order.kitchen_status && <span className="erp-pos-badge-confirmed">{KITCHEN_LABELS[order.kitchen_status]}</span>}
+                                <span className={order.payment_status === 'paid' ? 'erp-pos-badge-paid' : 'erp-pos-badge-unpaid'}>{PAYMENT_STATUS_LABELS[order.payment_status]}</span>
                                 {pendingJournals(order.postings).length > 0 && (
-                                  <span className={styles.badgeUnpaid} title={pendingJournals(order.postings).map(p => p.error).join(' ')}>Jurnal tertunda</span>
+                                  <span className="erp-pos-badge-unpaid" title={pendingJournals(order.postings).map(p => p.error).join(' ')}>Jurnal tertunda</span>
                                 )}
                               </div>
                             </div>
-                            <div className={styles.orderCardItems}>{itemsSummary(order)}</div>
+                            <div className="erp-pos-order-card-items">{itemsSummary(order)}</div>
                           </div>
                         </div>
-                        <hr className={styles.orderCardDivider} />
-                        <div className={styles.orderCardActionsRow}>
-                          <div className={styles.orderCardLeftActions}>
-                            <button type="button" className={styles.orderSquareBtn} title="Rincian order" onClick={() => setOrderDialogId(order.id)}><Eye size={14} /></button>
-                            <button type="button" className={styles.orderPrintBtn} onClick={() => printOrder(order, outlet)}><Printer size={13} /><span>Cetak</span></button>
+                        <hr className="erp-pos-order-card-divider" />
+                        <div className="erp-pos-order-card-actions-row">
+                          <div className="erp-pos-order-card-left-actions">
+                            <button type="button" className="erp-pos-order-square-btn" title="Rincian order" onClick={() => setOrderDialogId(order.id)}><Eye size={14} /></button>
+                            <button type="button" className="erp-pos-order-print-btn" onClick={() => printOrder(order, outlet)}><Printer size={13} /><span>Cetak</span></button>
                             {order.kitchen_status === 'hold' && (
-                              <button type="button" disabled={busy} className={styles.orderPrintBtn} onClick={() => sendHeld(order)}><ChefHat size={13} /><span>Ke dapur</span></button>
+                              <button type="button" disabled={busy} className="erp-pos-order-print-btn" onClick={() => sendHeld(order)}><ChefHat size={13} /><span>Ke dapur</span></button>
                             )}
                           </div>
                           {order.payment_status !== 'paid' && (
-                            <button type="button" className={styles.orderPrepareBtn} onClick={() => openPayment(order)}><Banknote size={14} /><span>Bayar</span></button>
+                            <button type="button" className="erp-pos-order-prepare-btn" onClick={() => openPayment(order)}><Banknote size={14} /><span>Bayar</span></button>
                           )}
                         </div>
                       </div>
@@ -926,29 +905,29 @@ export default function PosTerminalPage() {
             )}
 
             {rightTab === 'cash' && (
-              <div className={styles.cashFormCard}>
+              <div className="erp-pos-cash-form-card">
                 {session ? (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, fontSize: 12 }}>
                     <div><div style={FIELD_LABEL}>Modal awal shift</div><strong>{formatRupiah(session.opening_cash)}</strong></div>
                     <div><div style={FIELD_LABEL}>Kas masuk</div><strong>{formatRupiah(session.total_cash_in)}</strong></div>
                     <div><div style={FIELD_LABEL}>Kas keluar</div><strong>{formatRupiah(session.total_cash_out)}</strong></div>
                   </div>
-                ) : <div style={{ fontSize: 12.5, color: '#b45309', fontWeight: 600 }}>Shift belum dibuka.</div>}
+                ) : <div className="erp-pos-text-warning" style={{ fontSize: 12.5, fontWeight: 600 }}>Shift belum dibuka.</div>}
                 <JournalNotice postings={cashPostings} />
 
-                <div className={styles.cashFormRow}>
-                  <span className={styles.cashFormLabel}>Arah</span>
-                  <div className={styles.cashDirectionToggle}>
-                    <button type="button" onClick={() => setCash(prev => ({ ...prev, direction: 'in' }))} data-keep-color className={`${styles.cashDirBtn} ${cash.direction === 'in' ? styles.cashDirBtnActive : ''}`}><ArrowUp size={13} /><span>Masuk</span></button>
-                    <button type="button" onClick={() => setCash(prev => ({ ...prev, direction: 'out' }))} data-keep-color className={`${styles.cashDirBtn} ${cash.direction === 'out' ? styles.cashDirBtnActive : ''}`}><ArrowDown size={13} /><span>Keluar</span></button>
+                <div className="erp-pos-cash-form-row">
+                  <span className="erp-pos-cash-form-label">Arah</span>
+                  <div className="erp-pos-cash-direction-toggle">
+                    <button type="button" onClick={() => setCash(prev => ({ ...prev, direction: 'in' }))} className={`erp-pos-cash-dir-btn ${cash.direction === 'in' ? 'erp-pos-cash-dir-btn-active' : ''}`}><ArrowUp size={13} /><span>Masuk</span></button>
+                    <button type="button" onClick={() => setCash(prev => ({ ...prev, direction: 'out' }))} className={`erp-pos-cash-dir-btn ${cash.direction === 'out' ? 'erp-pos-cash-dir-btn-active' : ''}`}><ArrowDown size={13} /><span>Keluar</span></button>
                   </div>
                 </div>
 
-                <div className={styles.cashFormRow}>
-                  <span className={styles.cashFormLabel}>Alasan</span>
-                  <div className={styles.cashReasonsGrid}>
+                <div className="erp-pos-cash-form-row">
+                  <span className="erp-pos-cash-form-label">Alasan</span>
+                  <div className="erp-pos-cash-reasons-grid">
                     {CASH_REASONS.map(({ id, icon: Icon }) => (
-                      <button key={id} type="button" onClick={() => setCash(prev => ({ ...prev, reason: id }))} data-keep-color className={`${styles.cashReasonChip} ${cash.reason === id ? styles.cashReasonChipActive : ''}`}>
+                      <button key={id} type="button" onClick={() => setCash(prev => ({ ...prev, reason: id }))} className={`erp-pos-cash-reason-chip ${cash.reason === id ? 'erp-pos-cash-reason-chip-active' : ''}`}>
                         <Icon size={12} />
                         <span>{id}</span>
                       </button>
@@ -956,44 +935,44 @@ export default function PosTerminalPage() {
                   </div>
                 </div>
 
-                <label className={styles.cashFormRow}>
-                  <span className={styles.cashFormLabel}>Nominal</span>
-                  <div className={styles.cashAmountInputWrap}>
-                    <input type="number" min={0} placeholder="0" value={cash.amount} onChange={e => setCash(prev => ({ ...prev, amount: e.target.value }))} className={styles.cashAmountInput} />
-                    <span className={styles.cashAmountSuffix}>Rp</span>
+                <label className="erp-pos-cash-form-row">
+                  <span className="erp-pos-cash-form-label">Nominal</span>
+                  <div className="erp-pos-cash-amount-input-wrap">
+                    <input type="number" min={0} placeholder="0" value={cash.amount} onChange={e => setCash(prev => ({ ...prev, amount: e.target.value }))} className="erp-pos-cash-amount-input" />
+                    <span className="erp-pos-cash-amount-suffix">Rp</span>
                   </div>
                 </label>
-                <label className={styles.cashFormRow}>
-                  <span className={styles.cashFormLabel}>Referensi</span>
-                  <input type="text" value={cash.reference} onChange={e => setCash(prev => ({ ...prev, reference: e.target.value }))} className={styles.cashTextInput} />
+                <label className="erp-pos-cash-form-row">
+                  <span className="erp-pos-cash-form-label">Referensi</span>
+                  <input type="text" value={cash.reference} onChange={e => setCash(prev => ({ ...prev, reference: e.target.value }))} className="erp-pos-cash-text-input" />
                 </label>
-                <label className={styles.cashFormRow}>
-                  <span className={styles.cashFormLabel}>Catatan</span>
-                  <textarea rows={3} value={cash.notes} onChange={e => setCash(prev => ({ ...prev, notes: e.target.value }))} className={styles.cashTextarea} />
+                <label className="erp-pos-cash-form-row">
+                  <span className="erp-pos-cash-form-label">Catatan</span>
+                  <textarea rows={3} value={cash.notes} onChange={e => setCash(prev => ({ ...prev, notes: e.target.value }))} className="erp-pos-cash-textarea" />
                 </label>
-                <hr className={styles.cashFormDivider} />
-                <div className={styles.cashFormActionsRow}>
-                  <button type="button" onClick={() => setCash(EMPTY_CASH)} className={styles.cashCancelBtn}>Batal</button>
-                  <button type="button" disabled={busy} onClick={saveCash} className={styles.cashSubmitBtn}><Check size={14} strokeWidth={2.5} /><span>Simpan</span></button>
+                <hr className="erp-pos-cash-form-divider" />
+                <div className="erp-pos-cash-form-actions-row">
+                  <button type="button" onClick={() => setCash(EMPTY_CASH)} className="erp-pos-cash-cancel-btn">Batal</button>
+                  <button type="button" disabled={busy} onClick={saveCash} className="erp-pos-cash-submit-btn"><Check size={14} strokeWidth={2.5} /><span>Simpan</span></button>
                 </div>
               </div>
             )}
           </div>
 
-          <div className={styles.tablesBottomCardsGrid}>
-            <button type="button" className={`${styles.bottomActionCard} ${styles.cardTableDetails}`} onClick={() => (tableId ? setTableDialogId(tableId) : setRightTab('tables'))}>
+          <div className="erp-pos-tables-bottom-cards-grid">
+            <button type="button" className="erp-pos-bottom-action-card erp-pos-card-table-details" onClick={() => (tableId ? setTableDialogId(tableId) : setRightTab('tables'))}>
               <ClipboardList size={18} strokeWidth={1.8} />
               <span>{table ? `Meja ${table.table_number}` : 'Pilih Meja'}</span>
             </button>
-            <button type="button" disabled={loading || Boolean(loadError)} className={`${styles.bottomActionCard} ${styles.cardAssignWaiter}`} onClick={() => setShiftOpen(true)}>
+            <button type="button" disabled={loading || Boolean(loadError)} className="erp-pos-bottom-action-card erp-pos-card-assign-waiter" onClick={() => setShiftOpen(true)}>
               <Clock size={18} strokeWidth={1.8} />
               <span>{session ? 'Tutup Shift' : 'Buka Shift'}</span>
             </button>
-            <button type="button" className={`${styles.bottomActionCard} ${styles.cardCashMovement}`} onClick={() => setRightTab('cash')}>
+            <button type="button" className="erp-pos-bottom-action-card erp-pos-card-cash-movement" onClick={() => setRightTab('cash')}>
               <Wallet size={18} strokeWidth={1.8} />
               <span>Cash Movement</span>
             </button>
-            <button type="button" className={`${styles.bottomActionCard} ${styles.cardCustomerViewer}`} onClick={() => window.open('/restaurant/customer-display', '_blank')}>
+            <button type="button" className="erp-pos-bottom-action-card erp-pos-card-customer-viewer" onClick={() => window.open('/restaurant/customer-display', '_blank')}>
               <Monitor size={18} strokeWidth={1.8} />
               <span>Customer Viewer</span>
             </button>
@@ -1003,48 +982,48 @@ export default function PosTerminalPage() {
 
       {/* DIALOG */}
       {tableDialog && (
-        <div className={styles.modalBackdrop}>
-          <div className={styles.modalDialog} role="dialog" aria-label={`Meja ${tableDialog.table_number}`} style={{ width: 460, height: 'auto' }}>
-            <div className={styles.modalHeader}>
-              <h3 className={styles.modalTitle}><Table size={18} color="#ea580c" /> {tableDialog.table_number} — {TABLE_STATUS[tableDialog.status]?.label || tableDialog.status}</h3>
-              <button type="button" onClick={() => setTableDialogId('')} className={styles.modalCloseBtn} title="Tutup"><X size={18} /></button>
+        <div className="erp-pos-modal-backdrop">
+          <div className="erp-pos-modal-dialog" role="dialog" aria-label={`Meja ${tableDialog.table_number}`} style={{ width: 460, height: 'auto' }}>
+            <div className="erp-pos-modal-header">
+              <h3 className="erp-pos-modal-title"><Table size={18} className="erp-pos-text-accent" /> {tableDialog.table_number} — {TABLE_STATUS[tableDialog.status]?.label || tableDialog.status}</h3>
+              <button type="button" onClick={() => setTableDialogId('')} className="erp-pos-modal-close-btn" title="Tutup"><X size={18} /></button>
             </div>
             <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
-              <div className={styles.tableDetailGrid}>
+              <div className="erp-pos-table-detail-grid">
                 <div><span style={FIELD_LABEL}>Lantai</span><div style={{ fontWeight: 700 }}>{tableDialog.floor_name || '-'}</div></div>
                 <div><span style={FIELD_LABEL}>Zona</span><div style={{ fontWeight: 700 }}>{tableDialog.zone_name || '-'}</div></div>
                 <div><span style={FIELD_LABEL}>Kapasitas</span><div style={{ fontWeight: 700 }}>{tableDialog.capacity} Pax</div></div>
               </div>
               {tableOrders(tableDialog.id).length === 0 && (
-                <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>Tidak ada order aktif di meja ini.</div>
+                <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 12 }}>Tidak ada order aktif di meja ini.</div>
               )}
               {tableOrders(tableDialog.id).map(order => (
                 <button
                   key={order.id}
                   type="button"
-                  className={styles.tableDetailOrderBox}
+                  className="erp-pos-table-detail-order-box"
                   style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit' }}
                   onClick={() => { setTableDialogId(''); setOrderDialogId(order.id); }}
                 >
                   <div>
                     <div style={{ fontWeight: 800 }}>{order.order_number}</div>
-                    <div style={{ fontSize: 11, color: '#64748b' }}>{itemsSummary(order)}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{itemsSummary(order)}</div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 800, color: '#f97316' }}>{formatRupiah(order.total_amount)}</div>
+                    <div className="erp-pos-text-accent" style={{ fontWeight: 800 }}>{formatRupiah(order.total_amount)}</div>
                     <span style={{ fontSize: 10, fontWeight: 700 }}>{PAYMENT_STATUS_LABELS[order.payment_status]}</span>
                   </div>
                 </button>
               ))}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                 {['occupied', 'billed'].includes(tableDialog.status) && (
-                  <button type="button" disabled={busy} className={styles.orderPrintBtn} onClick={() => setTableStatus(tableDialog, 'cleaning')}>Tamu pulang, bersihkan</button>
+                  <button type="button" disabled={busy} className="erp-pos-order-print-btn" onClick={() => setTableStatus(tableDialog, 'cleaning')}>Tamu pulang, bersihkan</button>
                 )}
                 {['cleaning', 'reserved', 'out_of_order'].includes(tableDialog.status) && (
-                  <button type="button" disabled={busy} className={styles.orderPrintBtn} onClick={() => setTableStatus(tableDialog, 'available')}>Siap dipakai</button>
+                  <button type="button" disabled={busy} className="erp-pos-order-print-btn" onClick={() => setTableStatus(tableDialog, 'available')}>Siap dipakai</button>
                 )}
                 {tableDialog.status !== 'out_of_order' && (
-                  <button type="button" className={styles.orderPrepareBtn} onClick={() => chooseTable(tableDialog)}><Plus size={14} /> Order untuk meja ini</button>
+                  <button type="button" className="erp-pos-order-prepare-btn" onClick={() => chooseTable(tableDialog)}><Plus size={14} /> Order untuk meja ini</button>
                 )}
               </div>
             </div>
@@ -1064,46 +1043,46 @@ export default function PosTerminalPage() {
       )}
 
       {detailsOpen && (
-        <div className={styles.modalBackdrop}>
-          <div className={styles.orderDetailsDialog} role="dialog" aria-label="Rincian pesanan">
-            <div className={styles.modalHeader}>
-              <h3 className={styles.modalTitle}><LayoutGrid size={18} color="#ea580c" /> Order Details — {ORDER_TYPE_LABELS[orderType]}</h3>
-              <button type="button" onClick={() => setDetailsOpen(false)} className={styles.modalCloseBtn} title="Tutup"><X size={18} /></button>
+        <div className="erp-pos-modal-backdrop">
+          <div className="erp-pos-order-details-dialog" role="dialog" aria-label="Rincian pesanan">
+            <div className="erp-pos-modal-header">
+              <h3 className="erp-pos-modal-title"><LayoutGrid size={18} className="erp-pos-text-accent" /> Order Details — {ORDER_TYPE_LABELS[orderType]}</h3>
+              <button type="button" onClick={() => setDetailsOpen(false)} className="erp-pos-modal-close-btn" title="Tutup"><X size={18} /></button>
             </div>
             <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {orderType === 'drive_thru' && (
                 <>
-                  <label><span style={FIELD_LABEL}>Plat nomor</span><input type="text" value={details.carPlate} onChange={e => setDetails(prev => ({ ...prev, carPlate: e.target.value }))} className={styles.dialogInputField} /></label>
-                  <label><span style={FIELD_LABEL}>Ciri kendaraan</span><input type="text" value={details.carDescription} onChange={e => setDetails(prev => ({ ...prev, carDescription: e.target.value }))} className={styles.dialogInputField} /></label>
+                  <label><span style={FIELD_LABEL}>Plat nomor</span><input type="text" value={details.carPlate} onChange={e => setDetails(prev => ({ ...prev, carPlate: e.target.value }))} className="erp-pos-dialog-input-field" /></label>
+                  <label><span style={FIELD_LABEL}>Ciri kendaraan</span><input type="text" value={details.carDescription} onChange={e => setDetails(prev => ({ ...prev, carDescription: e.target.value }))} className="erp-pos-dialog-input-field" /></label>
                 </>
               )}
               {['pickup', 'pre_order', 'catering'].includes(orderType) && (
-                <label><span style={FIELD_LABEL}>Jadwal{orderType === 'pickup' ? ' (opsional)' : ''}</span><input type="datetime-local" value={details.scheduledAt} onChange={e => setDetails(prev => ({ ...prev, scheduledAt: e.target.value }))} className={styles.dialogInputField} /></label>
+                <label><span style={FIELD_LABEL}>Jadwal{orderType === 'pickup' ? ' (opsional)' : ''}</span><input type="datetime-local" value={details.scheduledAt} onChange={e => setDetails(prev => ({ ...prev, scheduledAt: e.target.value }))} className="erp-pos-dialog-input-field" /></label>
               )}
-              <label><span style={FIELD_LABEL}>Jumlah tamu</span><input type="number" min={1} value={details.pax} onChange={e => setDetails(prev => ({ ...prev, pax: Math.max(1, Math.floor(Number(e.target.value)) || 1) }))} className={styles.dialogInputField} /></label>
-              <label><span style={FIELD_LABEL}>Catatan order</span><textarea rows={3} value={details.notes} onChange={e => setDetails(prev => ({ ...prev, notes: e.target.value }))} className={styles.dialogTextareaField} /></label>
-              <button type="button" onClick={() => setDetailsOpen(false)} className={styles.btnApplyDiscount} style={{ background: '#ea580c' }}>Simpan</button>
+              <label><span style={FIELD_LABEL}>Jumlah tamu</span><input type="number" min={1} value={details.pax} onChange={e => setDetails(prev => ({ ...prev, pax: Math.max(1, Math.floor(Number(e.target.value)) || 1) }))} className="erp-pos-dialog-input-field" /></label>
+              <label><span style={FIELD_LABEL}>Catatan order</span><textarea rows={3} value={details.notes} onChange={e => setDetails(prev => ({ ...prev, notes: e.target.value }))} className="erp-pos-dialog-textarea-field" /></label>
+              <button type="button" onClick={() => setDetailsOpen(false)} className="erp-pos-btn-apply-discount">Simpan</button>
             </div>
           </div>
         </div>
       )}
 
       {discountOpen && (
-        <div className={styles.modalBackdrop}>
-          <div className={styles.orderDetailsDialog} role="dialog" aria-label="Diskon" style={{ width: 400 }}>
-            <div className={styles.modalHeader}>
-              <h3 className={styles.modalTitle}><Ticket size={18} color="#ea580c" /> Diskon</h3>
-              <button type="button" onClick={() => setDiscountOpen(false)} className={styles.modalCloseBtn} title="Tutup"><X size={18} /></button>
+        <div className="erp-pos-modal-backdrop">
+          <div className="erp-pos-order-details-dialog" role="dialog" aria-label="Diskon" style={{ width: 400 }}>
+            <div className="erp-pos-modal-header">
+              <h3 className="erp-pos-modal-title"><Ticket size={18} className="erp-pos-text-accent" /> Diskon</h3>
+              <button type="button" onClick={() => setDiscountOpen(false)} className="erp-pos-modal-close-btn" title="Tutup"><X size={18} /></button>
             </div>
             <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <label><span style={FIELD_LABEL}>Persen dari subtotal</span><input type="number" min={0} max={100} value={discountDraft.percent} onChange={e => setDiscountDraft(prev => ({ ...prev, percent: e.target.value }))} className={styles.dialogInputField} autoFocus /></label>
-              <label><span style={FIELD_LABEL}>Alasan</span><input type="text" placeholder="Mis. promo tamu hotel" value={discountDraft.reason} onChange={e => setDiscountDraft(prev => ({ ...prev, reason: e.target.value }))} className={styles.dialogInputField} /></label>
+              <label><span style={FIELD_LABEL}>Persen dari subtotal</span><input type="number" min={0} max={100} value={discountDraft.percent} onChange={e => setDiscountDraft(prev => ({ ...prev, percent: e.target.value }))} className="erp-pos-dialog-input-field" autoFocus /></label>
+              <label><span style={FIELD_LABEL}>Alasan</span><input type="text" placeholder="Mis. promo tamu hotel" value={discountDraft.reason} onChange={e => setDiscountDraft(prev => ({ ...prev, reason: e.target.value }))} className="erp-pos-dialog-input-field" /></label>
               <button
                 type="button"
                 disabled={!(Number(discountDraft.percent) > 0 && Number(discountDraft.percent) <= 100 && discountDraft.reason.trim())}
                 onClick={() => { setDiscount({ percent: Number(discountDraft.percent), reason: discountDraft.reason.trim() }); setDiscountOpen(false); }}
-                className={styles.btnApplyDiscount}
-                style={{ background: '#ea580c', opacity: Number(discountDraft.percent) > 0 && discountDraft.reason.trim() ? 1 : 0.5 }}
+                className="erp-pos-btn-apply-discount"
+                style={{ opacity: Number(discountDraft.percent) > 0 && discountDraft.reason.trim() ? 1 : 0.5 }}
               >
                 Pakai diskon
               </button>
