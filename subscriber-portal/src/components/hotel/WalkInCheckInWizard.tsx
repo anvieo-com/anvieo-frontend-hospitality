@@ -16,6 +16,14 @@ import {
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import { cookieHelper } from '@/lib/cookieHelper';
+import { getHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
+import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
+import { useStayOccupancy } from '@/lib/useStayOccupancy';
+import { isVvipGuest, normalizeVipTier, vipTierLabel } from '@/lib/guestVip';
+import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
+import {
+  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, savedNightRates, taxRatesFromConfig, type NightRates, type NightlyRate
+} from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
@@ -23,7 +31,11 @@ import OtherInformationTab, { OtherInformationData } from './OtherInformationTab
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
 import PaymentDetailsTab, { PaymentItem, PaymentType, DepositType, CityLedgerAccount, Currency } from './PaymentDetailsTab';
+import KeyCardModal from './KeyCardModal';
+import VoucherEmailModal from './VoucherEmailModal';
+import { PAYMENT_METHODS } from './ReleaseReservationModal';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
+import { chargeTotal, paidTotal, savedFolioOf, type SavedFolio } from './folioEntries';
 import FolioPrintPreviewDrawer, { FolioPrintMode } from './FolioPrintPreviewDrawer';
 import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
 
@@ -255,53 +267,53 @@ const DEFAULT_MARKET_PLACES = [
   'Event Organizer'
 ];
 
-// Fallback master data — hanya dipakai bila endpoint backend gagal / tenant belum punya data.
-// Sumber: GET /hotel/configuration/{extra-charges|packages|settlement-types|city-ledger/accounts|exchange-rates}
-const FALLBACK_EXTRA_CHARGE_TYPES: ExtraChargeType[] = [
-  { id: 'EC001', code: 'LAUND', name: 'Laundry',           category: 'Services',   defaultAmount: 50000,  taxPercent: 10 },
-  { id: 'EC002', code: 'MINIBAR', name: 'Minibar',          category: 'F&B',        defaultAmount: 75000,  taxPercent: 10 },
-  { id: 'EC003', code: 'ROOM_SVC', name: 'Room Service',   category: 'F&B',        defaultAmount: 120000, taxPercent: 10 },
-  { id: 'EC004', code: 'SPA', name: 'Spa & Wellness',      category: 'Services',   defaultAmount: 200000, taxPercent: 11 },
-  { id: 'EC005', code: 'PARKING', name: 'Parking',         category: 'Facilities', defaultAmount: 30000,  taxPercent: 0  },
-  { id: 'EC006', code: 'INTERNET', name: 'Internet',       category: 'Facilities', defaultAmount: 25000,  taxPercent: 0  },
-  { id: 'EC007', code: 'TRANSFER', name: 'Airport Transfer', category: 'Transport',  defaultAmount: 350000, taxPercent: 0  },
-];
+// Tarif seperti yang diisi petugas. Disimpan di `other_information.rate_offer`, karena kolom
+// reservasi hanya menyimpan tarif bersih sebelum pajak.
+interface RateOffer {
+  rate: number;
+  mode: 'inclusive' | 'exclusive';
+  tax_exempt: { service: boolean; vat: boolean; luxury: boolean };
+  room_discount: number;
+  flat_discount: number;
+  nightly_rates?: NightlyRate[]; // hanya bila tarifnya berbeda antar malam
+}
 
-const FALLBACK_EXTRA_PACKAGES: ExtraChargePackage[] = [
-  { id: 'PKG001', name: 'Honeymoon Package', chargeIds: ['EC004', 'EC003'] },
-  { id: 'PKG002', name: 'Business Package',  chargeIds: ['EC006', 'EC005'] },
-];
+const rateOfferOf = (res: any): RateOffer => {
+  const saved = res?.other_information?.rate_offer;
+  if (saved && Number.isFinite(Number(saved.rate))) {
+    return {
+      rate: Number(saved.rate),
+      mode: saved.mode === 'inclusive' ? 'inclusive' : 'exclusive',
+      tax_exempt: {
+        service: Boolean(saved.tax_exempt?.service),
+        vat: Boolean(saved.tax_exempt?.vat),
+        luxury: Boolean(saved.tax_exempt?.luxury),
+      },
+      room_discount: Number(saved.room_discount || 0),
+      flat_discount: Number(saved.flat_discount || 0),
+      nightly_rates: saved.nightly_rates,
+    };
+  }
+  // Tanpa catatan itu (reservasi lama, bot): tarif tersimpan adalah tarif sebelum pajak
+  const nights = Math.max(1, Number(res?.total_nights || res?.nights || 1));
+  const hasRoomCharge = Number(res?.total_room_charge || 0) > 0;
+  return {
+    rate: Number(res?.nightly_rate ?? res?.rate_per_night ?? Number(res?.grand_total || 0) / nights),
+    mode: 'exclusive',
+    tax_exempt: {
+      service: hasRoomCharge && Number(res.total_service_charge || 0) === 0,
+      vat: hasRoomCharge && res.total_tax_pb1 != null && Number(res.total_tax_pb1) === 0,
+      luxury: hasRoomCharge && res.total_tax_pb1 != null && Number(res.total_tax_pb1) === 0,
+    },
+    room_discount: 0,
+    flat_discount: 0,
+  };
+};
 
-const FALLBACK_PAYMENT_TYPES: PaymentType[] = [
-  { id: 'PT001', name: 'Cash' },
-  { id: 'PT002', name: 'Credit Card - Visa',       requiresCardSwipe: true },
-  { id: 'PT003', name: 'Credit Card - Mastercard', requiresCardSwipe: true },
-  { id: 'PT004', name: 'Credit Card - JCB',        requiresCardSwipe: true },
-  { id: 'PT005', name: 'Debit Card' },
-  { id: 'PT006', name: 'Bank Transfer' },
-  { id: 'PT007', name: 'QRIS / GoPay' },
-  { id: 'PT008', name: 'OTA Voucher' },
-];
+const RUPIAH: Currency = { code: 'IDR', name: 'Indonesian Rupiah', rate: 1 };
 
-const FALLBACK_DEPOSIT_TYPES: DepositType[] = [
-  { id: 'DT001', name: 'Cash Deposit' },
-  { id: 'DT002', name: 'CC Deposit' },
-  { id: 'DT003', name: 'Guarantee Letter' },
-];
-
-const FALLBACK_CITY_LEDGER: CityLedgerAccount[] = [
-  { id: 'CL001', name: 'PT Mitra Usaha',   creditLimit: 10000000 },
-  { id: 'CL002', name: 'Embassy of Japan', creditLimit: 50000000 },
-  { id: 'CL003', name: 'Garuda Indonesia', creditLimit: 25000000 },
-];
-
-const FALLBACK_CURRENCIES: Currency[] = [
-  { code: 'IDR', name: 'Indonesian Rupiah', rate: 1     },
-  { code: 'USD', name: 'US Dollar',         rate: 15800 },
-  { code: 'EUR', name: 'Euro',              rate: 17200 },
-  { code: 'SGD', name: 'Singapore Dollar',  rate: 11700 },
-  { code: 'JPY', name: 'Japanese Yen',      rate: 104   },
-];
+// Reservasi yang tamunya belum datang
+const AWAITING_ARRIVAL = ['confirmed', 'reserved', 'guaranteed'];
 
 interface RateMatrixRow {
   type: string;
@@ -318,6 +330,9 @@ const COMMISSION_PLAN_OPTIONS = [
   { value: 'Fixed Amount Per Stay', label: 'Fixed Amount Per Stay (Nominal tetap per menginap)' }
 ];
 
+// Tetap satu objek agar hook tidak menganggap datanya berubah di setiap render
+const NO_RESERVATIONS: any[] = [];
+
 export default function WalkInCheckInWizard({
   isOpen,
   onClose,
@@ -329,7 +344,7 @@ export default function WalkInCheckInWizard({
   initialReservation,
   initialDrawerOpen,
   readOnly = false,
-  timelineReservations = [],
+  timelineReservations: onScreenReservations = NO_RESERVATIONS,
   timelineRooms = [],
   onRefresh,
   isInsertTransaction = false,
@@ -377,13 +392,13 @@ export default function WalkInCheckInWizard({
     emp_number?: string;
     timestamp?: string;
   }>({
-    name: 'Rendy Ariawindana',
-    jabatan: 'Duty Receptionist',
-    department: 'Front Office Department',
+    name: 'Staf',
+    jabatan: '-',
+    department: '-',
     avatar_url: '',
-    email: 'rendy@anvieo.com',
-    phone: '+62 812-3456-7890',
-    emp_number: 'EMP-0102'
+    email: '',
+    phone: '',
+    emp_number: ''
   });
 
   const [auditPopover, setAuditPopover] = useState<{
@@ -444,9 +459,9 @@ export default function WalkInCheckInWizard({
       } catch {}
 
       // 3. Query /hrm/employees/me for employee photo, NIP, department, and title
-      let sNip = 'EMP-0102';
-      let sDept = 'Front Office Department';
-      let sJabatan = sRole || 'Duty Receptionist';
+      let sNip = '';
+      let sDept = '';
+      let sJabatan = sRole;
 
       try {
         const empRes: any = await api.get('/hrm/employees/me');
@@ -464,12 +479,12 @@ export default function WalkInCheckInWizard({
       if (isMounted) {
         setCurrentUserStaff({
           id: sId,
-          name: sName || 'Rendy Ariawindana',
-          jabatan: sJabatan || 'Duty Receptionist',
-          department: sDept || 'Front Office Department',
+          name: sName || 'Staf',
+          jabatan: sJabatan || '-',
+          department: sDept || '-',
           avatar_url: sAvatar || '',
-          email: sEmail || 'rendy@anvieo.com',
-          phone: sPhone || '+62 812-3456-7890',
+          email: sEmail,
+          phone: sPhone,
           emp_number: sNip
         });
       }
@@ -523,15 +538,8 @@ export default function WalkInCheckInWizard({
   // ----------------------------------------------------
   // STEP 1: Select Walk-In Info State
   // ----------------------------------------------------
-  const todayStr = useMemo(() => {
-    const d = new Date();
-    return formatYmd(d.getFullYear(), d.getMonth() + 1, d.getDate());
-  }, []);
-
-  const tomorrowStr = useMemo(() => {
-    const d = new Date();
-    return formatYmd(d.getFullYear(), d.getMonth() + 1, d.getDate() + 1);
-  }, []);
+  const todayStr = useHotelToday();
+  const tomorrowStr = addDaysToYmd(todayStr, 1);
 
   const [rateTypeId, setRateTypeId] = useState<string>('');
   const [nights, setNights] = useState<number>(() => {
@@ -546,7 +554,6 @@ export default function WalkInCheckInWizard({
     }
     return 1;
   });
-  const [hotelBusinessDate, setHotelBusinessDate] = useState<string | null>(null);
   const [checkInDate, setCheckInDate] = useState<string>(() => {
     if (initialCheckInDate) return initialCheckInDate;
     if (isInsertTransaction) return addDaysToYmd(todayStr, -1);
@@ -571,6 +578,7 @@ export default function WalkInCheckInWizard({
   const [taxExemptVat, setTaxExemptVat] = useState<boolean>(false);
   const [taxExemptService, setTaxExemptService] = useState<boolean>(false);
   const [rateMode, setRateMode] = useState<'inclusive' | 'exclusive'>('inclusive');
+  const [nightRates, setNightRates] = useState<NightRates>({}); // tarif khusus per tanggal
   const [nightlyRate, setNightlyRate] = useState<number>(() => {
     if (initialNightlyRate && initialNightlyRate > 0) return initialNightlyRate;
     if (initialMatchedRoom?.base_rate) return initialMatchedRoom.base_rate;
@@ -582,9 +590,7 @@ export default function WalkInCheckInWizard({
     isCompRateRef.current = isCompRate;
   }, [isCompRate]);
   const [overrideRateWholeStay, setOverrideRateWholeStay] = useState<boolean>(true);
-  const [vatRatePercent, setVatRatePercent] = useState<number>(10);
-  const [serviceRatePercent, setServiceRatePercent] = useState<number>(5);
-  const [luxuryRatePercent, setLuxuryRatePercent] = useState<number>(0);
+  const [taxRates, setTaxRates] = useState(DEFAULT_TAX_RATES);
 
   // ----------------------------------------------------
   // STEP 2: Select Room State & Filters
@@ -602,34 +608,23 @@ export default function WalkInCheckInWizard({
   const [selectedRoomId, setSelectedRoomId] = useState<string>(() => initialMatchedRoom?.id || '');
   const [selectedRoom, setSelectedRoom] = useState<RoomItem | null>(() => initialMatchedRoom || null);
 
+  const { reservations: timelineReservations, conflictOf, blockedOf } = useStayOccupancy(isOpen, checkInDate, checkOutDate, onScreenReservations);
+
   // Evaluasi status ketersediaan kamar pada rentang tanggal menginap [inD, outD)
   const getRoomPeriodStatus = useCallback((room: RoomItem, inD: string, outD: string) => {
-    if (room.front_desk_status === 'out_of_order') {
-      return { status: 'ooo', label: 'Out of Order', isAvailable: false, badgeClass: 'chip-danger' };
-    }
-    if (room.front_desk_status === 'out_of_service') {
-      return { status: 'oos', label: 'Out of Service', isAvailable: false, badgeClass: 'chip-warning' };
-    }
-
-    const resList = timelineReservations && timelineReservations.length > 0 ? timelineReservations : [];
-    const conflict = resList.find((res: any) => {
-      if (res.status === 'cancelled') return false;
-      if (res.room_number !== room.room_number && res.room_id !== room.id) return false;
-      if (initialReservation && (res.id === initialReservation.id || res.reservation_no === initialReservation.reservation_no)) return false;
-      const rStart = (res.check_in_date || '').slice(0, 10);
-      const rEnd = (res.check_out_date || '').slice(0, 10);
-      return rStart < outD && rEnd > inD;
-    });
-
-    if (conflict) {
-      const isInHouse = conflict.status === 'in_house';
-      return {
-        status: isInHouse ? 'occupied' : 'reserved',
-        label: isInHouse ? 'Terisi (In-House)' : 'Dipesan (Reserved)',
-        isAvailable: false,
-        badgeClass: isInHouse ? 'chip-danger' : 'chip-warning',
-        conflictGuest: conflict.guest_name
-      };
+    const reason = conflictOf(room, inD, outD, initialReservation?.id);
+    if (reason) {
+      if (blockedOf(room, inD, outD)) {
+        const oos = reason.includes('OOS');
+        return {
+          status: oos ? 'oos' : 'ooo',
+          label: oos ? 'Out of Service' : 'Out of Order',
+          isAvailable: false,
+          badgeClass: oos ? 'chip-warning' : 'chip-danger',
+          reason
+        };
+      }
+      return { status: 'reserved', label: 'Terisi / Dipesan', isAvailable: false, badgeClass: 'chip-warning', reason };
     }
 
     return {
@@ -638,7 +633,7 @@ export default function WalkInCheckInWizard({
       isAvailable: true,
       badgeClass: 'chip-success'
     };
-  }, [timelineReservations, initialReservation]);
+  }, [conflictOf, blockedOf, initialReservation]);
 
   // ----------------------------------------------------
   // STEP 3: Select Business Source State
@@ -798,26 +793,13 @@ export default function WalkInCheckInWizard({
     );
   }, [displayBusinessSources, bsFilterQuery]);
 
-  // Rate Matrix — dari API (linear-tariffs / nonlinear-charges). Fallback lokal bila endpoint kosong.
+  // Rate Matrix — dari API (linear-tariffs / nonlinear-charges); kosong bila tarif belum diatur.
   const [rateMatrixApiRows, setRateMatrixRows] = useState<RateMatrixRow[]>([]);
   const [rateMatrixFromApi, setRateMatrixFromApi] = useState<boolean>(false);
 
   const rateMatrixRows = useMemo<RateMatrixRow[]>(() => {
-    if (rateMatrixApiRows.length > 0) return rateMatrixApiRows;
-    const base = nightlyRate > 0 ? (nightlyRate >= 1000 ? nightlyRate / 1000 : nightlyRate) : 275;
-    return [
-      { type: 'Daily', rate: base, extraAdult: 90, extraChild: 20, isWeekend: false },
-      { type: 'Weekend', rate: base + 5, extraAdult: 90, extraChild: 20, isWeekend: false },
-      { type: 'American ...', rate: base + 45, extraAdult: 100, extraChild: 30, isWeekend: false },
-      { type: 'Modified ...', rate: base + 35, extraAdult: 95, extraChild: 25, isWeekend: false },
-      { type: 'Continent...', rate: base + 25, extraAdult: 90, extraChild: 25, isWeekend: false },
-      { type: 'Weekly', rate: base - 10, extraAdult: 85, extraChild: 20, isWeekend: false },
-      { type: 'Monthly', rate: base - 25, extraAdult: 80, extraChild: 15, isWeekend: false },
-      { type: 'Daily', rate: base, extraAdult: 90, extraChild: 20, isWeekend: true },
-      { type: 'Weekend', rate: base + 5, extraAdult: 90, extraChild: 20, isWeekend: true },
-      { type: 'American ...', rate: base - 5, extraAdult: 100, extraChild: 20, isWeekend: true },
-    ];
-  }, [rateMatrixApiRows, nightlyRate]);
+    return rateMatrixApiRows;
+  }, [rateMatrixApiRows]);
 
   // ----------------------------------------------------
   // MAIN CHECK-IN PAGE (SLIDER DRAWER 95%) STATE
@@ -832,7 +814,6 @@ export default function WalkInCheckInWizard({
   // ─── Extra Charges Tab State ────────────────────────────────────
   const [extraChargeItems, setExtraChargeItems] = useState<ExtraChargeItem[]>([]);
 
-  // Master data — dari API (27 Sep 2026). Fallback lokal hanya dipakai bila endpoint gagal.
   // ─── Payment Details Tab State ──────────────────────────────────
   const [paymentItems, setPaymentItems] = useState<PaymentItem[]>([]);
 
@@ -936,7 +917,7 @@ export default function WalkInCheckInWizard({
 
   const resolvedAuditTrail = useMemo(() => {
     const auditFromOther = (otherInfo?.audit_trail || initialReservation?.other_information?.audit_trail || {}) as any;
-    const isCheckedIn = initialReservation?.status === 'in_house' || initialReservation?.status === 'checked_out' || isDirectDrawer;
+    const isCheckedIn = initialReservation?.status === 'in_house' || initialReservation?.status === 'checked_out';
     const isCheckedOut = initialReservation?.status === 'checked_out';
 
     const nowIso = new Date().toISOString();
@@ -1090,7 +1071,6 @@ export default function WalkInCheckInWizard({
 
   // VIP & Special Guest Identification State
   const [guestVipTier, setGuestVipTier] = useState<string>('REGULAR');
-  const [isSpecialGuest, setIsSpecialGuest] = useState<boolean>(false);
   const [showVipDropdown, setShowVipDropdown] = useState<boolean>(false);
 
   // Close VIP dropdown when clicking outside
@@ -1153,80 +1133,33 @@ export default function WalkInCheckInWizard({
   const [primaryMergeGuestId, setPrimaryMergeGuestId] = useState<string | null>(null);
   const [isMergingGuests, setIsMergingGuests] = useState(false);
 
-  // Evaluasi VIP / VVIP / Special Guest status secara KETAT:
-  // HANYA muncul jika tamu eksplisit ditandai VIP/VVIP di database atau dipilih oleh staff
-  const guestVipStatus = useMemo(() => {
-    // 1. Cek dari database tamu jika ada guest yang dipilih
-    const currentGuest = selectedGuestId
-      ? guestDatabaseList.find(g => g.id === selectedGuestId)
-      : null;
-
-    // Cross-match dengan database tamu berdasarkan phone/nama jika belum ada selectedGuestId
-    const res = initialReservation;
-    const normPhone = (guestPhone || res?.guest_phone || '').replace(/\D/g, '');
-    const fullName = `${guestFirstName} ${guestLastName}`.trim().toLowerCase();
-    const resGuestName = (res?.guest_name || '').trim().toLowerCase();
-    const cleanGuestName = (fullName || resGuestName).replace(/^(bpk\.?|ibu\.?|mr\.?|mrs\.?|ms\.?|dr\.?|prof\.?)\s+/i, '').trim();
-
-    const matchedDbVip = !currentGuest ? guestDatabaseList.find(g => {
-      const isVipRecord = Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR'));
-      if (!isVipRecord) return false;
-      const gPhone = (g.phone || '').replace(/\D/g, '');
-      if (normPhone && gPhone && normPhone === gPhone && normPhone.length >= 8) return true;
-      const gFull = (g.full_name || `${g.first_name || ''} ${g.last_name || ''}`).trim().toLowerCase();
-      const cleanGFull = gFull.replace(/^(bpk\.?|ibu\.?|mr\.?|mrs\.?|ms\.?|dr\.?|prof\.?)\s+/i, '').trim();
-      if (cleanGuestName && cleanGFull && cleanGuestName === cleanGFull && cleanGuestName.length >= 3) return true;
-      return false;
-    }) : null;
-
-    // 2. Cek apakah ada tier eksplisit pada state pilihan staff
-    const activeTier = guestVipTier && guestVipTier !== 'REGULAR' ? guestVipTier : null;
-    const dbTier = (currentGuest?.vip_tier && currentGuest.vip_tier !== 'REGULAR')
-      ? currentGuest.vip_tier
-      : (currentGuest?.is_vip ? 'VIP1' : (matchedDbVip?.vip_tier && matchedDbVip.vip_tier !== 'REGULAR' ? matchedDbVip.vip_tier : (matchedDbVip?.is_vip ? 'VIP1' : null)));
-
-    // 3. Cek data initialReservation (hanya jika eksplisit dari flag server)
-    const resTier = (res?.vip_tier && res.vip_tier !== 'REGULAR')
-      ? res.vip_tier
-      : (res?.is_vip ? 'VIP1' : null);
-
-    const effectiveTier = activeTier || dbTier || resTier;
-
-    if (effectiveTier) {
-      const upper = effectiveTier.toUpperCase();
-      const isVvip = upper === 'VVIP';
-      let label = 'VIP';
-      if (isVvip) label = 'VVIP';
-      else if (upper === 'VIP1' || upper === 'VIP 1') label = 'VIP 1';
-      else if (upper === 'VIP2' || upper === 'VIP 2') label = 'VIP 2';
-      else if (upper === 'SPECIAL') label = 'SPECIAL GUEST';
-      else label = `${upper}`;
-
-      return {
-        isVip: true,
-        tier: effectiveTier,
-        label,
-        isVvip,
-        isSpecial: true,
-      };
-    }
-
-    return {
-      isVip: false,
-      tier: 'REGULAR',
-      label: '',
-      isVvip: false,
-      isSpecial: false,
+  // Nomor identitas dicocokkan dengan daftar hitam (DNR) di database tamu
+  useEffect(() => {
+    const idNumber = guestIdNumber.trim();
+    if (!isOpen || idNumber.length < 6) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const matches = await api.get<any[]>(`/hotel/guests?is_dnr=true&search=${encodeURIComponent(idNumber)}`);
+        const hit = (Array.isArray(matches) ? matches : []).find(g => (g.identity_number || '').trim() === idNumber);
+        if (!active || !hit) return;
+        setIsDnrBlocked(true);
+        setDnrWarning(`PERINGATAN DNR: Nomor identitas ini milik ${`${hit.first_name || ''} ${hit.last_name || ''}`.trim()}, yang masuk daftar hitam: ${hit.notes || 'pelanggaran kebijakan hotel'}`);
+      } catch {
+        // Pencarian gagal tidak menghalangi pendaftaran tamu
+      }
+    }, 500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
     };
-  }, [selectedGuestId, guestDatabaseList, guestVipTier, initialReservation, guestPhone, guestFirstName, guestLastName]);
+  }, [guestIdNumber, isOpen]);
 
   const loadGuestDatabase = async () => {
     setLoadingGuestDb(true);
     try {
       const res = await api.get('/hotel/guests');
-      let mapped: any[] = [];
-      if (res && Array.isArray(res) && res.length > 0) {
-        mapped = res.map((g: any) => ({
+      const mapped: any[] = (Array.isArray(res) ? res : []).map((g: any) => ({
           id: g.id,
           salutation: g.salutation || 'Bpk.',
           first_name: g.first_name || '',
@@ -1237,261 +1170,17 @@ export default function WalkInCheckInWizard({
           identity_number: g.identity_number || '-',
           phone: g.phone || '-',
           email: g.email || '-',
-          vip_tier: g.vip_tier || 'REGULAR',
-          is_vip: Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')),
+          vip_tier: normalizeVipTier(g.vip_tier),
+          is_vip: normalizeVipTier(g.vip_tier) !== 'REGULAR',
           is_blacklisted: Boolean(g.is_dnr || g.is_blacklisted),
           lifetime_nights: g.total_stays || g.lifetime_nights || 0,
           lifetime_revenue: Number(g.total_revenue || g.lifetime_revenue) || 0,
           notes: g.notes || ''
         }));
-        setGuestDatabaseList(prev => {
-          const existingIds = new Set(mapped.map(m => m.id));
-          const localOnly = prev.filter(p => !existingIds.has(p.id) && String(p.id).startsWith('gst-'));
-          return [...localOnly, ...mapped];
-        });
-      } else {
-        // Fallback demo guests
-        mapped = [
-          {
-            id: 'g-001',
-            salutation: 'Bpk.',
-            first_name: 'Budi',
-            last_name: 'Raharjo',
-            full_name: 'Bpk. Budi Raharjo',
-            avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3171012345670002',
-            phone: '081299887766',
-            email: 'budi.raharjo@investama.co.id',
-            vip_tier: 'VVIP',
-            is_blacklisted: false,
-            lifetime_nights: 18,
-            lifetime_revenue: 34500000,
-            notes: 'Preferensi kamar lantai atas bebas asap rokok'
-          },
-          {
-            id: 'g-002',
-            salutation: 'Ibu',
-            first_name: 'Siti',
-            last_name: 'Rahmawati',
-            full_name: 'Ibu Siti Rahmawati',
-            avatar_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3273098765430005',
-            phone: '081388776655',
-            email: 'siti.rahmawati@gmail.com',
-            vip_tier: 'VIP1',
-            is_blacklisted: false,
-            lifetime_nights: 9,
-            lifetime_revenue: 16200000,
-            notes: 'Minta extra bantal standard dacron'
-          },
-          {
-            id: 'g-003',
-            salutation: 'Mr.',
-            first_name: 'Michael',
-            last_name: 'Chen',
-            full_name: 'Mr. Michael Chen',
-            avatar_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'PASSPORT',
-            identity_number: 'E78991204',
-            phone: '+6591234567',
-            email: 'mchen@singnet.com.sg',
-            vip_tier: 'VVIP',
-            is_blacklisted: false,
-            lifetime_nights: 25,
-            lifetime_revenue: 68000000,
-            notes: 'VIP Business traveler - late check-out requested'
-          },
-          {
-            id: 'g-004',
-            salutation: 'Bpk.',
-            first_name: 'Hendra',
-            last_name: 'Wijaya',
-            full_name: 'Bpk. Hendra Wijaya',
-            avatar_url: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3174091205880003',
-            phone: '081122334455',
-            email: 'hendra.wijaya@outlook.com',
-            vip_tier: 'REGULAR',
-            is_blacklisted: false,
-            lifetime_nights: 3,
-            lifetime_revenue: 4500000,
-            notes: 'Walk-in regular'
-          },
-          {
-            id: 'g-005',
-            salutation: 'Ibu',
-            first_name: 'Dewi',
-            last_name: 'Lestari',
-            full_name: 'Ibu Dewi Lestari',
-            avatar_url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3175024408910007',
-            phone: '081566778899',
-            email: 'dewi.lestari@permatagroup.com',
-            vip_tier: 'VIP2',
-            is_blacklisted: false,
-            lifetime_nights: 6,
-            lifetime_revenue: 9800000,
-            notes: 'Corporate rate rate code C-PERMATA'
-          },
-          {
-            id: 'g-006',
-            salutation: 'Sdr.',
-            first_name: 'Rian',
-            last_name: 'Pratama',
-            full_name: 'Sdr. Rian Pratama',
-            avatar_url: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3172081504950004',
-            phone: '085711223344',
-            email: 'rian.pratama@gmail.com',
-            vip_tier: 'REGULAR',
-            is_blacklisted: false,
-            lifetime_nights: 2,
-            lifetime_revenue: 1900000,
-            notes: 'Traveloka booking'
-          },
-          {
-            id: 'g-007',
-            salutation: 'Ibu',
-            first_name: 'Maya',
-            last_name: 'Anggraini',
-            full_name: 'Ibu Maya Anggraini',
-            avatar_url: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3271045509920008',
-            phone: '081233445566',
-            email: 'maya.anggraini@bca.co.id',
-            vip_tier: 'VIP1',
-            is_blacklisted: false,
-            lifetime_nights: 12,
-            lifetime_revenue: 21500000,
-            notes: 'Corporate rate banking partner'
-          },
-          {
-            id: 'g-008',
-            salutation: 'Bpk.',
-            first_name: 'Agus',
-            last_name: 'Setiawan',
-            full_name: 'Bpk. Agus Setiawan',
-            avatar_url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3173021107840001',
-            phone: '081399001122',
-            email: 'agus.setiawan@mitra.com',
-            vip_tier: 'REGULAR',
-            is_blacklisted: false,
-            lifetime_nights: 4,
-            lifetime_revenue: 5200000,
-            notes: 'Preferensi kamar dekat lift'
-          },
-          {
-            id: 'g-009',
-            salutation: 'Mrs.',
-            first_name: 'Sarah',
-            last_name: 'Jenkins',
-            full_name: 'Mrs. Sarah Jenkins',
-            avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'PASSPORT',
-            identity_number: 'PA9823101',
-            phone: '+61412345678',
-            email: 'sarah.jenkins@sydney.edu.au',
-            vip_tier: 'VVIP',
-            is_blacklisted: false,
-            lifetime_nights: 15,
-            lifetime_revenue: 42000000,
-            notes: 'Academic conference guest - gluten-free breakfast'
-          },
-          {
-            id: 'g-010',
-            salutation: 'Bpk.',
-            first_name: 'Bambang',
-            last_name: 'Pamungkas',
-            full_name: 'Bpk. Bambang Pamungkas',
-            avatar_url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3171092003800009',
-            phone: '081822334455',
-            email: 'bambang.p@sportindo.com',
-            vip_tier: 'VIP2',
-            is_blacklisted: false,
-            lifetime_nights: 8,
-            lifetime_revenue: 14800000,
-            notes: 'Permintaan kamar king size bed'
-          },
-          {
-            id: 'g-011',
-            salutation: 'Ibu',
-            first_name: 'Ratna',
-            last_name: 'Sari',
-            full_name: 'Ibu Ratna Sari',
-            avatar_url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3275066601940003',
-            phone: '081900112233',
-            email: 'ratna.sari@nusantara.id',
-            vip_tier: 'REGULAR',
-            is_blacklisted: false,
-            lifetime_nights: 5,
-            lifetime_revenue: 6900000,
-            notes: 'Minta check-in pagi jika kamar tersedia'
-          },
-          {
-            id: 'g-012',
-            salutation: 'Sdr.',
-            first_name: 'Kevin',
-            last_name: 'Sanjaya',
-            full_name: 'Sdr. Kevin Sanjaya',
-            avatar_url: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80',
-            identity_type: 'KTP',
-            identity_number: '3174052808960002',
-            phone: '082155667788',
-            email: 'kevin.sanjaya@badminton.id',
-            vip_tier: 'VIP1',
-            is_blacklisted: false,
-            lifetime_nights: 11,
-            lifetime_revenue: 19500000,
-            notes: 'Athlete room - high floor quiet room'
-          }
-        ];
-      }
-
       setGuestDatabaseList(mapped);
-
-      // Auto-match if guest name is already entered or initialized
-      if (!selectedGuestId && (guestFirstName || guestLastName)) {
-        const queryName = `${guestFirstName} ${guestLastName}`.trim().toLowerCase();
-        const found = mapped.find((g: any) =>
-          (g.first_name?.toLowerCase() === guestFirstName?.toLowerCase() && g.last_name?.toLowerCase() === guestLastName?.toLowerCase()) ||
-          (g.full_name && queryName && g.full_name.toLowerCase().includes(queryName))
-        );
-        if (found) {
-          setSelectedGuestId(found.id);
-        }
-      }
-    } catch {
-      // Fallback on error
-      setGuestDatabaseList([
-        {
-          id: 'g-001',
-          salutation: 'Bpk.',
-          first_name: 'Budi',
-          last_name: 'Raharjo',
-          full_name: 'Bpk. Budi Raharjo',
-          identity_type: 'KTP',
-          identity_number: '3171012345670002',
-          phone: '081299887766',
-          email: 'budi.raharjo@investama.co.id',
-          vip_tier: 'VVIP',
-          is_blacklisted: false,
-          lifetime_nights: 18,
-          lifetime_revenue: 34500000,
-          notes: 'Preferensi kamar lantai atas bebas asap rokok'
-        }
-      ]);
+    } catch (e) {
+      setGuestDatabaseList([]);
+      notify(apiErrorMessage(e, 'Database tamu gagal dimuat.'), false);
     } finally {
       setLoadingGuestDb(false);
     }
@@ -1507,9 +1196,7 @@ export default function WalkInCheckInWizard({
     setGuestIdNumber(g.identity_number && g.identity_number !== '-' ? g.identity_number : '');
     setSelectedGuestId(g.id);
 
-    const gTier = g.vip_tier || (g.is_vip ? 'VIP' : 'REGULAR');
-    setGuestVipTier(gTier);
-    setIsSpecialGuest(Boolean(g.is_special || gTier === 'VVIP' || gTier?.startsWith('VIP')));
+    setGuestVipTier(normalizeVipTier(g.vip_tier));
 
     if (g.is_blacklisted) {
       setIsDnrBlocked(true);
@@ -1555,24 +1242,17 @@ export default function WalkInCheckInWizard({
 
   const handleToggleGuestVipInDrawer = async (g: any, e: React.MouseEvent) => {
     e.stopPropagation();
-    const currentIsVip = Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR'));
-    const newStatus = !currentIsVip;
-    const newTier = newStatus ? (g.vip_tier && g.vip_tier !== 'REGULAR' ? g.vip_tier : 'VIP1') : 'REGULAR';
-
-    setGuestDatabaseList(prev => prev.map(item => item.id === g.id ? { ...item, is_vip: newStatus, vip_tier: newTier } : item));
-    if (selectedGuestId === g.id) {
-      setGuestVipTier(newTier);
-      setIsSpecialGuest(newStatus);
-    }
-
+    const newStatus = normalizeVipTier(g.vip_tier) === 'REGULAR';
+    const newTier = newStatus ? 'VIP1' : 'REGULAR';
     try {
-      if (typeof g.id === 'string' && !g.id.startsWith('gst-') && !g.id.startsWith('g-')) {
-        await api.put(`/hotel/guests/${g.id}`, { is_vip: newStatus, vip_tier: newTier });
-      }
-      notify(`Status VIP ${g.full_name || g.first_name} berhasil ${newStatus ? 'diaktifkan' : 'dinonaktifkan'}!`);
+      await api.put(`/hotel/guests/${g.id}`, { is_vip: newStatus, vip_tier: newTier });
     } catch (err) {
-      console.error('Error toggling guest VIP in drawer:', err);
+      notify(apiErrorMessage(err, 'Status VIP gagal disimpan.'), false);
+      return;
     }
+    setGuestDatabaseList(prev => prev.map(item => item.id === g.id ? { ...item, is_vip: newStatus, vip_tier: newTier } : item));
+    if (selectedGuestId === g.id) setGuestVipTier(newTier);
+    notify(`Status VIP ${g.full_name || g.first_name} berhasil ${newStatus ? 'diaktifkan' : 'dinonaktifkan'}!`);
   };
 
   const handleSaveNewGuest = async (e?: React.FormEvent) => {
@@ -1583,12 +1263,11 @@ export default function WalkInCheckInWizard({
     }
     setSavingNewGuest(true);
     try {
-      const generatedId = `g-${Date.now()}`;
       const isVip = Boolean(newGuestIsVip || (newGuestVipTier && newGuestVipTier !== 'REGULAR'));
       const effectiveTier = isVip ? (newGuestVipTier !== 'REGULAR' ? newGuestVipTier : 'VIP1') : 'REGULAR';
 
       const newGuestObj = {
-        id: generatedId,
+        id: '',
         salutation: newGuestSalutation,
         first_name: newGuestFirstName.trim(),
         last_name: newGuestLastName.trim(),
@@ -1605,28 +1284,20 @@ export default function WalkInCheckInWizard({
         notes: newGuestNotes.trim()
       };
 
-      try {
-        const res: any = await api.post('/hotel/guests', {
-          salutation: newGuestObj.salutation,
-          first_name: newGuestObj.first_name,
-          last_name: newGuestObj.last_name,
-          phone: newGuestObj.phone !== '-' ? newGuestObj.phone : '',
-          email: newGuestObj.email !== '-' ? newGuestObj.email : '',
-          identity_type: newGuestObj.identity_type,
-          identity_number: newGuestObj.identity_number !== '-' ? newGuestObj.identity_number : '',
-          vip_tier: newGuestObj.vip_tier,
-          is_vip: newGuestObj.is_vip,
-          notes: newGuestObj.notes
-        });
-        if (res && res.data) {
-          const createdId = res.data.id || res.data?.guest?.id;
-          if (createdId) {
-            newGuestObj.id = createdId;
-          }
-        }
-      } catch (apiErr) {
-        console.warn('API /hotel/guests unpersisted or offline, saved to local state', apiErr);
-      }
+      const created: any = await api.post('/hotel/guests', {
+        salutation: newGuestObj.salutation,
+        first_name: newGuestObj.first_name,
+        last_name: newGuestObj.last_name,
+        phone: newGuestObj.phone !== '-' ? newGuestObj.phone : '',
+        email: newGuestObj.email !== '-' ? newGuestObj.email : '',
+        identity_type: newGuestObj.identity_type,
+        identity_number: newGuestObj.identity_number !== '-' ? newGuestObj.identity_number : '',
+        vip_tier: newGuestObj.vip_tier,
+        is_vip: newGuestObj.is_vip,
+        notes: newGuestObj.notes
+      });
+      newGuestObj.id = created?.id || created?.data?.id || '';
+      if (!newGuestObj.id) throw new Error('Server tidak mengembalikan ID tamu.');
 
       setGuestDatabaseList(prev => [newGuestObj, ...prev.filter(item => item.id !== newGuestObj.id)]);
       handleSelectGuestFromDb(newGuestObj);
@@ -1644,7 +1315,7 @@ export default function WalkInCheckInWizard({
       setNewGuestIsVip(false);
       setNewGuestNotes('');
     } catch (err: any) {
-      notify(err.message || 'Gagal menambahkan tamu baru', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan tamu baru'), false);
     } finally {
       setSavingNewGuest(false);
     }
@@ -1660,9 +1331,9 @@ export default function WalkInCheckInWizard({
     setEditGuestEmail(g.email && g.email !== '-' ? g.email : '');
     setEditGuestIdType(g.identity_type || 'KTP');
     setEditGuestIdNumber(g.identity_number && g.identity_number !== '-' ? g.identity_number : '');
-    const isVip = Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR'));
-    setEditGuestIsVip(isVip);
-    setEditGuestVipTier(isVip ? (g.vip_tier && g.vip_tier !== 'REGULAR' ? g.vip_tier : 'VIP1') : 'REGULAR');
+    const tier = normalizeVipTier(g.vip_tier);
+    setEditGuestIsVip(tier !== 'REGULAR');
+    setEditGuestVipTier(tier);
     setEditGuestNotes(g.notes || '');
     setIsEditGuestModalOpen(true);
   };
@@ -1694,24 +1365,18 @@ export default function WalkInCheckInWizard({
         notes: editGuestNotes.trim()
       };
 
-      try {
-        if (typeof editingGuestId === 'string' && !editingGuestId.startsWith('gst-') && !editingGuestId.startsWith('g-')) {
-          await api.put(`/hotel/guests/${editingGuestId}`, {
-            salutation: updatedObj.salutation,
-            first_name: updatedObj.first_name,
-            last_name: updatedObj.last_name,
-            phone: updatedObj.phone !== '-' ? updatedObj.phone : '',
-            email: updatedObj.email !== '-' ? updatedObj.email : '',
-            identity_type: updatedObj.identity_type,
-            identity_number: updatedObj.identity_number !== '-' ? updatedObj.identity_number : '',
-            vip_tier: updatedObj.vip_tier,
-            is_vip: updatedObj.is_vip,
-            notes: updatedObj.notes
-          });
-        }
-      } catch (apiErr) {
-        console.warn('API PUT /hotel/guests unpersisted, saved to local state', apiErr);
-      }
+      await api.put(`/hotel/guests/${editingGuestId}`, {
+        salutation: updatedObj.salutation,
+        first_name: updatedObj.first_name,
+        last_name: updatedObj.last_name,
+        phone: updatedObj.phone !== '-' ? updatedObj.phone : '',
+        email: updatedObj.email !== '-' ? updatedObj.email : '',
+        identity_type: updatedObj.identity_type,
+        identity_number: updatedObj.identity_number !== '-' ? updatedObj.identity_number : '',
+        vip_tier: updatedObj.vip_tier,
+        is_vip: updatedObj.is_vip,
+        notes: updatedObj.notes
+      });
 
       setGuestDatabaseList(prev => prev.map(item => item.id === editingGuestId ? { ...item, ...updatedObj } : item));
 
@@ -1725,13 +1390,12 @@ export default function WalkInCheckInWizard({
         setGuestIdType(updatedObj.identity_type);
         setGuestIdNumber(updatedObj.identity_number !== '-' ? updatedObj.identity_number : '');
         setGuestVipTier(updatedObj.vip_tier);
-        setIsSpecialGuest(updatedObj.is_vip);
       }
 
       setIsEditGuestModalOpen(false);
       notify(`Profil tamu ${fullName} berhasil diperbarui!`);
     } catch (err: any) {
-      notify(err.message || 'Gagal memperbarui profil tamu', false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui profil tamu'), false);
     } finally {
       setSavingEditGuest(false);
     }
@@ -1747,13 +1411,7 @@ export default function WalkInCheckInWizard({
     setDeletingGuest(true);
     try {
       const delId = guestToDelete.id;
-      try {
-        if (typeof delId === 'string' && !delId.startsWith('gst-') && !delId.startsWith('g-')) {
-          await api.delete(`/hotel/guests/${delId}`);
-        }
-      } catch (apiErr) {
-        console.warn('API DELETE /hotel/guests unpersisted, deleted from local state', apiErr);
-      }
+      await api.delete(`/hotel/guests/${delId}`);
 
       setGuestDatabaseList(prev => prev.filter(g => g.id !== delId));
       if (selectedGuestId === delId) {
@@ -1764,7 +1422,7 @@ export default function WalkInCheckInWizard({
       }
       setGuestToDelete(null);
     } catch (err: any) {
-      notify(err.message || 'Gagal menghapus tamu', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus tamu'), false);
     } finally {
       setDeletingGuest(false);
     }
@@ -1796,14 +1454,10 @@ export default function WalkInCheckInWizard({
     setIsMergingGuests(true);
     try {
       for (const dupId of duplicateIds) {
-        try {
-          await api.post('/hotel/guests/merge', {
-            primary_guest_id: primaryMergeGuestId,
-            duplicate_guest_id: dupId
-          });
-        } catch (apiErr) {
-          console.warn('API /hotel/guests/merge error or unpersisted:', apiErr);
-        }
+        await api.post('/hotel/guests/merge', {
+          primary_guest_id: primaryMergeGuestId,
+          duplicate_guest_id: dupId
+        });
       }
 
       // Sync local state
@@ -1828,7 +1482,7 @@ export default function WalkInCheckInWizard({
       setSelectedMergeGuestIds([]);
       setPrimaryMergeGuestId(null);
     } catch (err: any) {
-      notify(err.message || 'Gagal menggabungkan data tamu', false);
+      notify(apiErrorMessage(err, 'Gagal menggabungkan data tamu'), false);
     } finally {
       setIsMergingGuests(false);
     }
@@ -1881,6 +1535,7 @@ export default function WalkInCheckInWizard({
   const [billTo, setBillTo] = useState('Guest Personal');
   const [folioNo, setFolioNo] = useState('');
   const [folioTransferTarget, setFolioTransferTarget] = useState<{
+    reservation_id: string;
     roomId: string;
     roomNumber: string;
     folioNumber: string;
@@ -1890,6 +1545,7 @@ export default function WalkInCheckInWizard({
   const [showFolioSearchModal, setShowFolioSearchModal] = useState(false);
   const [folioSearchKeyword, setFolioSearchKeyword] = useState('');
   const [highlightedTargetRoom, setHighlightedTargetRoom] = useState<{
+    reservation_id: string;
     roomId: string;
     roomNumber: string;
     folioNumber: string;
@@ -2159,14 +1815,25 @@ export default function WalkInCheckInWizard({
     }
   };
 
-  // 4. Season Auto-Detection (Col 2)
-  const detectedSeason = useMemo(() => {
-    if (!checkInDate) return '--N/A--';
-    const m = new Date(checkInDate).getMonth() + 1;
-    if (m === 6 || m === 7 || m === 12) return 'High Season (Holiday/Year-End)';
-    if (m === 1) return 'Peak Season (New Year)';
-    return '--N/A--';
-  }, [checkInDate]);
+  // 4. Musim pada tanggal check-in, dari Hotel Configuration > Seasons
+  const [seasons, setSeasons] = useState<any[]>([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    api.get<any>('/hotel-config/seasons')
+      .then(res => {
+        if (active) setSeasons(Array.isArray(res?.seasons) ? res.seasons : []);
+      })
+      .catch(() => {
+        // Hanya keterangan; tanpa datanya kolom Season berisi N/A
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+  const detectedSeason = seasons.find(
+    x => x.is_active !== false && x.start_date <= checkInDate && x.end_date >= checkInDate
+  )?.name || '--N/A--';
 
   // 5. Next Reservation Alert (Header Bar) - Dynamically calculated
   const [nextReservation, setNextReservation] = useState<{
@@ -2211,54 +1878,37 @@ export default function WalkInCheckInWizard({
   }, [selectedRoom, checkOutDate, timelineReservations, initialReservation, tomorrowStr]);
 
   // Candidates for Folio Transfer (In-House Rooms & Active Folios)
-  const inHouseFolioCandidates = useMemo(() => {
+  const inHouseFolios = useMemo(() => {
     const currentRoomNum = selectedRoom?.room_number || initialRoomNumber || '';
-    const list: Array<{
-      roomId: string;
-      roomNumber: string;
-      folioNumber: string;
-      guestName: string;
-      roomType?: string;
-    }> = [];
+    // Tagihan hanya bisa dipindah ke tamu yang sedang menginap
+    const list = (timelineReservations || [])
+      .filter((res: any) => res.status === 'in_house' && res.id !== initialReservation?.id && res.room_number !== currentRoomNum)
+      .map((res: any) => ({
+        reservation_id: String(res.id),
+        roomId: String(res.room_id || res.id),
+        roomNumber: res.room_number || '-',
+        folioNumber: res.folio_no || res.folio_number || res.reservation_no || '-',
+        guestName: res.guest_name || '-',
+        roomType: res.room_type_name
+      }));
 
-    // 1. From timelineReservations
-    if (Array.isArray(timelineReservations)) {
-      timelineReservations.forEach((res: any) => {
-        if (res.room_number !== currentRoomNum && (res.status === 'in_house' || res.status === 'confirmed')) {
-          list.push({
-            roomId: String(res.room_id || res.id),
-            roomNumber: res.room_number,
-            folioNumber: res.folio_number || `FOL-${res.room_number || res.id}-09`,
-            guestName: res.guest_name || 'In-House Guest',
-            roomType: res.room_type || res.room_type_name
-          });
-        }
-      });
-    }
+    return list;
+  }, [timelineReservations, initialReservation?.id, selectedRoom, initialRoomNumber]);
 
-    // 2. From allRooms / timelineRooms
-    const baseRooms = (timelineRooms && timelineRooms.length > 0) ? timelineRooms : allRooms;
-    baseRooms.forEach((r: any) => {
-      if (r.room_number !== currentRoomNum && !list.some(item => item.roomNumber === r.room_number)) {
-        list.push({
-          roomId: String(r.id),
-          roomNumber: r.room_number,
-          folioNumber: `FOL-${r.room_number}-001`,
-          guestName: `Tamu Kamar ${r.room_number}`,
-          roomType: r.room_type_name
-        });
-      }
-    });
-
-    if (!folioSearchKeyword.trim()) return list.slice(0, 30);
-    const kw = folioSearchKeyword.toLowerCase();
-    return list.filter(
+  const inHouseFolioCandidates = useMemo(() => {
+    const kw = folioSearchKeyword.trim().toLowerCase();
+    return inHouseFolios.filter(
       item =>
         item.roomNumber.toLowerCase().includes(kw) ||
         item.guestName.toLowerCase().includes(kw) ||
         item.folioNumber.toLowerCase().includes(kw)
     );
-  }, [timelineReservations, timelineRooms, allRooms, selectedRoom, initialRoomNumber, folioSearchKeyword]);
+  }, [inHouseFolios, folioSearchKeyword]);
+
+  const transferTargets = useMemo(
+    () => inHouseFolios.map(f => ({ reservationId: f.reservation_id, label: `Kamar ${f.roomNumber} - ${f.guestName}` })),
+    [inHouseFolios]
+  );
 
   // 6. Documentation Information (Col 3)
   const [docFolioNo, setDocFolioNo] = useState('');
@@ -2491,7 +2141,7 @@ export default function WalkInCheckInWizard({
     name: string;
     details?: string;
   } | null>(null);
-  const [deletionUserName, setDeletionUserName] = useState('Duty Receptionist');
+  const [deletionUserName, setDeletionUserName] = useState(getStaffName());
   const [deletionReason, setDeletionReason] = useState('');
   const [deletionReasonError, setDeletionReasonError] = useState('');
 
@@ -2499,7 +2149,7 @@ export default function WalkInCheckInWizard({
     type: 'Wake-Up Call',
     note: '',
     event: 'Check In',
-    user: 'Duty Receptionist',
+    user: getStaffName(),
     showToAll: true,
     date: todayStr,
     time: '04:00'
@@ -2508,11 +2158,11 @@ export default function WalkInCheckInWizard({
   const [isGroupBooking, setIsGroupBooking] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupData, setGroupData] = useState({
-    groupCode: 'GRP-BALI-2026',
-    groupName: 'Rombongan Pertamina EP Cepu',
-    totalRooms: 8,
-    masterFolio: 'FOL-GRP-0089',
-    contactPerson: 'Bpk. Hendra Gunawan (0811223344)'
+    groupCode: '',
+    groupName: '',
+    totalRooms: 1,
+    masterFolio: '',
+    contactPerson: ''
   });
 
   // Detection for Hari H Wake-Up Call / Reminder (e.g. Bangunkan jam 4 pagi atau reminder hari H)
@@ -2558,7 +2208,7 @@ export default function WalkInCheckInWizard({
 
   // Key Card Encoder Modal
   const [showKeyCardModal, setShowKeyCardModal] = useState(false);
-  const [keyCardStatus, setKeyCardStatus] = useState<'IDLE' | 'ENCODING' | 'SUCCESS'>('IDLE');
+  const [showVoucherEmail, setShowVoucherEmail] = useState(false);
 
   // Change Stay Modal
   const [showChangeStayModal, setShowChangeStayModal] = useState(false);
@@ -2594,15 +2244,15 @@ export default function WalkInCheckInWizard({
 
   // Automatic Folio Routing Modal
   const [showFolioRoutingModal, setShowFolioRoutingModal] = useState(false);
-  const [routingTargetFolio, setRoutingTargetFolio] = useState('Master Folio (Corporate)');
+  const [routingTargetFolio, setRoutingTargetFolio] = useState('Sub-Folio B (Personal)');
   const [routeRoomRent, setRouteRoomRent] = useState(true);
   const [routeExtraCharges, setRouteExtraCharges] = useState(false);
 
   // Wake Up Call Modal
   const [showWakeUpCallModal, setShowWakeUpCallModal] = useState(false);
   const [wakeUpTitle, setWakeUpTitle] = useState('Morning Call');
-  const [wakeUpDateTime, setWakeUpDateTime] = useState('2026-09-20T06:00');
-  const [wakeUpRoom, setWakeUpRoom] = useState(selectedRoom?.room_number || '101');
+  const [wakeUpDateTime, setWakeUpDateTime] = useState(`${tomorrowStr}T06:00`);
+  const [wakeUpRoom, setWakeUpRoom] = useState(selectedRoom?.room_number || '-');
 
   // Undo Check-Out Modal (dulu "Terkunci" — sekarang sudah punya endpoint)
   const [undoCheckOutModalOpen, setUndoCheckOutModalOpen] = useState(false);
@@ -2617,29 +2267,7 @@ export default function WalkInCheckInWizard({
     user: string;
     action: string;
     details: string;
-  }>>([
-    {
-      id: 'log-1',
-      timestamp: '2026-09-19 14:05:12',
-      user: 'FrontDesk Clerk (User #1)',
-      action: 'INIT_WALK_IN',
-      details: 'Memulai formulir walk-in untuk Kamar 101'
-    },
-    {
-      id: 'log-2',
-      timestamp: '2026-09-19 14:08:44',
-      user: 'FrontDesk Clerk (User #1)',
-      action: 'UPDATE_RATE_TYPE',
-      details: 'Memilih Daily Normal Rate (Rp 650.000 / night)'
-    },
-    {
-      id: 'log-3',
-      timestamp: '2026-09-19 14:12:01',
-      user: 'Duty Receptionist',
-      action: 'ATTACH_DOCUMENTATION',
-      details: 'Menautkan Folio #FOL-2026-0042 dan Reg #REG-2026-0819'
-    }
-  ]);
+  }>>([]);
 
   // Nama petugas untuk kolom performed_by / staff_name di server dan log
   const getCurrentUserLabel = (): string => {
@@ -2650,7 +2278,7 @@ export default function WalkInCheckInWizard({
       u?.email ||
       currentUserStaff?.name ||
       currentUserStaff?.email ||
-      'Duty Receptionist'
+      getStaffName()
     );
   };
 
@@ -2685,6 +2313,9 @@ export default function WalkInCheckInWizard({
   // Cari folio_id milik stay ini. Tanpa ini, settlement / extra charge /
   // allowance tidak bisa diposting karena UI hanya tahu nomor folio.
   const [serverFolio, setServerFolio] = useState<{ id: string; folio_no: string; status: string } | null>(null);
+  // Isi folio yang sudah tersimpan; null = belum ada folio, angka diambil dari data reservasi
+  const [savedFolio, setSavedFolio] = useState<SavedFolio | null>(null);
+  const savedFolioFor = useRef<string | null>(null);
   const [opBusy, setOpBusy] = useState<string>('');
   const [auditLogsFromServer, setAuditLogsFromServer] = useState<any[]>([]);
   // Tanggal Night Audit (Tutup Hari) terakhir — dipakai untuk mengunci
@@ -2746,10 +2377,27 @@ export default function WalkInCheckInWizard({
     return null;
   }, [serverFolio, activeReservationId]);
 
+  const loadSavedFolio = useCallback(async (reservationId: string) => {
+    savedFolioFor.current = reservationId;
+    try {
+      const list: any = await api.get(`/hotel/folios?reservation_id=${reservationId}`);
+      const folio = Array.isArray(list) ? list.find((f) => f.status === 'open') || list[0] : null;
+      const detail: any = folio ? await api.get(`/hotel/folios/${folio.id}`) : null;
+      if (savedFolioFor.current !== reservationId) return; // sudah pindah ke reservasi lain
+      setServerFolio(folio ? { id: String(folio.id), folio_no: folio.folio_no, status: folio.status } : null);
+      setSavedFolio(detail ? savedFolioOf(detail.transactions || []) : null);
+    } catch (e) {
+      if (savedFolioFor.current !== reservationId) return;
+      notify(apiErrorMessage(e, 'Isi folio gagal dimuat. Sisa tagihan di layar ini belum tentu benar.'), false, 'Folio');
+    }
+  }, []);
+
   useEffect(() => {
+    savedFolioFor.current = null;
+    setSavedFolio(null);
     if (isDrawerOpen && activeReservationId) {
       setServerFolio(null);
-      resolveFolio();
+      void loadSavedFolio(activeReservationId);
       void fetchFollowUps();
       void fetchLastNightAudit();
     }
@@ -2881,7 +2529,7 @@ export default function WalkInCheckInWizard({
       onRefresh?.();
     } catch (err: any) {
       notify(
-        err?.message?.replace(/^\d{3}[^:]*:\s*/, '') || 'Terjadi kesalahan sistem.',
+        apiErrorMessage(err, 'Terjadi kesalahan sistem.'),
         false,
         'Gagal Menyimpan'
       );
@@ -2905,11 +2553,11 @@ export default function WalkInCheckInWizard({
         break;
       case 'reg_card': {
         setReservationPrintData({
-          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
           voucherNo: docVoucherNo,
           guestName: `${guestLastName}, ${guestFirstName}`.trim().replace(/^,\s*/, '') || 'Guest',
           guestPhone: guestPhone || undefined,
-          roomNumber: selectedRoom?.room_number || initialRoomNumber || '101',
+          roomNumber: selectedRoom?.room_number || initialRoomNumber || '-',
           roomTypeName: selectedRoom?.room_type_name || 'Standard',
           checkInDate,
           checkOutDate,
@@ -2917,7 +2565,7 @@ export default function WalkInCheckInWizard({
           adults,
           children,
           bookingSource: selectedMarketPlace || 'Walk-In',
-          status,
+          status: initialReservation?.status?.replace(/_/g, ' '),
           nightlyRate: flagShowRateOnReg ? nightlyRate : undefined,
           grandTotal: flagShowRateOnReg ? billingCalculations.totalRate : undefined,
           depositAmount: depositAmount || undefined,
@@ -2925,8 +2573,6 @@ export default function WalkInCheckInWizard({
           arrivalTime: checkInTime || '14:00',
           departureTime: checkOutTime || '12:00',
           folioNo: docFolioNo || undefined,
-          propertyName: 'ANVIEO HOTEL & RESORTS',
-          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
         });
         setShowReservationPrintDrawer(true);
         break;
@@ -2941,7 +2587,7 @@ export default function WalkInCheckInWizard({
       case 'extra_charge_details':
         setPrintDocType({
           title: 'EXTRA CHARGES ITEMIZATION',
-          subtitle: `Room: ${selectedRoom?.room_number || '101'}`,
+          subtitle: `Room: ${selectedRoom?.room_number || '-'}`,
           content: extraCharges > 0 ? `Extra Charges Amount: Rp ${extraCharges.toLocaleString('id-ID')}` : 'No extra charges currently posted to this folio.'
         });
         break;
@@ -2953,20 +2599,18 @@ export default function WalkInCheckInWizard({
         });
         break;
       case 'key_card':
-        setShowKeyCardModal(true);
+      case 'email_voucher':
+        if (!initialReservation?.id) {
+          notify('Simpan reservasinya dulu.', false, 'Belum Disimpan');
+        } else if (docKey === 'key_card') {
+          setShowKeyCardModal(true);
+        } else {
+          setShowVoucherEmail(true);
+        }
         break;
       default:
         break;
     }
-  };
-
-  const handleEncodeKeyCard = () => {
-    setKeyCardStatus('ENCODING');
-    setTimeout(() => {
-      setKeyCardStatus('SUCCESS');
-      addAuditLog('ENCODE_KEY_CARD', `Membuat kunci RFID untuk Kamar ${selectedRoom?.room_number || '101'}`);
-      notify(`Key card RFID untuk Kamar ${selectedRoom?.room_number || '101'} berhasil di-encode!`);
-    }, 1500);
   };
 
   // Permission guard — konsisten dengan page.tsx & ReservationWizard
@@ -2981,14 +2625,7 @@ export default function WalkInCheckInWizard({
   };
 
   // Terjemahkan label metode pembayaran UI -> kategori folio di backend
-  const settlementCategoryFor = (label: string): string => {
-    const v = (label || '').toLowerCase();
-    if (v.includes('qris') || v.includes('gopay') || v.includes('ovo') || v.includes('dana')) return 'payment_qris';
-    if (v.includes('card') || v.includes('visa') || v.includes('master') || v.includes('jcb')) return 'payment_card';
-    if (v.includes('transfer') || v.includes('bank')) return 'payment_transfer';
-    if (v.includes('voucher') || v.includes('ota')) return 'payment_voucher';
-    return 'payment_cash';
-  };
+  const settlementCategoryFor = (label: string): string => `payment_${paymentMethodOf(label)}`;
 
   // Terjemahkan nama layanan UI -> kategori extra charge di backend
   const extraChargeCategoryFor = (label: string): string => {
@@ -3057,21 +2694,19 @@ export default function WalkInCheckInWizard({
     }
 
     if (!activeReservationId || initialReservation?.status !== 'in_house') {
-      // Walk-in draft atau reservasi sebelum in-house: langsung alokasikan kamar baru
-      setSelectedRoom(target);
-      setSelectedRoomId(target.id);
-      if (overrideRateChangeRoom && target.base_rate) {
-        setNightlyRate(target.base_rate);
-      }
-      if (activeReservationId) {
-        void api.patch(`/hotel/reservations/${activeReservationId}`, {
-          room_id: target.id,
-          room_number: target.room_number,
-        }).catch(err => console.warn('Gagal sinkron kamar ke reservasi:', err));
-      }
-      setShowChangeRoomModal(false);
-      addAuditLog('CHANGE_ROOM', `Pindah alokasi kamar dari ${source.room_number || '-'} ke ${target.room_number}`);
-      notify(`Kamar berhasil diubah ke ${target.room_number}!`);
+      void runOp('change_room', async () => {
+        if (activeReservationId) {
+          await api.patch(`/hotel/reservations/${activeReservationId}`, { room_id: target.id });
+        }
+        setSelectedRoom(target);
+        setSelectedRoomId(target.id);
+        if (overrideRateChangeRoom && target.base_rate) {
+          setNightlyRate(target.base_rate);
+        }
+        setShowChangeRoomModal(false);
+        addAuditLog('CHANGE_ROOM', `Pindah alokasi kamar dari ${source.room_number || '-'} ke ${target.room_number}`);
+        notify(`Kamar berhasil diubah ke ${target.room_number}!`);
+      });
       return;
     }
 
@@ -3163,7 +2798,7 @@ export default function WalkInCheckInWizard({
           description: desc,
           amount: quickSettlementAmount,
         });
-        setDepositAmount(prev => prev + quickSettlementAmount);
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddSettlementModal(false);
         addAuditLog('ADD_SETTLEMENT', `Pembayaran cepat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${quickSettlementType}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
         notify(`Pembayaran Rp ${quickSettlementAmount.toLocaleString('id-ID')} berhasil diposting ke folio ${folio.folio_no}!`);
@@ -3194,7 +2829,7 @@ export default function WalkInCheckInWizard({
           description: `${extraChargeItem} x${extraChargeQty}`,
           amount: totalExtra,
         });
-        setExtraCharges(prev => prev + totalExtra);
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddExtraChargeModal(false);
         addAuditLog('ADD_EXTRA_CHARGE', `Layanan tambahan: ${extraChargeItem} x${extraChargeQty} = Rp ${totalExtra.toLocaleString('id-ID')}`);
         notify(`Extra charge ${extraChargeItem} senilai Rp ${totalExtra.toLocaleString('id-ID')} ditambahkan ke folio ${folio.folio_no}!`);
@@ -3223,7 +2858,8 @@ export default function WalkInCheckInWizard({
           reason: allowanceReason || 'Kredit koreksi',
           category: 'allowance',
         });
-        setFlatDiscount(prev => prev + allowanceAmount);
+        // Sudah menjadi kredit di folio, jadi tidak boleh ikut tersimpan lagi sebagai potongan tarif
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddAllowanceModal(false);
         addAuditLog('ADD_ALLOWANCE', `Allowance/Kredit koreksi: Rp ${allowanceAmount.toLocaleString('id-ID')} (${allowanceReason || 'Kredit koreksi'})`);
         notify(`Allowance Rp ${allowanceAmount.toLocaleString('id-ID')} berhasil diposting ke folio ${folio.folio_no}!`);
@@ -3277,7 +2913,7 @@ export default function WalkInCheckInWizard({
       return;
     }
     const fuGuestName = `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu Walk-In';
-    const targetRoomNo = selectedRoom?.room_number || '101';
+    const targetRoomNo = selectedRoom?.room_number || '-';
 
     if (!activeReservationId) {
       // Local state untuk walk-in draft
@@ -3333,7 +2969,7 @@ export default function WalkInCheckInWizard({
       return;
     }
     const wuGuestName = `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu Walk-In';
-    const targetRoomNo = wakeUpRoom || selectedRoom?.room_number || '101';
+    const targetRoomNo = wakeUpRoom || selectedRoom?.room_number || '-';
 
     if (!activeReservationId) {
       // Local state untuk walk-in draft
@@ -3502,7 +3138,7 @@ export default function WalkInCheckInWizard({
       name: current.label,
       details: `Icon: ${current.icon || '-'}`
     });
-    setDeletionUserName('Duty Receptionist');
+    setDeletionUserName(getStaffName());
     setDeletionReason('');
     setDeletionReasonError('');
   };
@@ -3567,7 +3203,7 @@ export default function WalkInCheckInWizard({
       id: current.id,
       name: current.label
     });
-    setDeletionUserName('Duty Receptionist');
+    setDeletionUserName(getStaffName());
     setDeletionReason('');
     setDeletionReasonError('');
   };
@@ -3615,7 +3251,7 @@ export default function WalkInCheckInWizard({
       name: `${fu.type} (${fu.time || ''} ${fu.date || ''})`,
       details: `Catatan: ${fu.note} | Event: ${fu.event} | Dibuat oleh: ${fu.user}`
     });
-    setDeletionUserName('Duty Receptionist');
+    setDeletionUserName(getStaffName());
     setDeletionReason('');
     setDeletionReasonError('');
   };
@@ -3632,7 +3268,7 @@ export default function WalkInCheckInWizard({
       name: `${followUpList.length} Item Follow-Up Aktif`,
       details: 'Semua instruksi follow up akan dibatalkan (VOID).'
     });
-    setDeletionUserName('Duty Receptionist');
+    setDeletionUserName(getStaffName());
     setDeletionReason('');
     setDeletionReasonError('');
   };
@@ -3909,8 +3545,8 @@ export default function WalkInCheckInWizard({
       ]);
 
       if (businessDateRes && businessDateRes.current_business_date) {
-        const bDate = businessDateRes.current_business_date;
-        setHotelBusinessDate(bDate);
+        setHotelToday(businessDateRes.current_business_date);
+        const bDate = getHotelToday();
         if (!initialCheckInDate && !initialReservation) {
           if (isInsertTransaction) {
             setCheckInDate(addDaysToYmd(bDate, -1));
@@ -3927,26 +3563,13 @@ export default function WalkInCheckInWizard({
 
       // Normalize Rental Tax from Master Hotel Configuration
       if (rentalTaxRes?.active_config?.taxes_json) {
-        const taxes = rentalTaxRes.active_config.taxes_json;
-        const vat = taxes.find((t: any) => t.code === 'TAX1' || t.caption?.toLowerCase().includes('pb1') || t.caption?.toLowerCase().includes('pajak'));
-        const srv = taxes.find((t: any) => t.code === 'TAX2' || t.caption?.toLowerCase().includes('service'));
-        const lux = taxes.find((t: any) => t.code === 'TAX3' || t.caption?.toLowerCase().includes('luxury'));
-        if (vat && vat.rate_value !== undefined) setVatRatePercent(vat.is_active ? Number(vat.rate_value) : 0);
-        if (srv && srv.rate_value !== undefined) setServiceRatePercent(srv.is_active ? Number(srv.rate_value) : 0);
-        if (lux && lux.rate_value !== undefined) setLuxuryRatePercent(lux.is_active ? Number(lux.rate_value) : 0);
+        setTaxRates(taxRatesFromConfig(rentalTaxRes.active_config.taxes_json));
       }
 
       // Normalize Rate Types
       const rTypes: RateTypeItem[] = Array.isArray(rateTypesRes) ? [...rateTypesRes] : [];
       if (rTypes.length === 0) {
-        // Fallback default master rate types
-        rTypes.push(
-          { id: 'rt-daily', name: 'Daily Normal Rate', duration: 1, plan_type: 'days' },
-          { id: 'rt-ap', name: 'American Plan (AP)', duration: 1, plan_type: 'days' },
-          { id: 'rt-ep', name: 'European Plan (EP)', duration: 1, plan_type: 'days' },
-          { id: 'rt-corp', name: 'Corporate Negotiated Rate', duration: 1, plan_type: 'days' },
-          { id: 'rt-long', name: 'Long Stay Monthly', duration: 30, plan_type: 'days' }
-        );
+        rTypes.push({ id: 'rt-daily', name: 'Daily Normal Rate', duration: 1, plan_type: 'days' });
       }
       if (!rTypes.some(r => r.id === 'rt-comp' || r.name.toLowerCase().includes('comp'))) {
         rTypes.push({
@@ -3964,36 +3587,17 @@ export default function WalkInCheckInWizard({
 
       // Normalize Room Types
       const rmTypes: RoomTypeItem[] = Array.isArray(roomTypesRes) ? roomTypesRes : [];
-      if (rmTypes.length === 0) {
-        rmTypes.push(
-          { id: 'rmt-dlx', name: 'Super Deluxe', base_rate: 750000, alias: 'DLX' },
-          { id: 'rmt-twn', name: 'Twins', base_rate: 650000, alias: 'TWN' },
-          { id: 'rmt-kng', name: 'King Suite', base_rate: 1100000, alias: 'KNG' },
-          { id: 'rmt-prs', name: 'Presidential', base_rate: 2200000, alias: 'PRS' }
-        );
-      }
       setRoomTypes(rmTypes);
 
       // Normalize Rooms with Room Type Base Rate
-      const rms: RoomItem[] = Array.isArray(roomsRes) && roomsRes.length > 0
-        ? roomsRes.map((r: any) => {
+      const rms: RoomItem[] = (Array.isArray(roomsRes) ? roomsRes : []).map((r: any) => {
             const matchedType = rmTypes.find(rt => rt.id === r.room_type_id || rt.name === r.room_type_name);
             return {
               ...r,
-              base_rate: r.base_rate ?? matchedType?.base_rate ?? 500000
+              base_rate: Number(r.base_rate ?? matchedType?.base_rate ?? 0),
+              blocks: (timelineRooms || []).find((t: any) => t.id === r.id)?.blocks
             };
-          })
-        : [
-            { id: 'rm-103', room_number: '103', room_type_name: 'Super Deluxe', room_type_alias: 'DLX', alias: '103', floor_number: 1, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 750000, amenities: ['Balcony', 'City View'], owner_name: 'Hotel Core Asset', connected_room_number: '104' },
-            { id: 'rm-104', room_number: '104', room_type_name: 'Super Deluxe', room_type_alias: 'DLX', alias: '104', floor_number: 1, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 750000, amenities: ['Balcony'], owner_name: 'Hotel Core Asset', connected_room_number: '103' },
-            { id: 'rm-402', room_number: '402', room_type_name: 'Twins', room_type_alias: 'TWN', alias: '402', floor_number: 4, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 650000, amenities: ['Bathtub'], owner_name: 'Investor Unit A' },
-            { id: 'rm-201', room_number: '201', room_type_name: 'King Suite', room_type_alias: 'KNG', alias: '201', floor_number: 2, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 1100000, amenities: ['Bathtub', 'City View'], owner_name: 'Hotel Core Asset' },
-            { id: 'rm-204', room_number: '204', room_type_name: 'King Suite', room_type_alias: 'KNG', alias: '204', floor_number: 2, front_desk_status: 'vacant', housekeeping_status: 'inspected', base_rate: 1100000, amenities: ['Balcony', 'Bathtub'], owner_name: 'Investor Unit B', connected_room_number: '205' },
-            { id: 'rm-205', room_number: '205', room_type_name: 'King Suite', room_type_alias: 'KNG', alias: '205', floor_number: 2, front_desk_status: 'vacant', housekeeping_status: 'dirty', base_rate: 1100000, amenities: ['Kitchenette'], owner_name: 'Investor Unit B', connected_room_number: '204' },
-            { id: 'rm-302', room_number: '302', room_type_name: 'Presidential', room_type_alias: 'PRS', alias: '302', floor_number: 3, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 2200000, amenities: ['Balcony', 'Pool View'], owner_name: 'Hotel Core Asset' },
-            { id: 'rm-303', room_number: '303', room_type_name: 'Presidential', room_type_alias: 'PRS', alias: '303', floor_number: 3, front_desk_status: 'vacant', housekeeping_status: 'inspected', base_rate: 2200000, amenities: ['Pool View'], owner_name: 'Hotel Core Asset', connected_room_number: '304' },
-            { id: 'rm-304', room_number: '304', room_type_name: 'Presidential', room_type_alias: 'PRS', alias: '304', floor_number: 3, front_desk_status: 'vacant', housekeeping_status: 'clean', base_rate: 2200000, amenities: ['Bathtub'], owner_name: 'Hotel Core Asset', connected_room_number: '303' }
-          ];
+          });
       setAllRooms(rms);
 
       // Pre-select initial room if provided
@@ -4012,8 +3616,7 @@ export default function WalkInCheckInWizard({
                   (initialReservation.grand_total === 0 && (initialReservation.nightly_rate === 0 || initialReservation.rate_per_night === 0))
                 );
                 if (isResComp) return 0;
-                const resRate = initialReservation.nightly_rate ?? initialReservation.rate_per_night;
-                if (resRate !== undefined && resRate !== null) return Number(resRate);
+                return rateOfferOf(initialReservation).rate;
               }
               if (initialNightlyRate && initialNightlyRate > 0) return initialNightlyRate;
               return found.base_rate ?? prev ?? 0;
@@ -4024,77 +3627,11 @@ export default function WalkInCheckInWizard({
 
       // Normalize Business Sources
       const bsList: BusinessSourceItem[] = Array.isArray(bsRes) ? bsRes : [];
-      if (bsList.length === 0) {
-        bsList.push(
-          {
-            id: 'bs-direct',
-            code: 'WALKIN',
-            name: 'Direct Front Desk Walk-In',
-            market_place: 'Direct Walk-In',
-            commission_plan: '% of all Nights',
-            commission_value: 0,
-            sub_sources: ['Front Desk Counter', 'Direct Phone Reservation', 'Official WhatsApp', 'Executive Lounge'],
-            has_special_rate: false
-          },
-          {
-            id: 'bs-trv',
-            code: 'TRV',
-            name: 'Traveloka Indonesia',
-            market_place: 'OTA (Online Travel Agent)',
-            commission_plan: '% of all Nights',
-            commission_value: 15,
-            sub_sources: ['Traveloka App', 'Traveloka Web Desktop', 'Traveloka Epik Sale', 'PayLater Partner'],
-            has_special_rate: true,
-            special_rate: 680000
-          },
-          {
-            id: 'bs-bkg',
-            code: 'BKG',
-            name: 'Booking.com Global',
-            market_place: 'OTA (Online Travel Agent)',
-            commission_plan: '% of all Nights',
-            commission_value: 18,
-            sub_sources: ['Genius Level 2', 'Booking.com Mobile App', 'Direct B2B Affiliate'],
-            has_special_rate: true,
-            special_rate: 700000
-          },
-          {
-            id: 'bs-txi',
-            code: 'TXI',
-            name: 'Bluebird Airport Taxi',
-            market_place: 'Taxi',
-            commission_plan: 'Fixed Amount Per Stay',
-            commission_value: 50000,
-            sub_sources: ['Bandara Soekarno-Hatta (CGK)', 'Stasiun Gambir', 'Pangkalan Hotel Lobby'],
-            has_special_rate: false
-          },
-          {
-            id: 'bs-corp',
-            code: 'MDR',
-            name: 'PT Bank Mandiri (Corporate)',
-            market_place: 'Corporate',
-            commission_plan: '% of all Nights',
-            commission_value: 10,
-            sub_sources: ['Divisi IT & Digital', 'Divisi Human Capital', 'BOD & Exco', 'Kantor Pusat Plaza Mandiri'],
-            has_special_rate: true,
-            special_rate: 600000
-          }
-        );
-      }
       setBusinessSources(bsList);
-      if (bsList[0]) setSelectedBusinessSourceId(bsList[0].id);
+      setSelectedBusinessSourceId(defaultBusinessSource(bsList)?.id || '');
 
       // Normalize Settlement Types
       const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
-      if (stList.length === 0) {
-        stList.push(
-          { id: 'st-cash', alias: 'CASH', name: 'Cash / Uang Tunai IDR', open_cash_drawer: true },
-          { id: 'st-bca', alias: 'BCA_EDC', name: 'BCA EDC Debit / Kredit', is_credit_card: true },
-          { id: 'st-mdr', alias: 'MDR_EDC', name: 'Mandiri EDC Debit / Kredit', is_credit_card: true },
-          { id: 'st-qris', alias: 'QRIS', name: 'QRIS Dinamis / E-Wallet' },
-          { id: 'st-cl', alias: 'CITY_LEDGER', name: 'City Ledger / Corporate Billing' }
-        );
-      }
       setSettlementTypes(stList);
       if (stList[0]) setSelectedSettlementTypeId(stList[0].id);
 
@@ -4102,13 +3639,13 @@ export default function WalkInCheckInWizard({
       if (Array.isArray(amenitiesRes) && amenitiesRes.length > 0) {
         setAmenityList(amenitiesRes.map((a: any) => a.name || a.amenity_name));
       } else {
-        setAmenityList(['Balcony', 'City View', 'Bathtub', 'Kitchenette', 'High Floor', 'Pool View']);
+        setAmenityList([]);
       }
 
       if (Array.isArray(ownersRes) && ownersRes.length > 0) {
         setOwnerList(ownersRes.map((o: any) => o.name || o.owner_name));
       } else {
-        setOwnerList(['Hotel Core Asset', 'Investor Unit A', 'Investor Unit B']);
+        setOwnerList([]);
       }
 
       // Normalize Extra Charge Types — GET /hotel/configuration/extra-charges
@@ -4127,7 +3664,7 @@ export default function WalkInCheckInWizard({
             }))
         );
       } else {
-        setExtraChargeTypesCfg(FALLBACK_EXTRA_CHARGE_TYPES);
+        setExtraChargeTypesCfg([]);
       }
 
       // Normalize Extra Charge Packages — GET /hotel/configuration/packages
@@ -4148,23 +3685,19 @@ export default function WalkInCheckInWizard({
             }))
         );
       } else {
-        setExtraPackagesCfg(FALLBACK_EXTRA_PACKAGES);
+        setExtraPackagesCfg([]);
       }
 
       // Normalize Payment / Deposit Types dari Settlement Types
-      const stPayment = stList
+      const stPayment = uniqueByName(stList
         .filter((s) => s.is_active !== false)
         .map((s) => ({
           id: String(s.id),
           name: s.name,
           requiresCardSwipe: Boolean(s.is_credit_card || s.process_credit_card),
-        }));
-      setPaymentTypesCfg(stPayment.length > 0 ? stPayment : FALLBACK_PAYMENT_TYPES);
-      setDepositTypesCfg(
-        stPayment.length > 0
-          ? stPayment.map((p) => ({ id: p.id, name: `${p.name} (Deposit)` }))
-          : FALLBACK_DEPOSIT_TYPES
-      );
+        })));
+      setPaymentTypesCfg(stPayment);
+      setDepositTypesCfg(stPayment.map((p) => ({ id: p.id, name: `${p.name} (Deposit)` })));
 
       // Normalize City Ledger Accounts — GET /hotel/configuration/city-ledger/accounts
       // Response: { data: [{ id, account_name, credit_limit, ... }] }
@@ -4177,7 +3710,7 @@ export default function WalkInCheckInWizard({
           }))
         );
       } else {
-        setCityLedgerCfg(FALLBACK_CITY_LEDGER);
+        setCityLedgerCfg([]);
       }
 
       // Normalize Currencies — GET /hotel/configuration/exchange-rates
@@ -4193,7 +3726,7 @@ export default function WalkInCheckInWizard({
             }))
         );
       } else {
-        setCurrenciesCfg(FALLBACK_CURRENCIES);
+        setCurrenciesCfg([RUPIAH]);
       }
 
       // Normalize Market Places dari Business Sources ( unik, case-insensitive )
@@ -4251,6 +3784,8 @@ export default function WalkInCheckInWizard({
   }, [initialRoomNumber, rateTypes]);
 
   const prevIsOpenRef = useRef(false);
+  // Tarif saat reservasi dibuka; hanya perubahan darinya yang dikirim ke server
+  const loadedOfferRef = useRef<string>('');
 
   useEffect(() => {
     if (isOpen) {
@@ -4304,24 +3839,7 @@ export default function WalkInCheckInWizard({
             if (res.other_information && typeof res.other_information === 'object') {
               setOtherInfo(prev => ({ ...prev, ...res.other_information }));
             }
-            const resVip = (res.vip_tier && res.vip_tier !== 'REGULAR')
-              ? res.vip_tier
-              : (res.is_vip
-                ? 'VIP1'
-                : ((res.guest?.vip_tier && res.guest?.vip_tier !== 'REGULAR')
-                  ? res.guest.vip_tier
-                  : (res.guest?.is_vip ? 'VIP1' : 'REGULAR')));
-            setGuestVipTier(resVip);
-            if (
-              res.is_vip ||
-              res.guest?.is_vip ||
-              resVip === 'VVIP' ||
-              resVip?.startsWith('VIP')
-            ) {
-              setIsSpecialGuest(true);
-            } else {
-              setIsSpecialGuest(false);
-            }
+            setGuestVipTier(normalizeVipTier(res.vip_tier));
             const inD = res.check_in_date || initialCheckInDate || todayStr;
             const outD = res.check_out_date || initialCheckOutDate || tomorrowStr;
             setCheckInDate(inD);
@@ -4329,8 +3847,8 @@ export default function WalkInCheckInWizard({
             const dur = res.total_nights || res.nights || Math.max(1, diffDaysYmd(inD, outD));
             setNights(dur);
             setRateTypeDuration(dur);
-            setAdults(res.pax || res.adults || 1);
-            setChildren(res.children || 0);
+            setAdults(res.num_adults || res.pax || res.adults || 1);
+            setChildren(res.num_children ?? res.children ?? 0);
             const isComp = Boolean(
               res.is_comp_rate ||
               res.rate_mode === 'comp' ||
@@ -4344,27 +3862,20 @@ export default function WalkInCheckInWizard({
               setRateTypeId('rt-comp');
               setNightlyRate(0);
             } else {
-              const total = res.grand_total !== undefined && res.grand_total !== null ? Number(res.grand_total) : (selectedRoom?.base_rate || 500000);
-              const rate = res.nightly_rate !== undefined && res.nightly_rate !== null
-                ? Number(res.nightly_rate)
-                : (res.rate_per_night !== undefined && res.rate_per_night !== null
-                    ? Number(res.rate_per_night)
-                    : Math.round(total / dur));
-              setNightlyRate(rate);
+              setNightlyRate(rateOfferOf(res).rate);
             }
-            setDepositAmount(res.deposit_amount || res.paid_amount || 0);
-            setAmountPaid(res.paid_amount || 0);
+            setDepositAmount(Number(res.deposit_amount || 0));
+            setAmountPaid(Math.max(0, Number(res.paid_amount || 0) - Number(res.deposit_amount || 0)));
+            setExtraChargeItems([]);
+            setPaymentItems([]);
             if (res.round_off !== undefined) {
               const ro = Number(res.round_off);
               setRoundOff(ro);
               setRoundOffStr(fmtMoney(ro));
             }
-            if (res.discount !== undefined) {
-              setRoomDiscount(Number(res.discount));
-            }
-            if (res.flat_discount !== undefined) {
-              setFlatDiscount(Number(res.flat_discount));
-            }
+            const offer = rateOfferOf(res);
+            setRoomDiscount(offer.room_discount);
+            setFlatDiscount(offer.flat_discount);
             if (res.extra_charges !== undefined) {
               setExtraCharges(Number(res.extra_charges));
             }
@@ -4380,10 +3891,24 @@ export default function WalkInCheckInWizard({
             } else if (res.is_blocked !== undefined) {
               setFlagStopRoomMove(Boolean(res.is_blocked));
             }
-            if (res.rate_mode) setRateMode(res.rate_mode);
-            if (res.tax_exempt_luxury !== undefined) setTaxExemptLuxury(Boolean(res.tax_exempt_luxury));
-            if (res.tax_exempt_vat !== undefined) setTaxExemptVat(Boolean(res.tax_exempt_vat));
-            if (res.tax_exempt_service !== undefined) setTaxExemptService(Boolean(res.tax_exempt_service));
+            setRateMode(offer.mode);
+            setTaxExemptLuxury(offer.tax_exempt.luxury);
+            setTaxExemptVat(offer.tax_exempt.vat);
+            setTaxExemptService(offer.tax_exempt.service);
+            const stayIn = (res.check_in_date || '').slice(0, 10);
+            const stayNights = Math.max(1, diffDaysYmd(stayIn, (res.check_out_date || '').slice(0, 10)));
+            const special = isComp ? {} : savedNightRates(offer.nightly_rates, stayIn, stayNights);
+            if (!isComp && res.status === 'in_house') {
+              // Malam yang sudah ditagih tetap memakai harga lamanya walau tarif dasar diubah
+              ratesPerNight(stayIn, stayNights, offer.rate, special).forEach(n => {
+                if (n.date < todayStr) special[n.date] = n.rate;
+              });
+            }
+            setNightRates(special);
+            const baseRate = isComp ? 0 : offer.rate;
+            loadedOfferRef.current = JSON.stringify({
+              ...offer, rate: baseRate, nightly_rates: nightlyRatesPayload(stayIn, stayNights, baseRate, special)
+            });
             if (res.commission_plan) setCommissionPlan(res.commission_plan);
             if (res.commission_value !== undefined) setCommissionValue(Number(res.commission_value));
             if (res.sub_source) setSelectedSubSource(res.sub_source);
@@ -4412,17 +3937,15 @@ export default function WalkInCheckInWizard({
             // yang dipanggil saat drawer dibuka dan setelah setiap penyimpanan.
 
             // Operational Actions: Group Booking
-            const isGrp = Boolean(res.is_group || res.group_code || res.group_name || res.group_id);
-            setIsGroupBooking(isGrp);
-            if (isGrp) {
-              setGroupData(prev => ({
-                ...prev,
-                groupCode: res.group_code || prev.groupCode,
-                groupName: res.group_name || prev.groupName,
-                totalRooms: res.group_total_rooms || prev.totalRooms,
-                masterFolio: res.group_master_folio || prev.masterFolio
-              }));
-            }
+            const group = res.other_information || {};
+            setIsGroupBooking(Boolean(group.is_group_booking));
+            setGroupData({
+              groupCode: group.group_booking_no || '',
+              groupName: group.group_name || group.company_name || group.booked_by || '',
+              totalRooms: Number(group.group_total_rooms) || 1,
+              masterFolio: group.group_master_folio || '',
+              contactPerson: group.group_contact || group.primary_contact_name || ''
+            });
 
             // Operational Actions: Housekeeping Note
             if (res.remarks?.hk || res.hk_notes || res.housekeeping_notes) {
@@ -4442,7 +3965,7 @@ export default function WalkInCheckInWizard({
             } else {
               setSelectedRoom({
                 id: res.room_id || 'room-selected',
-                room_number: res.room_number || initialRoomNumber || '101',
+                room_number: res.room_number || initialRoomNumber || '',
                 room_type_name: res.room_type_name || 'Standard Room',
                 front_desk_status: res.status === 'in_house' ? 'occupied' : 'reserved',
                 housekeeping_status: 'clean'
@@ -4458,9 +3981,10 @@ export default function WalkInCheckInWizard({
           setFollowUpList([]);
           setSharedGuests([]);
           setIsGroupBooking(false);
+          setNightRates({});
           setRemarks({ guest: '', res: '', in: '', out: '', cancel: '', hk: '' });
 
-          const bDate = hotelBusinessDate || todayStr;
+          const bDate = todayStr;
           const inD = initialCheckInDate || bDate;
           const outD = initialCheckOutDate || addDaysToYmd(inD, nights || 1);
           setCheckInDate(inD);
@@ -4497,7 +4021,7 @@ export default function WalkInCheckInWizard({
     } else {
       prevIsOpenRef.current = false;
     }
-  }, [isOpen, initialReservation, initialDrawerOpen, fetchAllMasterData, initialCheckInDate, initialCheckOutDate, initialRoomNumber, initialNightlyRate, timelineRooms, todayStr, tomorrowStr, hotelBusinessDate]);
+  }, [isOpen, initialReservation, initialDrawerOpen, fetchAllMasterData, initialCheckInDate, initialCheckOutDate, initialRoomNumber, initialNightlyRate, timelineRooms, todayStr, tomorrowStr]);
 
   // Dedicated helper to toggle Complimentary Rate
   const handleToggleCompRate = (checked: boolean) => {
@@ -4507,7 +4031,7 @@ export default function WalkInCheckInWizard({
       setNightlyRate(0);
       setRateTypeId('rt-comp');
     } else {
-      const fallbackRate = selectedRoom?.base_rate || (initialNightlyRate && initialNightlyRate > 0 ? initialNightlyRate : 500000);
+      const fallbackRate = selectedRoom?.base_rate || (initialNightlyRate && initialNightlyRate > 0 ? initialNightlyRate : 0);
       setNightlyRate(prev => (prev > 0 ? prev : fallbackRate));
       setRateTypeId(prev => (prev === 'rt-comp' ? 'rt-daily' : prev));
     }
@@ -4633,21 +4157,7 @@ export default function WalkInCheckInWizard({
     }
     setSelectedRoomId(room.id);
     setSelectedRoom(room);
-    if (!isCompRate && room.base_rate) {
-      setNightlyRate(room.base_rate);
-    }
-  };
-
-  // Screening DNR on KTP input
-  const handleIdNumberChange = (val: string) => {
-    setGuestIdNumber(val);
-    if (val === '3171012345670001' || val.endsWith('9999') || val.toLowerCase().includes('blacklist')) {
-      setIsDnrBlocked(true);
-      setDnrWarning('PERINGATAN STRICT_BLOCK: Tamu tercatat dalam daftar hitam DNR (Kerusakan Fasilitas / Skipper). Check-In Dilarang!');
-    } else {
-      setIsDnrBlocked(false);
-      setDnrWarning('');
-    }
+    if (!isCompRate) setNightlyRate(rateForRoom(nightlyRate, selectedRoom, room));
   };
 
   // Device Scanner Integration — Direct eSCL & Scan polling
@@ -4733,94 +4243,51 @@ export default function WalkInCheckInWizard({
   // ----------------------------------------------------
   // Billing Formula Calculations (Sync with Hotel Configuration Master)
   // ----------------------------------------------------
+  const tabCharges = chargeTotal(extraChargeItems);
+  const tabPayments = paidTotal(paymentItems);
+  // Bila folionya sudah ada, uang masuk dan layanan dibaca dari folio, bukan dari data reservasi
+  const folioPaid = savedFolio ? paidTotal(savedFolio.payments) : depositAmount + amountPaid;
+  const depositHeld = savedFolio ? Math.min(depositAmount, Math.max(0, folioPaid)) : depositAmount;
+  const postedCharges = savedFolio ? chargeTotal(savedFolio.charges) : extraCharges;
+
   const billingCalculations = useMemo(() => {
-    const effectiveRate = isCompRate ? 0 : nightlyRate;
-    const standardRate = isCompRate ? 0 : (selectedRoom?.base_rate ?? effectiveRate);
-    const baseRoomCharge =
-      overrideRateWholeStay || nights <= 1
-        ? effectiveRate * nights
-        : effectiveRate + standardRate * (nights - 1);
-
-    // Taxes (retrieved from master /hotel/configuration/rental-tax)
-    const serviceRate = taxExemptService ? 0 : serviceRatePercent / 100;
-    const vatRate = taxExemptVat ? 0 : vatRatePercent / 100;
-    const luxuryRate = taxExemptLuxury ? 0 : luxuryRatePercent / 100;
-
-    let totalService = 0;
-    let totalVat = 0;
-    let totalLuxury = 0;
-    let totalRoomNet = 0;
-
-    const discountedRoomCharge = Math.max(0, baseRoomCharge - roomDiscount);
-
-    if (rateMode === 'inclusive') {
-      // Inclusive formula: Rate offered is gross (already includes service, luxury & VAT)
-      // e.g., Rate = $100 with 10% tax -> Net = $90.91, Tax = $9.09, Total Rate = $100.00
-      const combinedMultiplier = (1 + serviceRate + luxuryRate) * (1 + vatRate);
-      totalRoomNet = Math.round(discountedRoomCharge / (combinedMultiplier || 1));
-      totalService = Math.round(totalRoomNet * serviceRate);
-      totalLuxury = Math.round(totalRoomNet * luxuryRate);
-      totalVat = Math.round((totalRoomNet + totalService + totalLuxury) * vatRate);
-      // Reconcile rounding so totalRoomNet + totalTax equals discountedRoomCharge exactly
-      const calcTax = totalService + totalVat + totalLuxury;
-      if (totalRoomNet + calcTax !== discountedRoomCharge) {
-        totalRoomNet = discountedRoomCharge - calcTax;
-      }
-    } else {
-      // Exclusive formula: Rate offered is net, tax is added on top
-      // e.g., Rate = $100 with 10% tax -> Net = $100, Tax = $10, Total Rate = $110.00
-      totalRoomNet = discountedRoomCharge;
-      totalService = Math.round(discountedRoomCharge * serviceRate);
-      totalLuxury = Math.round(discountedRoomCharge * luxuryRate);
-      totalVat = Math.round((discountedRoomCharge + totalService + totalLuxury) * vatRate);
-    }
-
-    const totalTax = totalService + totalVat + totalLuxury;
-    const totalRate = rateMode === 'inclusive' ? discountedRoomCharge : (discountedRoomCharge + totalTax);
-    const totalCharges = totalRate + extraCharges;
-    const total = totalCharges;
-    const totalWithDiscount = Math.max(0, total - flatDiscount);
-    const balance = Math.round((totalWithDiscount - amountPaid - depositAmount + roundOff) * 100) / 100;
+    const nightly = ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates);
+    const price = priceNights({
+      nightly,
+      rates: taxRates,
+      inclusive: rateMode === 'inclusive',
+      exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
+      roomDiscount
+    });
+    const totalTax = price.service + price.vat + price.luxury;
+    const totalCharges = price.grandTotal + postedCharges + tabCharges;
+    const totalWithDiscount = Math.max(0, totalCharges - flatDiscount);
+    const paid = folioPaid - depositHeld + tabPayments;
+    const balance = Math.round((totalWithDiscount - paid - depositHeld + roundOff) * 100) / 100;
 
     return {
-      baseRoomCharge,
+      baseRoomCharge: nightly.reduce((sum, n) => sum + n.rate, 0),
       roomDiscount,
-      totalRoomNet,
-      totalService,
-      totalLuxury,
-      totalVat,
+      totalRoomNet: price.roomCharge,
+      totalService: price.service,
+      totalLuxury: price.luxury,
+      totalVat: price.vat,
       totalTax,
-      totalRate,
-      extraCharges,
-      total,
+      totalRate: price.grandTotal,
+      extraCharges: postedCharges + tabCharges,
+      total: totalCharges,
       totalCharges,
       flatDiscount,
-      amountPaid,
-      depositAmount,
+      amountPaid: paid,
+      depositAmount: depositHeld,
       roundOff,
       totalWithDiscount,
       grandTotal: totalWithDiscount,
       balance
     };
   }, [
-    isCompRate,
-    nightlyRate,
-    nights,
-    overrideRateWholeStay,
-    selectedRoom,
-    taxExemptService,
-    taxExemptVat,
-    taxExemptLuxury,
-    serviceRatePercent,
-    vatRatePercent,
-    luxuryRatePercent,
-    rateMode,
-    roomDiscount,
-    extraCharges,
-    flatDiscount,
-    amountPaid,
-    depositAmount,
-    roundOff
+    checkInDate, isCompRate, nightlyRate, nightRates, nights, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury,
+    roomDiscount, postedCharges, tabCharges, flatDiscount, folioPaid, tabPayments, depositHeld, roundOff
   ]);
 
   // ----------------------------------------------------
@@ -4832,7 +4299,7 @@ export default function WalkInCheckInWizard({
         notify('Durasi inap minimal 1 malam', 'warning');
         return;
       }
-      if (nightlyRate <= 0 || isCompRate || rateTypeId === 'rt-comp') {
+      if (isCompRate || rateTypeId === 'rt-comp') {
         handleToggleCompRate(true);
       }
       // Saat masuk Step 2: jika ada initialRoomNumber dan filterSearch masih kosong,
@@ -4848,6 +4315,10 @@ export default function WalkInCheckInWizard({
     } else if (wizardStep === 2) {
       if (!selectedRoomId) {
         notify('Silakan pilih salah satu kamar bersih sebelum melanjutkan', 'warning');
+        return;
+      }
+      if (nightlyRate <= 0 && !isCompRate) {
+        notify('Tarif masih Rp 0. Isi tarif di Step 1, atau centang Comp. Rate bila kamarnya gratis.', 'warning', 'Tarif Belum Diisi');
         return;
       }
       setWizardStep(3);
@@ -4890,112 +4361,179 @@ export default function WalkInCheckInWizard({
         ...currentUserStaff,
         timestamp: initialReservation?.created_at || nowIso
       },
-      check_in_by: {
-        ...currentUserStaff,
-        timestamp: nowIso
-      }
+      ...(initialReservation?.status === 'in_house' || checkInDate > todayStr
+        ? {}
+        : { check_in_by: { ...currentUserStaff, timestamp: nowIso } })
+    };
+    const offer: RateOffer = {
+      rate: isCompRate ? 0 : nightlyRate,
+      mode: rateMode,
+      tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
+      room_discount: roomDiscount,
+      flat_discount: flatDiscount,
+      nightly_rates: isCompRate ? undefined : nightlyRatesPayload(checkInDate, nights, nightlyRate, nightRates)
     };
     const finalOtherInfo = {
       ...otherInfo,
-      audit_trail: updatedAuditTrail
+      ...(isGroupBooking && {
+        is_group_booking: true,
+        group_booking_no: groupData.groupCode || undefined,
+        group_name: groupData.groupName || undefined,
+        group_total_rooms: groupData.totalRooms,
+        group_master_folio: groupData.masterFolio || undefined,
+        group_contact: groupData.contactPerson || undefined
+      }),
+      audit_trail: updatedAuditTrail,
+      rate_offer: offer
     };
     setOtherInfo(finalOtherInfo);
 
-    if (initialReservation && initialReservation.status === 'confirmed') {
+    const charges = extraChargeItems.filter(i => !i.isVoided && !i.isAllowance);
+    const allowances = extraChargeItems.filter(i => !i.isVoided && i.isAllowance);
+    const newPayments = paymentItems.filter(p => !p.isVoided);
+
+    const methodOf = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
+    const paymentLabel = (p: PaymentItem) =>
+      `${p.isDeposit ? 'Deposit' : 'Pembayaran'} ${p.isCityLedger ? `City Ledger ${p.cityLedgerAccountName || ''}` : p.paymentTypeName}${p.remark ? ` - ${p.remark}` : ''}`.trim();
+    const chargeLabel = (i: ExtraChargeItem) =>
+      `${i.chargeName} x${i.quantity}${i.remark ? ` - ${i.remark}` : ''}`;
+
+    // Reservasi yang sudah ada: simpan perubahannya, check-in bila tamunya baru datang,
+    // lalu posting layanan dan pembayaran yang baru diisi ke folionya.
+    if (initialReservation) {
+      const status = initialReservation.status;
+      const awaiting = AWAITING_ARRIVAL.includes(status);
+      // Reservasi untuk tanggal mendatang hanya disimpan; check-in dilakukan pada harinya
+      const arriving = awaiting && checkInDate <= todayStr;
+      if (!awaiting && status !== 'in_house') {
+        notify(`Reservasi berstatus '${status}' tidak bisa diubah dari layar ini.`, false, 'Tidak Bisa Disimpan');
+        return;
+      }
       setSubmitting(true);
+      let checkedIn = false;
       try {
-        await api.post('/hotel/front-desk/check-in', {
-          reservation_id: initialReservation.id,
-          room_id: selectedRoom.id,
+        const changes: Record<string, unknown> = {
+          guest_name: `${guestSalutation ? guestSalutation + ' ' : ''}${guestFirstName} ${guestLastName}`.trim(),
+          guest_phone: guestPhone,
+          guest_email: guestEmail,
+          guest_id_number: guestIdNumber,
+          num_adults: Math.max(1, adults),
+          num_children: children,
+          shared_guests: sharedGuests,
           other_information: finalOtherInfo
-        });
+        };
+        if (selectedGuestId) changes.guest_id = selectedGuestId;
+        if (checkInDate !== (initialReservation.check_in_date || '').slice(0, 10)) changes.check_in_date = checkInDate;
+        if (checkOutDate !== (initialReservation.check_out_date || '').slice(0, 10)) changes.check_out_date = checkOutDate;
+        if (awaiting && selectedRoom.id !== initialReservation.room_id) changes.room_id = selectedRoom.id;
+        if (JSON.stringify(offer) !== loadedOfferRef.current) {
+          changes.nightly_rate = offer.rate;
+          changes.nightly_rates = offer.nightly_rates;
+          changes.rate_mode = offer.mode;
+          changes.tax_exempt = offer.tax_exempt;
+          changes.room_discount = offer.room_discount;
+          changes.flat_discount = offer.flat_discount;
+        }
+        await api.patch(`/hotel/reservations/${initialReservation.id}`, changes);
+
+        if (arriving) {
+          await api.post('/hotel/front-desk/check-in', {
+            reservation_id: initialReservation.id,
+            room_id: selectedRoom.id
+          });
+          checkedIn = true;
+        }
+
+        if (charges.length || allowances.length || newPayments.length) {
+          const folio = await resolveFolio();
+          if (!folio) throw new Error('Folio tamu tidak ditemukan.');
+          // Baris yang sudah masuk folio dihapus dari layar, supaya simpan ulang tidak menagih dua kali
+          for (const i of charges) {
+            await api.post(`/hotel/folios/${folio.id}/transactions`, {
+              transaction_type: 'charge',
+              category: extraChargeCategoryFor(i.chargeName),
+              description: chargeLabel(i),
+              amount: i.netAmount
+            });
+            setExtraChargeItems(prev => prev.filter(x => x.id !== i.id));
+          }
+          for (const i of allowances) {
+            await api.post(`/hotel/folios/${folio.id}/allowances`, {
+              amount: Math.abs(i.netAmount),
+              reason: i.remark || 'Kredit koreksi',
+              category: 'allowance'
+            });
+            setExtraChargeItems(prev => prev.filter(x => x.id !== i.id));
+          }
+          for (const p of newPayments) {
+            if (p.isRefund) {
+              await api.post(`/hotel/folios/${folio.id}/refund`, {
+                amount: p.amountIDR,
+                method: methodOf(p),
+                reason: p.remark || p.paymentTypeName.replace('REFUND — ', '')
+              });
+            } else if (p.transferReservationId) {
+              await api.post(`/hotel/folios/${folio.id}/transfer`, {
+                target_reservation_id: p.transferReservationId,
+                amount: p.amountIDR,
+                reason: p.remark || undefined
+              });
+            } else {
+              await api.post(`/hotel/folios/${folio.id}/transactions`, {
+                transaction_type: 'payment',
+                category: `payment_${methodOf(p)}`,
+                description: paymentLabel(p),
+                amount: p.amountIDR,
+                reference_no: p.referenceNo || undefined
+              });
+            }
+            setPaymentItems(prev => prev.filter(x => x.id !== p.id));
+          }
+        }
       } catch (e) {
-        notify(apiErrorMessage(e, 'Server menolak check-in. Status tamu tidak berubah.'), false, 'Check-In Gagal');
+        const reason = apiErrorMessage(e, 'Server menolak perubahan ini.');
+        if (checkedIn) {
+          if (onSuccess) onSuccess({
+            status: 'in_house',
+            title: 'Folio Belum Lengkap',
+            message: `Tamu sudah Check-In, tetapi sebagian layanan atau pembayaran belum masuk folio: ${reason} Buka lagi kamar ini di Stay View untuk melengkapinya.`,
+            warn: true
+          });
+        } else {
+          notify(reason, false, arriving ? 'Check-In Gagal' : 'Gagal Menyimpan');
+        }
         return;
       } finally {
         setSubmitting(false);
       }
-      notify(`Tamu ${guestFirstName} ${guestLastName} berhasil Check-In!`, 'success');
-      if (onSuccess) onSuccess({ status: 'in_house' });
+      const doneMessage = arriving
+          ? `Tamu ${guestFirstName} ${guestLastName} berhasil Check-In!`
+          : `Data reservasi Kamar ${selectedRoom.room_number || initialReservation.room_number} berhasil diperbarui!`;
+      if (onSuccess) onSuccess({ status: arriving ? 'in_house' : 'updated', message: doneMessage });
       handleCloseAll();
       return;
     }
 
-    if (initialReservation && initialReservation.status === 'in_house') {
-      try {
-        await api.patch(`/hotel/reservations/${initialReservation.id}`, {
-          shared_guests: sharedGuests,
-          other_information: finalOtherInfo
-        });
-      } catch (e) {
-        console.warn('Failed to update shared guests in database', e);
-      }
-      notify(`Data reservasi Kamar ${selectedRoom.room_number || initialReservation.room_number} berhasil diperbarui!`, 'success');
-      if (onSuccess) onSuccess({ status: 'updated' });
-      handleCloseAll();
+    if (allowances.length) {
+      notify('Allowance baru bisa dicatat setelah tamu Check-In. Gunakan Flat Discount untuk potongan saat ini.', false, 'Allowance');
       return;
     }
 
     setSubmitting(true);
     try {
-      let currentGuestId = selectedGuestId;
-
-      // Automatically register new guest in Guest Database if not already mapped
-      if (!currentGuestId && (guestFirstName.trim() || guestLastName.trim())) {
-        const fullName = `${guestSalutation ? guestSalutation + ' ' : ''}${guestFirstName.trim()} ${guestLastName.trim()}`.trim();
-        const newGuestObj = {
-          id: `gst-${Date.now()}`,
-          salutation: guestSalutation || 'Bpk.',
-          first_name: guestFirstName.trim(),
-          last_name: guestLastName.trim(),
-          full_name: fullName,
-          identity_type: guestIdType || 'KTP',
-          identity_number: guestIdNumber.trim() || '-',
-          phone: guestPhone.trim() || '-',
-          email: guestEmail.trim() || '-',
-          vip_tier: 'REGULAR',
-          is_blacklisted: false,
-          lifetime_nights: nights || 1,
-          lifetime_revenue: billingCalculations.grandTotal || 0,
-          notes: `Tamu Baru dari Reservasi/Check-In Kamar ${selectedRoom.room_number}`
-        };
-
-        try {
-          const guestRes: any = await api.post('/hotel/guests', {
-            salutation: newGuestObj.salutation,
-            first_name: newGuestObj.first_name,
-            last_name: newGuestObj.last_name,
-            phone: newGuestObj.phone !== '-' ? newGuestObj.phone : '',
-            email: newGuestObj.email !== '-' ? newGuestObj.email : '',
-            identity_type: newGuestObj.identity_type,
-            identity_number: newGuestObj.identity_number !== '-' ? newGuestObj.identity_number : '',
-            vip_tier: 'REGULAR',
-            notes: newGuestObj.notes
-          });
-          if (guestRes && guestRes.id) {
-            newGuestObj.id = guestRes.id;
-            currentGuestId = guestRes.id;
-          }
-        } catch (apiErr) {
-          console.warn('Auto-save to /hotel/guests saved locally', apiErr);
-        }
-
-        setGuestDatabaseList(prev => [newGuestObj, ...prev]);
-        setSelectedGuestId(newGuestObj.id);
-        currentGuestId = newGuestObj.id;
-      }
-
+      const settlement = settlementTypes.find(st => st.id === selectedSettlementTypeId);
+      // Profil tamu baru dibuat server bersama reservasinya, sehingga penolakan tidak meninggalkan profil
       const payload = {
         guest_salutation: guestSalutation,
         guest_name: `${guestSalutation ? guestSalutation + ' ' : ''}${guestFirstName} ${guestLastName}`.trim(),
         guest_first_name: guestFirstName.trim(),
         guest_last_name: guestLastName.trim(),
-        guest_id: currentGuestId || undefined,
+        guest_id: selectedGuestId || undefined,
         guest_phone: guestPhone,
         guest_email: guestEmail,
         guest_id_type: guestIdType,
         guest_id_number: guestIdNumber,
-        guest_notes: selectedGuestId ? (remarks?.guest || '') : `Tamu Baru dari Reservasi/Check-In Kamar ${selectedRoom.room_number}`,
+        guest_notes: remarks?.guest || '',
         room_id: selectedRoom.id,
         room_number: selectedRoom.room_number,
         room_type_name: selectedRoom.room_type_name,
@@ -5005,51 +4543,43 @@ export default function WalkInCheckInWizard({
         check_out_date: checkOutDate,
         check_out_time: checkOutTime,
         nights,
-        adults,
+        adults: Math.max(1, adults),
         children,
-        infants,
-        nightly_rate: isCompRate ? 0 : nightlyRate,
-        rate_mode: rateMode,
-        override_rate_whole_stay: overrideRateWholeStay,
-        tax_exempt: {
-          luxury: taxExemptLuxury,
-          vat: taxExemptVat,
-          service: taxExemptService
-        },
-        market_place: selectedMarketPlace,
-        business_source_id: selectedBusinessSourceId,
+        nightly_rate: offer.rate,
+        nightly_rates: offer.nightly_rates,
+        rate_mode: offer.mode,
+        tax_exempt: offer.tax_exempt,
+        discount: offer.room_discount,
+        flat_discount: offer.flat_discount,
+        market_place: businessSources.find(b => b.id === selectedBusinessSourceId)?.name || selectedMarketPlace,
+        business_source_id: selectedBusinessSourceId || undefined,
         commission_plan: commissionPlan,
         commission_value: commissionValue,
-        settlement_category: settlementCategory,
+        settlement_category: settlement ? paymentMethodOf(settlement.name) : settlementCategory,
         settlement_type_id: selectedSettlementTypeId,
-        card_number: cardNumber,
+        card_number: cardNumber ? cardNumber.slice(-4) : undefined,
         deposit_amount: depositAmount,
-        flat_discount: flatDiscount,
-        discount: roomDiscount,
-        extra_charges: extraCharges,
-        amount_paid: amountPaid,
-        round_off: roundOff,
-        balance_amount: billingCalculations.balance,
+        extra_charge_items: [
+          ...charges.map(i => ({
+            description: chargeLabel(i),
+            category: extraChargeCategoryFor(i.chargeName),
+            amount: i.netAmount
+          })),
+          ...(extraCharges > 0
+            ? [{ description: `${extraChargeItem} x${extraChargeQty}`, category: extraChargeCategoryFor(extraChargeItem), amount: extraCharges }]
+            : [])
+        ],
+        payments: newPayments.map(p => ({
+          method: methodOf(p),
+          amount: p.amountIDR,
+          description: paymentLabel(p),
+          reference_no: p.referenceNo || undefined
+        })),
+        insert_transaction: isInsertTransaction,
         stop_room_move: flagStopRoomMove,
         is_blocked: flagStopRoomMove,
-        is_comp_rate: isCompRate,
-        sub_source: selectedSubSource,
-        apply_source_rate: applySourceRate,
-        registration_no: docRegistrationNo,
-        voucher_no: docVoucherNo,
-        cancellation_no: docCancellationNo,
-        remarks: remarks,
-        bill_to: billTo,
-        folio_no: folioNo,
-        folio_transfer_target: folioTransferTarget,
-        release_enabled: releaseEnabled,
-        release_date: releaseDate,
-        release_amount: releaseAmount,
-        min_payment_extend: minPaymentExtend,
         shared_guests: sharedGuests,
         other_information: finalOtherInfo,
-        cashier_name: typeof window !== 'undefined' ? (localStorage.getItem('anvieo_hotel_active_cashier') || 'Resepsionis 1 (Ahmad Fauzi)') : 'Resepsionis 1 (Ahmad Fauzi)',
-        shift_name: 'Shift Pagi (07:00 - 15:00)',
         flags: {
           generate_bill_no: flagGenerateBill,
           show_rate_on_reg_card: flagShowRateOnReg,
@@ -5062,26 +4592,82 @@ export default function WalkInCheckInWizard({
       };
 
       const res: any = await api.post('/hotel/front-desk/walk-in', payload);
-      if (res && res.guest_id && !selectedGuestId) {
-        setSelectedGuestId(res.guest_id);
-      }
-      setSuccessResult(res || {
-        status: 'success',
-        reservation_no: `RSV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        room_number: selectedRoom.room_number,
-        guest_name: payload.guest_name,
-        balance: billingCalculations.balance
-      });
-      notify(payload.stop_room_move ? 'Bloking kamar berhasil dibuat!' : 'Reservasi / Check-In berhasil diproses! Data tamu tersimpan di database.');
+      setExtraChargeItems([]);
+      setPaymentItems([]);
+      setSuccessResult(res);
+      notify(res?.message || 'Reservasi berhasil disimpan.');
       if (onSuccess) onSuccess(res);
-    } catch (err: any) {
-      console.error(err);
-      const rawMsg = err?.message || 'Gagal memproses reservasi / check-in.';
-      const cleanMsg = rawMsg
-        .replace(/^Error:\s*/, '')
-        .replace(/^[0-9]{3}\s+[A-Za-z\s]+:\s*/, '')
-        .replace(/\s*\([A-Z]+\s+\/[^)]+\)$/, '');
-      notify(cleanMsg || 'Gagal memproses reservasi.', false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal memproses reservasi / check-in.'), false, 'Gagal Menyimpan');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Check-out dua langkah: hitungan akhir dari server dulu, baru disimpan setelah dikonfirmasi
+  const [checkOutPreview, setCheckOutPreview] = useState<{
+    total_nights: number;
+    total_charges: number;
+    already_paid: number;
+    settled_amount: number;
+    transferred_amount: number;
+    refund_due: number;
+    outstanding_key_cards: number;
+  } | null>(null);
+  const [checkOutPaymentName, setCheckOutPaymentName] = useState('');
+  const [checkOutRefundMethod, setCheckOutRefundMethod] = useState('cash');
+  const [checkOutKeyReturned, setCheckOutKeyReturned] = useState(false);
+
+  const openCheckOut = async () => {
+    if (!guardPerm(canUpdate, 'memproses check-out')) return;
+    setSubmitting(true);
+    try {
+      setCheckOutPreview(await api.post('/hotel/front-desk/check-out', {
+        reservation_id: initialReservation.id,
+        folio_transfer_target: folioTransferTarget,
+        preview: true
+      }));
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Gagal menghitung tagihan Check-Out.'), false, 'Check-Out Ditolak');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const confirmCheckOut = async () => {
+    setSubmitting(true);
+    try {
+      const billNumber = flagGenerateBill
+        ? (initialReservation?.bill_number || `BILL-${selectedRoom?.room_number || '-'}-${Date.now().toString().slice(-4)}`)
+        : undefined;
+      const result = await api.post<{ settled_amount?: number; refund_due?: number; refunded_amount?: number; transferred_amount?: number }>('/hotel/front-desk/check-out', {
+        reservation_id: initialReservation.id,
+        folio_transfer_target: folioTransferTarget,
+        settlement_payment_method: paymentMethodOf(checkOutPaymentName || paymentTypesCfg[0]?.name),
+        refund_method: checkOutRefundMethod || undefined,
+        key_returned: checkOutKeyReturned
+      });
+      const settled = Number(result?.settled_amount || 0);
+      const refund = Number(result?.refund_due || 0);
+      const refunded = Number(result?.refunded_amount || 0);
+      const transferred = Number(result?.transferred_amount || 0);
+      const paymentMsg = [
+        transferred > 0 && ` Tagihan Rp ${fmtMoney(transferred)} dipindahkan ke Kamar ${folioTransferTarget?.roomNumber}.`,
+        settled > 0 && ` Pelunasan Rp ${fmtMoney(settled)} dicatat ke folio.`,
+        refunded > 0 && ` Refund Rp ${fmtMoney(refunded)} dicatat; serahkan ke tamu.`,
+        refund > 0 && ` Kelebihan bayar Rp ${fmtMoney(refund)} belum dikembalikan ke tamu.`
+      ].filter(Boolean).join('');
+      setCheckOutPreview(null);
+      if (onSuccess) onSuccess({
+        status: 'checked_out',
+        bill_number: billNumber,
+        title: 'Check-Out Berhasil',
+        message: `Tamu ${guestFirstName} ${guestLastName} berhasil Check-Out!${billNumber ? ` (Nomor Tagihan: ${billNumber})` : ''}${paymentMsg}`,
+        warn: refund > 0
+      });
+      handleCloseAll();
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Gagal memproses Check-Out.'), false, 'Check-Out Ditolak');
     } finally {
       setSubmitting(false);
     }
@@ -6175,7 +5761,7 @@ export default function WalkInCheckInWizard({
                             </div>
                           ) : nightlyRate <= 0 ? (
                             <span style={{ fontSize: 11, color: '#d97706', fontWeight: 500 }}>
-                              * Tarif 0 otomatis diproses sebagai Complimentary Rate
+                              * Kosongkan untuk memakai tarif dasar kamar yang dipilih
                             </span>
                           ) : null}
                         </div>
@@ -6531,13 +6117,13 @@ export default function WalkInCheckInWizard({
                                           className={`chip ${
                                             r.housekeeping_status === 'inspected'
                                               ? 'chip-purple'
-                                              : r.housekeeping_status === 'clean'
+                                              : r.housekeeping_status === 'clean' || r.housekeeping_status === 'cr4g'
                                               ? 'chip-success'
                                               : 'chip-warning'
                                           }`}
                                           style={{ fontSize: 10, padding: '1px 7px' }}
                                         >
-                                          {r.housekeeping_status}
+                                          {r.housekeeping_status === 'cr4g' ? 'siap huni' : r.housekeeping_status || '-'}
                                         </span>
                                       </td>
                                     </tr>
@@ -7082,7 +6668,7 @@ export default function WalkInCheckInWizard({
                               }}
                             >
                               <AlertTriangle size={11} />
-                              Belum ada Rate Matrix di master tarif — menampilkan estimasi default. Isi data di
+                              Belum ada Rate Matrix di master tarif. Isi data di
                               Hotel Configuration &rarr; Linear / Non-Linear Tariff.
                             </div>
                           )}
@@ -7468,7 +7054,7 @@ export default function WalkInCheckInWizard({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>
-                      Kamar: {selectedRoom?.room_number || initialReservation?.room_number || '101'} &middot; {selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
+                      Kamar: {selectedRoom?.room_number || initialReservation?.room_number || '-'} &middot; {selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
                     </span>
                     <span
                       className={`chip ${
@@ -7699,13 +7285,13 @@ export default function WalkInCheckInWizard({
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#059669', fontWeight: 600 }}>
                                   <CheckCircle2 size={13} color="#10b981" />
                                   <span>Data Tamu: <strong>{guestSalutation} {guestFirstName} {guestLastName}</strong></span>
-                                  {currentGuest?.vip_tier === 'VVIP' ? (
+                                  {isVvipGuest(currentGuest) ? (
                                     <span className="chip" style={{ fontSize: 9, padding: '0 4px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontWeight: 800 }}>
                                       👑 VVIP
                                     </span>
-                                  ) : currentGuest?.vip_tier && currentGuest.vip_tier !== 'REGULAR' ? (
+                                  ) : vipTierLabel(currentGuest) ? (
                                     <span className="chip chip-info" style={{ fontSize: 9, padding: '0 4px' }}>
-                                      ⭐ {currentGuest.vip_tier}
+                                      {vipTierLabel(currentGuest)}
                                     </span>
                                   ) : null}
                                 </div>
@@ -8043,12 +7629,7 @@ export default function WalkInCheckInWizard({
                           />
                           <datalist id="city-ledger-company-list">
                             <option value="Guest (Personal Folio)" />
-                            <option value="PT Bank Mandiri (Corporate Direct Billing - Net 30)" />
-                            <option value="PT Pertamina Persero (City Ledger Account - Monthly)" />
-                            <option value="PT Telkom Indonesia (Corporate Account)" />
-                            <option value="Kementerian Keuangan RI (Government Account)" />
-                            <option value="PT Astra International (Direct Billing)" />
-                            <option value="Traveloka Indonesia (OTA City Ledger)" />
+                            {cityLedgerCfg.map(a => <option key={a.id} value={a.name} />)}
                           </datalist>
                         </div>
                         <div className="erp-field" style={{ flex: 1 }}>
@@ -8185,7 +7766,7 @@ export default function WalkInCheckInWizard({
                             lineHeight: 1.35
                           }}
                         >
-                          <strong>Transfer Saldo Aktif:</strong> The balance amount of this folio will be transferred to <strong>Kamar {folioTransferTarget.roomNumber} ({folioTransferTarget.guestName} - {folioTransferTarget.folioNumber})</strong> when you check out this folio. You can see the balance amount of this folio in <em>&ldquo;Extra Charge&rdquo;</em> of selected folio.
+                          <strong>Transfer Saldo Aktif:</strong> Saat check-out, sisa tagihan folio ini dipindahkan ke <strong>Kamar {folioTransferTarget.roomNumber} ({folioTransferTarget.guestName} - {folioTransferTarget.folioNumber})</strong>.
                         </div>
                       )}
                     </div>
@@ -8797,7 +8378,7 @@ export default function WalkInCheckInWizard({
                               onChange={e => setTaxExemptLuxury(e.target.checked)}
                               style={{ margin: 0, cursor: 'pointer' }}
                             />
-                            <span>Luxury Tax</span>
+                            <span>Luxury Tax ({taxRates.luxury}%)</span>
                           </label>
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
@@ -8806,7 +8387,7 @@ export default function WalkInCheckInWizard({
                               onChange={e => setTaxExemptVat(e.target.checked)}
                               style={{ margin: 0, cursor: 'pointer' }}
                             />
-                            <span>VAT (10%)</span>
+                            <span>VAT ({taxRates.vat}%)</span>
                           </label>
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
@@ -8815,7 +8396,7 @@ export default function WalkInCheckInWizard({
                               onChange={e => setTaxExemptService(e.target.checked)}
                               style={{ margin: 0, cursor: 'pointer' }}
                             />
-                            <span>Service Charge (5%)</span>
+                            <span>Service Charge ({taxRates.service}%)</span>
                           </label>
                         </div>
                       </div>
@@ -9157,7 +8738,7 @@ export default function WalkInCheckInWizard({
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Extra Charges</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(extraCharges)}</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.extraCharges)}</td>
                           </tr>
                           <tr className="folio-calc-bold">
                             <td className="folio-calc-label folio-calc-bold">Total</td>
@@ -9169,11 +8750,11 @@ export default function WalkInCheckInWizard({
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Amount Paid</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(amountPaid)}</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.amountPaid)}</td>
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Deposit</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(depositAmount)}</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Round Off</td>
@@ -9500,14 +9081,7 @@ export default function WalkInCheckInWizard({
 
                         {/* Icon 3: Group Booking Indicator */}
                         {(() => {
-                          const hasGrp = Boolean(
-                            isGroupBooking ||
-                            groupData?.groupCode ||
-                            groupData?.groupName ||
-                            initialReservation?.is_group ||
-                            initialReservation?.group_code ||
-                            initialReservation?.group_name
-                          );
+                          const hasGrp = isGroupBooking;
                           const isGrpDisabled = readOnly;
 
                           return (
@@ -9635,7 +9209,7 @@ export default function WalkInCheckInWizard({
               {/* Room Sharing Tab */}
               {activeTab === 'sharing' && (
                 <RoomSharingTab
-                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || '101'}
+                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || '-'}
                   roomTypeName={selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
                   maxAdults={(selectedRoom as any)?.max_adults || 3}
                   maxChildren={(selectedRoom as any)?.max_children || 2}
@@ -9672,7 +9246,7 @@ export default function WalkInCheckInWizard({
               {/* Other Information Tab */}
               {activeTab === 'other' && (
                 <OtherInformationTab
-                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '101'}
+                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '-'}
                   roomTypeName={selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
                   floorNumber={selectedRoom?.floor_number || (initialReservation as any)?.floor_number || 1}
                   checkInDate={checkInDate}
@@ -9701,7 +9275,7 @@ export default function WalkInCheckInWizard({
               {/* Rate Information Tab */}
               {activeTab === 'rates' && (
                 <RateInformationTab
-                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '101'}
+                  roomNumber={selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '-'}
                   roomTypeName={selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
                   checkInDate={checkInDate}
                   checkInTime={checkInTime}
@@ -9711,23 +9285,23 @@ export default function WalkInCheckInWizard({
                   adults={adults}
                   numChildren={children}
                   infants={infants}
-                  baseNightlyRate={nightlyRate}
+                  baseNightlyRate={isCompRate ? 0 : nightlyRate}
+                  nightRates={isCompRate ? NO_NIGHT_RATES : nightRates}
+                  onNightRatesChange={setNightRates}
+                  lockedBefore={initialReservation?.status === 'in_house' ? todayStr : undefined}
                   rateTypeId={rateTypeId}
                   rateTypes={rateTypes}
                   taxExemptLuxury={taxExemptLuxury}
                   taxExemptVat={taxExemptVat}
                   taxExemptService={taxExemptService}
-                  luxuryRatePercent={luxuryRatePercent}
-                  vatRatePercent={vatRatePercent}
-                  serviceRatePercent={serviceRatePercent}
+                  luxuryRatePercent={taxRates.luxury}
+                  vatRatePercent={taxRates.vat}
+                  serviceRatePercent={taxRates.service}
                   rateMode={rateMode}
                   readOnly={readOnly}
                   sharedGuests={sharedGuests}
                   onRateChange={newRate => setNightlyRate(newRate)}
                   onRateTypeChange={newRtId => setRateTypeId(newRtId)}
-                  onDiscountChange={newDisc => {
-                    setRoomDiscount(newDisc);
-                  }}
                   onTaxExemptChange={exempts => {
                     setTaxExemptLuxury(exempts.luxury);
                     setTaxExemptVat(exempts.vat);
@@ -9755,6 +9329,7 @@ export default function WalkInCheckInWizard({
                     extraChargeTypes={extraChargeTypesCfg}
                     packages={extraPackagesCfg}
                     items={extraChargeItems}
+                    savedItems={savedFolio?.charges}
                     onChange={setExtraChargeItems}
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
@@ -9767,14 +9342,17 @@ export default function WalkInCheckInWizard({
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
                   <PaymentDetailsTab
                     guestName={`${guestFirstName} ${guestLastName}`.trim() || 'Guest'}
-                    balanceDue={billingCalculations?.balance ?? 0}
+                    balanceDue={billingCalculations.balance + tabPayments}
                     folioList={wizardFolioList.length > 0 ? wizardFolioList : [{ id: 'FN1', label: 'Master Folio' }]}
                     paymentTypes={paymentTypesCfg}
                     depositTypes={depositTypesCfg}
                     cityLedgerAccounts={cityLedgerCfg}
                     currencies={currenciesCfg}
                     payments={paymentItems}
+                    savedPayments={savedFolio?.payments}
                     onChange={setPaymentItems}
+                    canRefund={Boolean(initialReservation) && canVoid}
+                    transferTargets={initialReservation?.status === 'in_house' ? transferTargets : undefined}
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
                   />
@@ -10037,7 +9615,8 @@ export default function WalkInCheckInWizard({
                         { key: 'settlement_details', label: 'Settlement Details' },
                         { key: 'extra_charge_details', label: 'Extra Charge Details' },
                         { key: 'commission_form', label: 'Commission Form' },
-                        { key: 'key_card', label: 'Key Card (RFID Encoder)' }
+                        { key: 'email_voucher', label: 'Kirim Voucher lewat Email' },
+                        { key: 'key_card', label: 'Kartu Kunci' }
                       ].map(item => (
                         <button
                           key={item.key}
@@ -10225,7 +9804,7 @@ export default function WalkInCheckInWizard({
                         type="button"
                         onClick={() => {
                           setShowMoreMenu(false);
-                          setWakeUpRoom(selectedRoom?.room_number || '101');
+                          setWakeUpRoom(selectedRoom?.room_number || '-');
                           setShowWakeUpCallModal(true);
                         }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
@@ -10287,44 +9866,7 @@ export default function WalkInCheckInWizard({
                     className="erp-btn"
                     style={{ background: '#dc2626', color: '#ffffff', minWidth: 140 }}
                     disabled={submitting}
-                    onClick={async () => {
-                      setSubmitting(true);
-                      try {
-                        const billNumber = flagGenerateBill
-                          ? (initialReservation?.bill_number || `BILL-${selectedRoom?.room_number || '101'}-${Date.now().toString().slice(-4)}`)
-                          : undefined;
-
-                        const checkOutResult = await api.post<{ settled_amount?: number; refund_due?: number }>('/hotel/front-desk/check-out', {
-                          reservation_id: initialReservation.id,
-                          generate_bill_no: flagGenerateBill,
-                          bill_number: billNumber,
-                          folio_transfer_target: folioTransferTarget,
-                          balance_to_extra_charge: billingCalculations.balance
-                        });
-
-                        const billMsg = flagGenerateBill && billNumber ? ` (Nomor Tagihan: ${billNumber})` : '';
-                        const settled = Number(checkOutResult?.settled_amount || 0);
-                        const refund = Number(checkOutResult?.refund_due || 0);
-                        const paymentMsg = refund > 0
-                          ? ` Kelebihan bayar Rp ${fmtMoney(refund)} harus dikembalikan ke tamu.`
-                          : settled > 0
-                            ? ` Pelunasan Rp ${fmtMoney(settled)} dicatat ke folio.`
-                            : '';
-
-                        notify(`Tamu ${guestFirstName} ${guestLastName} berhasil Check-Out!${billMsg}${paymentMsg}`, refund > 0 ? 'warning' : 'success');
-                        if (onSuccess) onSuccess({ status: 'checked_out', bill_number: billNumber });
-                        handleCloseAll();
-                      } catch (e: any) {
-                        const rawMsg = e?.message || 'Gagal memproses Check-Out.';
-                        const cleanMsg = rawMsg
-                          .replace(/^Error:\s*/, '')
-                          .replace(/^[0-9]{3}\s+[A-Za-z\s]+:\s*/, '')
-                          .replace(/\s*\([A-Z]+\s+\/[^)]+\)$/, '');
-                        notify(cleanMsg, false, 'Check-Out Ditolak');
-                      } finally {
-                        setSubmitting(false);
-                      }
-                    }}
+                    onClick={openCheckOut}
                   >
                     Check Out & Folio
                   </button>
@@ -10363,8 +9905,8 @@ export default function WalkInCheckInWizard({
                         <CheckCircle2 size={16} />
                         <span>
                           {initialReservation
-                            ? initialReservation.status === 'confirmed'
-                              ? 'Check In Sekarang'
+                            ? AWAITING_ARRIVAL.includes(initialReservation.status)
+                              ? checkInDate > todayStr ? 'Simpan Reservasi' : 'Check In Sekarang'
                               : 'Simpan / Update'
                             : flagStopRoomMove
                               ? 'Simpan Bloking Kamar'
@@ -10617,6 +10159,69 @@ export default function WalkInCheckInWizard({
       )}
 
       {/* Success Confirmation Modal */}
+      {checkOutPreview && (
+        <div className="erp-overlay" style={{ zIndex: 10350 }}>
+          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }}>
+            <div className="erp-modal-header" style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', fontSize: 15, fontWeight: 700 }}>
+              Konfirmasi Check-Out Kamar {selectedRoom?.room_number || '-'}
+            </div>
+            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+              {[
+                ['Tamu', `${guestFirstName} ${guestLastName}`.trim()],
+                ['Malam dihuni', `${checkOutPreview.total_nights} malam`],
+                ['Total tagihan', `Rp ${fmtMoney(checkOutPreview.total_charges)}`],
+                ['Sudah dibayar', `Rp ${fmtMoney(checkOutPreview.already_paid)}`],
+                checkOutPreview.refund_due > 0
+                  ? ['Dikembalikan ke tamu', `Rp ${fmtMoney(checkOutPreview.refund_due)}`]
+                  : checkOutPreview.transferred_amount > 0
+                  ? [`Dipindahkan ke Kamar ${folioTransferTarget?.roomNumber}`, `Rp ${fmtMoney(checkOutPreview.transferred_amount)}`]
+                  : ['Harus dibayar sekarang', `Rp ${fmtMoney(checkOutPreview.settled_amount)}`]
+              ].map(([label, value], i) => (
+                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontWeight: i === 4 ? 700 : 400 }}>
+                  <span>{label}</span>
+                  <span>{value}</span>
+                </div>
+              ))}
+              {checkOutPreview.refund_due > 0 && (
+                <div className="erp-field">
+                  <label className="erp-label">Dikembalikan lewat</label>
+                  <select className="erp-select" value={checkOutRefundMethod} onChange={e => setCheckOutRefundMethod(e.target.value)}>
+                    {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    <option value="">Belum dikembalikan</option>
+                  </select>
+                </div>
+              )}
+              {checkOutPreview.outstanding_key_cards > 0 && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input type="checkbox" checked={checkOutKeyReturned} onChange={e => setCheckOutKeyReturned(e.target.checked)} />
+                  {checkOutPreview.outstanding_key_cards} kartu kunci sudah diterima kembali
+                </label>
+              )}
+              {checkOutPreview.settled_amount > 0 && (
+                <div className="erp-field">
+                  <label className="erp-label">Dibayar dengan</label>
+                  <select
+                    className="erp-select"
+                    value={checkOutPaymentName || paymentTypesCfg[0]?.name || ''}
+                    onChange={e => setCheckOutPaymentName(e.target.value)}
+                  >
+                    {paymentTypesCfg.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="erp-btn" disabled={submitting} onClick={() => setCheckOutPreview(null)}>
+                Batal
+              </button>
+              <button type="button" className="erp-btn erp-btn-primary" disabled={submitting} onClick={confirmCheckOut}>
+                {checkOutPreview.settled_amount > 0 ? 'Terima Pembayaran & Check-Out' : 'Check-Out'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {successResult && (
         <div className="erp-overlay" style={{ zIndex: 10300 }}>
           <div
@@ -10645,7 +10250,7 @@ export default function WalkInCheckInWizard({
             </div>
 
             <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 6px', color: 'var(--text-main)' }}>
-              Check-In Berhasil!
+              {successResult.reservation_status === 'in_house' ? 'Check-In Berhasil!' : 'Reservasi Tersimpan'}
             </h3>
             <p style={{ fontSize: 13, color: 'var(--text-sub)', margin: '0 0 20px' }}>
               Tamu <strong>{successResult.guest_name || 'Walk-In'}</strong> telah berhasil didaftarkan di{' '}
@@ -11054,7 +10659,7 @@ export default function WalkInCheckInWizard({
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <CalendarClock size={18} color="#d97706" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Antrean Reservasi Mendatang (Room {selectedRoom?.room_number || '101'})</span>
+                <span style={{ fontSize: 15, fontWeight: 700 }}>Antrean Reservasi Mendatang (Room {selectedRoom?.room_number || '-'})</span>
               </div>
               <button type="button" className="erp-modal-close" onClick={() => setShowNextResModal(false)}>
                 <X size={16} />
@@ -11664,7 +11269,7 @@ export default function WalkInCheckInWizard({
                       Follow Up Information
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>
-                      Kamar: <strong>{selectedRoom?.room_number || '101'}</strong> ({selectedRoom?.room_type_name || 'Standard'}) &bull; Tamu: <strong>{guestLastName || 'Guest'}, {guestFirstName || 'Walk-In'}</strong>
+                      Kamar: <strong>{selectedRoom?.room_number || '-'}</strong> ({selectedRoom?.room_type_name || 'Standard'}) &bull; Tamu: <strong>{guestLastName || 'Guest'}, {guestFirstName || 'Walk-In'}</strong>
                     </div>
                   </div>
                 </div>
@@ -11754,7 +11359,7 @@ export default function WalkInCheckInWizard({
                         Daftar Follow Up Aktif ({followUpList.length})
                       </span>
                       <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                        Kamar {selectedRoom?.room_number || '101'}
+                        Kamar {selectedRoom?.room_number || '-'}
                       </span>
                     </div>
 
@@ -12778,7 +12383,7 @@ export default function WalkInCheckInWizard({
                 className="erp-btn erp-btn-primary"
                 onClick={() => {
                   setShowGroupModal(false);
-                  notify(isGroupBooking ? 'Data group booking disimpan!' : 'Pengaturan group dinonaktifkan.');
+                  notify(isGroupBooking ? 'Data group dicatat dan tersimpan bersama reservasi ini.' : 'Pengaturan group dinonaktifkan.');
                 }}
               >
                 <Save size={14} /> Simpan Pengaturan
@@ -12794,7 +12399,7 @@ export default function WalkInCheckInWizard({
         onClose={() => setFolioDrawerOpen(false)}
         initialMode={folioDrawerMode}
         data={{
-          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
           voucherNo: docVoucherNo,
           folioNo: docFolioNo || (folioEntries?.[0]?.folioNo ?? 'FN1'),
           registrationNo: docRegistrationNo,
@@ -12808,7 +12413,7 @@ export default function WalkInCheckInWizard({
           guestCountry: extendedProfile.country,
           guestIdType,
           guestIdNumber,
-          roomNumber: selectedRoom?.room_number || initialRoomNumber || '101',
+          roomNumber: selectedRoom?.room_number || initialRoomNumber || '-',
           roomTypeName: selectedRoom?.room_type_name || 'Standard',
           checkInDate,
           checkInTime: checkInTime || '14:00',
@@ -12818,22 +12423,18 @@ export default function WalkInCheckInWizard({
           adults,
           children,
           nightlyRate,
+          nightly: ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates),
           rateMode,
           billTo,
           isGroupBooking,
           groupData,
           billingCalculations,
-          extraCharges: extraChargeItems,
-          payments: paymentItems,
+          extraCharges: [...(savedFolio?.charges || []), ...extraChargeItems],
+          payments: [...(savedFolio?.payments || []), ...paymentItems],
           folios: folioEntries,
           currencies: currenciesCfg,
           businessDate: todayStr,
-          cashierName: getCurrentUserLabel(),
-          propertyName: 'ANVIEO HOTEL & RESORTS',
-          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
-          propertyPhone: '+62 361 890 5500',
-          propertyEmail: 'frontdesk@anvieohotel.com',
-          propertyNpwp: '01.345.678.9-023.000'
+          cashierName: getCurrentUserLabel()
         }}
       />
 
@@ -12962,87 +12563,23 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 10. Key Card RFID Encoder Modal */}
-      {showKeyCardModal && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowKeyCardModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <KeyRound size={18} color="var(--brand)" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Key Card RFID Encoder Interface</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowKeyCardModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '24px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, textAlign: 'center' }}>
-              <div
-                style={{
-                  width: 200,
-                  height: 120,
-                  borderRadius: 10,
-                  background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
-                  border: '2px solid rgba(255,255,255,0.1)',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  color: '#ffffff',
-                  textAlign: 'left',
-                  position: 'relative'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1 }}>ANVIEO RFID KEY</span>
-                  <KeyRound size={16} color="#38bdf8" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 20, fontWeight: 900, color: '#38bdf8' }}>
-                    ROOM {selectedRoom?.room_number || '101'}
-                  </div>
-                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
-                    Valid: {checkOutDate} 12:00 WIB
-                  </div>
-                </div>
-              </div>
-
-              {keyCardStatus === 'IDLE' && (
-                <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0 }}>
-                  Letakkan kartu RFID tamu pada hardware encoder, lalu klik <strong>Encode Key Card</strong>.
-                </p>
-              )}
-
-              {keyCardStatus === 'ENCODING' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--brand)', fontSize: 13, fontWeight: 600 }}>
-                  <div className="animate-spin" style={{ width: 16, height: 16, border: '2px solid var(--brand)', borderTopColor: 'transparent', borderRadius: '50%' }} />
-                  <span>Menulis data ke enkripsi RFID kartu...</span>
-                </div>
-              )}
-
-              {keyCardStatus === 'SUCCESS' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#10b981', fontSize: 13, fontWeight: 700 }}>
-                  <CheckCircle2 size={16} />
-                  <span>Kunci RFID Berhasil Dibuat!</span>
-                </div>
-              )}
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowKeyCardModal(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={handleEncodeKeyCard}
-                disabled={keyCardStatus === 'ENCODING'}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <KeyRound size={14} /> Encode Key Card
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* 10. Kartu Kunci */}
+      {showKeyCardModal && initialReservation?.id && (
+        <KeyCardModal
+          reservationId={initialReservation.id}
+          roomNumber={selectedRoom?.room_number || initialReservation.room_number || '-'}
+          guestName={`${guestFirstName} ${guestLastName}`.trim()}
+          inHouse={initialReservation.status === 'in_house'}
+          canUpdate={canUpdate}
+          onClose={() => setShowKeyCardModal(false)}
+        />
+      )}
+      {showVoucherEmail && initialReservation?.id && (
+        <VoucherEmailModal
+          reservationId={initialReservation.id}
+          onClose={() => setShowVoucherEmail(false)}
+          onSent={message => notify(message)}
+        />
       )}
 
       {/* 11. Change Stay Modal */}
@@ -13118,7 +12655,7 @@ export default function WalkInCheckInWizard({
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Kamar saat ini: <strong>{selectedRoom?.room_number || '101'} ({selectedRoom?.room_type_name || 'Standard'})</strong>
+                Kamar saat ini: <strong>{selectedRoom?.room_number || '-'} ({selectedRoom?.room_type_name || 'Standard'})</strong>
               </div>
 
               <div className="erp-field">
@@ -13175,7 +12712,7 @@ export default function WalkInCheckInWizard({
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Tukar alokasi tamu antara 2 kamar terisi. Kamar saat ini: <strong>{selectedRoom?.room_number || '101'}</strong>.
+                Tukar alokasi tamu antara 2 kamar terisi. Kamar saat ini: <strong>{selectedRoom?.room_number || '-'}</strong>.
               </div>
 
               <div className="erp-field">
@@ -13450,9 +12987,11 @@ export default function WalkInCheckInWizard({
                   value={routingTargetFolio}
                   onChange={e => setRoutingTargetFolio(e.target.value)}
                 >
-                  <option value="Master Folio (Corporate)">Master Folio #FOL-GRP-0089 (PT Pertamina)</option>
-                  <option value="City Ledger PT Mandiri">City Ledger PT Mandiri</option>
                   <option value="Sub-Folio B (Personal)">Sub-Folio B (Personal Guest Expense)</option>
+                  {groupData.masterFolio && (
+                    <option value={groupData.masterFolio}>Master Folio {groupData.masterFolio}</option>
+                  )}
+                  {cityLedgerCfg.map(a => <option key={a.id} value={a.name}>City Ledger {a.name}</option>)}
                 </select>
               </div>
 
@@ -13521,7 +13060,7 @@ export default function WalkInCheckInWizard({
 
             <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
-                Pilih kamar atau nomor folio yang akan menerima posting tagihan kamar ini:
+                Pilih kamar yang akan menanggung sisa tagihan kamar ini:
               </div>
 
               {/* Search Filter */}
@@ -13626,7 +13165,7 @@ export default function WalkInCheckInWizard({
               )}
 
               <div style={{ fontSize: 10.5, color: 'var(--text-sub)', fontStyle: 'italic', lineHeight: 1.3 }}>
-                * Highlight the Room &bull; hit on select button. The balance amount of this folio will be transferred in other folio when you check out this folio (visible in Extra Charge).
+                Pilih kamar yang tamunya sedang menginap. Sisa tagihan folio ini dipindahkan ke folio kamar itu saat check-out.
               </div>
             </div>
 
@@ -14565,9 +14104,9 @@ export default function WalkInCheckInWizard({
                   {paginatedGuests.map(g => {
                     const initials = ((g.first_name?.[0] || '') + (g.last_name?.[0] || g.first_name?.[1] || '')).toUpperCase() || 'G';
                     const vipGradient =
-                      g.vip_tier === 'VVIP'
+                      isVvipGuest(g)
                         ? 'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)'
-                        : g.vip_tier?.startsWith('VIP')
+                        : vipTierLabel(g)
                         ? 'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)'
                         : 'linear-gradient(135deg, var(--brand, #2563eb) 0%, #1d4ed8 100%)';
                     const isMergeSelected = selectedMergeGuestIds.includes(g.id);
@@ -14661,28 +14200,28 @@ export default function WalkInCheckInWizard({
                                     cursor: 'pointer',
                                     padding: '1.5px 7px',
                                     borderRadius: 12,
-                                    background: (g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? 'rgba(245, 158, 11, 0.15)' : 'var(--surface-hover)',
-                                    border: (g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? '1px solid #f59e0b' : '1px solid var(--border)',
+                                    background: isVvipGuest(g) ? 'rgba(245, 158, 11, 0.15)' : vipTierLabel(g) ? 'rgba(139, 92, 246, 0.12)' : 'var(--surface-hover)',
+                                    border: isVvipGuest(g) ? '1px solid #f59e0b' : vipTierLabel(g) ? '1px solid #8b5cf6' : '1px solid var(--border)',
                                     fontSize: 10,
                                     fontWeight: 700,
-                                    color: (g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? '#d97706' : 'var(--text-sub)'
+                                    color: isVvipGuest(g) ? '#d97706' : vipTierLabel(g) ? '#6d28d9' : 'var(--text-sub)'
                                   }}
                                   title="Klik checklist untuk menandai sebagai Tamu Spesial / VIP"
                                 >
                                   <input
                                     type="checkbox"
-                                    checked={Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR'))}
+                                    checked={Boolean(vipTierLabel(g))}
                                     onChange={(e) => handleToggleGuestVipInDrawer(g, e as any)}
                                     style={{ width: 12, height: 12, accentColor: '#f59e0b', cursor: 'pointer' }}
                                   />
-                                  <Crown size={11} color={(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? '#d97706' : 'var(--text-sub)'} fill={(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? '#d97706' : 'none'} />
-                                  <span>{(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) ? (g.vip_tier && g.vip_tier !== 'REGULAR' ? g.vip_tier : 'VIP') : 'VIP'}</span>
+                                  
+                                  <span>{vipTierLabel(g) || 'VIP'}</span>
                                 </label>
 
-                                {Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')) && (
+                                {isVvipGuest(g) && (
                                   <div
                                     className="golden-crown-badge-nowording"
-                                    title={`Tamu Spesial / VIP: ${g.vip_tier && g.vip_tier !== 'REGULAR' ? g.vip_tier : 'VIP'}`}
+                                    title="Tamu VVIP"
                                     style={{ cursor: 'default' }}
                                   >
                                     <div className="gold-shine-sweep" />
@@ -15415,6 +14954,9 @@ export default function WalkInCheckInWizard({
                       <option value="VIP1">VIP 1</option>
                       <option value="VIP2">VIP 2</option>
                       <option value="VVIP">VVIP</option>
+                      {!['REGULAR', 'VIP1', 'VIP2', 'VVIP'].includes(editGuestVipTier) && (
+                        <option value={editGuestVipTier}>{editGuestVipTier}</option>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -15900,9 +15442,9 @@ export default function WalkInCheckInWizard({
                               Duplikat (Akan Dihapus)
                             </span>
                           )}
-                          {guest.vip_tier && guest.vip_tier !== 'REGULAR' && (
+                          {vipTierLabel(guest) && (
                             <span className="chip chip-info" style={{ fontSize: 9.5, padding: '0 5px' }}>
-                              👑 {guest.vip_tier}
+                              {isVvipGuest(guest) ? '👑 ' : ''}{vipTierLabel(guest)}
                             </span>
                           )}
                         </div>

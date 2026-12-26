@@ -12,6 +12,7 @@ import {
   Check, Compass, Award, MoreHorizontal, Download, ChevronDown
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { loadHotelIdentity } from '@/lib/hotelIdentity';
 import { cookieHelper } from '@/lib/cookieHelper';
 
 // Reusable PMS Stepper Component for Sort Key and numeric order counters
@@ -277,7 +278,7 @@ export default function DedicatedConfigurationSectionPage() {
       id: b.id,
       name: b.name || '',
       code: b.code || '',
-      brand: b.hospitality_config?.brand || 'Royal Heritage Hotels',
+      brand: b.hospitality_config?.brand || '',
       category: b.hospitality_config?.category || '',
       hospitality_type: b.hospitality_type || 'hotel',
       star_rating: b.star_rating ?? 5,
@@ -297,6 +298,7 @@ export default function DedicatedConfigurationSectionPage() {
       longitude: b.longitude,
       timezone: b.timezone || 'Asia/Jakarta',
       npwp: b.npwp || '',
+      payment_accounts: b.hospitality_config?.payment_accounts || '',
       currency: b.hospitality_config?.currency || 'IDR',
       is_main_branch: b.is_main_branch || false,
       is_active: b.is_active ?? true
@@ -364,15 +366,19 @@ export default function DedicatedConfigurationSectionPage() {
         longitude: propertyForm.longitude ? Number(propertyForm.longitude) : undefined,
         timezone: propertyForm.timezone || 'Asia/Jakarta',
         npwp: propertyForm.npwp || '',
+        // Isi lain (pajak, service, nama wilayah) dipertahankan; server menimpa seluruh kolom ini
         hospitality_config: {
+          ...branches.find((b: any) => b.id === activeBranchId)?.hospitality_config,
           brand: propertyForm.brand,
           category: propertyForm.category,
+          payment_accounts: (propertyForm.payment_accounts || '').trim(),
           currency: propertyForm.currency || 'IDR'
         }
       };
       await api.put(`/organization/branches/${activeBranchId}`, payload);
       notify('Profil properti berhasil disimpan & disinkronisasi ke Master Cabang!');
       await fetchBranches();
+      loadHotelIdentity().catch((e) => console.error('Gagal memuat identitas hotel:', e));
     } catch (err: any) {
       notify('Gagal menyimpan properti: ' + (err?.message || 'Error'), false);
     } finally {
@@ -395,7 +401,7 @@ export default function DedicatedConfigurationSectionPage() {
         max_guests_capacity: Number(newPropForm.max_guests_capacity) || 0,
         table_count: Number(newPropForm.table_count) || 0,
         hospitality_config: {
-          brand: newPropForm.brand || 'Royal Heritage Hotels',
+          brand: newPropForm.brand || '',
           currency: 'IDR'
         }
       };
@@ -2042,6 +2048,19 @@ export default function DedicatedConfigurationSectionPage() {
                         className="erp-input" 
                         value={propertyForm.website} 
                         onChange={(e) => setPropertyForm({ ...propertyForm, website: e.target.value })}
+                      />
+                    </div>
+                    <div className="erp-field" style={{ gridColumn: 'span 2' }}>
+                      <label className="erp-label" htmlFor="payment-accounts">Rekening Pembayaran (tercetak di folio dan tagihan)</label>
+                      <textarea
+                        id="payment-accounts"
+                        className="erp-input"
+                        rows={3}
+                        maxLength={500}
+                        style={{ height: 'auto', resize: 'vertical' }}
+                        placeholder="Satu rekening per baris: nama bank, nomor rekening, atas nama"
+                        value={propertyForm.payment_accounts || ''}
+                        onChange={(e) => setPropertyForm({ ...propertyForm, payment_accounts: e.target.value })}
                       />
                     </div>
                     <div className="erp-field">

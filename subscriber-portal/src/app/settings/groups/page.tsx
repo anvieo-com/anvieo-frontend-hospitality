@@ -32,6 +32,7 @@ const PERM_COLS = [
   { key: 'can_update',   label: 'Update',   color: '#f59e0b' },
   { key: 'can_delete',   label: 'Delete',   color: '#ef4444' },
   { key: 'can_print',    label: 'Print',    color: '#6366f1' },
+  { key: 'can_void',     label: 'Void',     color: '#b91c1c' },
 ];
 
 interface MasterGroup { 
@@ -48,7 +49,7 @@ interface MasterGroup {
   is_active?: boolean;
   user_count?: number;
 }
-interface Permission  { module_id: string; can_read: boolean; can_create: boolean; can_update: boolean; can_delete: boolean; can_print: boolean; }
+interface Permission  { module_id: string; can_read: boolean; can_create: boolean; can_update: boolean; can_delete: boolean; can_print: boolean; can_void?: boolean; }
 interface MenuNode {
   key: string;
   title: string;
@@ -282,6 +283,7 @@ export default function MasterGroupsPage() {
           can_update: field === 'can_update',
           can_delete: field === 'can_delete',
           can_print: field === 'can_print',
+          can_void: field === 'can_void',
         }];
       }
       return prev.map(p => p.module_id === mid ? { ...p, [field]: !p[field as keyof Permission] } : p);

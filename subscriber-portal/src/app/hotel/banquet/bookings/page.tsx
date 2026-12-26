@@ -278,7 +278,7 @@ export default function BanquetBookingsPage() {
     is_preauth: false,
     folio_id: '',
   });
-  const [openFolios, setOpenFolios] = useState<{ id: string; folio_no: string; room_number: string | null; guest_name: string }[]>([]);
+  const [openFolios, setOpenFolios] = useState<{ folio_id: string; folio_no: string; room_number: string | null; guest_name: string }[]>([]);
   const [closing, setClosing] = useState<'cancel' | 'no-show' | null>(null);
   const [closeForm, setCloseForm] = useState({ reason: '', forfeit: false });
   const [refunding, setRefunding] = useState<BanquetPaymentRecord | null>(null);
@@ -2693,7 +2693,7 @@ export default function BanquetBookingsPage() {
                     onChange={e => {
                       setPaymentForm({ ...paymentForm, payment_mode: e.target.value });
                       if (e.target.value === 'ROOM_CHARGE' && !openFolios.length) {
-                        api.get('/hotel/folios?status=open').then(rows => setOpenFolios(rows || []))
+                        api.get('/hotel/banquet/room-guests').then(rows => setOpenFolios(rows || []))
                           .catch(err => notify(apiErrorMessage(err, 'Daftar kamar tamu gagal dimuat.'), false));
                       }
                     }}
@@ -2711,8 +2711,8 @@ export default function BanquetBookingsPage() {
                   <label className="erp-field">
                     <span className="erp-label">Kamar tamu *</span>
                     <select className="erp-select" value={paymentForm.folio_id} onChange={e => setPaymentForm({ ...paymentForm, folio_id: e.target.value })}>
-                      <option value="">{openFolios.length ? 'Pilih kamar' : 'Belum ada folio terbuka'}</option>
-                      {openFolios.map(folio => <option key={folio.id} value={folio.id}>{folio.room_number ?? '-'} · {folio.guest_name} · {folio.folio_no}</option>)}
+                      <option value="">{openFolios.length ? 'Pilih kamar' : 'Belum ada tamu menginap'}</option>
+                      {openFolios.map(folio => <option key={folio.folio_id} value={folio.folio_id}>{folio.room_number ?? '-'} · {folio.guest_name} · {folio.folio_no}</option>)}
                     </select>
                   </label>
                 )}

@@ -11,6 +11,8 @@ import {
 import { PaymentItem } from './PaymentDetailsTab';
 import { ExtraChargeItem } from './ExtraChargesTab';
 import { FolioEntry } from './FolioSummaryTab';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 
 export type FolioPrintMode = 'folio_summary' | 'folio_details' | 'master_summary' | 'master_details';
 
@@ -39,6 +41,8 @@ export interface FolioReservationData {
   adults?: number;
   children?: number;
   nightlyRate?: number;
+  /** Tarif setiap malam, bila berbeda-beda */
+  nightly?: { date: string; rate: number }[];
   rateMode?: 'inclusive' | 'exclusive';
   billTo?: string;
   isGroupBooking?: boolean;
@@ -69,11 +73,6 @@ export interface FolioReservationData {
   currencies?: { code: string; name: string; rate: number; symbol?: string }[];
   businessDate?: string;
   cashierName?: string;
-  propertyName?: string;
-  propertyAddress?: string;
-  propertyPhone?: string;
-  propertyEmail?: string;
-  propertyNpwp?: string;
 }
 
 interface FolioPrintPreviewDrawerProps {
@@ -129,6 +128,7 @@ export default function FolioPrintPreviewDrawer({
   initialMode = 'folio_summary',
   data
 }: FolioPrintPreviewDrawerProps) {
+  const hotel = useHotelIdentity();
   const [activeMode, setActiveMode] = useState<FolioPrintMode>(initialMode);
   const [selectedCurrency, setSelectedCurrency] = useState<string>('IDR');
   const [paperFormat, setPaperFormat] = useState<'a4' | 'thermal'>('a4');
@@ -161,16 +161,11 @@ export default function FolioPrintPreviewDrawer({
     };
   }, [isOpen, onClose]);
 
-  // Fallback property & guest data
-  const propertyName = data.propertyName || 'ANVIEO HOTEL & RESORTS';
-  const propertyAddress = data.propertyAddress || 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia';
-  const propertyPhone = data.propertyPhone || '+62 361 890 5500';
-  const propertyEmail = data.propertyEmail || 'frontdesk@anvieohotel.com';
-  const propertyNpwp = data.propertyNpwp || '01.345.678.9-023.000';
+  const propertyName = hotelTitle(hotel);
 
   const guestFullName = `${data.guestFirstName || ''} ${data.guestLastName || ''}`.trim() || 'Tamu Walk-In';
   const cashierName = data.cashierName || 'Front Office Cashier';
-  const todayStr = data.businessDate || new Date().toISOString().slice(0, 10);
+  const todayStr = data.businessDate || getHotelToday();
   const printTimestamp = new Date().toLocaleString('id-ID', {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -178,6 +173,9 @@ export default function FolioPrintPreviewDrawer({
 
   const bCalc = data.billingCalculations;
   const balance = bCalc.balance;
+  const govTax = bCalc.totalVat + (bCalc.totalLuxury || 0);
+  const shareOfRoom = (amount: number) =>
+    bCalc.totalRoomNet > 0 ? `${((amount / bCalc.totalRoomNet) * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%` : '-';
   const isPaid = balance <= 0;
   const isRefundable = balance < 0;
 
@@ -207,6 +205,9 @@ export default function FolioPrintPreviewDrawer({
     // 1. Room Charges per Night
     const nightly = data.nightlyRate || Math.round(bCalc.baseRoomCharge / Math.max(1, data.nights));
     const checkInD = new Date(data.checkInDate || todayStr);
+    // Bagian tiap malam dari sewa dan pajak; rata bila tarifnya sama semua
+    const rateSum = (data.nightly || []).reduce((sum, n) => sum + n.rate, 0);
+    const share = (i: number) => (rateSum > 0 ? (data.nightly?.[i]?.rate || 0) / rateSum : 1 / Math.max(1, data.nights));
 
     for (let i = 0; i < Math.max(1, data.nights); i++) {
       const curDate = new Date(checkInD);
@@ -219,7 +220,7 @@ export default function FolioPrintPreviewDrawer({
         ref: `RC-${data.roomNumber}-${i + 1}`,
         dept: 'Front Desk',
         desc: `Tarif Kamar (Night ${i + 1}/${data.nights}) - Kamar ${data.roomNumber} (${data.roomTypeName || 'Standard'})`,
-        debit: data.rateMode === 'inclusive' ? Math.round(bCalc.totalRoomNet / data.nights) : nightly,
+        debit: data.rateMode === 'inclusive' ? Math.round(bCalc.totalRoomNet * share(i)) : data.nightly?.[i]?.rate ?? nightly,
         credit: 0,
         folioNo: data.folioNo || 'FN1'
       });
@@ -231,8 +232,8 @@ export default function FolioPrintPreviewDrawer({
           time: '14:00',
           ref: `TAX-${data.roomNumber}-${i + 1}`,
           dept: 'Tax & Service',
-          desc: `Pajak Pemerintah (10%) & Service (5%) Night ${i + 1}`,
-          debit: Math.round(bCalc.totalTax / data.nights),
+          desc: `Pajak & Service Night ${i + 1}`,
+          debit: Math.round(bCalc.totalTax * share(i)),
           credit: 0,
           folioNo: data.folioNo || 'FN1'
         });
@@ -265,9 +266,9 @@ export default function FolioPrintPreviewDrawer({
           time: '14:15',
           ref: p.referenceNo || `PAY-${idx + 1}`,
           dept: 'Cashier',
-          desc: `${p.isDeposit ? 'Deposit Masuk' : 'Pembayaran'} via ${p.paymentTypeName || 'Tunai/Cash'} ${p.remark ? `[${p.remark}]` : ''}`,
-          debit: 0,
-          credit: p.amountIDR || p.amount,
+          desc: `${p.paymentTypeName || 'Pembayaran'} ${p.remark ? `[${p.remark}]` : ''}`.trim(),
+          debit: p.isRefund ? p.amountIDR : 0,
+          credit: p.isRefund ? 0 : p.amountIDR,
           folioNo: p.folioNo || data.folioNo || 'FN1'
         });
       });
@@ -756,20 +757,17 @@ export default function FolioPrintPreviewDrawer({
                         letterSpacing: 1
                       }}
                     >
-                      A
+                      {hotel.name.charAt(0).toUpperCase() || '-'}
                     </div>
                     <div>
                       <div style={{ fontSize: 20, fontWeight: 900, color: '#0f172a', letterSpacing: 0.8, textTransform: 'uppercase' }}>
                         {propertyName}
                       </div>
-                      <div style={{ fontSize: 10, fontWeight: 600, color: '#64748b', letterSpacing: 1.5, textTransform: 'uppercase' }}>
-                        Hospitality &amp; Luxury Resorts
-                      </div>
                     </div>
                   </div>
                   <div style={{ fontSize: 11, color: '#475569', marginTop: 8, lineHeight: 1.5 }}>
-                    {propertyAddress}<br />
-                    Tel: {propertyPhone} | Email: {propertyEmail} | NPWP: {propertyNpwp}
+                    {hotel.address}<br />
+                    {hotelContactLine(hotel)}
                   </div>
                 </div>
 
@@ -821,7 +819,7 @@ export default function FolioPrintPreviewDrawer({
                 <div>
                   <div style={{ fontSize: 9, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>Check-In &bull; Arrival</div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginTop: 2 }}>{fmtDateIndo(data.checkInDate)}</div>
-                  <div style={{ fontSize: 10, color: '#64748b' }}>Jam: {data.checkInTime || '14:00 WIB'}</div>
+                  <div style={{ fontSize: 10, color: '#64748b' }}>Jam: {data.checkInTime || hotel.checkin_time}</div>
                 </div>
 
                 <div>
@@ -914,7 +912,7 @@ export default function FolioPrintPreviewDrawer({
                         <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                           <td style={{ padding: '8px 10px', textAlign: 'center', color: '#64748b' }}>2</td>
                           <td style={{ padding: '8px 10px' }}>
-                            <strong style={{ color: '#0f172a' }}>Biaya Layanan Hotel (Service Charge 5%)</strong>
+                            <strong style={{ color: '#0f172a' }}>Biaya Layanan Hotel (Service Charge)</strong>
                             <div style={{ fontSize: 10, color: '#64748b' }}>Dihitung dari tarif dasar netto kamar</div>
                           </td>
                           <td style={{ padding: '8px 10px', textAlign: 'center' }}>
@@ -922,7 +920,7 @@ export default function FolioPrintPreviewDrawer({
                               Service
                             </span>
                           </td>
-                          <td style={{ padding: '8px 10px', textAlign: 'center' }}>5%</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'center' }}>{shareOfRoom(bCalc.totalService)}</td>
                           <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
                             Rp {fmtMoney(bCalc.totalService)}
                           </td>
@@ -934,12 +932,12 @@ export default function FolioPrintPreviewDrawer({
                         </tr>
                       )}
 
-                      {/* 3. Government Tax / PPN 10% */}
-                      {bCalc.totalVat > 0 && (
+                      {/* 3. Government Tax */}
+                      {govTax > 0 && (
                         <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                           <td style={{ padding: '8px 10px', textAlign: 'center', color: '#64748b' }}>3</td>
                           <td style={{ padding: '8px 10px' }}>
-                            <strong style={{ color: '#0f172a' }}>Pajak Pemerintah / PB1 / PPN (10%)</strong>
+                            <strong style={{ color: '#0f172a' }}>Pajak Pemerintah / PB1 / PPN</strong>
                             <div style={{ fontSize: 10, color: '#64748b' }}>Kepatuhan regulasi perpajakan daerah</div>
                           </td>
                           <td style={{ padding: '8px 10px', textAlign: 'center' }}>
@@ -947,13 +945,13 @@ export default function FolioPrintPreviewDrawer({
                               Gov Tax
                             </span>
                           </td>
-                          <td style={{ padding: '8px 10px', textAlign: 'center' }}>10%</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'center' }}>{shareOfRoom(govTax)}</td>
                           <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
-                            Rp {fmtMoney(bCalc.totalVat)}
+                            Rp {fmtMoney(govTax)}
                           </td>
                           {selectedCurrency !== 'IDR' && (
                             <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#2563eb' }}>
-                              {convertMoney(bCalc.totalVat)}
+                              {convertMoney(govTax)}
                             </td>
                           )}
                         </tr>
@@ -1141,16 +1139,16 @@ export default function FolioPrintPreviewDrawer({
                     </div>
                   </div>
 
-                  {/* Bank Account Info for Settlement */}
-                  <div style={{ fontSize: 10, color: '#475569', lineHeight: 1.6, background: '#f8fafc', padding: '8px 12px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                    <strong style={{ color: '#0f172a' }}>Rekening Resmi Pembayaran / Transfer:</strong><br />
-                    Bank BCA: <strong>800-987-6543</strong> a/n PT Anvieo Hospitality Resorts<br />
-                    Bank Mandiri: <strong>145-00-9876543-2</strong> a/n PT Anvieo Hospitality Resorts
-                  </div>
+                  {hotel.payment_accounts && (
+                    <div style={{ fontSize: 10, color: '#475569', lineHeight: 1.6, background: '#f8fafc', padding: '8px 12px', borderRadius: 6, border: '1px solid #e2e8f0', whiteSpace: 'pre-line' }}>
+                      <strong style={{ color: '#0f172a' }}>Rekening Resmi Pembayaran / Transfer:</strong><br />
+                      {hotel.payment_accounts}
+                    </div>
+                  )}
 
                   {/* Terms & Regulations */}
                   <div style={{ fontSize: 9, color: '#64748b', marginTop: 10, lineHeight: 1.5 }}>
-                    * Waktu Check-Out standar pukul 12:00 WIB. Keterlambatan check-out tanpa konfirmasi dikenakan biaya tambahan.<br />
+                    * Waktu Check-Out standar pukul {hotel.checkout_time}. Keterlambatan check-out tanpa konfirmasi dikenakan biaya tambahan.<br />
                     * Kartu kunci RFID wajib dikembalikan ke petugas Front Desk saat check-out.<br />
                     * Dokumen ini sah sebagai tanda terima resmi dan bukti rekonsiliasi akuntansi hotel.
                   </div>
@@ -1160,7 +1158,7 @@ export default function FolioPrintPreviewDrawer({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
                     <span>Total Tarif Kamar (Room Charge)</span>
-                    <strong style={{ color: '#0f172a' }}>Rp {fmtMoney(bCalc.totalRate)}</strong>
+                    <strong style={{ color: '#0f172a' }}>Rp {fmtMoney(bCalc.totalRoomNet)}</strong>
                   </div>
 
                   {bCalc.extraCharges > 0 && (

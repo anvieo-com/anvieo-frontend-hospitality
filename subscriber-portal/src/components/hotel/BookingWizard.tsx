@@ -11,7 +11,13 @@ import {
   BookmarkPlus, Info, CheckSquare, RefreshCw, Calculator, Copy, CheckCheck,
   Building, MapPin, Tag, ListFilter, SlidersHorizontal, CheckCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { defaultBusinessSource } from '@/lib/hotelStaff';
+import { useStayOccupancy } from '@/lib/useStayOccupancy';
+import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
+import { paymentMethodOf } from '@/lib/hotelPayment';
+import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -138,11 +144,14 @@ const DISCOUNT_PLANS = [
   { id: 'custom_amt', name: 'Custom Amount (Rp)', type: 'amount', val: 100000 }
 ];
 
+// Tetap satu objek agar hook tidak menganggap datanya berubah di setiap render
+const NO_RESERVATIONS: any[] = [];
+
 export default function BookingWizard({
   isOpen,
   onClose,
   onSuccess,
-  timelineReservations = [],
+  timelineReservations: onScreenReservations = NO_RESERVATIONS,
   timelineRooms = [],
   initialGroupBooking
 }: BookingWizardProps) {
@@ -157,7 +166,9 @@ export default function BookingWizard({
   const [loadingMasters, setLoadingMasters] = useState(false);
   const [rateTypes, setRateTypes] = useState<RateTypeItem[]>([]);
   const [roomTypes, setRoomTypes] = useState<RoomTypeItem[]>([]);
-  const [allRooms, setAllRooms] = useState<RoomItem[]>([]);
+  const [fetchedRooms, setAllRooms] = useState<RoomItem[]>([]);
+  const allRooms: RoomItem[] = timelineRooms.length > 0 ? timelineRooms : fetchedRooms;
+  const [taxRates, setTaxRates] = useState(DEFAULT_TAX_RATES);
   const [businessSources, setBusinessSources] = useState<BusinessSourceItem[]>([]);
   const [marketPlaces, setMarketPlaces] = useState<string[]>(DEFAULT_MARKET_PLACES);
   const [guestDatabase, setGuestDatabase] = useState<any[]>([]);
@@ -183,20 +194,16 @@ export default function BookingWizard({
   // ═══════════════════════════════════════════════════════════════
   // SCREEN 1: SELECT BOOKING INFO
   // ═══════════════════════════════════════════════════════════════
-  const todayStr = useMemo(() => {
-    const d = new Date();
-    return formatYmd(d.getFullYear(), d.getMonth() + 1, d.getDate());
-  }, []);
-
-  const tomorrowStr = useMemo(() => {
-    const d = new Date();
-    return formatYmd(d.getFullYear(), d.getMonth() + 1, d.getDate() + 1);
-  }, []);
+  const todayStr = useHotelToday();
+  const hotel = useHotelIdentity();
+  const tomorrowStr = addDaysToYmd(todayStr, 1);
 
   const [checkInDate, setCheckInDate] = useState<string>(todayStr);
   const [checkOutDate, setCheckOutDate] = useState<string>(tomorrowStr);
+  const { reservations: timelineReservations, conflictOf } = useStayOccupancy(isOpen, checkInDate, checkOutDate, onScreenReservations);
+
   const [nights, setNights] = useState<number>(1);
-  const [rateTypeId, setRateTypeId] = useState<string>('rt-standard');
+  const [rateTypeId, setRateTypeId] = useState<string>('');
   const [rateTypeDuration, setRateTypeDuration] = useState<number>(1);
 
   // Discount Plan
@@ -220,13 +227,13 @@ export default function BookingWizard({
   // Inclusive / Exclusive Tax
   const [isCompRate, setIsCompRate] = useState<boolean>(false);
   const [rateMode, setRateMode] = useState<'inclusive' | 'exclusive'>('inclusive');
-  const [baseOfferedRate, setBaseOfferedRate] = useState<number>(650000);
-  const [savedNonCompRate, setSavedNonCompRate] = useState<number>(650000);
+  const [baseOfferedRate, setBaseOfferedRate] = useState<number>(0);
+  const [savedNonCompRate, setSavedNonCompRate] = useState<number>(0);
 
   // ═══════════════════════════════════════════════════════════════
   // SCREEN 2: SELECT BUSINESS SOURCE
   // ═══════════════════════════════════════════════════════════════
-  const [selectedBusinessSourceId, setSelectedBusinessSourceId] = useState<string>('bs-direct');
+  const [selectedBusinessSourceId, setSelectedBusinessSourceId] = useState<string>('');
   const [marketPlace, setMarketPlace] = useState<string>('Direct Front Desk');
   const [commissionPlan, setCommissionPlan] = useState<string>('percent_all_night');
   const [commissionValue, setCommissionValue] = useState<number>(0);
@@ -245,15 +252,15 @@ export default function BookingWizard({
   const [idType, setIdType] = useState<string>('KTP');
   const [idNumber, setIdNumber] = useState<string>('');
   const [address, setAddress] = useState<string>('');
-  const [city, setCity] = useState<string>('Jakarta');
+  const [city, setCity] = useState<string>('');
   const [remarks, setRemarks] = useState<{
     res: string;
     guest: string;
     billing: string;
   }>({
-    res: 'Rombongan Group Booking / Acara Perusahaan',
-    guest: 'Complementary drink to be served after check in',
-    billing: 'Master Folio bill to company'
+    res: '',
+    guest: '',
+    billing: ''
   });
 
   // Guest Search Modal
@@ -285,7 +292,8 @@ export default function BookingWizard({
   const [assignSelectedRoomNumber, setAssignSelectedRoomNumber] = useState<string>('');
 
   // Group Deposit State
-  const [groupDepositAmount, setGroupDepositAmount] = useState<number>(0);
+  const [groupDepositAmount, setGroupDepositAmount] = useState<number>(0); // yang sudah tercatat di folio
+  const [depositInput, setDepositInput] = useState<number>(0);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
   const [depositPaymentMethod, setDepositPaymentMethod] = useState<string>('Bank Transfer (BCA)');
 
@@ -295,22 +303,18 @@ export default function BookingWizard({
   const fetchAllMasterData = useCallback(async () => {
     setLoadingMasters(true);
     try {
-      const [rtRes, rtypesRes, roomsRes, bsRes, guestsRes] = await Promise.all([
+      const [rtRes, rtypesRes, roomsRes, bsRes, guestsRes, taxRes] = await Promise.all([
         api.get('/hotel/rate-types').catch(() => []),
         api.get('/hotel/room-types').catch(() => []),
         api.get('/hotel/rooms').catch(() => []),
         api.get('/hotel/configuration/business-sources').catch(() => []),
-        api.get('/hotel/guests').catch(() => [])
+        api.get('/hotel/guests').catch(() => []),
+        api.get('/hotel/configuration/rental-tax').catch(() => null)
       ]);
+      setTaxRates(taxRatesFromConfig(taxRes?.active_config?.taxes_json));
 
       // Normalize Rate Types
-      const rts: RateTypeItem[] = Array.isArray(rtRes) && rtRes.length > 0 ? rtRes : [
-        { id: 'rt-standard', name: 'Regular Daily Rate (Room Only)', duration: 1 },
-        { id: 'rt-bb', name: 'Bed & Breakfast Group Rate', duration: 1 },
-        { id: 'rt-ap', name: 'Full Board Corporate Package (AP)', duration: 1 },
-        { id: 'rt-weekly', name: 'Weekly Group Retreat (7 Hari)', duration: 7 },
-        { id: 'rt-monthly', name: 'Monthly Corporate Stay (30 Hari)', duration: 30 }
-      ];
+      const rts: RateTypeItem[] = Array.isArray(rtRes) ? rtRes : [];
       setRateTypes(rts);
       if (rts[0]) {
         setRateTypeId(rts[0].id);
@@ -318,39 +322,25 @@ export default function BookingWizard({
       }
 
       // Normalize Room Types
-      const rtypes: RoomTypeItem[] = Array.isArray(rtypesRes) && rtypesRes.length > 0 ? rtypesRes : [
-        { id: 'rt-std', name: 'Superior Room', base_rate: 650000, overbooking_percent: 20 },
-        { id: 'rt-dlx', name: 'Deluxe Suite', base_rate: 850000, overbooking_percent: 15 },
-        { id: 'rt-kng', name: 'King Suite Executive', base_rate: 1200000, overbooking_percent: 10 },
-        { id: 'rt-prs', name: 'Presidential Suite', base_rate: 2500000, overbooking_percent: 5 }
-      ];
+      const rtypes: RoomTypeItem[] = Array.isArray(rtypesRes) ? rtypesRes : [];
       setRoomTypes(rtypes);
 
       // Normalize Rooms
-      const rms: RoomItem[] = (timelineRooms && timelineRooms.length > 0)
-        ? timelineRooms
-        : (Array.isArray(roomsRes) ? roomsRes : []);
-      setAllRooms(rms);
+      setAllRooms(Array.isArray(roomsRes) ? roomsRes : []);
 
       // Normalize Business Sources
-      const bsList: BusinessSourceItem[] = Array.isArray(bsRes) && bsRes.length > 0 ? bsRes : [
-        { id: 'bs-direct', code: 'WALKIN', name: 'Direct Front Desk / Group Intake', market_place: 'Direct Front Desk', commission_plan: 'percent_all_night', commission_value: 0 },
-        { id: 'bs-trv', code: 'TRV', name: 'Traveloka Indonesia B2B', market_place: 'OTA (Online Travel Agent)', commission_plan: 'percent_all_night', commission_value: 15 },
-        { id: 'bs-bkg', code: 'BKG', name: 'Booking.com Global Groups', market_place: 'OTA (Online Travel Agent)', commission_plan: 'percent_all_night', commission_value: 18 },
-        { id: 'bs-corp', code: 'CORP', name: 'PT Telkom Indonesia (Corporate)', market_place: 'Corporate / B2B', commission_plan: 'percent_all_night', commission_value: 10, has_special_rate: true, special_rate: 580000 },
-        { id: 'bs-gov', code: 'GOV', name: 'Kementerian Keuangan RI', market_place: 'Government / BUMN', commission_plan: 'fixed_per_stay', commission_value: 50000, has_special_rate: true, special_rate: 550000 }
-      ];
+      const bsList: BusinessSourceItem[] = Array.isArray(bsRes) ? bsRes : [];
       setBusinessSources(bsList);
-      if (bsList[0]) {
-        setSelectedBusinessSourceId(bsList[0].id);
-        setMarketPlace(bsList[0].market_place || 'Direct Front Desk');
-      }
 
       // Market Place — unik dari business sources, fallback ke DEFAULT_MARKET_PLACES
       const mpFromSources = Array.from(
         new Set(bsList.map((b) => (b.market_place || '').trim()).filter(Boolean))
       );
-      setMarketPlaces(mpFromSources.length > 0 ? mpFromSources : DEFAULT_MARKET_PLACES);
+      const mpList = mpFromSources.length > 0 ? mpFromSources : DEFAULT_MARKET_PLACES;
+      setMarketPlaces(mpList);
+      const firstSource = defaultBusinessSource(bsList);
+      setSelectedBusinessSourceId(firstSource?.id || '');
+      setMarketPlace(firstSource?.market_place?.trim() || mpList[0]);
 
       // Guest Database
       setGuestDatabase(Array.isArray(guestsRes) ? guestsRes : []);
@@ -359,10 +349,14 @@ export default function BookingWizard({
     } finally {
       setLoadingMasters(false);
     }
-  }, [timelineRooms]);
+  }, []);
 
+  // Hanya saat dibuka: penyegaran Stay View di belakang tidak boleh mengosongkan isian
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (justOpened) {
       fetchAllMasterData();
       if (!initialGroupBooking) {
         setWizardStep(1);
@@ -371,8 +365,8 @@ export default function BookingWizard({
         setRoomQuantities({});
       } else {
         // Load initial group booking for management
-        setGroupConfirmationNo(initialGroupBooking.group_no || 'GRP-BK-2026-001');
-        setBookedBy(initialGroupBooking.booked_by || 'Corporate Client');
+        setGroupConfirmationNo(initialGroupBooking.group_no || '');
+        setBookedBy(initialGroupBooking.booked_by || '');
         setCheckInDate(initialGroupBooking.check_in_date || todayStr);
         setCheckOutDate(initialGroupBooking.check_out_date || tomorrowStr);
         setIsManagementDrawerOpen(true);
@@ -440,7 +434,7 @@ export default function BookingWizard({
       if (baseOfferedRate > 0) setSavedNonCompRate(baseOfferedRate);
       setBaseOfferedRate(0);
     } else {
-      setBaseOfferedRate(savedNonCompRate > 0 ? savedNonCompRate : 650000);
+      setBaseOfferedRate(savedNonCompRate);
     }
   };
 
@@ -500,33 +494,30 @@ export default function BookingWizard({
       const matchingRooms = allRooms.filter(r =>
         r.room_type_id === rt.id || r.room_type_name === rt.name
       );
-      const totalRoomsCount = matchingRooms.length > 0 ? matchingRooms.length : 10;
-
-      // Calculate occupied / reserved rooms in this date window
-      const overlappingBookings = timelineReservations.filter(res => {
-        if (res.status === 'cancelled' || res.status === 'void') return false;
-        const resTypeId = res.room_type_id || res.room_type?.id;
-        const resTypeName = res.room_type_name || res.room_type?.name;
-        if (resTypeId !== rt.id && resTypeName !== rt.name) return false;
-        // Date overlap
-        return (res.check_in_date < checkOutDate && res.check_out_date > checkInDate);
-      });
-
-      const bookedCount = overlappingBookings.length;
-      const availableCount = Math.max(0, totalRoomsCount - bookedCount);
+      const totalRoomsCount = matchingRooms.length;
+      const freeRooms = matchingRooms.filter(r => !conflictOf(r, checkInDate, checkOutDate));
+      // Reservasi tanpa nomor kamar tetap memakai jatah tipe kamarnya
+      const unassignedCount = timelineReservations.filter(res =>
+        !res.room_id && !res.room_number &&
+        !['cancelled', 'void', 'no_show', 'checked_out'].includes(res.status) &&
+        (res.room_type_id === rt.id || res.room_type_name === rt.name) &&
+        res.check_in_date < checkOutDate && res.check_out_date > checkInDate
+      ).length;
+      const availableCount = Math.max(0, freeRooms.length - unassignedCount);
 
       // Overbooking policy
-      const obPercent = rt.overbooking_percent !== undefined ? rt.overbooking_percent : 20;
+      const obPercent = Number(rt.overbooking_percent ?? 0);
       const overbookingRoomsCount = Math.floor(totalRoomsCount * (obPercent / 100));
       const effectiveCapacity = availableCount + overbookingRoomsCount;
 
-      const ratePerNight = isCompRate ? 0 : (applySourceRate && rt.base_rate ? rt.base_rate * 0.9 : (rt.base_rate || baseOfferedRate));
+      const ratePerNight = isCompRate ? 0 : (applySourceRate && baseOfferedRate > 0 ? baseOfferedRate : Number(rt.base_rate || baseOfferedRate));
       const requestedQty = roomQuantities[rt.id] || 0;
 
       return {
         room_type_id: rt.id,
         room_type_name: rt.name,
         total_rooms: totalRoomsCount,
+        free_rooms: freeRooms,
         available_rooms: availableCount,
         overbooking_percent: obPercent,
         overbooking_rooms: overbookingRoomsCount,
@@ -538,7 +529,7 @@ export default function BookingWizard({
         subtotal_stay: requestedQty * ratePerNight * nights
       };
     });
-  }, [roomTypes, allRooms, timelineReservations, checkInDate, checkOutDate, nights, isCompRate, applySourceRate, baseOfferedRate, roomQuantities]);
+  }, [roomTypes, allRooms, timelineReservations, conflictOf, checkInDate, checkOutDate, nights, isCompRate, applySourceRate, baseOfferedRate, roomQuantities]);
 
   const totalRoomsBooked = useMemo(() => {
     return Object.values(roomQuantities).reduce((acc, q) => acc + (q || 0), 0);
@@ -557,28 +548,36 @@ export default function BookingWizard({
     return Math.min(totalStayAmount, discountValue * totalRoomsBooked);
   }, [totalStayAmount, selectedDiscountPlanId, discountValue, discountType, totalRoomsBooked]);
 
-  const discountedStayTotal = Math.max(0, totalStayAmount - discountAmount);
+  // Tarif per malam satu kamar setelah diskon grup; dikirim apa adanya ke server
+  const offeredRate = (rate: number) => {
+    if (selectedDiscountPlanId === 'none' || discountValue <= 0) return rate;
+    const cut = discountType === 'percent' ? (rate * discountValue) / 100 : discountValue / nights;
+    return Math.max(0, Math.round((rate - cut) * 100) / 100);
+  };
 
-  // Tax and Service calculations
-  const serviceChargeRate = taxExemptService ? 0 : 0.10;
-  const vatRate = taxExemptVat ? 0 : 0.11;
-  const luxuryTaxRate = taxExemptLuxury ? 0 : 0.05;
-
-  const totalServiceCharge = rateMode === 'inclusive'
-    ? (discountedStayTotal * serviceChargeRate) / (1 + serviceChargeRate + vatRate + luxuryTaxRate)
-    : discountedStayTotal * serviceChargeRate;
-
-  const totalVat = rateMode === 'inclusive'
-    ? (discountedStayTotal * vatRate) / (1 + serviceChargeRate + vatRate + luxuryTaxRate)
-    : discountedStayTotal * vatRate;
-
-  const totalLuxury = rateMode === 'inclusive'
-    ? (discountedStayTotal * luxuryTaxRate) / (1 + serviceChargeRate + vatRate + luxuryTaxRate)
-    : discountedStayTotal * luxuryTaxRate;
-
-  const grandTotal = rateMode === 'inclusive'
-    ? discountedStayTotal
-    : discountedStayTotal + totalServiceCharge + totalVat + totalLuxury;
+  const groupPrice = roomInventoryMatrix.reduce(
+    (sum, row) => {
+      if (row.qty <= 0) return sum;
+      const price = priceStay({
+        rate: offeredRate(row.rate),
+        nights,
+        rates: taxRates,
+        inclusive: rateMode === 'inclusive',
+        exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury }
+      });
+      return {
+        service: sum.service + price.service * row.qty,
+        vat: sum.vat + price.vat * row.qty,
+        luxury: sum.luxury + price.luxury * row.qty,
+        total: sum.total + price.grandTotal * row.qty
+      };
+    },
+    { service: 0, vat: 0, luxury: 0, total: 0 }
+  );
+  const totalServiceCharge = groupPrice.service;
+  const totalVat = groupPrice.vat;
+  const totalLuxury = groupPrice.luxury;
+  const grandTotal = groupPrice.total;
 
   const requiredDeposit = (isReleaseBeforeActive && releaseAmountPercent > 0)
     ? (grandTotal * releaseAmountPercent) / 100
@@ -601,69 +600,34 @@ export default function BookingWizard({
 
     setSubmitting(true);
     try {
-      const generatedGroupNo = `GRP-BK-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-      setGroupConfirmationNo(generatedGroupNo);
-
-      // Generate items for each room booked
-      const createdRooms: GroupRoomItem[] = [];
-      let roomCounter = 1;
-
-      for (const matrixRow of roomInventoryMatrix) {
-        if (matrixRow.qty > 0) {
-          // Find matching unassigned physical rooms or leave null
-          const matchingPhysicalRooms = allRooms.filter(r =>
-            r.room_type_id === matrixRow.room_type_id || r.room_type_name === matrixRow.room_type_name
-          );
-
-          for (let i = 0; i < matrixRow.qty; i++) {
-            const assignedRoom = matchingPhysicalRooms[i] || null;
-            const item: GroupRoomItem = {
-              id: `gitem-${matrixRow.room_type_id}-${i}-${Date.now()}`,
-              room_type_id: matrixRow.room_type_id,
-              room_type_name: matrixRow.room_type_name,
-              room_id: assignedRoom?.id || null,
-              room_number: assignedRoom?.room_number || null,
-              guest_name: `${bookedBy} (Member #${roomCounter})`,
-              status: isConfirmed ? 'confirmed' : 'active',
-              rate: matrixRow.rate,
-              check_in_date: checkInDate,
-              check_out_date: checkOutDate,
-              nights: nights
-            };
-            createdRooms.push(item);
-            roomCounter++;
-          }
-        }
-      }
-
-      setGroupCreatedRooms(createdRooms);
-
-      // Send to Backend API
-      const primaryPayload: any = {
-        guest_name: bookedBy,
+      const rooms = roomInventoryMatrix.flatMap(row =>
+        Array.from({ length: row.qty }, (_, i) => ({
+          room_type_id: row.room_type_id,
+          // Kelebihan dari kamar kosong disimpan tanpa nomor kamar (overbooking)
+          room_id: i < row.available_rooms ? row.free_rooms[i]?.id || null : null,
+          nightly_rate: offeredRate(row.rate),
+          num_adults: 2,
+          num_children: 0
+        }))
+      );
+      const res = await api.post<{ group_no: string; grand_total: number; reservations: any[] }>('/hotel/reservations/group', {
+        guest_name: bookedBy.trim(),
         guest_phone: contactPhone || '-',
         guest_email: contactEmail || undefined,
         guest_id_number: idNumber || undefined,
         check_in_date: checkInDate,
         check_out_date: checkOutDate,
-        room_type_id: createdRooms[0]?.room_type_id || roomTypes[0]?.id,
-        room_id: createdRooms[0]?.room_id || null,
-        num_adults: totalRoomsBooked * 2,
-        num_children: 0,
-        meal_plan: rateTypeId.includes('bb') ? 'CP' : rateTypeId.includes('ap') ? 'AP' : 'EP',
-        booking_source: marketPlace,
-        nightly_rate: Math.round(grandTotal / (nights * totalRoomsBooked)),
-        deposit_amount: groupDepositAmount,
+        meal_plan: 'EP',
+        booking_source: businessSources.find(s => s.id === selectedBusinessSourceId)?.name || marketPlace,
+        rate_mode: rateMode,
+        tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
         special_requests: remarks.res || remarks.guest || undefined,
         other_information: {
-          is_group_booking: true,
-          group_booking_no: generatedGroupNo,
           booked_by: bookedBy,
           company_name: companyName,
+          market_place: marketPlace,
           primary_contact_name: primaryContactName,
-          total_rooms: totalRoomsBooked,
-          rooms_breakdown: roomQuantities,
-          created_rooms: createdRooms,
+          rate_type_id: rateTypeId,
           discount_plan: selectedDiscountPlanId,
           discount_amount: discountAmount,
           commission_plan: commissionPlan,
@@ -672,34 +636,42 @@ export default function BookingWizard({
           release_before_days: isReleaseBeforeActive ? releaseBeforeDays : 0,
           release_amount_percent: releaseAmountPercent,
           required_deposit: requiredDeposit,
-          tax_exempt: { luxury: taxExemptLuxury, vat: taxExemptVat, service: taxExemptService },
-          rate_mode: rateMode,
           is_comp_rate: isCompRate,
-          remarks: remarks,
-          grand_total: grandTotal
-        }
-      };
-
-      await api.post('/hotel/reservations', primaryPayload).catch((e) => {
-        console.warn('API note: group saved locally, server fallback active', e?.message);
+          remarks
+        },
+        rooms
       });
 
+      setGroupConfirmationNo(res.group_no);
+      setGroupCreatedRooms(res.reservations.map(r => ({
+        id: r.id,
+        reservation_id: r.id,
+        room_type_id: r.room_type_id,
+        room_type_name: roomTypes.find(t => t.id === r.room_type_id)?.name || '-',
+        room_id: r.room_id,
+        room_number: r.room_number,
+        guest_name: r.guest_name,
+        status: r.status,
+        rate: Number(r.grand_total) / nights,
+        check_in_date: checkInDate,
+        check_out_date: checkOutDate,
+        nights
+      })));
+
       notify(
-        `Group Booking berhasil didaftarkan! No Konfirmasi: ${generatedGroupNo} (${totalRoomsBooked} Kamar)`,
+        `Group Booking berhasil didaftarkan! No Konfirmasi: ${res.group_no} (${res.reservations.length} Kamar)`,
         true,
         'Group Booking Berhasil'
       );
-
-      if (onSuccess) onSuccess({ group_no: generatedGroupNo, total_rooms: totalRoomsBooked });
+      if (onSuccess) onSuccess({ group_no: res.group_no, total_rooms: res.reservations.length });
 
       if (continueToManagement) {
         setIsManagementDrawerOpen(true);
       } else {
         setIsSuccessModalOpen(true);
       }
-    } catch (err: any) {
-      console.error('Error creating group booking:', err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menyimpan booking.', false, 'Kesalahan');
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyimpan booking.'), false, 'Booking Belum Tersimpan');
     } finally {
       setSubmitting(false);
     }
@@ -710,6 +682,7 @@ export default function BookingWizard({
   // ─────────────────────────────────────────────────────────────
   const filteredGroupRooms = useMemo(() => {
     if (roomFilterStatus === 'all') return groupCreatedRooms;
+    if (roomFilterStatus === 'active') return groupCreatedRooms.filter(r => r.status === 'confirmed' || r.status === 'in_house');
     return groupCreatedRooms.filter(r => r.status === roomFilterStatus);
   }, [groupCreatedRooms, roomFilterStatus]);
 
@@ -730,99 +703,147 @@ export default function BookingWizard({
     });
   };
 
+  // Setiap tindakan grup dikirim per kamar; yang ditolak server disebutkan apa adanya
+  const runForRooms = async (
+    items: GroupRoomItem[],
+    action: (item: GroupRoomItem) => Promise<Partial<GroupRoomItem>>,
+    doneTitle: string
+  ) => {
+    if (items.length === 0) {
+      notify('Tidak ada kamar yang bisa diproses.', false, doneTitle);
+      return;
+    }
+    setSubmitting(true);
+    const failed: string[] = [];
+    for (const item of items) {
+      try {
+        const change = await action(item);
+        setGroupCreatedRooms(prev => prev.map(r => (r.id === item.id ? { ...r, ...change } : r)));
+      } catch (e) {
+        failed.push(`${item.room_number ? `Kamar ${item.room_number}` : item.guest_name}: ${apiErrorMessage(e, 'ditolak server')}`);
+      }
+    }
+    setSubmitting(false);
+    setSelectedGroupRoomIds(new Set());
+    const done = items.length - failed.length;
+    notify(
+      failed.length > 0 ? `${done} kamar berhasil, ${failed.length} gagal. ${failed.join(' ')}` : `${done} kamar berhasil diproses.`,
+      failed.length === 0,
+      doneTitle
+    );
+    if (done > 0 && onSuccess) onSuccess({ group_no: groupConfirmationNo });
+  };
+
+  const targetGroupRooms = () =>
+    groupCreatedRooms.filter(r => r.status === 'confirmed' && (selectedGroupRoomIds.size === 0 || selectedGroupRoomIds.has(r.id)));
+
+  // Kamar setipe yang masih kosong untuk satu anggota grup
+  const candidateRooms = (item: GroupRoomItem) =>
+    allRooms.filter(r =>
+      (r.room_type_id === item.room_type_id || r.room_type_name === item.room_type_name) &&
+      !groupCreatedRooms.some(g => g.id !== item.id && g.room_id === r.id && g.status !== 'cancelled') &&
+      !conflictOf(r, item.check_in_date, item.check_out_date, item.id)
+    );
+
+  const assignRoom = async (item: GroupRoomItem, room: RoomItem) => {
+    await api.patch(`/hotel/reservations/${item.id}`, { room_id: room.id });
+    return { room_id: room.id, room_number: room.room_number };
+  };
+
   // Group Action: Auto-Assign Physical Rooms to unassigned
   const handleAutoAssignAllRooms = () => {
     if (!guardPerm(canUpdate, 'melakukan auto-assign kamar')) return;
-    const updated = [...groupCreatedRooms];
-    let assignedCount = 0;
-
-    // Track assigned rooms to prevent double assignment
-    const usedRoomNumbers = new Set(updated.map(r => r.room_number).filter(Boolean));
-
-    updated.forEach(item => {
-      if (!item.room_number) {
-        const candidate = allRooms.find(r =>
-          (r.room_type_id === item.room_type_id || r.room_type_name === item.room_type_name) &&
-          !usedRoomNumbers.has(r.room_number)
-        );
-        if (candidate) {
-          item.room_id = candidate.id;
-          item.room_number = candidate.room_number;
-          usedRoomNumbers.add(candidate.room_number);
-          assignedCount++;
-        }
+    const used = new Set<string>();
+    const picks = new Map<string, RoomItem>();
+    const waiting = groupCreatedRooms.filter(r => !r.room_number && r.status === 'confirmed');
+    waiting.forEach(item => {
+      const room = candidateRooms(item).find(r => !used.has(r.id));
+      if (room) {
+        used.add(room.id);
+        picks.set(item.id, room);
       }
     });
-
-    setGroupCreatedRooms(updated);
-    notify(`Auto-Assign selesai! ${assignedCount} kamar fisik berhasil dialokasikan.`, true, 'Alokasi Kamar');
+    if (waiting.length === 0) {
+      notify('Semua kamar dalam grup ini sudah memiliki nomor kamar.', true, 'Alokasi Kamar');
+      return;
+    }
+    void runForRooms(waiting, async item => {
+      const room = picks.get(item.id);
+      if (!room) throw new Error(`Tidak ada kamar ${item.room_type_name} yang kosong pada tanggal ini.`);
+      return assignRoom(item, room);
+    }, 'Alokasi Kamar');
   };
 
   // Group Action: Mass Check-In
   const handleMassCheckIn = () => {
     if (!guardPerm(canUpdate, 'melakukan mass check-in')) return;
-    const targetIds = selectedGroupRoomIds.size > 0
-      ? selectedGroupRoomIds
-      : new Set(groupCreatedRooms.map(r => r.id));
-
-    let unassignedBlocked = false;
-    const updated = groupCreatedRooms.map(r => {
-      if (targetIds.has(r.id)) {
-        if (!r.room_number) {
-          unassignedBlocked = true;
-          return r;
-        }
-        return { ...r, status: 'in_house' as const };
-      }
-      return r;
-    });
-
-    if (unassignedBlocked) {
-      notify('Beberapa kamar belum memiliki Nomor Kamar fisik! Lakukan Auto-Assign terlebih dahulu sebelum Check-In.', false, 'Peringatan Kamar');
-    }
-
-    setGroupCreatedRooms(updated);
-    notify(`Mass Check-In diproses untuk ${targetIds.size} kamar!`, true, 'Check-In Sukses');
+    void runForRooms(targetGroupRooms(), async item => {
+      if (!item.room_id) throw new Error('Belum memiliki nomor kamar. Jalankan Auto-Assign dulu.');
+      await api.post('/hotel/front-desk/check-in', { reservation_id: item.id, room_id: item.room_id });
+      return { status: 'in_house' as const };
+    }, 'Mass Check-In');
   };
 
   // Group Action: Mass Cancel
   const handleMassCancel = () => {
     if (!guardPerm(canVoid, 'membatalkan booking massal')) return;
-    const targetIds = selectedGroupRoomIds.size > 0
-      ? selectedGroupRoomIds
-      : new Set(groupCreatedRooms.map(r => r.id));
-
-    if (!confirm(`Batalkan ${targetIds.size} kamar yang dipilih dalam grup ini?`)) return;
-
-    const updated = groupCreatedRooms.map(r => {
-      if (targetIds.has(r.id)) {
-        return { ...r, status: 'cancelled' as const };
+    const items = targetGroupRooms();
+    if (items.length > 0 && !confirm(`Batalkan ${items.length} kamar dalam grup ini?`)) return;
+    let held = 0;
+    void runForRooms(items, async item => {
+      // Uang muka grup menumpuk di satu folio, jadi nasibnya diputuskan per kamar lewat Daftar Reservasi
+      const result = await api.post<{ deposit: number }>(`/hotel/reservations/${item.id}/release`, {
+        kind: 'cancelled', reason: 'Pembatalan grup', fee: 0, remainder: 'keep'
+      });
+      held += Number(result.deposit) || 0;
+      return { status: 'cancelled' as const };
+    }, 'Pembatalan Kamar').then(() => {
+      if (held > 0) {
+        notify(`Uang muka Rp ${fmtMoney(held)} masih tersimpan di folio. Buka Daftar Reservasi, filter Cancelled, lalu pilih Cancel untuk mengembalikan atau menghanguskannya.`, false, 'Uang Muka');
       }
-      return r;
     });
-
-    setGroupCreatedRooms(updated);
-    notify(`${targetIds.size} kamar dalam grup berhasil dibatalkan.`, true, 'Pembatalan Selesai');
   };
 
   // Manual Assign Single Room
   const handleSaveManualRoomAssign = () => {
     if (!guardPerm(canUpdate, 'mengalokasikan kamar')) return;
-    if (!assignRoomModalItem || !assignSelectedRoomNumber) return;
+    const item = assignRoomModalItem;
     const target = allRooms.find(r => r.room_number === assignSelectedRoomNumber);
-    const updated = groupCreatedRooms.map(r => {
-      if (r.id === assignRoomModalItem.id) {
-        return {
-          ...r,
-          room_id: target?.id || r.room_id,
-          room_number: assignSelectedRoomNumber
-        };
-      }
-      return r;
-    });
-    setGroupCreatedRooms(updated);
+    if (!item || !target) return;
     setAssignRoomModalItem(null);
-    notify(`Kamar ${assignSelectedRoomNumber} berhasil di-assign ke ${assignRoomModalItem.guest_name}`, true, 'Alokasi Kamar');
+    void runForRooms([item], () => assignRoom(item, target), 'Alokasi Kamar');
+  };
+
+  // Uang muka grup masuk ke folio kamar pertama yang masih aktif
+  const handleSaveGroupDeposit = async () => {
+    const master = groupCreatedRooms.find(r => r.status === 'confirmed' || r.status === 'in_house');
+    if (depositInput <= 0) {
+      notify('Jumlah deposit harus lebih dari 0.', false, 'Deposit');
+      return;
+    }
+    if (!master) {
+      notify('Tidak ada kamar aktif dalam grup ini.', false, 'Deposit');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const folios = await api.get<any[]>(`/hotel/folios?reservation_id=${master.id}`);
+      if (!folios?.[0]?.id) throw new Error('Folio kamar pertama tidak ditemukan.');
+      await api.post(`/hotel/folios/${folios[0].id}/transactions`, {
+        transaction_type: 'payment',
+        category: `payment_${paymentMethodOf(depositPaymentMethod)}`,
+        description: `Deposit Grup ${groupConfirmationNo} (${depositPaymentMethod})`,
+        amount: depositInput
+      });
+      setGroupDepositAmount(prev => prev + depositInput);
+      setDepositInput(0);
+      setIsDepositModalOpen(false);
+      notify(`Deposit Rp ${fmtMoney(depositInput)} tercatat di folio Kamar ${master.room_number || master.guest_name}.`, true, 'Deposit Berhasil');
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Deposit gagal disimpan.'), false, 'Deposit');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -2557,9 +2578,7 @@ export default function BookingWizard({
                 style={{ width: '100%', height: 32, fontSize: 13 }}
               >
                 <option value="">-- Pilih Nomor Kamar --</option>
-                {allRooms
-                  .filter(r => r.room_type_id === assignRoomModalItem.room_type_id || r.room_type_name === assignRoomModalItem.room_type_name)
-                  .map((r, idx) => (
+                {candidateRooms(assignRoomModalItem).map((r, idx) => (
                     <option key={`assign-rm-${r.id || r.room_number}-${idx}`} value={r.room_number}>
                       Kamar {r.room_number} (Lantai {r.floor_number || 1}) - {r.front_desk_status}
                     </option>
@@ -2604,8 +2623,8 @@ export default function BookingWizard({
                   type="number"
                   className="erp-input"
                   style={{ width: '100%', height: 30, fontSize: 13, marginTop: 4 }}
-                  value={groupDepositAmount}
-                  onChange={e => setGroupDepositAmount(Number(e.target.value) || 0)}
+                  value={depositInput}
+                  onChange={e => setDepositInput(Number(e.target.value) || 0)}
                 />
               </div>
 
@@ -2633,10 +2652,8 @@ export default function BookingWizard({
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  setIsDepositModalOpen(false);
-                  notify(`Deposit sebesar Rp ${fmtMoney(groupDepositAmount)} berhasil dicatat via ${depositPaymentMethod}`, true, 'Deposit Berhasil');
-                }}
+                disabled={submitting}
+                onClick={handleSaveGroupDeposit}
               >
                 Simpan Deposit
               </button>
@@ -2731,8 +2748,8 @@ export default function BookingWizard({
             {/* Printable Letterhead */}
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
               <div>
-                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>ANVIEO HOTEL &amp; RESORT</div>
-                <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>Front Office Department · Group Intake Operations</div>
+                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>{hotelTitle(hotel)}</div>
+                <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>GROUP BOOKING VOUCHER</div>
@@ -2749,8 +2766,8 @@ export default function BookingWizard({
                 <div><strong>Email:</strong> {contactEmail || '-'}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div><strong>Tanggal Check-In:</strong> {checkInDate} (14:00)</div>
-                <div><strong>Tanggal Check-Out:</strong> {checkOutDate} (12:00)</div>
+                <div><strong>Tanggal Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
+                <div><strong>Tanggal Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
                 <div><strong>Durasi Menginap:</strong> {nights} Malam</div>
                 <div><strong>Sumber / Market Place:</strong> {marketPlace}</div>
               </div>

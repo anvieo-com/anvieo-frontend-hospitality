@@ -10,6 +10,7 @@ import {
   ChevronRight, ArrowUpDown, ChevronLeft, Calendar, UserCheck
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { hotelContactLine, hotelTitle } from '@/lib/hotelIdentity';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── Types & Interfaces ──────────────────────────────────────────────
@@ -81,6 +82,8 @@ interface InvoiceStatementData {
     address: string;
     phone: string;
     email: string;
+    npwp: string;
+    payment_accounts: string;
   };
   client: {
     account_code: string;
@@ -1624,13 +1627,13 @@ export default function CityLedgerAccountsPage() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #0f172a', paddingBottom: 16 }}>
                     <div>
                       <div style={{ fontSize: 18, fontWeight: 900, color: '#1e293b', letterSpacing: '0.5px' }}>
-                        {statementData.property.name}
+                        {hotelTitle(statementData.property)}
                       </div>
                       <div style={{ color: '#475569', fontSize: 11, marginTop: 4 }}>
                         {statementData.property.address}
                       </div>
                       <div style={{ color: '#64748b', fontSize: 11 }}>
-                        Phone: {statementData.property.phone} &middot; Email: {statementData.property.email}
+                        {hotelContactLine(statementData.property)}
                       </div>
                     </div>
 
@@ -1737,9 +1740,9 @@ export default function CityLedgerAccountsPage() {
                     <div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: '#0f172a' }}>Payment Instructions (Bank Transfer):</div>
                       <div style={{ fontSize: 11, color: '#475569', marginTop: 4 }}>
-                        Bank Mandiri KCP Jakarta Sudirman<br />
-                        Account Name: PT ANVIEO HOTEL MANAGEMENT<br />
-                        Account Number: 124-00-192839-4<br />
+                        <span style={{ whiteSpace: 'pre-line' }}>
+                          {statementData.property.payment_accounts || 'Rekening hotel belum diisi di Property Information.'}
+                        </span><br />
                         Mohon cantumkan nomor invoice statement pada berita transfer.
                       </div>
                     </div>

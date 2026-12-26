@@ -6,6 +6,7 @@ import {
   Check, X, AlertTriangle, ArrowRight, ShieldCheck, ChevronRight,
   Info, Sparkles, Filter, Edit3, CheckSquare, Square
 } from 'lucide-react';
+import { priceStay, ratesPerNight, type NightRates, type TaxExempt } from '@/lib/stayRules';
 
 export interface DailyRateItem {
   id: string;
@@ -70,9 +71,13 @@ export interface RateInformationTabProps {
   readOnly?: boolean;
   sharedGuests?: any[];
   // Synchronization callbacks with wizard and other tabs
+  /** Tarif khusus per tanggal, dipegang layar induk; malam lain memakai `baseNightlyRate` */
+  nightRates: NightRates;
+  onNightRatesChange?: (rates: NightRates) => void;
+  /** Malam sebelum tanggal ini sudah ditagih dan tidak bisa diubah (tamu in-house) */
+  lockedBefore?: string;
   onRateChange?: (newNightlyRate: number) => void;
   onRateTypeChange?: (newRateTypeId: string) => void;
-  onDiscountChange?: (discountAmount: number) => void;
   onTaxExemptChange?: (exempts: { luxury: boolean; vat: boolean; service: boolean }) => void;
   onPaxChange?: (adults: number, children: number, infants: number) => void;
   onBreakdownChange?: (dailyRates: DailyRateItem[]) => void;
@@ -142,15 +147,17 @@ export default function RateInformationTab({
   taxExemptLuxury,
   taxExemptVat,
   taxExemptService,
-  luxuryRatePercent = 10,
+  luxuryRatePercent = 0,
   vatRatePercent = 10,
   serviceRatePercent = 5,
   rateMode = 'exclusive',
   readOnly = false,
   sharedGuests = [],
+  nightRates,
+  onNightRatesChange,
+  lockedBefore,
   onRateChange,
   onRateTypeChange,
-  onDiscountChange,
   onTaxExemptChange,
   onPaxChange,
   onBreakdownChange,
@@ -162,98 +169,78 @@ export default function RateInformationTab({
     return found?.name || 'American Plan';
   }, [rateTypes, rateTypeId]);
 
-  // Master Breakdown Table State (One row per night of stay)
-  const [dailyRates, setDailyRates] = useState<DailyRateItem[]>(() => {
-    const totalNights = Math.max(1, nights);
-    const items: DailyRateItem[] = [];
-    const baseRate = baseNightlyRate > 0 ? baseNightlyRate : 320;
+  // Pajak satu malam dengan rumus yang sama seperti ringkasan tagihan dan server
+  const exempt: TaxExempt = { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury };
+  const nightTotals = (rate: number, without: TaxExempt) => {
+    const price = priceStay({
+      rate,
+      nights: 1,
+      rates: { service: serviceRatePercent, vat: vatRatePercent, luxury: luxuryRatePercent },
+      inclusive: rateMode === 'inclusive',
+      exempt: without
+    });
+    return { lux: price.luxury, vat: price.vat, srv: price.service, tot: price.grandTotal };
+  };
 
-    for (let i = 0; i < totalNights; i++) {
-      const curDateStr = addDaysYmd(checkInDate, i);
-      const discount = 0;
-      const taxable = Math.max(0, baseRate - discount);
-      const lux = taxExemptLuxury ? 0 : Math.round(taxable * (luxuryRatePercent / 100) * 100) / 100;
-      const vat = taxExemptVat ? 0 : Math.round(taxable * (vatRatePercent / 100) * 100) / 100;
-      const srv = taxExemptService ? 0 : Math.round(taxable * (serviceRatePercent / 100) * 100) / 100;
-      const tot = taxable + lux + vat + srv;
+  // Harga tiap malam dipegang layar induk (`nightRates`); di sini hanya keterangan tambahan per tanggal
+  const [rowExtras, setRowExtras] = useState<Record<string, Partial<DailyRateItem>>>({});
 
-      items.push({
-        id: `night-${i}-${curDateStr}`,
-        nightIndex: i,
-        dateStr: curDateStr,
-        displayDate: formatDisplayDate(curDateStr),
-        dayName: getShortDayName(curDateStr),
-        roomNumber: roomNumber || '101',
+  const dailyRates = useMemo<DailyRateItem[]>(() => {
+    return ratesPerNight(checkInDate, nights, Math.max(0, baseNightlyRate), nightRates).map(({ date, rate }, i) => {
+      const extra = rowExtras[date] || {};
+      const discount = extra.discount ?? 0;
+      const { lux, vat, srv, tot } = nightTotals(rate, exempt);
+      return {
         rateTypeId: rateTypeId || 'rt-ap',
         rateTypeName: currentRateTypeName,
-        baseRate,
-        discount,
-        taxableRate: taxable,
-        luxuryTax: lux,
-        vatTax: vat,
-        serviceCharge: srv,
-        total: tot,
         season: 'Regular',
         adults: adults || 1,
         children: numChildren || 0,
-        isChecked: false
-      });
-    }
-    return items;
-  });
-
-  // Re-generate or sync table if dates or night counts change
-  useEffect(() => {
-    setDailyRates(prev => {
-      const totalNights = Math.max(1, nights);
-      const items: DailyRateItem[] = [];
-      const baseRate = baseNightlyRate > 0 ? baseNightlyRate : 320;
-
-      for (let i = 0; i < totalNights; i++) {
-        const curDateStr = addDaysYmd(checkInDate, i);
-        const existing = prev[i];
-        if (existing && existing.dateStr === curDateStr) {
-          items.push({
-            ...existing,
-            roomNumber: roomNumber || existing.roomNumber,
-            rateTypeId: existing.rateTypeId || rateTypeId,
-            rateTypeName: existing.rateTypeName || currentRateTypeName
-          });
-        } else {
-          const discount = existing?.discount ?? 0;
-          const currentRate = existing?.baseRate ?? baseRate;
-          const taxable = Math.max(0, currentRate - discount);
-          const lux = taxExemptLuxury ? 0 : Math.round(taxable * (luxuryRatePercent / 100) * 100) / 100;
-          const vat = taxExemptVat ? 0 : Math.round(taxable * (vatRatePercent / 100) * 100) / 100;
-          const srv = taxExemptService ? 0 : Math.round(taxable * (serviceRatePercent / 100) * 100) / 100;
-          const tot = taxable + lux + vat + srv;
-
-          items.push({
-            id: `night-${i}-${curDateStr}`,
-            nightIndex: i,
-            dateStr: curDateStr,
-            displayDate: formatDisplayDate(curDateStr),
-            dayName: getShortDayName(curDateStr),
-            roomNumber: roomNumber || '101',
-            rateTypeId: rateTypeId || 'rt-ap',
-            rateTypeName: currentRateTypeName,
-            baseRate: currentRate,
-            discount,
-            taxableRate: taxable,
-            luxuryTax: lux,
-            vatTax: vat,
-            serviceCharge: srv,
-            total: tot,
-            season: 'Regular',
-            adults: adults || 1,
-            children: numChildren || 0,
-            isChecked: false
-          });
-        }
-      }
-      return items;
+        isChecked: false,
+        ...extra,
+        id: `night-${i}-${date}`,
+        nightIndex: i,
+        dateStr: date,
+        displayDate: formatDisplayDate(date),
+        dayName: getShortDayName(date),
+        roomNumber: roomNumber || '101',
+        baseRate: rate + discount,
+        discount,
+        taxableRate: rate,
+        luxuryTax: lux,
+        vatTax: vat,
+        serviceCharge: srv,
+        total: tot
+      };
     });
-  }, [checkInDate, nights, roomNumber, baseNightlyRate, rateTypeId, currentRateTypeName]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- nightTotals hanya bergantung pada pajak dan mode tarif di bawah
+  }, [
+    checkInDate, nights, baseNightlyRate, nightRates, rowExtras, roomNumber, rateTypeId, currentRateTypeName, adults, numChildren,
+    taxExemptLuxury, taxExemptVat, taxExemptService, luxuryRatePercent, vatRatePercent, serviceRatePercent, rateMode
+  ]);
+
+  // Malam sebelum tanggal bisnis sudah ditagih, jadi harganya tidak bisa diubah lagi
+  const isLocked = (row?: DailyRateItem) => Boolean(row && lockedBefore && row.dateStr < lockedBefore);
+
+  /** Terapkan perubahan baris; harga yang berubah diteruskan ke layar induk */
+  const setDailyRates = (update: (rows: DailyRateItem[]) => DailyRateItem[]) => {
+    const next = update(dailyRates).map((row, i) =>
+      isLocked(row)
+        ? { ...row, baseRate: dailyRates[i].baseRate, discount: dailyRates[i].discount, taxableRate: dailyRates[i].taxableRate, season: dailyRates[i].season }
+        : row
+    );
+    setRowExtras(prev => ({
+      ...prev,
+      ...Object.fromEntries(next.map(({ dateStr, rateTypeId: planId, rateTypeName, discount, season, adults: ad, children: ch, isChecked, isSplit, splitDetails }) => [
+        dateStr,
+        { rateTypeId: planId, rateTypeName, discount, season, adults: ad, children: ch, isChecked, isSplit, splitDetails }
+      ]))
+    }));
+    const changed = next.filter((row, i) => row.taxableRate !== dailyRates[i].taxableRate);
+    if (changed.length > 0) {
+      onNightRatesChange?.({ ...nightRates, ...Object.fromEntries(changed.map(row => [row.dateStr, row.taxableRate])) });
+    }
+  };
 
   // Notify parent of daily rates breakdown changes — use ref to avoid
   // infinite re-render when parent passes an inline arrow as onBreakdownChange
@@ -270,7 +257,7 @@ export default function RateInformationTab({
   // Form Controls in Top Panel
   const [formRateType, setFormRateType] = useState<string>(rateTypeId || 'American Plan');
   const [formApplyNewTariff, setFormApplyNewTariff] = useState<boolean>(true);
-  const [formRate, setFormRate] = useState<number>(baseNightlyRate || 320);
+  const [formRate, setFormRate] = useState<number>(baseNightlyRate || 0);
   const [formDiscount, setFormDiscount] = useState<number>(0);
   const [formTaxExemptLuxury, setFormTaxExemptLuxury] = useState<boolean>(taxExemptLuxury);
   const [formTaxExemptVat, setFormTaxExemptVat] = useState<boolean>(taxExemptVat);
@@ -283,31 +270,33 @@ export default function RateInformationTab({
   const [showCloseFolioRent, setShowCloseFolioRent] = useState<boolean>(false);
 
   // Synchronize top panel form when a row in the table is clicked
+  const selectedRow = dailyRates[selectedRowIndex];
+  const selectedKey = selectedRow &&
+    [selectedRow.dateStr, selectedRow.baseRate, selectedRow.discount, selectedRow.rateTypeName, selectedRow.adults, selectedRow.children].join('|');
   useEffect(() => {
-    const cur = dailyRates[selectedRowIndex];
-    if (cur) {
-      setFormRate(cur.baseRate);
-      setFormDiscount(cur.discount);
-      setFormRateType(cur.rateTypeName);
-      setFormAdults(cur.adults);
-      setFormChildren(cur.children);
+    if (selectedRow) {
+      setFormRate(selectedRow.baseRate);
+      setFormDiscount(selectedRow.discount);
+      setFormRateType(selectedRow.rateTypeName);
+      setFormAdults(selectedRow.adults);
+      setFormChildren(selectedRow.children);
     }
-  }, [selectedRowIndex, dailyRates]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- mencentang baris lain tidak boleh menghapus isian yang belum diterapkan
+  }, [selectedKey]);
 
   // Calculated fields for Top Panel Form
+  const formExempt: TaxExempt = { service: formTaxExemptService, vat: formTaxExemptVat, luxury: formTaxExemptLuxury };
   const formTaxableRate = Math.max(0, formRate - formDiscount);
-  const formLuxuryTaxAmount = formTaxExemptLuxury ? 0 : Math.round(formTaxableRate * (luxuryRatePercent / 100) * 100) / 100;
-  const formVatTaxAmount = formTaxExemptVat ? 0 : Math.round(formTaxableRate * (vatRatePercent / 100) * 100) / 100;
-  const formServiceTaxAmount = formTaxExemptService ? 0 : Math.round(formTaxableRate * (serviceRatePercent / 100) * 100) / 100;
-  const formNetRate = formTaxableRate + formLuxuryTaxAmount + formVatTaxAmount + formServiceTaxAmount;
+  const {
+    lux: formLuxuryTaxAmount, vat: formVatTaxAmount, srv: formServiceTaxAmount, tot: formNetRate
+  } = nightTotals(formTaxableRate, formExempt);
 
   // Handle manual Net Rate change
   const handleNetRateChange = (newNetVal: number) => {
-    // Reverse calculation: Net = Taxable * (1 + combinedTaxRate)
-    const combinedRate = (formTaxExemptLuxury ? 0 : luxuryRatePercent / 100) +
-                         (formTaxExemptVat ? 0 : vatRatePercent / 100) +
-                         (formTaxExemptService ? 0 : serviceRatePercent / 100);
-    const derivedTaxable = Math.round((newNetVal / (1 + combinedRate)) * 100) / 100;
+    const multiplier = rateMode === 'inclusive' ? 1 :
+      (1 + (formTaxExemptService ? 0 : serviceRatePercent / 100) + (formTaxExemptLuxury ? 0 : luxuryRatePercent / 100)) *
+      (1 + (formTaxExemptVat ? 0 : vatRatePercent / 100));
+    const derivedTaxable = Math.round((newNetVal / multiplier) * 100) / 100;
     const derivedBaseRate = derivedTaxable + formDiscount;
     setFormRate(derivedBaseRate);
   };
@@ -319,17 +308,28 @@ export default function RateInformationTab({
 
   // Master Toggle Check All
   const areAllChecked = useMemo(() => {
-    return dailyRates.length > 0 && dailyRates.every(r => r.isChecked);
-  }, [dailyRates]);
+    return dailyRates.length > 0 && dailyRates.every(r => r.isChecked || Boolean(lockedBefore && r.dateStr < lockedBefore));
+  }, [dailyRates, lockedBefore]);
 
   const toggleCheckAll = () => {
     const target = !areAllChecked;
-    setDailyRates(prev => prev.map(item => ({ ...item, isChecked: target })));
+    setDailyRates(prev => prev.map(item => ({ ...item, isChecked: target && !isLocked(item) })));
   };
 
   // Execute [Apply Changes] based on chosen scope (selected / checked / full stay)
   const handleApplyChanges = () => {
     if (readOnly) return;
+    const targets = dailyRates.filter((row, i) =>
+      formApplyScope === 'full' || (formApplyScope === 'checked' ? row.isChecked : i === selectedRowIndex)
+    );
+    if (targets.length === 0) {
+      if (notify) notify('Centang dulu malam yang akan diubah.', false);
+      return;
+    }
+    if (!formChangeOnlyPax && targets.every(isLocked)) {
+      if (notify) notify('Malam ini sudah ditagih, tarifnya tidak bisa diubah lagi.', false);
+      return;
+    }
 
     setDailyRates(prev => {
       return prev.map((item, idx) => {
@@ -352,10 +352,7 @@ export default function RateInformationTab({
         const newBaseRate = formRate;
         const newDiscount = formDiscount;
         const newTaxable = Math.max(0, newBaseRate - newDiscount);
-        const lux = formTaxExemptLuxury ? 0 : Math.round(newTaxable * (luxuryRatePercent / 100) * 100) / 100;
-        const vat = formTaxExemptVat ? 0 : Math.round(newTaxable * (vatRatePercent / 100) * 100) / 100;
-        const srv = formTaxExemptService ? 0 : Math.round(newTaxable * (serviceRatePercent / 100) * 100) / 100;
-        const tot = newTaxable + lux + vat + srv;
+        const { lux, vat, srv, tot } = nightTotals(newTaxable, formExempt);
 
         return {
           ...item,
@@ -373,8 +370,11 @@ export default function RateInformationTab({
       });
     });
 
-    // Notify parent wizards of primary nightly rate and tax exemption sync
-    if (onRateChange) onRateChange(formRate);
+    // Berlaku untuk seluruh masa inap: jadikan tarif dasar, tarif khusus per malam dihapus
+    if (formApplyScope === 'full' && !formChangeOnlyPax) {
+      onNightRatesChange?.(Object.fromEntries(dailyRates.filter(isLocked).map(row => [row.dateStr, row.taxableRate])));
+      onRateChange?.(formTaxableRate);
+    }
     if (onTaxExemptChange) {
       onTaxExemptChange({
         luxury: formTaxExemptLuxury,
@@ -443,10 +443,7 @@ export default function RateInformationTab({
         }
 
         const newTaxable = Math.max(0, item.baseRate - nightDiscount);
-        const lux = formTaxExemptLuxury ? 0 : Math.round(newTaxable * (luxuryRatePercent / 100) * 100) / 100;
-        const vat = formTaxExemptVat ? 0 : Math.round(newTaxable * (vatRatePercent / 100) * 100) / 100;
-        const srv = formTaxExemptService ? 0 : Math.round(newTaxable * (serviceRatePercent / 100) * 100) / 100;
-        const tot = newTaxable + lux + vat + srv;
+        const { lux, vat, srv, tot } = nightTotals(newTaxable, formExempt);
 
         return {
           ...item,
@@ -463,22 +460,16 @@ export default function RateInformationTab({
     // Also update top form discount to reflect current selected row
     setFormDiscount(Number(discountValue) || 0);
 
-    // Calculate total discount across stay and notify parent
-    if (onDiscountChange) {
-      if (discountPlan.includes('%')) {
-        const totalBase = dailyRates.reduce((acc, r) => acc + r.baseRate, 0);
-        onDiscountChange(Math.round(totalBase * (val / 100)));
-      } else {
-        onDiscountChange(val);
-      }
-    }
-
     setIsDiscountModalOpen(false);
     if (notify) notify(`Diskon grup (${discountPlan}: ${val}) berhasil diterapkan.`);
   };
 
   // Execute Early Check-In / Late Check-Out Addition (Procedure Step 5 & 6)
   const handleApplyEarlyLate = () => {
+    if (isLocked(earlyType === 'early_check_in' ? dailyRates[0] : dailyRates[dailyRates.length - 1])) {
+      if (notify) notify('Malam ini sudah ditagih, tarifnya tidak bisa diubah lagi.', false);
+      return;
+    }
     let fee = 0;
     const firstDayRate = dailyRates[0]?.baseRate || formRate;
 
@@ -501,9 +492,7 @@ export default function RateInformationTab({
         if (i !== idx) return item;
         const newRate = item.baseRate + fee;
         const taxable = Math.max(0, newRate - item.discount);
-        const lux = formTaxExemptLuxury ? 0 : Math.round(taxable * (luxuryRatePercent / 100) * 100) / 100;
-        const vat = formTaxExemptVat ? 0 : Math.round(taxable * (vatRatePercent / 100) * 100) / 100;
-        const srv = formTaxExemptService ? 0 : Math.round(taxable * (serviceRatePercent / 100) * 100) / 100;
+        const { lux, vat, srv, tot } = nightTotals(taxable, formExempt);
         return {
           ...item,
           baseRate: newRate,
@@ -511,7 +500,7 @@ export default function RateInformationTab({
           luxuryTax: lux,
           vatTax: vat,
           serviceCharge: srv,
-          total: taxable + lux + vat + srv,
+          total: tot,
           season: earlyType === 'early_check_in' ? 'Early CI' : 'Late CO'
         };
       });
@@ -553,7 +542,7 @@ export default function RateInformationTab({
   const standardRatePlans: RateTypeItem[] = useMemo(() => {
     if (rateTypes && rateTypes.length > 0) return rateTypes;
     return [
-      { id: 'rt-ap', code: 'AP', name: 'American Plan', plan_type: 'Full Board (B+L+D)', base_rate: 320, description: 'Termasuk makan pagi, siang, dan malam' },
+      { id: 'rt-ap', code: 'AP', name: 'American Plan', plan_type: 'Full Board (B+L+D)', base_rate: 0, description: 'Termasuk makan pagi, siang, dan malam' },
       { id: 'rt-map', code: 'MAP', name: 'Modified American Plan', plan_type: 'Half Board (B+D)', base_rate: 280, description: 'Termasuk sarapan dan makan malam' },
       { id: 'rt-cp', code: 'CP', name: 'Continental Plan', plan_type: 'Bed & Breakfast', base_rate: 240, description: 'Termasuk sarapan pagi ala kontinental' },
       { id: 'rt-ep', code: 'EP', name: 'European Plan', plan_type: 'Room Only', base_rate: 200, description: 'Hanya kamar tanpa makan (Kamar Standar)' },
@@ -645,8 +634,8 @@ export default function RateInformationTab({
                 type="text"
                 readOnly
                 className="erp-input"
-                value={formatDisplayDate(checkInDate)}
-                title="Check-In Date (Reference Only)"
+                value={formatDisplayDate(selectedRow?.dateStr || checkInDate)}
+                title="Malam yang dipilih di tabel"
                 style={{
                   height: 23,
                   fontSize: 11,
@@ -730,7 +719,7 @@ export default function RateInformationTab({
                 Rate
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>$</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -868,7 +857,7 @@ export default function RateInformationTab({
                 Net Rate
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>$</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -1136,6 +1125,8 @@ export default function RateInformationTab({
                       <input
                         type="checkbox"
                         checked={Boolean(row.isChecked)}
+                        disabled={isLocked(row)}
+                        title={isLocked(row) ? 'Malam ini sudah ditagih' : undefined}
                         onChange={() => toggleRowCheck(idx)}
                         style={{ cursor: 'pointer', margin: 0 }}
                       />
@@ -1522,7 +1513,7 @@ export default function RateInformationTab({
                         <td style={{ padding: '2px 8px', fontWeight: 600, color: 'var(--brand)' }}>{plan.code || 'RP'}</td>
                         <td style={{ padding: '2px 8px' }}>{plan.name}</td>
                         <td style={{ padding: '2px 8px', color: 'var(--text-sub)' }}>{plan.plan_type || '-'}</td>
-                        <td style={{ padding: '2px 8px', textAlign: 'right', fontWeight: 600 }}>${(plan.base_rate || 320).toFixed(2)}</td>
+                        <td style={{ padding: '2px 8px', textAlign: 'right', fontWeight: 600 }}>${(plan.base_rate || 0).toFixed(2)}</td>
                         <td style={{ padding: '2px 8px', textAlign: 'center' }}>
                           <button
                             type="button"

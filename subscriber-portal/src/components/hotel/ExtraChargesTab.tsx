@@ -5,6 +5,7 @@ import {
   Plus, Printer, Trash2, Edit3,
   AlertCircle, X, Tag, Gift, FileX
 } from 'lucide-react';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -54,6 +55,8 @@ export interface ExtraChargesTabProps {
   extraChargeTypes: ExtraChargeType[];
   packages: ExtraChargePackage[];
   items: ExtraChargeItem[];
+  /** Layanan yang sudah ada di folio server; hanya ditampilkan */
+  savedItems?: ExtraChargeItem[];
   onChange: (items: ExtraChargeItem[]) => void;
   readOnly?: boolean;
   businessDate?: string;
@@ -64,7 +67,8 @@ export interface ExtraChargesTabProps {
 // Helpers
 // ─────────────────────────────────────────────────────────────────
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+
+const NO_ITEMS: ExtraChargeItem[] = [];
 
 const calcNet = (
   amount: number,
@@ -104,12 +108,13 @@ export default function ExtraChargesTab({
   extraChargeTypes,
   packages,
   items,
+  savedItems = NO_ITEMS,
   onChange,
   readOnly = false,
   businessDate,
   notify
 }: ExtraChargesTabProps) {
-  const bizDate = businessDate || todayStr();
+  const bizDate = businessDate || getHotelToday();
 
   const [showCloseFolio, setShowCloseFolio] = useState(false);
   const [selectedId, setSelectedId]         = useState<string | null>(null);
@@ -151,8 +156,8 @@ export default function ExtraChargesTab({
     : extraChargeTypes.filter(c => c.category === mCategory);
 
   const visibleItems = useMemo(() =>
-    items.filter(it => showCloseFolio ? true : !it.isVoided || it.isAllowance),
-    [items, showCloseFolio]
+    [...savedItems, ...items].filter(it => showCloseFolio ? true : !it.isVoided || it.isAllowance),
+    [savedItems, items, showCloseFolio]
   );
 
   const totalCharges   = visibleItems.filter(it => !it.isAllowance && !it.isVoided).reduce((a, it) => a + it.netAmount, 0);
@@ -404,10 +409,11 @@ export default function ExtraChargesTab({
             )}
             {visibleItems.map(item => {
               const sel = selectedId === item.id;
+              const saved = savedItems.includes(item);
               return (
-                <tr key={item.id} onClick={() => setSelectedId(sel ? null : item.id)} style={{
+                <tr key={item.id} onClick={() => { if (!saved) setSelectedId(sel ? null : item.id); }} title={saved ? 'Sudah tersimpan di folio' : undefined} style={{
                   background: sel ? 'rgba(99,102,241,0.10)' : item.isVoided ? 'rgba(239,68,68,0.04)' : item.isAllowance ? 'rgba(16,185,129,0.05)' : 'transparent',
-                  cursor: 'pointer',
+                  cursor: saved ? 'default' : 'pointer',
                   textDecoration: item.isVoided ? 'line-through' : 'none',
                   opacity: item.isVoided ? 0.5 : 1,
                   color: item.isAllowance && !item.isVoided ? '#059669' : 'var(--text-main)',
