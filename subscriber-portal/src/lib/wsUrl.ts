@@ -1,7 +1,7 @@
 /**
  * Build a WebSocket URL targeting the backend server.
  * Uses NEXT_PUBLIC_WS_URL or NEXT_PUBLIC_BASE_URL when configured (e.g. Vercel -> VPS),
- * falling back to window.location.hostname:8001 for local development.
+ * falling back to the page's own host (production, behind Nginx) or port 8001 (local development).
  */
 export function buildBackendWsUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
@@ -23,5 +23,7 @@ export function buildBackendWsUrl(path: string): string {
   }
 
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.hostname}:8001${normalizedPath}`;
+  // Port standar berarti situs berada di belakang Nginx, yang meneruskan /api/v1 dan /ws ke backend.
+  const host = window.location.port ? `${window.location.hostname}:8001` : window.location.host;
+  return `${protocol}//${host}${normalizedPath}`;
 }
