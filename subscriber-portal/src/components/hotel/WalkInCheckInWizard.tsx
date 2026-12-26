@@ -2553,7 +2553,7 @@ export default function WalkInCheckInWizard({
         break;
       case 'reg_card': {
         setReservationPrintData({
-          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
           voucherNo: docVoucherNo,
           guestName: `${guestLastName}, ${guestFirstName}`.trim().replace(/^,\s*/, '') || 'Guest',
           guestPhone: guestPhone || undefined,
@@ -2565,7 +2565,7 @@ export default function WalkInCheckInWizard({
           adults,
           children,
           bookingSource: selectedMarketPlace || 'Walk-In',
-          status,
+          status: initialReservation?.status?.replace(/_/g, ' '),
           nightlyRate: flagShowRateOnReg ? nightlyRate : undefined,
           grandTotal: flagShowRateOnReg ? billingCalculations.totalRate : undefined,
           depositAmount: depositAmount || undefined,
@@ -2573,8 +2573,6 @@ export default function WalkInCheckInWizard({
           arrivalTime: checkInTime || '14:00',
           departureTime: checkOutTime || '12:00',
           folioNo: docFolioNo || undefined,
-          propertyName: 'ANVIEO HOTEL & RESORTS',
-          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
         });
         setShowReservationPrintDrawer(true);
         break;
@@ -12401,7 +12399,7 @@ export default function WalkInCheckInWizard({
         onClose={() => setFolioDrawerOpen(false)}
         initialMode={folioDrawerMode}
         data={{
-          reservationNo: activeReservationId || docRegistrationNo || 'WALK-IN',
+          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
           voucherNo: docVoucherNo,
           folioNo: docFolioNo || (folioEntries?.[0]?.folioNo ?? 'FN1'),
           registrationNo: docRegistrationNo,
@@ -12436,12 +12434,7 @@ export default function WalkInCheckInWizard({
           folios: folioEntries,
           currencies: currenciesCfg,
           businessDate: todayStr,
-          cashierName: getCurrentUserLabel(),
-          propertyName: 'ANVIEO HOTEL & RESORTS',
-          propertyAddress: 'Kawasan Pariwisata Terpadu, Jl. Sunset Boulevard No. 88, Kuta, Bali - Indonesia',
-          propertyPhone: '+62 361 890 5500',
-          propertyEmail: 'frontdesk@anvieohotel.com',
-          propertyNpwp: '01.345.678.9-023.000'
+          cashierName: getCurrentUserLabel()
         }}
       />
 

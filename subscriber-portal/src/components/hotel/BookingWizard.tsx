@@ -15,6 +15,7 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { defaultBusinessSource } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { paymentMethodOf } from '@/lib/hotelPayment';
 import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
@@ -194,6 +195,7 @@ export default function BookingWizard({
   // SCREEN 1: SELECT BOOKING INFO
   // ═══════════════════════════════════════════════════════════════
   const todayStr = useHotelToday();
+  const hotel = useHotelIdentity();
   const tomorrowStr = addDaysToYmd(todayStr, 1);
 
   const [checkInDate, setCheckInDate] = useState<string>(todayStr);
@@ -2746,8 +2748,8 @@ export default function BookingWizard({
             {/* Printable Letterhead */}
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
               <div>
-                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>ANVIEO HOTEL &amp; RESORT</div>
-                <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>Front Office Department · Group Intake Operations</div>
+                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>{hotelTitle(hotel)}</div>
+                <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>GROUP BOOKING VOUCHER</div>
@@ -2764,8 +2766,8 @@ export default function BookingWizard({
                 <div><strong>Email:</strong> {contactEmail || '-'}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div><strong>Tanggal Check-In:</strong> {checkInDate} (14:00)</div>
-                <div><strong>Tanggal Check-Out:</strong> {checkOutDate} (12:00)</div>
+                <div><strong>Tanggal Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
+                <div><strong>Tanggal Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
                 <div><strong>Durasi Menginap:</strong> {nights} Malam</div>
                 <div><strong>Sumber / Market Place:</strong> {marketPlace}</div>
               </div>

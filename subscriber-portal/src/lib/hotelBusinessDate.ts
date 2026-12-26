@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { api } from './api';
+import { setHotelIdentity, type HotelIdentity } from './hotelIdentity';
 import { getLocalDateIso, parseLocalDate } from './hotelDateUtils';
 
 let current: string | null = null;
@@ -31,7 +32,8 @@ export const setHotelToday = (value?: string | null) => {
 
 /** Ambil tanggal bisnis dari server lalu bagikan ke semua komponen */
 export const loadHotelToday = async (): Promise<string> => {
-  const res = await api.get<{ current_business_date?: string }>('/hotel/business-date');
+  const res = await api.get<{ current_business_date?: string; property?: HotelIdentity }>('/hotel/business-date');
+  setHotelIdentity(res?.property);
   setHotelToday(res?.current_business_date);
   return getHotelToday();
 };

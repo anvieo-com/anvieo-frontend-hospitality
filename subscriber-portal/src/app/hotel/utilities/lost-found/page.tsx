@@ -10,6 +10,7 @@ import {
   ShieldAlert, Tag, Box, ArrowRight, Phone, Mail, User
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -95,6 +96,7 @@ interface HotelRoomOption {
 }
 
 export default function LostFoundPage() {
+  const hotel = useHotelIdentity();
   const [activeTab, setActiveTab] = useState<'FOUND' | 'LOST'>('FOUND');
   const [items, setItems] = useState<LostFoundItem[]>([]);
   const [rooms, setRooms] = useState<HotelRoomOption[]>([]);
@@ -2056,7 +2058,7 @@ export default function LostFoundPage() {
                 }}
               >
                 <div style={{ textAlign: 'center', borderBottom: '1px solid #cbd5e1', paddingBottom: 8, marginBottom: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 14 }}>ANVIEO HOTEL RESORT</div>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>{hotelTitle(hotel)}</div>
                   <div style={{ fontSize: 11, fontWeight: 700 }}>LOST & FOUND PHYSICAL TAG</div>
                 </div>
 
@@ -2123,7 +2125,7 @@ export default function LostFoundPage() {
                 }}
               >
                 <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 10, marginBottom: 14 }}>
-                  <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>ANVIEO HOTEL & RESORT</h2>
+                  <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</h2>
                   <div style={{ fontSize: 11, color: '#475569' }}>Departemen Front Office & Housekeeping</div>
                   <h3 style={{ margin: '6px 0 0 0', fontSize: 13, textDecoration: 'underline' }}>
                     FORMULIR SERAH TERIMA BARANG TERTINGGAL (LOST & FOUND)

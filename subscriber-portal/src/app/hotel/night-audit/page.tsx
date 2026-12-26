@@ -91,7 +91,7 @@ export default function NightAuditTerminalPage() {
   const [businessDateRaw, setBusinessDateRaw] = useState<string>('');
   const [nextBusinessDate, setNextBusinessDate] = useState<string>('');
   const [nextBusinessDateRaw, setNextBusinessDateRaw] = useState<string>('');
-  const [propertyName, setPropertyName] = useState<string>('Royal Heritage Hotel & Resort');
+  const [propertyName, setPropertyName] = useState<string>('');
   
   const [isSystemFrozen, setIsSystemFrozen] = useState<boolean>(false);
   const [freezeReason, setFreezeReason] = useState<string | null>(null);

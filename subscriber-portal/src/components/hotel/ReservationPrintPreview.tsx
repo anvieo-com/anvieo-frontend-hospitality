@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { X, Printer, Building2 } from 'lucide-react';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 
 /**
  * Preview + cetak Registration Card / Reservation Voucher.
@@ -34,8 +35,6 @@ export interface ReservationPrintData {
   arrivalTime?: string;
   departureTime?: string;
   folioNo?: string;
-  propertyName?: string;
-  propertyAddress?: string;
 }
 
 interface ReservationPrintPreviewProps {
@@ -88,6 +87,7 @@ const Field: React.FC<{ label: string; value: React.ReactNode; span?: number }> 
 );
 
 export default function ReservationPrintPreview({ open, data, onClose, onPrinted }: ReservationPrintPreviewProps) {
+  const hotel = useHotelIdentity();
   // Tandai body saat print agar aturan @media print di globals.css aktif scoped
   useEffect(() => {
     if (!open) return;
@@ -238,10 +238,12 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
                 <Building2 size={26} color="#0f172a" />
                 <div>
                   <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: 0.3 }}>
-                    {data.propertyName || 'NAMA PROPERTI HOTEL'}
+                    {hotelTitle(hotel)}
                   </div>
                   <div style={{ fontSize: 10, color: '#475569' }}>
-                    {data.propertyAddress || 'Alamat hotel — ubah di konfigurasi property'}
+                    {hotel.address}
+                    {hotel.address && <br />}
+                    {hotelContactLine(hotel)}
                   </div>
                 </div>
               </div>
@@ -299,7 +301,7 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
               </thead>
               <tbody>
                 <Tr>
-                  <Td align="left">Tipe Kamar × {nights} malam</Td>
+                  <Td align="left">Tarif kamar per malam ({nights} malam)</Td>
                   <Td align="right">Rp {fmt(nightly)}</Td>
                 </Tr>
                 <Tr>

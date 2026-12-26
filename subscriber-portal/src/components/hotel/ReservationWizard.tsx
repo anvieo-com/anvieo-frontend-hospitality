@@ -15,6 +15,7 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
 import {
   DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, taxRatesFromConfig, type NightRates
@@ -292,6 +293,7 @@ export default function ReservationWizard({
 
   // Dates state
   const todayStr = useHotelToday();
+  const hotel = useHotelIdentity();
   const tomorrowStr = addDaysToYmd(todayStr, 1);
 
   // Step 1: Select Reservation Info State
@@ -3479,7 +3481,8 @@ export default function ReservationWizard({
 
             <div className="erp-modal-body" style={{ padding: 20, background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
               <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 14 }}>
-                <div style={{ fontSize: 16, fontWeight: 800 }}>ANVIEO HOTEL &amp; RESORTS ENTERPRISE</div>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</div>
+                {hotel.address && <div style={{ fontSize: 11, color: '#64748b' }}>{hotel.address}</div>}
                 <div style={{ fontSize: 11, color: '#64748b' }}>OFFICIAL RESERVATION CONFIRMATION VOUCHER</div>
               </div>
 
@@ -3490,8 +3493,8 @@ export default function ReservationWizard({
                 <div><strong>Telepon/WA:</strong> {guestPhone || '-'}</div>
                 <div><strong>Kamar:</strong> {selectedRoom?.room_number || '-'} ({selectedRoom?.room_type_name || 'Standard'})</div>
                 <div><strong>Sumber Booking:</strong> {selectedMarketPlace}</div>
-                <div><strong>Check-In:</strong> {checkInDate} (14:00)</div>
-                <div><strong>Check-Out:</strong> {checkOutDate} (12:00)</div>
+                <div><strong>Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
+                <div><strong>Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
                 <div><strong>Durasi:</strong> {nights} Malam</div>
                 <div><strong>Tamu (Pax):</strong> {adults} Dewasa, {children} Anak</div>
               </div>
@@ -3518,7 +3521,7 @@ export default function ReservationWizard({
               )}
 
               <div style={{ fontSize: 10, color: '#64748b', marginTop: 12 }}>
-                Syarat &amp; Ketentuan: Check-in mulai pukul 14:00 WIB. Harap tunjukkan identitas asli saat tiba di hotel.
+                Syarat &amp; Ketentuan: Check-in mulai pukul {hotel.checkin_time}. Harap tunjukkan identitas asli saat tiba di hotel.
               </div>
             </div>
 

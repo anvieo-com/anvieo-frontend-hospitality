@@ -34,6 +34,7 @@ import BookingWizard from '@/components/hotel/BookingWizard';
 import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/holidayMasterService';
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
 import { getHotelDay, getHotelToday, loadHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { isVvipGuest, normalizeVipTier, vipTierLabel, type GuestTierFields } from '@/lib/guestVip';
 import { isSameRoom, occupiesRoom, roomBlockOn, roomConflict, type RoomBlock } from '@/lib/stayRules';
 import { Select2, Select2Option } from '@/components/Select2';
@@ -448,6 +449,7 @@ export default function StayViewPage() {
 
 function StayView() {
   const hotelToday = useHotelToday();
+  const hotel = useHotelIdentity();
   const { setSidebarCollapsed } = useLayout();
 
   // Optimistic toggles for housekeeping (4 Status: Clean/Normal Gray, Requested Kuning, Cleaning Hijau, Dirty Merah)
@@ -12241,9 +12243,9 @@ function StayView() {
                     </div>
                     <div className="erp-modal-body" id="res-confirmation-doc-body" style={{ padding: 24, background: '#ffffff', color: '#0f172a' }}>
                       <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
-                        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '0.5px' }}>ANVIEO HOTEL &amp; RESORTS ENTERPRISE</h2>
+                        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '0.5px' }}>{hotelTitle(hotel)}</h2>
                         <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
-                          Jl. Kemang Raya No. 45, Jakarta Selatan • Telp: (021) 789-0123 • info@anvieohotel.com
+                          {[hotel.address, hotelContactLine(hotel, ' • ')].filter(Boolean).join(' • ')}
                         </div>
                         <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px', background: '#f1f5f9', padding: '4px 10px', display: 'inline-block' }}>
                           GUEST REGISTRATION &amp; RESERVATION CONFIRMATION
@@ -12257,8 +12259,8 @@ function StayView() {
                         <div><strong>No. Kamar:</strong> {resActionTarget.room_number || '-'}</div>
                         <div><strong>Tanggal Reservasi:</strong> {resActionTarget.res_date || resActionTarget.created_at?.slice(0, 10) || '-'}</div>
                         <div><strong>Sumber Booking:</strong> {resActionTarget.booking_source || 'DIRECT'}</div>
-                        <div><strong>Check In:</strong> {resActionTarget.check_in_date} (14:00 WIB)</div>
-                        <div><strong>Check Out:</strong> {resActionTarget.check_out_date} (12:00 WIB)</div>
+                        <div><strong>Check In:</strong> {resActionTarget.check_in_date} ({hotel.checkin_time})</div>
+                        <div><strong>Check Out:</strong> {resActionTarget.check_out_date} ({hotel.checkout_time})</div>
                         <div><strong>No. Voucher:</strong> {resActionTarget.voucher_no || '-'}</div>
                         {resActionTarget.cancellation_no && (
                           <div style={{ color: '#dc2626' }}><strong>No. Pembatalan:</strong> {resActionTarget.cancellation_no}</div>
@@ -12323,7 +12325,7 @@ function StayView() {
                         onClick={() => {
                           exportGenericTableToWord({
                             title: 'GUEST REGISTRATION & RESERVATION CONFIRMATION',
-                            subtitle: `Hotel: ANVIEO HOTEL & RESORTS ENTERPRISE | No. Reservasi: ${resActionTarget.reservation_no}`,
+                            subtitle: `Hotel: ${hotelTitle(hotel)} | No. Reservasi: ${resActionTarget.reservation_no}`,
                             headers: ['Parameter', 'Informasi'],
                             rows: [
                               ['No. Reservasi', resActionTarget.reservation_no],
@@ -12332,8 +12334,8 @@ function StayView() {
                               ['No. Kamar', resActionTarget.room_number || '-'],
                               ['Tanggal Reservasi', resActionTarget.res_date || resActionTarget.created_at?.slice(0, 10) || '-'],
                               ['Sumber Booking', resActionTarget.booking_source || 'DIRECT'],
-                              ['Check In', `${resActionTarget.check_in_date} (14:00 WIB)`],
-                              ['Check Out', `${resActionTarget.check_out_date} (12:00 WIB)`],
+                              ['Check In', `${resActionTarget.check_in_date} (${hotel.checkin_time})`],
+                              ['Check Out', `${resActionTarget.check_out_date} (${hotel.checkout_time})`],
                               ['No. Voucher', resActionTarget.voucher_no || '-'],
                               ['Total Tagihan', `Rp ${(Number(resActionTarget.grand_total) || 0).toLocaleString('id-ID')}`],
                               ['Deposit Terbayar', `Rp ${(Number(resActionTarget.deposit_amount) || 0).toLocaleString('id-ID')}`],
@@ -12353,7 +12355,7 @@ function StayView() {
                         onClick={() => {
                           exportGenericTableToExcel({
                             title: 'GUEST REGISTRATION & RESERVATION CONFIRMATION',
-                            subtitle: `Hotel: ANVIEO HOTEL & RESORTS ENTERPRISE | No. Reservasi: ${resActionTarget.reservation_no}`,
+                            subtitle: `Hotel: ${hotelTitle(hotel)} | No. Reservasi: ${resActionTarget.reservation_no}`,
                             headers: ['Parameter', 'Nilai'],
                             rows: [
                               ['No. Reservasi', resActionTarget.reservation_no],
@@ -12362,8 +12364,8 @@ function StayView() {
                               ['No. Kamar', resActionTarget.room_number || '-'],
                               ['Tanggal Reservasi', resActionTarget.res_date || resActionTarget.created_at?.slice(0, 10) || '-'],
                               ['Sumber Booking', resActionTarget.booking_source || 'DIRECT'],
-                              ['Check In', `${resActionTarget.check_in_date} (14:00 WIB)`],
-                              ['Check Out', `${resActionTarget.check_out_date} (12:00 WIB)`],
+                              ['Check In', `${resActionTarget.check_in_date} (${hotel.checkin_time})`],
+                              ['Check Out', `${resActionTarget.check_out_date} (${hotel.checkout_time})`],
                               ['No. Voucher', resActionTarget.voucher_no || '-'],
                               ['Total Tagihan', Number(resActionTarget.grand_total) || 0],
                               ['Deposit Terbayar', Number(resActionTarget.deposit_amount) || 0],
