@@ -39,7 +39,7 @@ import { isVvipGuest, normalizeVipTier, vipTierLabel, type GuestTierFields } fro
 import { isSameRoom, occupiesRoom, roomBlockOn, roomConflict, type RoomBlock } from '@/lib/stayRules';
 import { Select2, Select2Option } from '@/components/Select2';
 import { cookieHelper } from '@/lib/cookieHelper';
-import { buildBackendWsUrl } from '@/lib/wsUrl';
+import { openBackendWs } from '@/lib/wsUrl';
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from '@/lib/reportExportHelper';
 
 export interface FrontDeskGuestMessage {
@@ -4250,13 +4250,9 @@ function StayView() {
       if (typeof window === 'undefined') return;
 
       const token = cookieHelper.get('auth_token') || '';
-      const tenantId = cookieHelper.get('tenant_id') || '';
-      const wsUrl = buildBackendWsUrl(
-        `/api/v1/hotel/ws?token=${encodeURIComponent(token)}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`
-      );
 
       try {
-        const ws = new WebSocket(wsUrl);
+        const ws = openBackendWs('/api/v1/hotel/ws', token);
         wsRef.current = ws;
 
         ws.onopen = () => {
