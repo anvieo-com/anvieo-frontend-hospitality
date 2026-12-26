@@ -5,8 +5,9 @@ import {
   Box, Plus, RefreshCw, Search, Edit2, Trash2, CheckCircle,
   AlertCircle, X, Save, Check, Eye
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { LaundrySupplies, LaundrySupply, supplyError, supplyText } from '@/components/hotel/LaundrySupplies';
 
 interface PackagingType {
   id: string;
@@ -14,6 +15,7 @@ interface PackagingType {
   packaging_name: string;
   is_default: boolean;
   is_active: boolean;
+  supplies?: LaundrySupply[] | null;
 }
 
 export default function ReturnGarmentsInPage() {
@@ -33,6 +35,7 @@ export default function ReturnGarmentsInPage() {
   const [alias, setAlias] = useState('');
   const [packagingName, setPackagingName] = useState('');
   const [isDefault, setIsDefault] = useState(false);
+  const [supplies, setSupplies] = useState<LaundrySupply[]>([]);
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
@@ -69,6 +72,7 @@ export default function ReturnGarmentsInPage() {
     setAlias('');
     setPackagingName('');
     setIsDefault(false);
+    setSupplies([]);
     setShowModal(true);
   };
 
@@ -77,6 +81,7 @@ export default function ReturnGarmentsInPage() {
     setAlias(p.alias);
     setPackagingName(p.packaging_name);
     setIsDefault(p.is_default);
+    setSupplies(p.supplies || []);
     setShowModal(true);
   };
 
@@ -86,13 +91,18 @@ export default function ReturnGarmentsInPage() {
       notify('Alias dan Nama Kemasan wajib diisi.', false);
       return;
     }
+    if (supplyError(supplies)) {
+      notify(supplyError(supplies), false);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         alias: alias.trim().toUpperCase(),
         packaging_name: packagingName.trim(),
         is_default: isDefault,
-        is_active: true
+        is_active: true,
+        supplies
       };
 
       if (editingId) {
@@ -105,7 +115,7 @@ export default function ReturnGarmentsInPage() {
       setShowModal(false);
       fetchPackagings();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan kemasan.', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan kemasan.'), false);
     } finally {
       setSaving(false);
     }
@@ -216,6 +226,7 @@ export default function ReturnGarmentsInPage() {
                       </td>
                       <td style={{ fontWeight: 600, fontSize: 12.5 }}>
                         {p.packaging_name}
+                        {!!p.supplies?.length && <div style={{ fontWeight: 400, fontSize: 11.5, marginTop: 2 }}>Bahan: {p.supplies.map(supplyText).join(', ')}</div>}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         {p.is_default ? (
@@ -307,6 +318,7 @@ export default function ReturnGarmentsInPage() {
                     <span><strong>Tandai sebagai Default</strong> (terpilih otomatis saat intake tamu)</span>
                   </label>
                 </div>
+                <LaundrySupplies rows={supplies} onChange={setSupplies} defaultBasis="PIECE" />
               </div>
               <div className="erp-drawer-footer">
                 <button type="button" className="erp-btn" onClick={() => setShowModal(false)}>Batal</button>
@@ -350,6 +362,11 @@ export default function ReturnGarmentsInPage() {
               <div>
                 <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Nama Kemasan Pengantaran</div>
                 <div style={{ fontWeight: 600, fontSize: 14, marginTop: 2 }}>{viewPackaging.packaging_name}</div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Bahan dari gudang</div>
+                <div style={{ fontSize: 12.5, marginTop: 2 }}>{viewPackaging.supplies?.length ? viewPackaging.supplies.map((s, i) => <div key={i}>{supplyText(s)}</div>) : 'Belum ada takaran.'}</div>
               </div>
 
               <div style={{ background: 'var(--bg-card-subtle, rgba(0,0,0,0.02))', padding: 10, borderRadius: 6 }}>

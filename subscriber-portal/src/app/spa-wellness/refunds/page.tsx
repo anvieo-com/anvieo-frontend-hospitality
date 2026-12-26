@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { journalNotice } from '@/lib/journalNotice';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
   EmptyState,
@@ -52,8 +53,8 @@ export default function SpaRefundsPage() {
   const decideRefund = async (id: string, approve: boolean) => {
     setError(null);
     try {
-      await api.post(`/spa-wellness/refunds/${id}/approve`, { approve });
-      setSuccess(approve ? 'Refund disetujui: Credit Note diterbitkan & komisi terdampak di-REVERSED.' : 'Refund ditolak.');
+      const res = await api.post<{ journal_pending: string | null }>(`/spa-wellness/refunds/${id}/approve`, { approve });
+      setSuccess((approve ? 'Refund disetujui: Credit Note diterbitkan & komisi terdampak di-REVERSED.' : 'Refund ditolak.') + journalNotice(res));
       await loadData();
     } catch (e) { setError(extractErrorMessage(e)); }
   };
@@ -95,7 +96,7 @@ export default function SpaRefundsPage() {
                   <td>{r.reason}</td>
                   <td style={{ textAlign: 'center' }}><StatusBadge status={r.status} /></td>
                   <td style={{ textAlign: 'right' }}>
-                    {r.status === 'PENDING' && (
+                    {r.status === 'PENDING_APPROVAL' && (
                       <div style={{ display: 'inline-flex', gap: 6 }}>
                         <button type="button" onClick={() => decideRefund(r.id, true)} className={btnSmPrimaryCls}><Check size={12} /> Setujui</button>
                         <button type="button" onClick={() => decideRefund(r.id, false)} className={btnSmDangerCls}><X size={12} /> Tolak</button>

@@ -22,9 +22,11 @@ import {
   Printer,
   ChevronRight
 } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { api, apiErrorMessage } from '@/lib/api';
+import { journalNotice } from '@/lib/journalNotice';
 import RentalNavTabs from '../components/RentalNavTabs';
 import ReservationModal from '../components/ReservationModal';
+import PayContractModal from '../components/PayContractModal';
 import SignaturePadModal from '../components/SignaturePadModal';
 import HandoverInspectionModal, { HandoverContract } from '../components/HandoverInspectionModal';
 
@@ -58,6 +60,8 @@ interface ContractRecord {
   tax_amount: number;
   total_amount: number;
   deposit_amount: number;
+  payment_method?: string | null;
+  paid_at?: string | null;
   signed_name?: string | null;
   signature?: string | null;
   signed_at?: string | null;
@@ -69,174 +73,16 @@ interface ContractRecord {
   items: ContractItem[];
 }
 
-const FALLBACK_CONTRACTS: ContractRecord[] = [
-  {
-    id: 'cnt-001',
-    contract_number: 'RNT-202611-0081',
-    customer_name: 'Bpk. Hendra Gunawan',
-    customer_phone: '0812-9876-5432',
-    customer_id_card: '3273012903850001',
-    status: 'active',
-    start_date: new Date(Date.now() - 3600000).toISOString(),
-    end_date: new Date(Date.now() + 5400000).toISOString(),
-    rate_period: 'hour',
-    billing_type: 'upfront',
-    periods: 2.5,
-    rent_amount: 625000,
-    discount: 0,
-    tax_rate: 0.10,
-    tax_amount: 62500,
-    total_amount: 687500,
-    deposit_amount: 300000,
-    signed_name: 'Hendra Gunawan',
-    signature: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-    signed_at: new Date(Date.now() - 3700000).toISOString(),
-    terms: 'Dilarang membawa makanan & minuman dari luar ruangan. Kerusakan perangkat mikrofon dikenakan penggantian part.',
-    notes: 'Tamu request 2 mic wireless tambahan dan kabel HDMI.',
-    checked_out_at: new Date(Date.now() - 3600000).toISOString(),
-    returned_at: null,
-    items: [
-      {
-        id: 'it-1',
-        rental_item_id: 'item-krk-01',
-        item_name: 'Ruang Karaoke VIP 1 (12 Pax)',
-        item_code: 'KRK-VIP-01',
-        quantity: 1,
-        rate: 250000,
-        amount: 625000,
-        checked_out_at: new Date(Date.now() - 3600000).toISOString(),
-      },
-    ],
-  },
-  {
-    id: 'cnt-002',
-    contract_number: 'RNT-202611-0082',
-    customer_name: 'Ibu Sarah Paramitha',
-    customer_phone: '0813-1122-3344',
-    customer_id_card: '3174095509920003',
-    status: 'active',
-    start_date: new Date(Date.now() - 1800000).toISOString(),
-    end_date: new Date(Date.now() + 1800000).toISOString(),
-    rate_period: 'hour',
-    billing_type: 'upfront',
-    periods: 1,
-    rent_amount: 175000,
-    discount: 0,
-    tax_rate: 0.10,
-    tax_amount: 17500,
-    total_amount: 192500,
-    deposit_amount: 250000,
-    signed_name: 'Sarah Paramitha',
-    signature: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-    signed_at: new Date(Date.now() - 1900000).toISOString(),
-    terms: 'Menjaga kebersihan matras dan tidak merusak cermin studio.',
-    notes: 'Sesi latihan privat instruktur yoga',
-    checked_out_at: new Date(Date.now() - 1800000).toISOString(),
-    returned_at: null,
-    items: [
-      {
-        id: 'it-2',
-        rental_item_id: 'item-gym-01',
-        item_name: 'Studio Gym & Yoga Private',
-        item_code: 'GYM-STD-01',
-        quantity: 1,
-        rate: 175000,
-        amount: 175000,
-        checked_out_at: new Date(Date.now() - 1800000).toISOString(),
-      },
-    ],
-  },
-  {
-    id: 'cnt-003',
-    contract_number: 'RNT-202611-0083',
-    customer_name: 'PT Media Kreasi Nusantara',
-    customer_phone: '0821-5566-7788',
-    customer_id_card: '01.234.567.8-012.000',
-    status: 'draft',
-    start_date: new Date(Date.now() + 7200000).toISOString(),
-    end_date: new Date(Date.now() + 36000000).toISOString(),
-    rate_period: 'day',
-    billing_type: 'upfront',
-    periods: 1,
-    rent_amount: 1350000,
-    discount: 0,
-    tax_rate: 0.10,
-    tax_amount: 135000,
-    total_amount: 1485000,
-    deposit_amount: 900000,
-    signed_name: null,
-    signature: null,
-    signed_at: null,
-    terms: 'Pengembalian peralatan selambatnya pukul 22:00 WIB hari yang sama.',
-    notes: 'Acara gathering kantor di ballroom mini',
-    checked_out_at: null,
-    returned_at: null,
-    items: [
-      {
-        id: 'it-3a',
-        rental_item_id: 'item-snd-01',
-        item_name: 'Sound System JBL PartyBox 1000W',
-        item_code: 'SND-JBL-01',
-        quantity: 1,
-        rate: 750000,
-        amount: 750000,
-      },
-      {
-        id: 'it-3b',
-        rental_item_id: 'item-eqp-02',
-        item_name: 'Proyektor Epson 4K + Screen 120"',
-        item_code: 'PRJ-EPS-01',
-        quantity: 1,
-        rate: 600000,
-        amount: 600000,
-      },
-    ],
-  },
-  {
-    id: 'cnt-004',
-    contract_number: 'RNT-202611-0080',
-    customer_name: 'Bpk. Ahmad Fauzi',
-    customer_phone: '0819-3344-5566',
-    customer_id_card: '3201019002880005',
-    status: 'ended',
-    start_date: new Date(Date.now() - 86400000).toISOString(),
-    end_date: new Date(Date.now() - 79200000).toISOString(),
-    rate_period: 'hour',
-    billing_type: 'upfront',
-    periods: 2,
-    rent_amount: 300000,
-    discount: 0,
-    tax_rate: 0.10,
-    tax_amount: 30000,
-    total_amount: 330000,
-    deposit_amount: 200000,
-    signed_name: 'Ahmad Fauzi',
-    signature: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-    signed_at: new Date(Date.now() - 86500000).toISOString(),
-    checked_out_at: new Date(Date.now() - 86400000).toISOString(),
-    returned_at: new Date(Date.now() - 79200000).toISOString(),
-    ended_at: new Date(Date.now() - 79200000).toISOString(),
-    items: [
-      {
-        id: 'it-4',
-        rental_item_id: 'item-krk-02',
-        item_name: 'Ruang Karaoke Standar 2 (6 Pax)',
-        item_code: 'KRK-STD-02',
-        quantity: 1,
-        rate: 150000,
-        amount: 300000,
-        checked_out_at: new Date(Date.now() - 86400000).toISOString(),
-        returned_at: new Date(Date.now() - 79200000).toISOString(),
-      },
-    ],
-  },
-];
-
 export default function RentalContractsPage() {
-  const [contracts, setContracts] = useState<ContractRecord[]>(FALLBACK_CONTRACTS);
+  const [contracts, setContracts] = useState<ContractRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [paying, setPaying] = useState<ContractRecord | null>(null);
+  const [cancelling, setCancelling] = useState<ContractRecord | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const [selectedDetail, setSelectedDetail] = useState<ContractRecord | null>(null);
 
@@ -266,13 +112,10 @@ export default function RentalContractsPage() {
   const fetchContracts = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await api.get('/rental/contracts');
-      const list = Array.isArray(res) ? res : res?.data || [];
-      if (list.length > 0) {
-        setContracts(list);
-      }
-    } catch {
-      // Keep fallback
+      const res = await api.get<{ data: ContractRecord[] }>('/rental/contracts');
+      setContracts(res.data);
+    } catch (err) {
+      setNotice({ text: apiErrorMessage(err, 'Kontrak sewa gagal dimuat.'), ok: false });
     } finally {
       setIsLoading(false);
     }
@@ -281,6 +124,20 @@ export default function RentalContractsPage() {
   useEffect(() => {
     fetchContracts();
   }, [fetchContracts]);
+
+  const cancelContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelling) return;
+    try {
+      const res = await api.post<{ message: string }>(`/rental/contracts/${cancelling.id}/cancel`, { reason: cancelReason.trim() });
+      setNotice({ text: res.message, ok: true });
+      fetchContracts();
+    } catch (err) {
+      setNotice({ text: apiErrorMessage(err, 'Kontrak gagal dibatalkan.'), ok: false });
+    }
+    setCancelling(null);
+    setCancelReason('');
+  };
 
   const formatRupiah = (val: number) => `Rp ${Math.round(val || 0).toLocaleString('id-ID')}`;
 
@@ -343,6 +200,13 @@ export default function RentalContractsPage() {
       {/* Scrollable Body */}
       <div className="erp-scroll">
         <RentalNavTabs />
+
+        {notice && (
+          <div role="status" className="erp-card" style={{ padding: '10px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: notice.ok ? '#047857' : '#b45309' }}>
+            <span>{notice.text}</span>
+            <button type="button" className="erp-modal-close" aria-label="Tutup pesan" onClick={() => setNotice(null)}><X size={14} /></button>
+          </div>
+        )}
 
         {/* Toolbar: Status Filter Tabs & Search */}
         <div 
@@ -473,21 +337,36 @@ export default function RentalContractsPage() {
                           {formatRupiah(contract.total_amount)}
                         </div>
                         <div style={{ fontSize: 10, color: '#d97706', fontWeight: 600 }}>
-                          Escrow: {formatRupiah(contract.deposit_amount)}
+                          Jaminan: {formatRupiah(contract.deposit_amount)}
                         </div>
+                        {contract.status !== 'cancelled' && (
+                          <span className={`chip ${contract.paid_at ? 'chip-success' : 'chip-warning'}`} style={{ fontSize: 10 }}>
+                            {!contract.paid_at ? 'Belum dibayar' : contract.payment_method === 'room_charge' ? 'Masuk folio kamar' : 'Lunas'}
+                          </span>
+                        )}
                       </td>
 
                       {/* Status */}
                       <td>
                         <span className={`chip ${contract.status === 'active' ? 'chip-success' : contract.status === 'draft' ? 'chip-warning' : 'chip-info'}`}>
-                          {contract.status === 'active' ? 'Sedang Sewa' : contract.status === 'draft' ? 'Draft Belum TTD' : 'Selesai'}
+                          {contract.status === 'active' ? 'Sedang Sewa' : contract.status === 'draft' ? 'Belum diserahkan' : contract.status === 'cancelled' ? 'Dibatalkan' : 'Selesai'}
                         </span>
                       </td>
 
                       {/* Actions */}
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          {!contract.signed_at && (
+                          {!contract.paid_at && contract.status !== 'cancelled' && Number(contract.total_amount) > 0 && (
+                            <button type="button" className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setPaying(contract)}>
+                              Bayar
+                            </button>
+                          )}
+                          {contract.status === 'draft' && (
+                            <button type="button" className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setCancelling(contract)}>
+                              Batalkan
+                            </button>
+                          )}
+                          {!contract.signed_at && contract.status !== 'cancelled' && (
                             <button
                               type="button"
                               className="erp-btn erp-btn-sm erp-btn-secondary"
@@ -506,7 +385,7 @@ export default function RentalContractsPage() {
                             </button>
                           )}
 
-                          {!contract.checked_out_at && (
+                          {!contract.checked_out_at && contract.status !== 'cancelled' && (
                             <button
                               type="button"
                               className="erp-btn erp-btn-sm erp-btn-primary"
@@ -678,8 +557,51 @@ export default function RentalContractsPage() {
       <ReservationModal
         isOpen={isReservationOpen}
         onClose={() => setIsReservationOpen(false)}
-        onSuccess={() => fetchContracts()}
+        onSuccess={(res) => {
+          setNotice({ text: `Kontrak sewa tersimpan.${journalNotice(res)}`, ok: !res?.journal_pending });
+          fetchContracts();
+        }}
       />
+
+      {paying && (
+        <PayContractModal
+          contract={paying}
+          onClose={() => setPaying(null)}
+          onPaid={(text, warning) => {
+            setPaying(null);
+            setNotice({ text, ok: !warning });
+            fetchContracts();
+          }}
+        />
+      )}
+
+      {cancelling && (
+        <div className="erp-modal-overlay" onClick={() => setCancelling(null)}>
+          <form className="erp-modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()} onSubmit={cancelContract}>
+            <div className="erp-modal-header">
+              <div className="erp-modal-title">Batalkan {cancelling.contract_number}</div>
+              <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setCancelling(null)}><X size={16} /></button>
+            </div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {cancelling.paid_at && (
+                <div style={{ fontSize: 13 }}>
+                  {cancelling.payment_method === 'room_charge'
+                    ? `Tagihan ${formatRupiah(cancelling.total_amount)} dikeluarkan dari folio kamar.`
+                    : `Jurnal pembayarannya dibalik. Kembalikan ${formatRupiah(cancelling.total_amount)} kepada penyewa.`}
+                </div>
+              )}
+              <div className="erp-field">
+                <label className="erp-label" htmlFor="cancel-reason">Alasan pembatalan</label>
+                <input id="cancel-reason" className="erp-input" minLength={5} maxLength={300} required value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+              </div>
+            </div>
+            <div className="erp-modal-footer">
+              <button type="button" className="erp-btn erp-btn-secondary" onClick={() => setCancelling(null)}>Kembali</button>
+              <button type="submit" className="erp-btn erp-btn-danger">Batalkan kontrak</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Signature Pad Modal */}
       <SignaturePadModal

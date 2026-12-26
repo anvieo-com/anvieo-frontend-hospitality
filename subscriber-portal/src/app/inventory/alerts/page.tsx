@@ -1,99 +1,138 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, Package, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, Send, SlidersHorizontal } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import {
+  Badge, Drawer, EmptyRow, ItemCell, Notice, ProductSelect, WarehouseSelect, fmtQty, fmtRp, num, useStockOptions, useToast,
+} from '@/components/inventory/shared';
 
-const fmt = (n: number | string) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(Number(n));
-
-const STATUS_BADGES: Record<string, { bg: string; color: string; label: string }> = {
-  low: { bg: '#fef3c7', color: '#d97706', label: 'Stok Rendah' },
-  out_of_stock: { bg: '#fee2e2', color: '#dc2626', label: 'Habis' },
-};
+interface Suggestion {
+  product_id: string; product_name: string; product_sku?: string; uom?: string; warehouse_id: string; warehouse_name: string;
+  qty_on_hand: number; qty_incoming: number; min_stock: number; reorder_point: number; suggested_qty: number; estimated_value: number;
+  unit_cost: number; days_left: number | null; action: 'transfer' | 'purchase'; source_warehouse_id: string | null;
+  source_warehouse_name: string | null; urgent: boolean;
+}
+interface Levels { warehouse_id: string; product_id: string; min_stock: string; reorder_point: string }
+const keyOf = (s: Suggestion) => `${s.warehouse_id}|${s.product_id}`;
 
 export default function AlertsPage() {
-  const { canRead } = usePerm('/inventory/alerts');
-  const [items, setItems] = useState<any[]>([]);
+  const { canUpdate } = usePerm('/inventory/alerts');
+  const pr = usePerm('/inventory/purchase-requests');
+  const mr = usePerm('/inventory/material-requests');
+  const { notify, fail, node } = useToast();
+  const { products, warehouses } = useStockOptions();
+  const [items, setItems] = useState<Suggestion[]>([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-  const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
+  const [busy, setBusy] = useState(false);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [levels, setLevels] = useState<Levels | null>(null);
 
-  const fetchData = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.set('page', String(page));
-      params.set('limit', '50');
-      const res = await api.get(`/inventory/alerts?${params}`);
+      const res = await api.get(`/inventory/replenishment${warehouseId ? `?warehouse_id=${warehouseId}` : ''}`);
       setItems(res.data || []);
-      setTotalPages(res.total_pages || 1);
-    } catch (e: any) { notify(e?.message || 'Gagal memuat data', false); }
-    finally { setLoading(false); }
-  }, [page]);
+      setPicked({});
+    } catch (e) { fail(e, 'Gagal memuat saran pengadaan'); } finally { setLoading(false); }
+  }, [warehouseId, fail]);
+  useEffect(() => { load(); }, [load]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  const allowed = useCallback((s: Suggestion) => (s.action === 'purchase' ? pr.canCreate : mr.canCreate), [pr.canCreate, mr.canCreate]);
+  const selectable = useMemo(() => items.filter(allowed), [items, allowed]);
+  const chosen = items.filter(i => picked[keyOf(i)] !== undefined);
+  const cost = chosen.filter(i => i.action === 'purchase').reduce((sum, i) => sum + Number(picked[keyOf(i)] || 0) * i.unit_cost, 0);
+
+  const create = async () => {
+    if (chosen.some(i => !(Number(picked[keyOf(i)]) > 0))) { notify('Jumlah setiap barang harus lebih dari nol.', false); return; }
+    setBusy(true);
+    try {
+      const res = await api.post('/inventory/replenishment', {
+        lines: chosen.map(i => ({ product_id: i.product_id, warehouse_id: i.warehouse_id, qty: Number(picked[keyOf(i)]), source_warehouse_id: i.source_warehouse_id })),
+      });
+      notify(`Draft dibuat: ${(res.data || []).map((d: { number: string }) => d.number).join(', ')}`);
+      load();
+    } catch (e) { fail(e, 'Gagal membuat permintaan'); } finally { setBusy(false); }
+  };
+
+  const saveLevels = async () => {
+    if (!levels?.warehouse_id || !levels.product_id) { notify('Pilih gudang dan barangnya.', false); return; }
+    setBusy(true);
+    try {
+      await api.put(`/inventory/stock-levels/${levels.warehouse_id}/${levels.product_id}`, { min_stock: Number(levels.min_stock || 0), reorder_point: Number(levels.reorder_point || 0) });
+      setLevels(null);
+      notify('Batas stok disimpan');
+      load();
+    } catch (e) { fail(e, 'Gagal menyimpan batas stok'); } finally { setBusy(false); }
+  };
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat alert stok..." />
-      {toast && <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}>{toast.msg}</div>}
-
+      <LoadingOverlay loading={loading} text="Memuat saran pengadaan..." />
+      {node}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Alert Stok</div>
-          <div className="erp-topbar-sub">Item di bawah minimum stock</div>
+          <div className="erp-topbar-title">Stok Minimum & Saran Pengadaan</div>
+          <div className="erp-topbar-sub">Barang yang sudah menyentuh batas pesan ulang di tiap gudang</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {canUpdate && <button className="erp-btn erp-btn-secondary" onClick={() => setLevels({ warehouse_id: warehouseId, product_id: '', min_stock: '', reorder_point: '' })}><SlidersHorizontal size={14} /> Atur Batas</button>}
+          <button className="erp-btn erp-btn-primary" disabled={!chosen.length || busy} onClick={create}>{busy ? <Loader2 size={14} className="erp-spin" /> : <Send size={14} />} Buat Permintaan{chosen.length ? ` (${chosen.length})` : ''}</button>
         </div>
       </div>
-
       <div className="erp-scroll">
-        <div className="erp-card">
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th>Product ID</th>
-                <th>Warehouse ID</th>
-                <th style={{ textAlign: 'right' }}>Qty On Hand</th>
-                <th style={{ textAlign: 'right' }}>Min Stock</th>
-                <th style={{ textAlign: 'right' }}>Reorder Point</th>
-                <th>Status</th>
-              </tr>
-            </thead>
+        <div style={{ display: 'flex', gap: 16, marginBottom: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ width: 280 }}><WarehouseSelect warehouses={warehouses} value={warehouseId} onChange={setWarehouseId} all="Semua gudang" /></div>
+          <span style={{ fontSize: 12.5 }}><strong>{items.filter(i => i.urgent).length}</strong> di bawah minimum · <strong>{items.length}</strong> perlu diisi ulang{cost > 0 ? <> · perkiraan beli <strong>{fmtRp(cost)}</strong></> : null}</span>
+        </div>
+        {!loading && selectable.length < items.length && (
+          <div style={{ marginBottom: 16 }}><Notice>Sebagian saran tidak bisa dipilih karena akun Anda belum punya izin membuat {[!pr.canCreate && 'Purchase Request', !mr.canCreate && 'Material Request'].filter(Boolean).join(' atau ')}.</Notice></div>
+        )}
+        <div className="erp-card" style={{ overflowX: 'auto' }}>
+          <table className="erp-table erp-table-compact">
+            <thead><tr>
+              <th style={{ width: 36 }}><input type="checkbox" aria-label="Pilih semua" disabled={!selectable.length} checked={!!selectable.length && chosen.length === selectable.length} onChange={e => setPicked(e.target.checked ? Object.fromEntries(selectable.map(i => [keyOf(i), String(i.suggested_qty)])) : {})} /></th>
+              <th>Barang</th><th>Gudang</th><th style={num}>Stok</th><th style={num}>Akan datang</th><th style={num}>Min / pesan ulang</th><th style={num}>Cukup untuk</th><th>Saran</th><th style={{ ...num, width: 120 }}>Jumlah</th>
+            </tr></thead>
             <tbody>
-              {items.length === 0 ? (
-                <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>
-                  <Package size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
-                  <p>Semua stok dalam kondisi aman</p>
-                </td></tr>
-              ) : items.map((item, idx) => {
-                const st = STATUS_BADGES[item.status] || STATUS_BADGES.low;
+              {!items.length && !loading ? <EmptyRow span={9}>Semua stok masih di atas batas pesan ulang.</EmptyRow> : items.map(i => {
+                const k = keyOf(i);
                 return (
-                  <tr key={idx}>
-                    <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{item.product_id}</td>
-                    <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{item.warehouse_id}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: Number(item.qty_on_hand) <= 0 ? '#dc2626' : '#d97706' }}>{fmt(item.qty_on_hand)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmt(item.min_stock)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmt(item.reorder_point)}</td>
-                    <td><span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: st.bg, color: st.color }}>{st.label}</span></td>
+                  <tr key={k}>
+                    <td><input type="checkbox" aria-label={`Pilih ${i.product_name}`} disabled={!allowed(i)} checked={picked[k] !== undefined} onChange={e => setPicked(p => { const next = { ...p }; if (e.target.checked) next[k] = String(i.suggested_qty); else delete next[k]; return next; })} /></td>
+                    <ItemCell name={i.product_name} sku={i.product_sku} />
+                    <td>{i.warehouse_name}</td>
+                    <td style={{ ...num, fontWeight: 700, color: i.urgent ? '#b91c1c' : '#b45309' }}>{fmtQty(i.qty_on_hand)} {i.uom}</td>
+                    <td style={num}>{i.qty_incoming ? fmtQty(i.qty_incoming) : '-'}</td>
+                    <td style={num}>{fmtQty(i.min_stock)} / {fmtQty(i.reorder_point)}</td>
+                    <td style={num}>{i.days_left === null ? '-' : `${i.days_left} hari`}</td>
+                    <td>{i.action === 'transfer' ? <><Badge tone="blue">Pindahkan</Badge><div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 3 }}>dari {i.source_warehouse_name}</div></> : <Badge tone="violet">Beli</Badge>}</td>
+                    <td style={num}><input className="erp-input" type="number" min={0} step="any" aria-label={`Jumlah ${i.product_name}`} style={{ width: 96, textAlign: 'right' }} disabled={picked[k] === undefined} value={picked[k] ?? String(i.suggested_qty)} onChange={e => setPicked(p => ({ ...p, [k]: e.target.value }))} /></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {items.length > 0 && (
-            <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border)', background: '#fcfcfd', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>Halaman {page} dari {totalPages}</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button className="erp-btn-icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={14} /></button>
-                <button className="erp-btn-icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight size={14} /></button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {levels && (
+        <Drawer title="Atur Batas Stok" width={460} onClose={() => setLevels(null)} footer={<>
+          <button className="erp-btn erp-btn-secondary" onClick={() => setLevels(null)}>Batal</button>
+          <button className="erp-btn erp-btn-primary" disabled={busy} onClick={saveLevels}>Simpan</button>
+        </>}>
+          <div className="erp-field"><label className="erp-label">Gudang</label><WarehouseSelect warehouses={warehouses} value={levels.warehouse_id} onChange={v => setLevels({ ...levels, warehouse_id: v })} /></div>
+          <div className="erp-field"><label className="erp-label">Barang</label><ProductSelect products={products} value={levels.product_id} onChange={v => setLevels({ ...levels, product_id: v })} /></div>
+          <div className="erp-form-row">
+            <div className="erp-field"><label className="erp-label" htmlFor="lv-min">Stok minimum</label><input id="lv-min" className="erp-input" type="number" min={0} step="any" value={levels.min_stock} onChange={e => setLevels({ ...levels, min_stock: e.target.value })} /></div>
+            <div className="erp-field"><label className="erp-label" htmlFor="lv-re">Batas pesan ulang</label><input id="lv-re" className="erp-input" type="number" min={0} step="any" value={levels.reorder_point} onChange={e => setLevels({ ...levels, reorder_point: e.target.value })} /></div>
+          </div>
+          <Notice tone="blue">Batas ini berlaku untuk satu gudang. Gudang utama memakai batas di master barang bila di sini kosong.</Notice>
+        </Drawer>
+      )}
     </div>
   );
 }

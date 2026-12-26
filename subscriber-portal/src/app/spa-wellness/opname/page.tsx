@@ -32,6 +32,7 @@ export default function SpaOpnamePage() {
   const [notes, setNotes] = useState('');
   const [sheetOpId, setSheetOpId] = useState<string | null>(null);
   const [sheetItems, setSheetItems] = useState<BlindSheetItem[]>([]);
+  const [inWarehouse, setInWarehouse] = useState<string[]>([]);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -52,8 +53,9 @@ export default function SpaOpnamePage() {
   const openBlindSheet = async (opId: string) => {
     setError(null);
     try {
-      const res = await api.get<{ items: BlindSheetItem[] }>(`/spa-wellness/opname/${opId}/blind-sheet`);
+      const res = await api.get<{ items: BlindSheetItem[]; counted_in_warehouse?: string[] }>(`/spa-wellness/opname/${opId}/blind-sheet`);
       setSheetItems(res.items || []);
+      setInWarehouse(res.counted_in_warehouse || []);
       setCounts({});
       setSheetOpId(opId);
     } catch (e) { setError(extractErrorMessage(e)); }
@@ -152,6 +154,9 @@ export default function SpaOpnamePage() {
           <div style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 4 }}>
             Angka stok sistem disembunyikan secara sengaja untuk menjaga objektivitas opname.
           </div>
+          {inWarehouse.length > 0 && (
+            <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>{inWarehouse.join(', ')} tersambung ke gudang. Hitung lewat Stock Opname di Inventory.</div>
+          )}
           {sheetItems.length === 0 ? <EmptyState message="Tidak ada item yang memenuhi filter opname ini." /> : (
             sheetItems.map((it) => (
               <div key={it.item_id} className="erp-card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -174,7 +179,7 @@ export default function SpaOpnamePage() {
           )}
           <div className="erp-drawer-footer" style={{ margin: '12px -24px -24px', padding: '16px 24px' }}>
             <button type="button" onClick={() => setSheetOpId(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Submit Hitung Fisik</button>
+            <button type="submit" disabled={!sheetItems.length} className={btnPrimaryCls}><Save size={14} /> Submit Hitung Fisik</button>
           </div>
         </form>
       </SimpleModal>

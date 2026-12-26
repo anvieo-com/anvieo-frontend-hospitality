@@ -19,7 +19,7 @@ import {
 } from '../components/SpaPrimitives';
 import { extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
 
-interface InvItem { id: string; sku: string; name: string; item_type: string; is_high_value: boolean; track_batch_expiry: boolean; unit_of_use: string; current_stock: number; weighted_avg_cost: number; tolerance_pct: number; }
+interface InvItem { id: string; in_warehouse: boolean; sku: string; name: string; item_type: string; is_high_value: boolean; track_batch_expiry: boolean; unit_of_use: string; current_stock: number; weighted_avg_cost: number; tolerance_pct: number; }
 interface BatchRow { id: string; item_id: string; batch_number: string; bottle_status: string; expiry_date?: string | null; remaining_qty: number; }
 interface ShiftIssue { id: string; shift_date: string; item_id: string; issued_qty: number; returned_remaining_qty: number; unexplained_diff_qty: number; status: string; }
 
@@ -28,12 +28,13 @@ export default function SpaInventoryPage() {
   const [items, setItems] = useState<InvItem[]>([]);
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [issues, setIssues] = useState<ShiftIssue[]>([]);
-  const [alerts, setAlerts] = useState<{ h7?: unknown[]; h30?: unknown[]; expired?: unknown[] }>({});
+  const [alerts, setAlerts] = useState<{ h_7?: unknown[]; h_30?: unknown[]; expired?: unknown[] }>({});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
-  const [modal, setModal] = useState<'item' | 'issue' | null>(null);
+  const [modal, setModal] = useState<'item' | 'issue' | 'batch' | null>(null);
   const [form, setForm] = useState({ sku: '', name: '', item_type: 'TREATMENT_MATERIAL', is_high_value: false, track_batch_expiry: true, unit_of_purchase: 'botol', unit_of_use: 'ml', conversion_factor: '100' });
   const [iForm, setIForm] = useState({ item_id: '', station_name: 'Station A', issued_qty: '50' });
+  const [bForm, setBForm] = useState({ item_id: '', batch_number: '', expiry_date: '', qty: '' });
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -46,7 +47,7 @@ export default function SpaInventoryPage() {
         api.get<InvItem[]>(`/spa-wellness/inventory/items?outlet_id=${selectedOutletId}`),
         api.get<BatchRow[]>(`/spa-wellness/inventory/batches?outlet_id=${selectedOutletId}`),
         api.get<ShiftIssue[]>(`/spa-wellness/inventory/shift-issues?outlet_id=${selectedOutletId}`),
-        api.get<{ h7?: unknown[]; h30?: unknown[]; expired?: unknown[] }>(`/spa-wellness/inventory/expiry-alerts/${selectedOutletId}`),
+        api.get<{ h_7?: unknown[]; h_30?: unknown[]; expired?: unknown[] }>(`/spa-wellness/inventory/expiry-alerts/${selectedOutletId}`),
       ]);
       setItems(it || []);
       setBatches(bt || []);
@@ -63,6 +64,8 @@ export default function SpaInventoryPage() {
     if (!q) return items;
     return items.filter((i) => i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
   }, [items, search]);
+
+  const linked = items.filter((i) => i.in_warehouse);
 
   return (
     <SpaShell
@@ -83,7 +86,7 @@ export default function SpaInventoryPage() {
     >
       <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
 
-      {((alerts.expired?.length || 0) + (alerts.h7?.length || 0) + (alerts.h30?.length || 0)) > 0 && (
+      {((alerts.expired?.length || 0) + (alerts.h_7?.length || 0) + (alerts.h_30?.length || 0)) > 0 && (
         <div
           className="erp-card"
           style={{
@@ -100,7 +103,7 @@ export default function SpaInventoryPage() {
           }}
         >
           <AlertTriangle size={15} />
-          <span>Peringatan Kedaluwarsa: Expired ({alerts.expired?.length || 0}), H-7 ({alerts.h7?.length || 0}), H-30 ({alerts.h30?.length || 0}) batch.</span>
+          <span>Peringatan Kedaluwarsa: Expired ({alerts.expired?.length || 0}), H-7 ({alerts.h_7?.length || 0}), H-30 ({alerts.h_30?.length || 0}) batch.</span>
         </div>
       )}
 
@@ -126,6 +129,7 @@ export default function SpaInventoryPage() {
                     <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                       <span style={{ fontFamily: 'monospace', color: 'var(--brand)', fontWeight: 600 }}>{i.sku}</span>
                       {i.is_high_value && <span className="chip chip-warning" style={{ marginLeft: 6 }}>HIGH VALUE</span>}
+                      {i.in_warehouse && <span className="chip chip-success" style={{ marginLeft: 6 }}>Stok dari gudang</span>}
                     </div>
                   </td>
                   <td>{i.item_type}</td>
@@ -140,7 +144,8 @@ export default function SpaInventoryPage() {
       </SectionCard>
 
       <div className="erp-two-col-grid" style={{ marginTop: 16 }}>
-        <SectionCard title={`Antrean Batch FEFO (${batches.length})`} icon={<ClipboardCheck size={14} />} flushTable>
+        <SectionCard title={`Antrean Batch FEFO (${batches.length})`} icon={<ClipboardCheck size={14} />} flushTable
+          action={linked.length > 0 && <button type="button" onClick={() => setModal('batch')} className={btnSecondaryCls}><Plus size={14} /> Catat Batch</button>}>
           {batches.length === 0 ? <EmptyState message="Belum ada batch masuk. Catat via Procurement GRN." /> : (
             <table className="erp-table erp-table-compact">
               <thead><tr><th>Item & Batch</th><th>Exp & Status</th><th style={{ textAlign: 'right' }}>Sisa Qty</th></tr></thead>
@@ -210,6 +215,34 @@ export default function SpaInventoryPage() {
           <div className="erp-drawer-footer" style={{ margin: '12px -24px -24px', padding: '16px 24px' }}>
             <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
             <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Item Baru</button>
+          </div>
+        </form>
+      </SimpleModal>
+
+      <SimpleModal open={modal === 'batch'} title="Catat Batch Barang dari Gudang" onClose={() => setModal(null)}>
+        <form onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await api.post('/spa-wellness/inventory/batches', { item_id: bForm.item_id, batch_number: bForm.batch_number, expiry_date: bForm.expiry_date || null, qty: Number(bForm.qty) });
+            setModal(null); setBForm({ item_id: '', batch_number: '', expiry_date: '', qty: '' }); setSuccess('Batch dicatat. Stok tidak berubah karena barangnya sudah diterima di gudang.'); await loadData();
+          } catch (err) { setError(extractErrorMessage(err)); }
+        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <FeedbackBanner error={error} onClear={() => setError(null)} />
+          <div style={{ fontSize: 12.5, color: 'var(--text-sub)' }}>Untuk item yang stoknya dari gudang. Batch dan tanggal kedaluwarsa dipakai untuk urutan pakai dan peringatan.</div>
+          <ErpField label="Item *">
+            <select required value={bForm.item_id} onChange={(e) => setBForm({ ...bForm, item_id: e.target.value })} className={selectCls}>
+              <option value="">-- Pilih Item --</option>
+              {linked.map((i) => <option key={i.id} value={i.id}>{i.name} (stok: {i.current_stock} {i.unit_of_use})</option>)}
+            </select>
+          </ErpField>
+          <div className="erp-form-row">
+            <ErpField label="No. Batch *"><input required value={bForm.batch_number} onChange={(e) => setBForm({ ...bForm, batch_number: e.target.value })} className={inputCls} /></ErpField>
+            <ErpField label="Kedaluwarsa"><input type="date" required={items.find((i) => i.id === bForm.item_id)?.track_batch_expiry} value={bForm.expiry_date} onChange={(e) => setBForm({ ...bForm, expiry_date: e.target.value })} className={inputCls} /></ErpField>
+            <ErpField label={`Jumlah${bForm.item_id ? ` (${items.find((i) => i.id === bForm.item_id)?.unit_of_use})` : ''} *`}><input type="number" min={0} step="any" required value={bForm.qty} onChange={(e) => setBForm({ ...bForm, qty: e.target.value })} className={inputCls} /></ErpField>
+          </div>
+          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
+            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
+            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Catat Batch</button>
           </div>
         </form>
       </SimpleModal>

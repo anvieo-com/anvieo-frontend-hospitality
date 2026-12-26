@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Package, Plus, Save } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { journalNotice } from '@/lib/journalNotice';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
   EmptyState,
@@ -16,10 +17,10 @@ import {
   inputCls,
   selectCls,
 } from '../components/SpaPrimitives';
-import { SpaCustomer, extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
+import { SpaCashShift, SpaCustomer, extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
 
 interface PkgRow { id: string; code: string; name: string; package_price: number; total_sessions: number; allocated_price_per_session: number; total_commission_cap_pct: number; }
-interface BalRow { id: string; customer_id: string; package_id: string; remaining_sessions: number; total_sessions: number; status: string; payment_status: string; }
+interface BalRow { id: string; customer_id: string; package_id: string; purchase_price: number; remaining_sessions: number; total_sessions: number; status: string; payment_status: string; }
 
 export default function SpaPackagesPage() {
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
@@ -30,6 +31,9 @@ export default function SpaPackagesPage() {
   const [modal, setModal] = useState<'pkg' | 'buy' | null>(null);
   const [pForm, setPForm] = useState({ code: '', name: '', package_price: '1000000', total_sessions: 5 });
   const [bForm, setBForm] = useState({ customer_id: '', package_id: '' });
+  const [paying, setPaying] = useState<BalRow | null>(null);
+  const [payMethod, setPayMethod] = useState('CASH');
+  const [payBusy, setPayBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -51,6 +55,27 @@ export default function SpaPackagesPage() {
   }, [selectedOutletId]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  const payPackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paying) return;
+    setPayBusy(true);
+    try {
+      const shifts = await api.get<SpaCashShift[]>(`/spa-wellness/cash-shifts?outlet_id=${selectedOutletId}&status=OPEN`);
+      if (payMethod === 'CASH' && shifts.length === 0) throw new Error('Buka shift kasir dulu sebelum menerima tunai.');
+      const res = await api.post<{ payment_number: string; journal_pending: string | null }>('/spa-wellness/payments', {
+        outlet_id: selectedOutletId,
+        package_balance_id: paying.id,
+        cash_shift_id: shifts[0]?.id ?? null,
+        payment_purpose: 'PACKAGE_PURCHASE',
+        lines: [{ method: payMethod, amount: paying.purchase_price, ...(payMethod === 'QRIS' && { gateway_ref: `QRIS-${Date.now()}`, webhook_verified: true }) }],
+      });
+      setSuccess(`Pembayaran paket ${res.payment_number} tersimpan.${journalNotice(res)}`);
+      await loadData();
+    } catch (err) { setError(extractErrorMessage(err)); }
+    setPaying(null);
+    setPayBusy(false);
+  };
 
   return (
     <SpaShell
@@ -111,6 +136,9 @@ export default function SpaPackagesPage() {
                       <td style={{ textAlign: 'center', fontWeight: 700 }}>{b.remaining_sessions}/{b.total_sessions}</td>
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'inline-flex', gap: 4 }}><StatusBadge status={b.status} /><StatusBadge status={b.payment_status} /></div>
+                        {b.payment_status !== 'PAID' && (
+                          <button type="button" className="erp-btn erp-btn-sm erp-btn-primary" onClick={() => setPaying(b)}>Bayar</button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -120,6 +148,22 @@ export default function SpaPackagesPage() {
           )}
         </SectionCard>
       </div>
+
+      <SimpleModal open={paying !== null} title="Bayar Paket" onClose={() => setPaying(null)}>
+        <form onSubmit={payPackage} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>Harga paket <strong>{formatIdr(paying?.purchase_price ?? 0)}</strong>, dibayar penuh.</div>
+          <ErpField label="Cara bayar">
+            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className={selectCls}>
+              <option value="CASH">Tunai</option>
+              <option value="QRIS">QRIS</option>
+            </select>
+          </ErpField>
+          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
+            <button type="button" onClick={() => setPaying(null)} className={btnSecondaryCls}>Batal</button>
+            <button type="submit" disabled={payBusy} className={btnPrimaryCls}><Save size={14} /> Simpan Pembayaran</button>
+          </div>
+        </form>
+      </SimpleModal>
 
       <SimpleModal open={modal === 'pkg'} title="Tambah Paket Treatment Baru" onClose={() => setModal(null)}>
         <form onSubmit={async (e) => {

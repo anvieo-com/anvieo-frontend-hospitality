@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { supplyNotice } from '@/components/hotel/LaundrySupplies';
 
 interface UndeliveredOrder {
   id: string;
@@ -47,7 +48,7 @@ export default function UndeliveredGuestItemListPage() {
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), ok ? 4000 : 8000);
   };
 
   const fetchUndelivered = async () => {
@@ -100,7 +101,7 @@ export default function UndeliveredGuestItemListPage() {
   const handleReceiveAll = async () => {
     try {
       const res = await api.post('/hotel/laundry/guest-orders/batch-receive', {});
-      notify(res?.message || 'Seluruh cucian dari mesin laundry berhasil diterima di pos valet (Receive All)!');
+      notify((res?.message || 'Seluruh cucian dari mesin laundry berhasil diterima di pos valet (Receive All)!') + supplyNotice(res), !supplyNotice(res));
       fetchUndelivered();
     } catch (err: any) {
       notify(err?.message || 'Gagal mengeksekusi Receive All.', false);
@@ -110,8 +111,8 @@ export default function UndeliveredGuestItemListPage() {
   // Single deliver
   const handleDeliverSingle = async (orderId: string, room: string) => {
     try {
-      await api.post(`/hotel/laundry/guest-orders/${orderId}/deliver`, {});
-      notify(`Pesanan berhasil ditandai telah diantar ke Kamar ${room}.`);
+      const res = await api.post(`/hotel/laundry/guest-orders/${orderId}/deliver`, {});
+      notify((`Pesanan berhasil ditandai telah diantar ke Kamar ${room}.`) + supplyNotice(res), !supplyNotice(res));
       fetchUndelivered();
     } catch (err: any) {
       notify(err?.message || 'Gagal mengupdate pengantaran.', false);
@@ -121,8 +122,8 @@ export default function UndeliveredGuestItemListPage() {
   // Single ready / receive to valet
   const handleReadySingle = async (orderId: string) => {
     try {
-      await api.post(`/hotel/laundry/guest-orders/${orderId}/ready`, {});
-      notify('Pesanan ditandai SELESAI (Siap Diantar ke Kamar).');
+      const res = await api.post(`/hotel/laundry/guest-orders/${orderId}/ready`, {});
+      notify(('Pesanan ditandai SELESAI (Siap Diantar ke Kamar).') + supplyNotice(res), !supplyNotice(res));
       fetchUndelivered();
     } catch (err: any) {
       notify(err?.message || 'Gagal mengupdate status.', false);

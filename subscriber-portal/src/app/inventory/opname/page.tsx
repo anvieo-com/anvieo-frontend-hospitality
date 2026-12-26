@@ -1,240 +1,230 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { ClipboardCheck, Plus, Search, Save, X, Loader2, ChevronLeft, ChevronRight, Eye, Calculator, CheckCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calculator, CheckCircle, ClipboardCheck, Loader2, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import {
+  Drawer, EmptyRow, ItemCell, Notice, Pager, ProductSelect, StatusBadge, WarehouseSelect, fmtDate, fmtQty, fmtRp, num, today,
+  useStockOptions, useToast,
+} from '@/components/inventory/shared';
 
-const fmt = (n: number | string) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(Number(n));
-
-const STATUS_BADGES: Record<string, { bg: string; color: string; label: string }> = {
-  Draft: { bg: '#f3f4f6', color: '#374151', label: 'Draft' },
-  InProgress: { bg: '#fef3c7', color: '#d97706', label: 'In Progress' },
-  Calculated: { bg: '#dbeafe', color: '#2563eb', label: 'Calculated' },
-  Posted: { bg: '#d1fae5', color: '#059669', label: 'Posted' },
+const STATUS: React.ComponentProps<typeof StatusBadge>['map'] = {
+  Draft: ['grey', 'Belum dihitung'], InProgress: ['amber', 'Sedang dihitung'], Calculated: ['blue', 'Menunggu posting'], Posted: ['green', 'Selesai'],
 };
 
+interface Opname { id: string; opname_number: string; opname_date: string; warehouse_name: string; status: string; total_selisih_value: string }
+interface Line { id: string; product_id: string; product_name: string; product_sku?: string; uom?: string; qty_system: string; qty_physical: string | null; unit_cost: string; notes?: string | null }
+interface Detail extends Opname { warehouse_id: string; notes?: string; lines: Line[] }
+type Counts = Record<string, { qty: string; notes: string }>;
+
+const countsOf = (d: Detail): Counts => Object.fromEntries(d.lines.map(l => [l.id, { qty: l.qty_physical === null ? '' : String(Number(l.qty_physical)), notes: l.notes || '' }]));
+
 export default function OpnamePage() {
-  const { canCreate, canUpdate, canRead, canApprove, canDelete } = usePerm('/inventory/opname');
-  const [items, setItems] = useState<any[]>([]);
+  const { canCreate, canUpdate, canApprove, canDelete } = usePerm('/inventory/opname');
+  const { notify, fail, node } = useToast();
+  const { products, warehouses } = useStockOptions();
+  const [items, setItems] = useState<Opname[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
+  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [showForm, setShowForm] = useState(false);
-  const [showDetail, setShowDetail] = useState(false);
-  const [detail, setDetail] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-  const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
+  const [pages, setPages] = useState(1);
+  const [form, setForm] = useState<{ opname_date: string; warehouse_id: string; notes: string } | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [counts, setCounts] = useState<Counts>({});
+  const [found, setFound] = useState<{ product_id: string; qty: string }>({ product_id: '', qty: '' });
+  const [onlyDiff, setOnlyDiff] = useState(false);
 
-  const [form, setForm] = useState({ opname_date: '', warehouse_id: '', notes: '' });
-
-  const fetchData = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.set('page', String(page));
-      params.set('limit', '20');
-      if (filterStatus) params.set('status', filterStatus);
-      if (search) params.set('search', search);
-      const res = await api.get(`/inventory/opname?${params}`);
+      const q = new URLSearchParams({ page: String(page), limit: '20' });
+      if (status) q.set('status', status);
+      if (search.trim()) q.set('search', search.trim());
+      const res = await api.get(`/inventory/opname?${q}`);
       setItems(res.data || []);
-      setTotalPages(res.total_pages || 1);
-    } catch (e: any) { notify(e?.message || 'Gagal memuat data', false); }
-    finally { setLoading(false); }
-  }, [page, filterStatus, search]);
+      setPages(res.total_pages || 1);
+    } catch (e) { fail(e, 'Gagal memuat stok opname'); } finally { setLoading(false); }
+  }, [page, status, search, fail]);
+  useEffect(() => { load(); }, [load]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
-
-  const handleSave = async () => {
-    if (!form.opname_date || !form.warehouse_id) { notify('Lengkapi data opname', false); return; }
-    setSaving(true);
-    try {
-      await api.post('/inventory/opname', form);
-      notify('Stok opname berhasil dibuat');
-      setShowForm(false);
-      setForm({ opname_date: '', warehouse_id: '', notes: '' });
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal menyimpan', false); }
-    finally { setSaving(false); }
-  };
-
-  const openDetail = async (id: string) => {
+  const open = useCallback(async (id: string) => {
     try {
       const res = await api.get(`/inventory/opname/${id}`);
-      setDetail(res.data || res);
-      setShowDetail(true);
-    } catch (e: any) { notify(e?.message || 'Gagal memuat detail', false); }
+      setDetail(res.data);
+      setCounts(countsOf(res.data));
+      setFound({ product_id: '', qty: '' });
+    } catch (e) { fail(e, 'Gagal memuat rincian opname'); }
+  }, [fail]);
+
+  const act = async (work: () => Promise<unknown>, fallback: string) => {
+    setBusy(true);
+    try { await work(); load(); } catch (e) { fail(e, fallback); } finally { setBusy(false); }
   };
 
-  const handleCalculate = async (id: string) => {
-    try {
-      await api.post(`/inventory/opname/${id}/calculate`);
-      notify('Selisih dihitung');
-      openDetail(id);
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal menghitung', false); }
+  const create = () => {
+    if (!form?.warehouse_id || !form.opname_date) { notify('Pilih gudang dan tanggalnya.', false); return; }
+    act(async () => {
+      const res = await api.post('/inventory/opname', { ...form, lines: [] });
+      setForm(null);
+      await open(res.data.id);
+    }, 'Gagal membuat opname');
   };
 
-  const handlePost = async (id: string) => {
-    if (!confirm('Post stok opname ini? Akan dibuat penyesuaian stok otomatis.')) return;
-    try {
-      await api.post(`/inventory/opname/${id}/post`);
-      notify('Stok opname diposting');
-      setShowDetail(false);
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal posting', false); }
+  const changed = useMemo(() => {
+    if (!detail) return [];
+    const saved = countsOf(detail);
+    return detail.lines.filter(l => counts[l.id] && (counts[l.id].qty !== saved[l.id].qty || counts[l.id].notes !== saved[l.id].notes));
+  }, [detail, counts]);
+
+  const saveCounts = async () => {
+    if (!detail) return;
+    await api.put(`/inventory/opname/${detail.id}`, {
+      lines: changed.map(l => ({ id: l.id, qty_physical: counts[l.id].qty === '' ? null : Number(counts[l.id].qty), notes: counts[l.id].notes || null })),
+    });
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Hapus opname draft ini?')) return;
-    try {
-      await api.delete(`/inventory/opname/${id}`);
-      notify('Opname berhasil dihapus');
-      setShowDetail(false);
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal menghapus', false); }
+  const addFound = () => {
+    if (!detail || !found.product_id || !(Number(found.qty) > 0)) { notify('Pilih barang dan isi jumlah fisiknya.', false); return; }
+    act(async () => {
+      if (changed.length) await saveCounts();
+      await api.put(`/inventory/opname/${detail.id}`, { lines: [{ product_id: found.product_id, qty_physical: Number(found.qty), notes: 'Ditemukan saat opname' }] });
+      await open(detail.id);
+    }, 'Gagal menambah barang');
   };
+
+  const calculate = () => detail && act(async () => {
+    if (changed.length) await saveCounts();
+    await api.post(`/inventory/opname/${detail.id}/calculate`);
+    await open(detail.id);
+    notify('Selisih sudah dihitung. Periksa, lalu posting.');
+  }, 'Gagal menghitung selisih');
+
+  const post = () => {
+    if (!detail || !confirm('Posting opname ini? Stok disesuaikan dengan hitungan fisik dan selisihnya dijurnal.')) return;
+    act(async () => {
+      const res = await api.post(`/inventory/opname/${detail.id}/post`);
+      notify(res.data?.message || 'Stok opname selesai');
+      setDetail(null);
+    }, 'Gagal memposting opname');
+  };
+
+  const editable = !!detail && detail.status !== 'Posted' && canUpdate;
+  const diffOf = (l: Line) => (counts[l.id]?.qty === '' || !counts[l.id] ? null : Number(counts[l.id].qty) - Number(l.qty_system));
+  const lines = (detail?.lines || []).filter(l => !onlyDiff || !!diffOf(l));
+  const counted = (detail?.lines || []).filter(l => diffOf(l) !== null).length;
+  const diffValue = (detail?.lines || []).reduce((sum, l) => sum + (diffOf(l) || 0) * Number(l.unit_cost), 0);
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat opname..." />
-      {toast && <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}>{toast.msg}</div>}
-
+      <LoadingOverlay loading={loading} text="Memuat stok opname..." />
+      {node}
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Stok Opname</div>
-          <div className="erp-topbar-sub">Penghitungan fisik persediaan</div>
+          <div className="erp-topbar-sub">Cocokkan stok sistem dengan hitungan fisik di gudang</div>
         </div>
-        {canCreate && <button className="erp-btn erp-btn-primary" onClick={() => setShowForm(true)}><Plus size={14} /> Buat Opname</button>}
+        {canCreate && <button className="erp-btn erp-btn-primary" onClick={() => setForm({ opname_date: today(), warehouse_id: '', notes: '' })}><Plus size={14} /> Mulai Opname</button>}
       </div>
 
       <div className="erp-scroll">
-        <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)' }} />
-            <input className="erp-input" style={{ paddingLeft: 32 }} placeholder="Cari nomor opname..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
+        <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 240px', position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)', pointerEvents: 'none' }} />
+            <input className="erp-input" style={{ paddingLeft: 32, width: '100%' }} placeholder="Cari nomor opname..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
           </div>
-          <select className="erp-select" style={{ width: 150 }} value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(1); }}>
-            <option value="">Semua Status</option>
-            <option value="Draft">Draft</option>
-            <option value="InProgress">In Progress</option>
-            <option value="Calculated">Calculated</option>
-            <option value="Posted">Posted</option>
+          <select className="erp-select" aria-label="Status" style={{ width: 180 }} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">Semua status</option>
+            {Object.entries(STATUS).map(([k, [, label]]) => <option key={k} value={k}>{label}</option>)}
           </select>
         </div>
-
-        <div className="erp-card">
+        <div className="erp-card" style={{ overflowX: 'auto' }}>
           <table className="erp-table">
-            <thead>
-              <tr><th>Nomor</th><th>Tanggal</th><th>Warehouse ID</th><th style={{ textAlign: 'right' }}>Total Selisih</th><th>Status</th><th>Aksi</th></tr>
-            </thead>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Gudang</th><th style={num}>Nilai selisih</th><th>Status</th><th style={{ width: 110 }}>Aksi</th></tr></thead>
             <tbody>
-              {items.length === 0 ? (
-                <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}><ClipboardCheck size={32} style={{ opacity: 0.3, marginBottom: 8 }} /><p>Belum ada stok opname</p></td></tr>
-              ) : items.map(item => {
-                const st = STATUS_BADGES[item.status] || STATUS_BADGES.Draft;
-                return (
-                  <tr key={item.id}>
-                    <td style={{ fontWeight: 600 }}>{item.opname_number}</td>
-                    <td>{item.opname_date}</td>
-                    <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{item.warehouse_id}</td>
-                    <td style={{ textAlign: 'right' }}>Rp {fmt(item.total_selisih_value)}</td>
-                    <td><span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: st.bg, color: st.color }}>{st.label}</span></td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        {canRead && <button className="erp-btn-icon" title="Detail" onClick={() => openDetail(item.id)}><Eye size={14} /></button>}
-                        {canUpdate && item.status === 'InProgress' && <button className="erp-btn-icon" title="Hitung" onClick={() => handleCalculate(item.id)}><Calculator size={14} color="#2563eb" /></button>}
-                        {canApprove && item.status === 'Calculated' && <button className="erp-btn-icon" title="Post" onClick={() => handlePost(item.id)}><CheckCircle size={14} color="#059669" /></button>}
-                        {canDelete && item.status === 'Draft' && <button className="erp-btn-icon" title="Hapus" onClick={() => handleDelete(item.id)}><X size={14} color="#dc2626" /></button>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {!items.length && !loading ? <EmptyRow span={6}>Belum ada stok opname.</EmptyRow> : items.map(i => (
+                <tr key={i.id}>
+                  <td style={{ fontWeight: 600 }}>{i.opname_number}</td>
+                  <td>{fmtDate(i.opname_date)}</td>
+                  <td>{i.warehouse_name}</td>
+                  <td style={num}>{fmtRp(i.total_selisih_value)}</td>
+                  <td><StatusBadge map={STATUS} value={i.status} /></td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button className="erp-btn erp-btn-secondary erp-btn-sm" onClick={() => open(i.id)}><ClipboardCheck size={13} /> {i.status === 'Posted' ? 'Lihat' : 'Hitung'}</button>
+                      {canDelete && i.status === 'Draft' && (
+                        <button className="erp-btn-icon" aria-label={`Hapus ${i.opname_number}`} onClick={() => confirm(`Hapus ${i.opname_number}?`) && act(() => api.delete(`/inventory/opname/${i.id}`), 'Gagal menghapus opname')}><Trash2 size={13} color="#dc2626" /></button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          {items.length > 0 && (
-            <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border)', background: '#fcfcfd', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>Halaman {page} dari {totalPages}</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button className="erp-btn-icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={14} /></button>
-                <button className="erp-btn-icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight size={14} /></button>
-              </div>
-            </div>
-          )}
+          <Pager page={page} pages={pages} onPage={setPage} />
         </div>
       </div>
 
-      {showForm && (
-        <div className="erp-drawer-overlay" onClick={e => e.target === e.currentTarget && setShowForm(false)}>
-          <div className="erp-drawer" style={{ width: 520 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-drawer-header">
-              <span className="erp-drawer-title" style={{ fontSize: 16, fontWeight: 700 }}>Buat Stok Opname</span>
-              <button className="erp-btn-icon" onClick={() => setShowForm(false)}><X size={16} /></button>
-            </div>
-            <div className="erp-drawer-body">
-              <div className="erp-form-row">
-                <div className="erp-field"><label className="erp-label">Tanggal Opname</label><input className="erp-input" type="date" value={form.opname_date} onChange={e => setForm(f => ({ ...f, opname_date: e.target.value }))} /></div>
-              </div>
-              <div className="erp-field"><label className="erp-label">Warehouse ID</label><input className="erp-input" placeholder="UUID gudang" value={form.warehouse_id} onChange={e => setForm(f => ({ ...f, warehouse_id: e.target.value }))} /></div>
-              <div className="erp-field"><label className="erp-label">Catatan</label><textarea className="erp-textarea" rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></div>
-              <p style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 8 }}>Item akan diisi otomatis dari stok gudang yang dipilih. Input qty fisik setelah opname dibuat.</p>
-            </div>
-            <div className="erp-drawer-footer">
-              <button className="erp-btn" onClick={() => setShowForm(false)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={handleSave} disabled={saving}>{saving ? <Loader2 size={14} className="erp-spin" /> : <Save size={14} />} Simpan</button>
-            </div>
-          </div>
-        </div>
+      {form && (
+        <Drawer title="Mulai Stok Opname" width={480} onClose={() => setForm(null)} footer={<>
+          <button className="erp-btn erp-btn-secondary" onClick={() => setForm(null)}>Batal</button>
+          <button className="erp-btn erp-btn-primary" disabled={busy} onClick={create}>{busy ? <Loader2 size={14} className="erp-spin" /> : <Plus size={14} />} Buat Daftar Hitung</button>
+        </>}>
+          <div className="erp-field"><label className="erp-label">Gudang</label><WarehouseSelect warehouses={warehouses} value={form.warehouse_id} onChange={v => setForm({ ...form, warehouse_id: v })} system="count" /></div>
+          <div className="erp-field"><label className="erp-label" htmlFor="op-date">Tanggal opname</label><input id="op-date" className="erp-input" type="date" value={form.opname_date} onChange={e => setForm({ ...form, opname_date: e.target.value })} /></div>
+          <div className="erp-field"><label className="erp-label" htmlFor="op-notes">Catatan</label><textarea id="op-notes" className="erp-textarea" rows={2} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
+          <Notice tone="blue">Daftar hitung berisi semua barang yang stoknya ada di gudang ini. Stok sistem dicatat saat daftar dibuat, jadi hitung barangnya segera.</Notice>
+        </Drawer>
       )}
 
-      {showDetail && detail && (
-        <div className="erp-drawer-overlay" onClick={e => e.target === e.currentTarget && setShowDetail(false)}>
-          <div className="erp-drawer" style={{ width: 720 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-drawer-header">
-              <span className="erp-drawer-title" style={{ fontSize: 16, fontWeight: 700 }}>Detail Opname</span>
-              <button className="erp-btn-icon" onClick={() => setShowDetail(false)}><X size={16} /></button>
-            </div>
-            <div className="erp-drawer-body">
-              <div className="erp-form-row">
-                <div className="erp-field"><label className="erp-label">Nomor</label><div style={{ fontWeight: 600 }}>{detail.opname_number}</div></div>
-                <div className="erp-field"><label className="erp-label">Tanggal</label><div>{detail.opname_date}</div></div>
-                <div className="erp-field"><label className="erp-label">Status</label><div><span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: (STATUS_BADGES[detail.status] || STATUS_BADGES.Draft).bg, color: (STATUS_BADGES[detail.status] || STATUS_BADGES.Draft).color }}>{detail.status}</span></div></div>
-              </div>
-              <div className="erp-field"><label className="erp-label">Total Selisih Value</label><div style={{ fontWeight: 700, fontSize: 16 }}>Rp {fmt(detail.total_selisih_value)}</div></div>
-              {detail.notes && <div className="erp-field"><label className="erp-label">Catatan</label><div>{detail.notes}</div></div>}
-              <div style={{ marginTop: 16 }}>
-                <label className="erp-label">Item Opname</label>
-                <table className="erp-table" style={{ marginTop: 8 }}>
-                  <thead><tr><th>Product ID</th><th style={{ textAlign: 'right' }}>Qty Sistem</th><th style={{ textAlign: 'right' }}>Qty Fisik</th><th style={{ textAlign: 'right' }}>Selisih</th><th style={{ textAlign: 'right' }}>Value</th></tr></thead>
-                  <tbody>
-                    {(detail.lines || []).map((line: any, i: number) => {
-                      const selisih = Number(line.qty_selisih || 0);
-                      return (
-                        <tr key={i}>
-                          <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{line.product_id}</td>
-                          <td style={{ textAlign: 'right' }}>{fmt(line.qty_system)}</td>
-                          <td style={{ textAlign: 'right' }}>{line.qty_physical != null ? fmt(line.qty_physical) : '-'}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600, color: selisih > 0 ? '#059669' : selisih < 0 ? '#dc2626' : '#374151' }}>{selisih > 0 ? '+' : ''}{fmt(selisih)}</td>
-                          <td style={{ textAlign: 'right' }}>Rp {fmt(line.total_value)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="erp-drawer-footer">
-              <button className="erp-btn" onClick={() => setShowDetail(false)}>Tutup</button>
-              {canUpdate && detail.status === 'InProgress' && <button className="erp-btn erp-btn-primary" onClick={() => handleCalculate(detail.id)}><Calculator size={14} /> Hitung Selisih</button>}
-              {canApprove && detail.status === 'Calculated' && <button className="erp-btn erp-btn-primary" onClick={() => handlePost(detail.id)}><CheckCircle size={14} /> Post</button>}
-            </div>
+      {detail && (
+        <Drawer title={`${detail.opname_number} · ${detail.warehouse_name}`} width={920} onClose={() => (!changed.length || confirm('Hitungan yang belum disimpan akan hilang. Tutup?')) && setDetail(null)} footer={<>
+          <button className="erp-btn erp-btn-secondary" onClick={() => (!changed.length || confirm('Hitungan yang belum disimpan akan hilang. Tutup?')) && setDetail(null)}>Tutup</button>
+          {editable && <button className="erp-btn erp-btn-secondary" disabled={busy || !changed.length} onClick={() => act(async () => { await saveCounts(); await open(detail.id); notify('Hitungan disimpan'); }, 'Gagal menyimpan hitungan')}><Save size={14} /> Simpan Hitungan</button>}
+          {editable && (detail.status !== 'Calculated' || changed.length > 0) && <button className="erp-btn erp-btn-primary" disabled={busy || !counted} onClick={calculate}><Calculator size={14} /> Hitung Selisih</button>}
+          {canApprove && detail.status === 'Calculated' && !changed.length && <button className="erp-btn erp-btn-primary" disabled={busy} onClick={post}><CheckCircle size={14} /> Posting</button>}
+        </>}>
+          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5 }}>
+            <StatusBadge map={STATUS} value={detail.status} />
+            <span>{fmtDate(detail.opname_date)}</span>
+            <span><strong>{counted}</strong> dari {detail.lines.length} barang dihitung</span>
+            <span>Nilai selisih <strong style={{ color: diffValue < 0 ? '#b91c1c' : diffValue > 0 ? '#15803d' : undefined }}>{fmtRp(diffValue)}</strong></span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', cursor: 'pointer' }}><input type="checkbox" checked={onlyDiff} onChange={e => setOnlyDiff(e.target.checked)} /> Hanya yang selisih</label>
           </div>
-        </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table erp-table-compact">
+              <thead><tr><th>Barang</th><th style={num}>Stok sistem</th><th style={{ ...num, width: 130 }}>Hitungan fisik</th><th style={num}>Selisih</th><th style={{ width: 200 }}>Catatan</th></tr></thead>
+              <tbody>
+                {!lines.length ? <EmptyRow span={5}>{onlyDiff ? 'Tidak ada selisih.' : 'Gudang ini belum punya stok. Tambahkan barang yang ditemukan di bawah.'}</EmptyRow> : lines.map(l => {
+                  const diff = diffOf(l);
+                  return (
+                    <tr key={l.id}>
+                      <ItemCell name={l.product_name} sku={l.product_sku} />
+                      <td style={num}>{fmtQty(l.qty_system)} {l.uom}</td>
+                      <td style={num}>
+                        {editable ? <input className="erp-input" type="number" min={0} step="any" aria-label={`Hitungan fisik ${l.product_name}`} style={{ textAlign: 'right', width: 110 }} value={counts[l.id]?.qty ?? ''} onChange={e => setCounts(c => ({ ...c, [l.id]: { ...c[l.id], qty: e.target.value } }))} />
+                          : l.qty_physical === null ? 'Tidak dihitung' : fmtQty(l.qty_physical)}
+                      </td>
+                      <td style={{ ...num, fontWeight: 700, color: !diff ? undefined : diff > 0 ? '#15803d' : '#b91c1c' }}>{diff === null ? '-' : `${diff > 0 ? '+' : ''}${fmtQty(diff)}`}</td>
+                      <td>{editable ? <input className="erp-input" aria-label={`Catatan ${l.product_name}`} style={{ width: '100%' }} value={counts[l.id]?.notes ?? ''} onChange={e => setCounts(c => ({ ...c, [l.id]: { ...c[l.id], notes: e.target.value } }))} /> : l.notes || '-'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {editable && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div className="erp-field" style={{ flex: '1 1 260px' }}><label className="erp-label">Barang ditemukan, tetapi tidak ada di daftar</label><ProductSelect products={products} value={found.product_id} onChange={v => setFound({ ...found, product_id: v })} exclude={detail.lines.map(l => l.product_id)} /></div>
+              <div className="erp-field" style={{ width: 120 }}><label className="erp-label" htmlFor="found-qty">Jumlah</label><input id="found-qty" className="erp-input" type="number" min={0} step="any" value={found.qty} onChange={e => setFound({ ...found, qty: e.target.value })} /></div>
+              <button className="erp-btn erp-btn-secondary" disabled={busy} onClick={addFound}><Plus size={14} /> Tambah</button>
+            </div>
+          )}
+          {editable && counted < detail.lines.length && <Notice>Barang yang hitungannya kosong tidak diubah stoknya. Isi 0 bila barangnya memang habis.</Notice>}
+        </Drawer>
       )}
     </div>
   );

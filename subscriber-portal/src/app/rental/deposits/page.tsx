@@ -13,8 +13,10 @@ import {
   X,
   Loader2
 } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { api, apiErrorMessage } from '@/lib/api';
+import { journalNotice } from '@/lib/journalNotice';
 import RentalNavTabs from '../components/RentalNavTabs';
+import { DIRECT_METHODS } from '../components/RentalPaymentFields';
 
 interface DepositTransaction {
   id: string;
@@ -36,79 +38,20 @@ interface EscrowKPI {
   held_balance: number;
 }
 
-const FALLBACK_KPI: EscrowKPI = {
-  total_collected: 8750000,
-  total_refunded: 5200000,
-  total_applied: 350000,
-  held_balance: 3200000,
-};
+interface ContractOption {
+  id: string;
+  contract_number: string;
+  customer_name: string;
+  status: string;
+}
 
-const FALLBACK_TRANSACTIONS: DepositTransaction[] = [
-  {
-    id: 'tx-001',
-    rental_contract_id: 'cnt-001',
-    contract_number: 'RNT-202611-0081',
-    customer_name: 'Bpk. Hendra Gunawan',
-    type: 'collected',
-    amount: 500000,
-    transaction_date: new Date(Date.now() - 3600000 * 5).toISOString(),
-    payment_method: 'transfer',
-    reference: 'TRF-BCA-88912',
-    notes: 'Deposit jaminan sewa Ruang Karaoke VIP 1 (4 Jam)',
-  },
-  {
-    id: 'tx-002',
-    rental_contract_id: 'cnt-002',
-    contract_number: 'RNT-202611-0080',
-    customer_name: 'Ibu Shinta Maharani',
-    type: 'refunded',
-    amount: 300000,
-    transaction_date: new Date(Date.now() - 3600000 * 20).toISOString(),
-    payment_method: 'cash',
-    reference: 'CSH-REF-0012',
-    notes: 'Pengembalian uang jaminan penuh saat check-in selesai tanpa kerusakan',
-  },
-  {
-    id: 'tx-003',
-    rental_contract_id: 'cnt-003',
-    contract_number: 'RNT-202611-0078',
-    customer_name: 'Bpk. Rizal Pratama',
-    type: 'applied',
-    amount: 150000,
-    transaction_date: new Date(Date.now() - 3600000 * 48).toISOString(),
-    payment_method: 'deposit_deduction',
-    reference: 'DED-DMG-003',
-    notes: 'Denda kerusakan mikrofon nirkabel dipotong langsung dari saldo deposit',
-  },
-  {
-    id: 'tx-004',
-    rental_contract_id: 'cnt-003',
-    contract_number: 'RNT-202611-0078',
-    customer_name: 'Bpk. Rizal Pratama',
-    type: 'refunded',
-    amount: 150000,
-    transaction_date: new Date(Date.now() - 3600000 * 47).toISOString(),
-    payment_method: 'cash',
-    reference: 'CSH-REF-0011',
-    notes: 'Pengembalian sisa uang jaminan setelah pemotongan denda kerusakan mic',
-  },
-  {
-    id: 'tx-005',
-    rental_contract_id: 'cnt-004',
-    contract_number: 'RNT-202611-0075',
-    customer_name: 'Ibu Cindy Aurelia',
-    type: 'collected',
-    amount: 1000000,
-    transaction_date: new Date(Date.now() - 3600000 * 72).toISOString(),
-    payment_method: 'qris',
-    reference: 'QRS-NMD-7712',
-    notes: 'Deposit jaminan sewa Studio Gym & Wellness Day Pass',
-  },
-];
+const EMPTY_KPI: EscrowKPI = { total_collected: 0, total_refunded: 0, total_applied: 0, held_balance: 0 };
 
 export default function RentalDepositsPage() {
-  const [transactions, setTransactions] = useState<DepositTransaction[]>(FALLBACK_TRANSACTIONS);
-  const [kpi, setKpi] = useState<EscrowKPI>(FALLBACK_KPI);
+  const [transactions, setTransactions] = useState<DepositTransaction[]>([]);
+  const [kpi, setKpi] = useState<EscrowKPI>(EMPTY_KPI);
+  const [contracts, setContracts] = useState<ContractOption[]>([]);
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -116,7 +59,7 @@ export default function RentalDepositsPage() {
   // Modal State
   const [isRecordModalOpen, setIsRecordModalOpen] = useState<boolean>(false);
   const [contractIdInput, setContractIdInput] = useState<string>('');
-  const [txTypeInput, setTxTypeInput] = useState<'collected' | 'refunded' | 'applied'>('refunded');
+  const [txTypeInput, setTxTypeInput] = useState<DepositTransaction['type']>('collected');
   const [txAmountInput, setTxAmountInput] = useState<number>(100000);
   const [txMethodInput, setTxMethodInput] = useState<string>('cash');
   const [txNotesInput, setTxNotesInput] = useState<string>('');
@@ -126,17 +69,21 @@ export default function RentalDepositsPage() {
   const fetchDepositData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await api.get('/rental/dashboard');
-      if (res?.data) {
-        setKpi({
-          total_collected: 8750000,
-          total_refunded: 5200000,
-          total_applied: 350000,
-          held_balance: Number(res.data.active_deposits_held || 3200000),
-        });
-      }
-    } catch {
-      // Keep fallback
+      const [deposits, list] = await Promise.all([
+        api.get<{ data: DepositTransaction[]; totals: Record<DepositTransaction['type'], number> }>('/rental/deposits'),
+        api.get<{ data: ContractOption[] }>('/rental/contracts'),
+      ]);
+      const total = (kind: DepositTransaction['type']) => Number(deposits.totals[kind]) || 0;
+      setTransactions(deposits.data);
+      setContracts(list.data.filter(c => c.status !== 'cancelled'));
+      setKpi({
+        total_collected: total('collected'),
+        total_refunded: total('refunded'),
+        total_applied: total('applied') + total('retained'),
+        held_balance: total('collected') - total('refunded') - total('applied') - total('retained'),
+      });
+    } catch (err) {
+      setNotice({ text: apiErrorMessage(err, 'Data uang jaminan gagal dimuat.'), ok: false });
     } finally {
       setIsLoading(false);
     }
@@ -166,6 +113,8 @@ export default function RentalDepositsPage() {
     });
   }, [transactions, typeFilter, searchQuery]);
 
+  const movesMoney = txTypeInput === 'collected' || txTypeInput === 'refunded';
+
   const handleRecordTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contractIdInput.trim()) {
@@ -180,30 +129,17 @@ export default function RentalDepositsPage() {
       const payload = {
         type: txTypeInput,
         amount: Number(txAmountInput),
-        payment_method: txMethodInput,
+        payment_method: movesMoney ? txMethodInput : null,
         notes: txNotesInput.trim() || undefined,
       };
 
-      await api.post(`/rental/contracts/${contractIdInput}/deposits`, payload);
-
-      // Add to local state
-      const newTx: DepositTransaction = {
-        id: `tx-loc-${Date.now()}`,
-        rental_contract_id: contractIdInput,
-        contract_number: contractIdInput.startsWith('RNT') ? contractIdInput : 'RNT-MANUAL',
-        customer_name: 'Penyewa Terkait',
-        type: txTypeInput,
-        amount: Number(txAmountInput),
-        transaction_date: new Date().toISOString(),
-        payment_method: txMethodInput,
-        reference: `REC-${Date.now().toString().slice(-4)}`,
-        notes: txNotesInput.trim() || undefined,
-      };
-
-      setTransactions((prev) => [newTx, ...prev]);
+      const res = await api.post<{ journal_pending: string | null }>(`/rental/contracts/${contractIdInput}/deposits`, payload);
       setIsRecordModalOpen(false);
-    } catch (err: any) {
-      setModalError(err?.message || 'Gagal menyimpan mutasi deposit.');
+      setTxNotesInput('');
+      setNotice({ text: `Mutasi uang jaminan tersimpan.${journalNotice(res)}`, ok: !res.journal_pending });
+      fetchDepositData();
+    } catch (err) {
+      setModalError(apiErrorMessage(err, 'Gagal menyimpan mutasi deposit.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -239,7 +175,8 @@ export default function RentalDepositsPage() {
             type="button"
             className="erp-btn erp-btn-primary"
             onClick={() => {
-              setContractIdInput(transactions[0]?.rental_contract_id || '');
+              setContractIdInput('');
+              setModalError(null);
               setIsRecordModalOpen(true);
             }}
           >
@@ -252,6 +189,13 @@ export default function RentalDepositsPage() {
       {/* Main Content Area */}
       <div className="erp-scroll">
         <RentalNavTabs />
+
+        {notice && (
+          <div role="status" className="erp-card" style={{ padding: '10px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: notice.ok ? '#047857' : '#b45309' }}>
+            <span>{notice.text}</span>
+            <button type="button" className="erp-modal-close" aria-label="Tutup pesan" onClick={() => setNotice(null)}><X size={14} /></button>
+          </div>
+        )}
 
         {/* KPI Summary Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
@@ -441,14 +385,14 @@ export default function RentalDepositsPage() {
                         ) : (
                           <span className="chip chip-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <AlertTriangle size={11} />
-                            <span>Potong Denda</span>
+                            <span>{tx.type === 'retained' ? 'Hangus' : 'Potong Denda'}</span>
                           </span>
                         )}
                       </td>
 
                       {/* Payment Method */}
                       <td style={{ textTransform: 'uppercase', fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>
-                        {tx.payment_method || 'cash'}
+                        {tx.type === 'collected' || tx.type === 'refunded' ? tx.payment_method : '-'}
                       </td>
 
                       {/* Amount */}
@@ -515,18 +459,11 @@ export default function RentalDepositsPage() {
                 )}
 
                 <div className="erp-field">
-                  <label className="erp-label">
-                    ID atau No. Kontrak Sewa *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={contractIdInput}
-                    onChange={(e) => setContractIdInput(e.target.value)}
-                    placeholder="Contoh: cnt-001 atau RNT-202611-0081"
-                    className="erp-input"
-                    style={{ fontFamily: 'monospace' }}
-                  />
+                  <label className="erp-label" htmlFor="deposit-contract">Kontrak sewa *</label>
+                  <select id="deposit-contract" required className="erp-select" value={contractIdInput} onChange={(e) => setContractIdInput(e.target.value)}>
+                    <option value="">Pilih kontrak</option>
+                    {contracts.map(c => <option key={c.id} value={c.id}>{c.contract_number} - {c.customer_name}</option>)}
+                  </select>
                 </div>
 
                 <div className="erp-field">
@@ -535,12 +472,13 @@ export default function RentalDepositsPage() {
                   </label>
                   <select
                     value={txTypeInput}
-                    onChange={(e) => setTxTypeInput(e.target.value as any)}
+                    onChange={(e) => setTxTypeInput(e.target.value as DepositTransaction['type'])}
                     className="erp-select"
                   >
-                    <option value="refunded">Pengembalian Uang Jaminan ke Tamu (Refund)</option>
-                    <option value="collected">Penerimaan Uang Jaminan Baru (Collected)</option>
-                    <option value="applied">Pemotongan Denda / Ganti Rugi (Applied)</option>
+                    <option value="collected">Uang jaminan diterima</option>
+                    <option value="refunded">Dikembalikan ke penyewa</option>
+                    <option value="applied">Dipotong untuk denda atau ganti rugi</option>
+                    <option value="retained">Hangus karena batal</option>
                   </select>
                 </div>
 
@@ -573,21 +511,14 @@ export default function RentalDepositsPage() {
                   </div>
                 </div>
 
-                <div className="erp-field">
-                  <label className="erp-label">
-                    Metode Pembayaran *
-                  </label>
-                  <select
-                    value={txMethodInput}
-                    onChange={(e) => setTxMethodInput(e.target.value)}
-                    className="erp-select"
-                  >
-                    <option value="cash">Tunai (Cash)</option>
-                    <option value="transfer">Transfer Bank</option>
-                    <option value="qris">QRIS</option>
-                    <option value="deposit_deduction">Kompensasi Deposit</option>
-                  </select>
-                </div>
+                {movesMoney && (
+                  <div className="erp-field">
+                    <label className="erp-label" htmlFor="deposit-method">Cara bayar *</label>
+                    <select id="deposit-method" value={txMethodInput} onChange={(e) => setTxMethodInput(e.target.value)} className="erp-select">
+                      {DIRECT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                  </div>
+                )}
 
                 <div className="erp-field">
                   <label className="erp-label">

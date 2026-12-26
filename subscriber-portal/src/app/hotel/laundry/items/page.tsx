@@ -37,6 +37,7 @@ interface LaundryItem {
   visibility: 'GUEST_LAUNDRY' | 'HOTEL_LAUNDRY' | 'BOTH';
   description?: string;
   is_active: boolean;
+  weight_kg?: number | null;
   rates: ItemRate[];
 }
 
@@ -65,6 +66,7 @@ export default function LaundryItemsPage() {
   const [formCategoryId, setFormCategoryId] = useState('');
   const [formVisibility, setFormVisibility] = useState<'GUEST_LAUNDRY' | 'HOTEL_LAUNDRY' | 'BOTH'>('GUEST_LAUNDRY');
   const [formDesc, setFormDesc] = useState('');
+  const [formWeight, setFormWeight] = useState('');
   const [formRates, setFormRates] = useState<Record<string, { guest: number; hotel: number }>>({});
 
   const notify = (msg: string, ok = true) => {
@@ -115,6 +117,7 @@ export default function LaundryItemsPage() {
     setFormCategoryId(categories[0]?.id || '');
     setFormVisibility('GUEST_LAUNDRY');
     setFormDesc('');
+    setFormWeight('');
 
     // Prepopulate rates dict for all available services
     const initialRates: Record<string, { guest: number; hotel: number }> = {};
@@ -133,6 +136,7 @@ export default function LaundryItemsPage() {
     setFormCategoryId(it.category_id || '');
     setFormVisibility(it.visibility);
     setFormDesc(it.description || '');
+    setFormWeight(it.weight_kg ? String(it.weight_kg) : '');
 
     const currentRates: Record<string, { guest: number; hotel: number }> = {};
     services.forEach(s => {
@@ -169,6 +173,7 @@ export default function LaundryItemsPage() {
         visibility: formVisibility,
         description: formDesc.trim() || null,
         is_active: true,
+        weight_kg: Number(formWeight) > 0 ? Number(formWeight) : null,
         rates: ratesList
       };
 
@@ -438,6 +443,7 @@ export default function LaundryItemsPage() {
                 <div><span style={{ color: 'var(--text-muted)' }}>Alias:</span> <strong>{viewItem.alias || '-'}</strong></div>
                 <div><span style={{ color: 'var(--text-muted)' }}>Kategori:</span> <strong>{viewItem.category_name}</strong></div>
                 <div><span style={{ color: 'var(--text-muted)' }}>Visibilitas:</span> <strong>{viewItem.visibility}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Berat per potong:</span> <strong>{viewItem.weight_kg ? `${viewItem.weight_kg.toLocaleString('id-ID')} kg` : 'Belum diisi'}</strong></div>
                 <div style={{ gridColumn: 'span 2' }}><span style={{ color: 'var(--text-muted)' }}>Deskripsi:</span> <div>{viewItem.description || '-'}</div></div>
               </div>
 
@@ -575,6 +581,21 @@ export default function LaundryItemsPage() {
                     onChange={e => setFormDesc(e.target.value)}
                     placeholder="Keterangan perlakuan khusus pencucian..."
                   />
+                </div>
+
+                <div className="erp-field">
+                  <label className="erp-label" htmlFor="laundry-weight">Berat kering per potong (kg)</label>
+                  <input
+                    id="laundry-weight"
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    className="erp-input"
+                    value={formWeight}
+                    onChange={e => setFormWeight(e.target.value)}
+                    placeholder="Contoh: 0,25 untuk kemeja"
+                  />
+                  <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 4 }}>Dipakai untuk menghitung deterjen dan bahan lain yang takarannya per kg.</div>
                 </div>
 
                 {/* DUAL PRICING MATRIX BLOCK */}
