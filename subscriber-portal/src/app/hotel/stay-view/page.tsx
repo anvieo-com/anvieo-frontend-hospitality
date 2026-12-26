@@ -453,32 +453,6 @@ export default function StayViewPage() {
   const [inventoryApiData, setInventoryApiData] = useState<any>(null);
   const [isInventoryLoading, setIsInventoryLoading] = useState<boolean>(false);
 
-  // Live Clock for System Status Footer Bar (eZee FrontDesk Style)
-  const [currentTimeStr, setCurrentTimeStr] = useState<string>('');
-  const [currentUser, setCurrentUser] = useState<any>(null);
-  const [currentTenant, setCurrentTenant] = useState<any>(null);
-
-  useEffect(() => {
-    try {
-      const cached = localStorage.getItem('anvieo_cached_tenant');
-      if (cached) setCurrentTenant(JSON.parse(cached));
-    } catch {}
-    try {
-      const cachedUser = cookieHelper.get('user');
-      if (cachedUser) setCurrentUser(JSON.parse(cachedUser));
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    const updateTime = () => {
-      const d = new Date();
-      setCurrentTimeStr(d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    };
-    updateTime();
-    const timer = setInterval(updateTime, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Smooth view switch handler with instant DOM swap and transient loader feedback
   const handleSwitchView = useCallback((nextMode: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary') => {
     if (nextMode === viewMode) return;
@@ -10553,50 +10527,6 @@ export default function StayViewPage() {
           </div>
         </div>
       )}
-
-      {/* ════════════════════════════════════════════════════════════════
-          SYSTEM STATUS BAR FOOTER (eZee FrontDesk Style)
-          ════════════════════════════════════════════════════════════════ */}
-      <div className={styles.systemStatusBar}>
-        <div className={styles.systemStatusLeft}>
-          <span className={styles.systemStatusItem}>
-            <span className={styles.systemStatusLabel}>Property Name:</span>
-            <span className={styles.systemStatusValue}>{currentTenant?.name || 'Anvieo Resort & Hotel'}</span>
-          </span>
-          <span className={styles.systemStatusSep}>|</span>
-          <span className={styles.systemStatusItem}>
-            <span className={styles.systemStatusLabel}>User Name:</span>
-            <span className={styles.systemStatusValue}>{currentUser?.name || 'Admin FrontDesk'}</span>
-          </span>
-          <span className={styles.systemStatusSep}>|</span>
-          <span className={styles.systemStatusItem}>
-            <span className={styles.systemStatusLabel}>Working date:</span>
-            <span className={styles.systemStatusValue}>
-              {parseLocalDate(startDate).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
-            </span>
-          </span>
-          <span className={styles.systemStatusSep}>|</span>
-          <span className={styles.systemStatusItem}>
-            <span className={styles.systemStatusLabel}>System date:</span>
-            <span className={styles.systemStatusValue}>
-              {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
-            </span>
-          </span>
-          <span className={styles.systemStatusSep}>|</span>
-          <span className={styles.systemStatusItem}>
-            <span className={styles.systemStatusLabel}>Shift date:</span>
-            <span className={styles.systemStatusValue}>
-              {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} {currentTimeStr}
-            </span>
-          </span>
-        </div>
-        <div className={styles.systemStatusRight}>
-          <span className={styles.systemStatusLiveSupport}>
-            <span className={styles.liveSupportDot} />
-            <span>Live Support</span>
-          </span>
-        </div>
-      </div>
 
       {/* ════════════════════════════════════════════════════════════════
           DRAWER SLIDER KANAN: PANDUAN LEGENDA, IKON, & RADAR FO (2 KOLOM GRUP & TIAP GRUP 2 KOLOM)
