@@ -1,23 +1,31 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
-  Filter, Calendar, Download, RefreshCw,
+  Download, RefreshCw,
   Star, X, CheckCircle2, AlertTriangle, Eye, FileText, FileSpreadsheet, ZoomIn, ZoomOut
 } from 'lucide-react';
 
 import styles from './hotel-reports.module.css';
-import { cookieHelper } from '@/lib/cookieHelper';
+import LoadingOverlay from '@/components/LoadingOverlay';
 import { api, apiErrorMessage } from '@/lib/api';
 import {
   HOTEL_REPORT_CATEGORIES,
   ALL_HOTEL_REPORTS,
-  ReportDefinition,
   getReportByIdOrCode,
   generateReportData
 } from '@/lib/hotelReportCatalog';
 import { exportReportToExcel, exportReportToWord } from '@/lib/reportExportHelper';
+import {
+  defaultHotelReportFilters, getHotelReportSpec, hotelReportQuery, shiftReportDate,
+  type HotelReportFilters, type HotelReportMetadata, type HotelReportPayload
+} from '@/lib/hotelReportData';
+
+const RESERVATION_STATUSES = [
+  ['confirmed', 'Confirmed'], ['in_house', 'Checked In'], ['checked_out', 'Checked Out'],
+  ['cancelled', 'Cancelled'], ['no_show', 'No Show']
+];
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -25,7 +33,6 @@ const MONTH_NAMES = [
 ];
 
 function HotelReportsView() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   // URL query parameters
@@ -45,26 +52,15 @@ function HotelReportsView() {
     return getReportByIdOrCode('06_Departure_List') || ALL_HOTEL_REPORTS[0];
   }, [paramCategory, paramReport]);
 
-  // Filter State (SSOT November 2026 Operational Date)
-  const [filterValues, setFilterValues] = useState<Record<string, any>>({
-    month: 11,
-    year: 2026,
-    startDate: '2026-11-20',
-    endDate: '2026-11-27',
-    asOnDate: '2026-11-23',
-    orderBy: '',
-    roomType: 'All',
-    roomNo: 'All',
-    bookingStatus: 'All',
-    businessSource: 'All',
-    isVIPOnly: false,
-    pickupOnly: false,
-    showSubtotal: true
-  });
-
-  const setFilterField = (key: string, val: any) => {
-    setFilterValues(prev => ({ ...prev, [key]: val }));
+  const [filterValues, setFilterValues] = useState<HotelReportFilters>(() => defaultHotelReportFilters(''));
+  const [refresh, setRefresh] = useState(0);
+  const setFilterField = <Key extends keyof HotelReportFilters>(key: Key, value: HotelReportFilters[Key]) => {
+    setFilterValues(prev => ({ ...prev, [key]: value }));
   };
+
+  useEffect(() => {
+    setFilterValues(prev => ({ ...prev, orderBy: '' }));
+  }, [activeReport.id]);
 
   // Favorites & Bookmarks
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -114,162 +110,85 @@ function HotelReportsView() {
     } catch {}
   };
 
-  // User & Tenant Information for authentic print credentials
-  const [currentUser, setCurrentUser] = useState<any>(null);
-  const [currentTenant, setCurrentTenant] = useState<any>(null);
-
-  useEffect(() => {
-    try {
-      const cachedTenant = localStorage.getItem('anvieo_cached_tenant');
-      if (cachedTenant) setCurrentTenant(JSON.parse(cachedTenant));
-    } catch {}
-    try {
-      const cachedUser = cookieHelper.get('user');
-      if (cachedUser) setCurrentUser(JSON.parse(cachedUser));
-    } catch {}
-
-    api.get('/workspace/config').then(cfg => {
-      if (cfg?.tenant) {
-        setCurrentTenant(cfg.tenant);
-        try { localStorage.setItem('anvieo_cached_tenant', JSON.stringify(cfg.tenant)); } catch {}
-      }
-      if (cfg?.user) {
-        setCurrentUser(cfg.user);
-      }
-    }).catch(() => {});
-  }, []);
-
-  const hotelName = useMemo(() => {
-    return currentTenant?.name || 'Hotel';
-  }, [currentTenant]);
-
-  const printedBy = useMemo(() => {
-    const fullName = currentUser?.full_name || '-';
-    const jabatan =
-      currentUser?.group?.name ||
-      currentUser?.roles?.[0] ||
-      currentUser?.groups?.[0]?.name ||
-      (currentUser?.is_super_admin ? 'Super Administrator' : 'Front Office Manager (FOM)');
-    return `${fullName} (${jabatan})`;
-  }, [currentUser]);
-
-  // Timestamps
-  const [printDateLabel, setPrintDateLabel] = useState('23/11/2026');
-  const [printTimeLabel, setPrintTimeLabel] = useState('06:28:54');
-  const [isLoading, setIsLoading] = useState(false);
+  const [metadata, setMetadata] = useState<HotelReportMetadata>();
+  const [metadataError, setMetadataError] = useState('');
+  const [result, setResult] = useState<{ key: string; data?: HotelReportPayload; error?: string }>();
+  const [printTime, setPrintTime] = useState<Date>();
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-
-  useEffect(() => {
-    const now = new Date();
-    setPrintDateLabel(now.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }));
-    setPrintTimeLabel(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-  }, [activeReport]);
-
   const notify = (msg: string, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 3000);
   };
 
-  // Real Data State from Live PostgreSQL Backend
-  const [realData, setRealData] = useState<any>(null);
-  const [isLoadingData, setIsLoadingData] = useState(false);
-  const [dataError, setDataError] = useState('');
-
-  const fetchRealData = React.useCallback(async () => {
-    setIsLoadingData(true);
-    setDataError('');
-    try {
-      const res = await api.get('/hotel/reports/real-data');
-      if (res && res.success) {
-        setRealData(res);
-        if (res.property) {
-          setCurrentTenant((prev: any) => ({ ...prev, name: res.property.name, ...res.property }));
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<HotelReportMetadata>('/hotel/reports/real-data?metadata_only=true', { signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (!value.success || value.report_version !== 2 || !value.reference_date) {
+          throw new Error('Versi API laporan belum mendukung filter dan sumber data baru.');
         }
-      }
-    } catch (e) {
-      setRealData(null);
-      setDataError(apiErrorMessage(e, 'Data laporan gagal dimuat. Coba segarkan halaman.'));
-    } finally {
-      setIsLoadingData(false);
-    }
-  }, []);
+        setMetadata(value);
+        setMetadataError('');
+        setFilterValues(defaultHotelReportFilters(value.reference_date));
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setMetadataError(apiErrorMessage(error, 'Konfigurasi laporan gagal dimuat.'));
+      });
+    return () => controller.abort();
+  }, [refresh]);
+
+  const reportSpec = getHotelReportSpec(activeReport);
+  const query = metadata ? hotelReportQuery(activeReport, filterValues) : '';
+  const requestKey = `${query}:${refresh}`;
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    api.get<HotelReportPayload>(`/hotel/reports/real-data?${query}`, { signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (!value.success || value.report_version !== 2) throw new Error('Data laporan tidak dapat diverifikasi.');
+        setResult({ key: requestKey, data: value });
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) {
+          setResult({ key: requestKey, error: apiErrorMessage(error, 'Data laporan gagal dimuat.') });
+        }
+      });
+    return () => controller.abort();
+  }, [query, requestKey]);
 
   useEffect(() => {
-    fetchRealData();
-  }, [fetchRealData]);
+    setPrintTime(new Date());
+  }, [activeReport.id, requestKey]);
 
-  // Generate Report Data (Crystal Reports format)
-  const reportData = useMemo(() => {
-    return generateReportData(activeReport, filterValues, hotelName, realData);
-  }, [activeReport, filterValues, hotelName, realData]);
+  const hotelName = metadata?.property?.name || metadata?.tenant_name || 'Hotel';
+  const printedBy = metadata?.printed_by || '–';
+  const printDateLabel = printTime?.toLocaleDateString('id-ID') ?? '';
+  const printTimeLabel = printTime?.toLocaleTimeString('id-ID') ?? '';
+  const currentResult = query && result?.key === requestKey ? result : undefined;
+  const isLoadingData = (!metadata && !metadataError) || Boolean(query && !currentResult);
+  const dataError = metadataError || currentResult?.error;
+  const reportData = useMemo(() => generateReportData(activeReport, filterValues, hotelName, currentResult?.data ?? null),
+    [activeReport, filterValues, hotelName, currentResult?.data]);
+  const emptyMessage = isLoadingData ? 'Memuat data laporan...' :
+    dataError || reportData.emptyMessage || 'Tidak ada data untuk kriteria ini.';
+  const canExport = !isLoadingData && !dataError && reportData.rows.length > 0;
 
-  const emptyMessage = isLoadingData
-    ? 'Memuat data laporan...'
-    : dataError ||
-      (!realData?.rooms?.length
-        ? 'Belum ada data hotel untuk laporan ini.'
-        : reportData.emptyMessage || 'Tidak ada record data untuk filter periode ini.');
-
-  // Order By Options based on report type
-  const orderByOptions = useMemo(() => {
-    const repCode = activeReport.code.toLowerCase();
-    if (repCode.includes('receipt') || repCode.includes('payment')) {
-      return ['Ref.', 'Folio/Res. No.', 'Room', 'Time', 'User'];
-    }
-    if (repCode.includes('arrival') || repCode.includes('departure') || repCode.includes('guest')) {
-      return ['Arrival', 'Departure', 'Room', 'Guest Name', 'Folio No', 'Rate Type'];
-    }
-    if (repCode.includes('booking') || repCode.includes('reservation')) {
-      return ['Booking No', 'Rsrv. No', 'Guest', 'Date', 'Room'];
-    }
-    if (repCode.includes('room_inventory') || repCode.includes('availability')) {
-      return ['Room Type', 'Total Available'];
-    }
-    return ['Guest Name', 'Room', 'Date', 'Standard'];
-  }, [activeReport]);
-
-  // Quick Preset Helper (Operational Real Dates)
   const applyPreset = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth') => {
-    const todayStr = realData?.property?.current_business_date || '2026-11-22';
-    if (preset === 'today') {
-      setFilterValues(prev => ({
-        ...prev,
-        asOnDate: todayStr,
-        startDate: todayStr,
-        endDate: todayStr,
-        month: 11,
-        year: 2026
-      }));
-      notify(`Filter disetel ke Hari Ini (${todayStr}).`);
-    } else if (preset === 'yesterday') {
-      setFilterValues(prev => ({
-        ...prev,
-        asOnDate: '2026-11-21',
-        startDate: '2026-11-21',
-        endDate: '2026-11-21',
-        month: 11,
-        year: 2026
-      }));
-      notify('Filter disetel ke Kemarin (21/11/2026).');
-    } else if (preset === 'last7') {
-      setFilterValues(prev => ({
-        ...prev,
-        startDate: '2026-11-16',
-        endDate: '2026-11-22',
-        month: 11,
-        year: 2026
-      }));
-      notify('Filter disetel ke 7 Hari Terakhir (16 - 22 Nov 2026).');
-    } else if (preset === 'thisMonth') {
-      setFilterValues(prev => ({
-        ...prev,
-        startDate: '2026-11-01',
-        endDate: '2026-11-30',
-        month: 11,
-        year: 2026
-      }));
-      notify('Filter disetel ke Bulan Ini (November 2026).');
+    if (!metadata) return;
+    const reference = metadata.reference_date;
+    const target = preset === 'yesterday' ? shiftReportDate(reference, -1) : reference;
+    const next = defaultHotelReportFilters(target);
+    if (preset === 'last7') next.startDate = shiftReportDate(reference, -6);
+    if (preset === 'thisMonth') {
+      next.startDate = `${reference.slice(0, 7)}-01`;
+      const last = new Date(`${next.startDate}T00:00:00Z`);
+      last.setUTCMonth(last.getUTCMonth() + 1, 0);
+      next.endDate = last.toISOString().slice(0, 10);
     }
+    setFilterValues(prev => ({ ...prev, asOnDate: next.asOnDate, startDate: next.startDate,
+      endDate: next.endDate, month: next.month, year: next.year }));
   };
 
   // PDF 90% Slider Drawer State
@@ -312,19 +231,12 @@ function HotelReportsView() {
     };
   }, [isPdfSliderOpen]);
 
-  const handlePreview = () => {
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setIsPdfSliderOpen(true);
-      notify(`Membuka preview PDF (slider 90%) untuk ${reportData.title}`);
-    }, 150);
-  };
+  const handlePreview = () => setIsPdfSliderOpen(true);
 
   // Helper to generate clean export filename:
   // - No leading numbers (e.g. '16_', '05_')
   // - Suffix with timestamp: tgl (DD), bulan (MM), tahun (YYYY), jam (HH), menit (mm), detik (ss)
-  const getExportFilename = (ext: 'pdf' | 'csv' | 'xlsx' | 'doc'): string => {
+  const getExportFilename = (ext: 'pdf' | 'xlsx' | 'doc'): string => {
     const rawCode = activeReport.code || activeReport.name || 'hotel_report';
     const cleanCode = rawCode
       .replace(/^\d+[\s_-]*/, '')
@@ -347,17 +259,20 @@ function HotelReportsView() {
   };
 
   const handleDownloadPdf = async () => {
+    if (!canExport || isExportingPdf) return;
+    setIsExportingPdf(true);
     if (!pdfPaperRef.current) {
       setIsPdfSliderOpen(true);
-      setTimeout(() => {
-        handleDownloadPdf();
-      }, 350);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }
+    const paperEl = pdfPaperRef.current;
+    if (!paperEl) {
+      setIsExportingPdf(false);
+      notify('Preview PDF belum siap.', false);
       return;
     }
-    setIsExportingPdf(true);
     notify('Sedang menyusun dokumen PDF...');
 
-    const paperEl = pdfPaperRef.current;
     const originalTransform = paperEl.style.transform;
     const originalTransition = paperEl.style.transition;
 
@@ -433,7 +348,7 @@ function HotelReportsView() {
   };
 
   const handleExportExcel = () => {
-    if (!reportData || !reportData.headers) return;
+    if (!canExport) return;
     try {
       const filename = getExportFilename('xlsx');
       exportReportToExcel(reportData, filename);
@@ -445,7 +360,7 @@ function HotelReportsView() {
   };
 
   const handleExportWord = () => {
-    if (!reportData || !reportData.headers) return;
+    if (!canExport) return;
     try {
       const filename = getExportFilename('doc');
       exportReportToWord(reportData, filename, {
@@ -460,59 +375,11 @@ function HotelReportsView() {
     }
   };
 
-  const handleExportCSV = () => {
-    if (!reportData || !reportData.headers) return;
-    const csvRows: string[] = [];
-    csvRows.push([reportData.companyName].join(','));
-    csvRows.push([reportData.title].join(','));
-    csvRows.push([`"Criteria: ${reportData.criteriaText}"`].join(','));
-    csvRows.push('');
-    csvRows.push(reportData.headers.map(h => `"${h}"`).join(','));
-
-    if (reportData.sections) {
-      reportData.sections.forEach(sec => {
-        csvRows.push([`"--- ${sec.title} ---"`].join(','));
-        sec.rows.forEach(r => csvRows.push(r.map(v => `"${v}"`).join(',')));
-        if (sec.subtotal) csvRows.push([`"${sec.subtotal}"`].join(','));
-      });
-    } else {
-      reportData.rows.forEach(r => csvRows.push(r.map(v => `"${v}"`).join(',')));
-    }
-
-    if (reportData.summary.grandTotalValue) {
-      csvRows.push('');
-      csvRows.push([`"${reportData.summary.grandTotalLabel || 'Grand Total'}"`, `"${reportData.summary.grandTotalValue}"`].join(','));
-    }
-
-    const csvFilename = getExportFilename('csv');
-    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = csvFilename;
-    a.click();
-    URL.revokeObjectURL(url);
-    notify(`Laporan berhasil diekspor ke CSV: ${csvFilename}`);
-  };
-
   const handleResetFilters = () => {
-    setFilterValues({
-      month: 11,
-      year: 2026,
-      startDate: '2026-11-20',
-      endDate: '2026-11-27',
-      asOnDate: '2026-11-23',
-      orderBy: '',
-      roomType: 'All',
-      roomNo: 'All',
-      bookingStatus: 'All',
-      businessSource: 'All',
-      isVIPOnly: false,
-      pickupOnly: false,
-      showSubtotal: true
-    });
-    fetchRealData();
-    notify('Filter direset ke tanggal hotel operasional (23/11/2026).');
+    setMetadata(undefined);
+    setMetadataError('');
+    setResult(undefined);
+    setRefresh(previous => previous + 1);
   };
 
   return (
@@ -592,7 +459,7 @@ function HotelReportsView() {
               <button
                 type="button"
                 className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
-                onClick={handlePreview}
+                onClick={handlePreview} disabled={isLoadingData}
                 title="Preview data laporan dalam bentuk PDF di slider 90%"
               >
                 <Eye size={13} />
@@ -603,7 +470,7 @@ function HotelReportsView() {
                 type="button"
                 className={styles.actionBtn}
                 onClick={handleDownloadPdf}
-                disabled={isExportingPdf}
+                disabled={!canExport || isExportingPdf}
                 title="Unduh laporan dalam format PDF"
               >
                 <Download size={13} className={isExportingPdf ? 'animate-spin' : ''} />
@@ -613,7 +480,7 @@ function HotelReportsView() {
               <button
                 type="button"
                 className={styles.actionBtn}
-                onClick={handleExportWord}
+                onClick={handleExportWord} disabled={!canExport}
                 title="Unduh laporan dalam format Microsoft Word (.doc)"
               >
                 <FileText size={13} />
@@ -623,7 +490,7 @@ function HotelReportsView() {
               <button
                 type="button"
                 className={styles.actionBtn}
-                onClick={handleExportExcel}
+                onClick={handleExportExcel} disabled={!canExport}
                 title="Unduh laporan dalam format Microsoft Excel (.xlsx)"
               >
                 <FileSpreadsheet size={13} />
@@ -642,16 +509,18 @@ function HotelReportsView() {
           </div>
 
           {/* Integrated Filter Controls Row inside Header */}
-          <div className={styles.workspaceFilterRow}>
+          {reportSpec && <div className={styles.workspaceFilterRow}>
             {/* Quick Presets */}
             <div className={styles.headerPresetsWrap}>
               <span className={styles.presetLabel}>Preset:</span>
-              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('today')}>Hari Ini</button>
-              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('yesterday')}>Kemarin</button>
+              <button type="button" className={styles.presetBtn} disabled={!metadata} onClick={() => applyPreset('today')}>Hari Ini</button>
+              <button type="button" className={styles.presetBtn} disabled={!metadata} onClick={() => applyPreset('yesterday')}>Kemarin</button>
               {reportData.searchType === 'date_range' && (
-                <button type="button" className={styles.presetBtn} onClick={() => applyPreset('last7')}>7 Hari</button>
+                <button type="button" className={styles.presetBtn} disabled={!metadata} onClick={() => applyPreset('last7')}>7 Hari</button>
               )}
-              <button type="button" className={styles.presetBtn} onClick={() => applyPreset('thisMonth')}>Bulan Ini</button>
+              {reportData.searchType !== 'single_date' && reportData.searchType !== 'year' && (
+                <button type="button" className={styles.presetBtn} disabled={!metadata} onClick={() => applyPreset('thisMonth')}>Bulan Ini</button>
+              )}
             </div>
 
             <div className={styles.filterDivider} />
@@ -663,7 +532,7 @@ function HotelReportsView() {
                 <input
                   type="date"
                   className={styles.filterControlInput}
-                  value={filterValues.asOnDate || '2010-01-20'}
+                  value={filterValues.asOnDate}
                   onChange={e => setFilterField('asOnDate', e.target.value)}
                 />
               </div>
@@ -676,7 +545,7 @@ function HotelReportsView() {
                   <input
                     type="date"
                     className={styles.filterControlInput}
-                    value={filterValues.startDate || '2010-01-20'}
+                    value={filterValues.startDate}
                     onChange={e => setFilterField('startDate', e.target.value)}
                   />
                 </div>
@@ -685,7 +554,7 @@ function HotelReportsView() {
                   <input
                     type="date"
                     className={styles.filterControlInput}
-                    value={filterValues.endDate || '2010-01-20'}
+                    value={filterValues.endDate}
                     onChange={e => setFilterField('endDate', e.target.value)}
                   />
                 </div>
@@ -693,104 +562,69 @@ function HotelReportsView() {
             )}
 
             {reportData.searchType === 'month_year' && (
-              <>
-                <div className={styles.filterField}>
-                  <label className={styles.filterLabel}>Bulan:</label>
-                  <select
-                    className={styles.filterControlInput}
-                    value={filterValues.month || 1}
-                    onChange={e => setFilterField('month', Number(e.target.value))}
-                  >
-                    {MONTH_NAMES.map((m, idx) => (
-                      <option key={idx} value={idx + 1}>{m}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className={styles.filterField}>
-                  <label className={styles.filterLabel}>Tahun:</label>
-                  <select
-                    className={styles.filterControlInput}
-                    value={filterValues.year || 2010}
-                    onChange={e => setFilterField('year', Number(e.target.value))}
-                  >
-                    {[2010, 2024, 2025, 2026, 2027].map(y => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                  </select>
-                </div>
-              </>
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Bulan:</span>
+                <select className={styles.filterControlInput} value={filterValues.month || ''}
+                  onChange={e => setFilterField('month', Number(e.target.value))}>
+                  <option value="">Pilih Bulan</option>
+                  {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+                </select>
+              </label>
+            )}
+            {(reportData.searchType === 'month_year' || reportData.searchType === 'year') && (
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Tahun:</span>
+                <input type="number" min={1} max={9998} className={styles.filterControlInput}
+                  value={filterValues.year || ''} onChange={e => setFilterField('year', Number(e.target.value))} />
+              </label>
             )}
 
-            {/* 2. Order By Dropdown */}
-            <div className={styles.filterField}>
-              <label className={styles.filterLabel}>Order By:</label>
-              <select
-                className={styles.filterControlInput}
-                value={filterValues.orderBy || reportData.defaultOrderBy}
-                onChange={e => setFilterField('orderBy', e.target.value)}
-              >
-                {orderByOptions.map((opt, oIdx) => (
-                  <option key={oIdx} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* 3. Status Filter */}
-            <div className={styles.filterField}>
-              <label className={styles.filterLabel}>Status:</label>
-              <select
-                className={styles.filterControlInput}
-                value={filterValues.bookingStatus || 'All'}
-                onChange={e => setFilterField('bookingStatus', e.target.value)}
-              >
-                <option value="All">All Status</option>
-                <option value="Checked In">Checked In</option>
-                <option value="Confirmed">Confirmed</option>
-                <option value="Guaranteed">Guaranteed</option>
-                <option value="Reserved">Reserved</option>
-                <option value="Suspense">Suspense</option>
-                <option value="Checked Out">Checked Out</option>
-              </select>
-            </div>
-
-            {/* 4. Room Type Filter */}
-            <div className={styles.filterField}>
-              <label className={styles.filterLabel}>Room Type:</label>
-              <select
-                className={styles.filterControlInput}
-                value={filterValues.roomType || 'All'}
-                onChange={e => setFilterField('roomType', e.target.value)}
-              >
-                <option value="All">All Room Type</option>
-                <option value="Standard Room (Fan)">Standard Room (Fan) [STD]</option>
-                <option value="Deluxe Room (AC)">Deluxe Room (AC) [DLX]</option>
-                <option value="Superior Room (AC & KM Dalam)">Superior Room (AC & KM Dalam) [SUP]</option>
-              </select>
-            </div>
-
-            {/* 5. Business Source Filter */}
-            <div className={styles.filterField}>
-              <label className={styles.filterLabel}>Source:</label>
-              <select
-                className={styles.filterControlInput}
-                value={filterValues.businessSource || 'All'}
-                onChange={e => setFilterField('businessSource', e.target.value)}
-              >
-                <option value="All">All Source</option>
-                <option value="Direct Walk-In">Direct Walk-In</option>
-                <option value="Direct WhatsApp">Direct WhatsApp</option>
-                <option value="Official Website">Official Website</option>
-                <option value="Traveloka">Traveloka</option>
-                <option value="Tiket.com">Tiket.com</option>
-                <option value="Booking.com">Booking.com</option>
-                <option value="Agoda">Agoda</option>
-              </select>
-            </div>
-          </div>
+            {reportData.rows.length > 0 && (
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Order By:</span>
+                <select className={styles.filterControlInput} value={filterValues.orderBy}
+                  onChange={e => setFilterField('orderBy', e.target.value)}>
+                  <option value="">Standar</option>
+                  {[...new Set(reportData.headers)].map(header => <option key={header} value={header}>{header}</option>)}
+                </select>
+              </label>
+            )}
+            {reportSpec?.filters?.includes('bookingStatus') && (
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Status:</span>
+                <select className={styles.filterControlInput} value={filterValues.bookingStatus}
+                  onChange={e => setFilterField('bookingStatus', e.target.value)}>
+                  <option value="">Semua Status</option>
+                  {RESERVATION_STATUSES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            {reportSpec?.filters?.includes('roomType') && (
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Room Type:</span>
+                <select className={styles.filterControlInput} value={filterValues.roomType}
+                  onChange={e => setFilterField('roomType', e.target.value)}>
+                  <option value="">Semua Tipe Kamar</option>
+                  {metadata?.room_types.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+                </select>
+              </label>
+            )}
+            {reportSpec?.filters?.includes('businessSource') && (
+              <label className={styles.filterField}>
+                <span className={styles.filterLabel}>Source:</span>
+                <select className={styles.filterControlInput} value={filterValues.businessSource}
+                  onChange={e => setFilterField('businessSource', e.target.value)}>
+                  <option value="">Semua Sumber</option>
+                  {metadata?.business_sources.map(source => <option key={source} value={source}>{source}</option>)}
+                </select>
+              </label>
+            )}
+          </div>}
         </div>
 
         {/* ════════ OFFICIAL CRYSTAL REPORT PAPER DOCUMENT ════════ */}
-        <div className={styles.documentContainer}>
+        <div className={styles.documentContainer} style={{ position: 'relative' }}>
+          <LoadingOverlay loading={isLoadingData} text="Memuat data laporan..." />
           <div className={`${styles.reportSheet} dark-keep-bg`} data-keep-color="true">
             {/* Crystal Reports 3-Column Header */}
             <div className={styles.crystalHeader}>
@@ -1344,7 +1178,7 @@ function HotelReportsView() {
                   type="button"
                   className={styles.pdfControlBtnPrimary}
                   onClick={handleDownloadPdf}
-                  disabled={isExportingPdf}
+                  disabled={!canExport || isExportingPdf}
                   title="Unduh dokumen dalam format PDF"
                 >
                   <Download size={13} className={isExportingPdf ? 'animate-spin' : ''} />
@@ -1354,7 +1188,7 @@ function HotelReportsView() {
                 <button
                   type="button"
                   className={styles.pdfControlBtn}
-                  onClick={handleExportWord}
+                  onClick={handleExportWord} disabled={!canExport}
                   title="Unduh dokumen dalam format Microsoft Word (.doc)"
                 >
                   <FileText size={13} />
@@ -1364,7 +1198,7 @@ function HotelReportsView() {
                 <button
                   type="button"
                   className={styles.pdfControlBtn}
-                  onClick={handleExportExcel}
+                  onClick={handleExportExcel} disabled={!canExport}
                   title="Unduh data dalam format Microsoft Excel (.xlsx)"
                 >
                   <FileSpreadsheet size={13} />

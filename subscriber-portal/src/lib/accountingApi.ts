@@ -61,7 +61,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     try {
       const errorData = await res.json();
       if (errorData.detail) {
-        errMessage = typeof errorData.detail === "string" ? errorData.detail : JSON.stringify(errorData.detail);
+        errMessage = typeof errorData.detail === "string" ? errorData.detail
+          : Array.isArray(errorData.detail) ? errorData.detail.map((item: { msg?: string }) => item.msg ?? "").filter(Boolean).join(" ")
+          : JSON.stringify(errorData.detail);
       }
     } catch (_) { }
     throw new Error(errMessage);
@@ -73,6 +75,120 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   return res.json();
 }
+
+function toQuery(values: Record<string, string | number>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== "") params.set(key, String(value));
+  return params.size ? `?${params}` : "";
+}
+
+export interface ConsolidationInvitation {
+  id: string; group_name: string; parent_name: string; ownership_percentage: string;
+  status: "pending" | "accepted" | "declined" | "revoked"; created_at: string;
+}
+
+export interface Elimination {
+  id: string; elimination_date: string; description: string;
+  debit_account_code: string; credit_account_code: string; amount: string;
+}
+
+export interface SourcePosting {
+  id: string; label: string; source_number: string; source_date: string; partner_name: string | null; memo: string;
+  amount: number; status: "pending" | "posted" | "void"; error: string | null; voucher_number: string | null;
+}
+
+export interface SourcePostings {
+  summary: { source_type: string; label: string; status: SourcePosting["status"]; count: number; amount: number }[];
+  items: SourcePosting[];
+}
+
+export interface StockReconciliationRow {
+  key: string; label: string; account_code: string; account_name: string;
+  stock_value: number; ledger_value: number; pending_value: number; difference: number;
+}
+
+export interface Currency { code: string; name: string; rate: number | null; rate_date: string | null }
+export interface CurrencyRate { id: string; rate_date: string; rate: number; source: string }
+
+export interface ForexPosition {
+  account_id: string; account_code: string; account_name: string; currency: string;
+  foreign_balance: number; book_value: number; rate: number | null; rate_date: string | null;
+  revalued: number | null; difference: number | null; needs_opening: boolean; problem: string | null;
+}
+
+export interface IncomeTaxSummary {
+  payment_due_date: string; report_due_date: string;
+  items: { tax_type: string; label: string; kap: string | null; account_code: string; accrued: number; paid: number; outstanding: number }[];
+  payments: { id: string; tax_type: string; label: string; payment_date: string; amount: number; billing_code: string | null; ntpn: string | null; voucher_number: string | null }[];
+}
+
+export interface Withholding {
+  id: string; direction: "OUT" | "IN"; label: string; withholding_date: string; partner_name: string | null;
+  document_number: string | null; base_amount: number; rate: number; tax_amount: number;
+  certificate_number: string | null; voucher_number: string | null;
+}
+
+export interface CorporateTaxInputs {
+  regime: "general" | "final"; use_article_31e: boolean;
+  positive_corrections: { label: string; amount: string }[];
+  negative_corrections: { label: string; amount: string }[];
+  loss_carryforward: string;
+}
+
+export interface CorporateTax {
+  tax_year: number; start_date: string; end_date: string; status: "draft" | "posted"; inputs: CorporateTaxInputs;
+  turnover: number; commercial_income_before_tax: number; positive_total: number; negative_total: number;
+  fiscal_income: number; loss_used: number; taxable_income: number; article_31e_applies: boolean;
+  discounted_base: number; regular_base: number; tax: number; rate: number;
+  credit_withheld: number; credit_installments: number; tax_due: number; installment_next_year: number;
+}
+
+export interface UnbilledReceipt {
+  id: string; source_type: string; source_number: string; source_date: string; partner_name: string | null; amount: number;
+}
+
+export interface FinanceOrderSummary {
+  id: string;
+  number: string;
+  order_date: string;
+  partner_id: string;
+  partner_name: string;
+  total_amount: string;
+  status: string;
+  notes: string | null;
+  items: FinanceDocumentItem[];
+}
+
+export interface FinanceDocumentItem {
+  product_id: string;
+  sku: string;
+  product_name: string;
+  qty: string;
+  unit_price: string;
+  returnable_qty: string | null;
+}
+
+export interface FinanceDocument {
+  id: string;
+  number: string;
+  date: string;
+  due_date: string | null;
+  partner_id: string;
+  partner_name: string;
+  warehouse_id: string | null;
+  source_id: string | null;
+  source_number: string | null;
+  tax_amount: string;
+  total_amount: string;
+  remaining_amount: string | null;
+  status: string;
+  notes: string | null;
+  items: FinanceDocumentItem[];
+}
+
+export type FinanceDocumentPath =
+  | '/purchases/receipts' | '/purchases/invoices' | '/purchases/payments' | '/purchases/returns'
+  | '/sales/deliveries' | '/sales/invoices' | '/sales/receipts' | '/sales/returns';
 
 export const api = {
   // Auth & Session
@@ -98,13 +214,22 @@ export const api = {
   updateLinkedAccounts: (mappings: any[]) => request<any>("/accounts/linked/all", { method: "PUT", body: JSON.stringify({ mappings }) }),
 
   // General Journal & Ledger
-  listJournals: (startDate?: string, endDate?: string) => {
+  listJournals: async (startDate?: string, endDate?: string) => {
     let url = "/journals";
     const params = new URLSearchParams();
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
     if (params.toString()) url += `?${params.toString()}`;
-    return request<any[]>(url);
+    const journals = await request<any[]>(url);
+    return journals.map(entry => {
+      const lines: { debit: string | number; credit: string | number }[] = entry.lines ?? [];
+      return {
+        ...entry,
+        description: entry.memo ?? entry.description ?? "",
+        total_debit: entry.total_debit ?? lines.reduce((total, line) => total + Number(line.debit), 0),
+        total_credit: entry.total_credit ?? lines.reduce((total, line) => total + Number(line.credit), 0),
+      };
+    });
   },
   getJournalById: (id: string) => request<any>(`/journals/${id}`),
   createJournal: (data: any) => request<any>("/journals", { method: "POST", body: JSON.stringify(data) }),
@@ -121,8 +246,11 @@ export const api = {
   reconcileBank: (data: any) => request<any>("/cash-bank/reconciliation", { method: "POST", body: JSON.stringify(data) }),
 
   // Financial Reports
-  getTrialBalance: (asOfDate?: string) => {
-    const url = asOfDate ? `/reports/trial-balance?as_of_date=${asOfDate}` : "/reports/trial-balance";
+  getTrialBalance: (asOfDate?: string, startDate?: string) => {
+    const params = new URLSearchParams();
+    if (asOfDate) params.set("as_of_date", asOfDate);
+    if (startDate) params.set("start_date", startDate);
+    const url = `/reports/trial-balance?${params}`;
     return request<any>(url);
   },
   getBalanceSheet: (asOfDate?: string) => {
@@ -151,26 +279,31 @@ export const api = {
   listWarehouses: () => request<any[]>("/inventory/warehouses"),
   createWarehouse: (data: any) => request<any>("/inventory/warehouses", { method: "POST", body: JSON.stringify(data) }),
   getStockCard: (itemId: string, warehouseId?: string) => {
-    const url = warehouseId ? `/inventory/items/${itemId}/stock-card?warehouse_id=${warehouseId}` : `/inventory/items/${itemId}/stock-card`;
+    const url = warehouseId ? `/inventory/stock-card/${itemId}?warehouse_id=${warehouseId}` : `/inventory/stock-card/${itemId}`;
     return request<any[]>(url);
   },
   createStockTransfer: (data: any) => request<any>("/inventory/transfers", { method: "POST", body: JSON.stringify(data) }),
   createStockAdjustment: (data: any) => request<any>("/inventory/adjustments", { method: "POST", body: JSON.stringify(data) }),
 
+  // Dokumen pembelian dan penjualan
+  listDocuments: (path: FinanceDocumentPath, options: { open_only?: boolean; partner_id?: string } = {}) => {
+    const params = new URLSearchParams({ limit: "1000" });
+    if (options.open_only) params.set("open_only", "true");
+    if (options.partner_id) params.set("partner_id", options.partner_id);
+    return request<FinanceDocument[]>(`${path}?${params}`);
+  },
+  createDocument: (path: FinanceDocumentPath, data: Record<string, unknown>) =>
+    request<Record<string, string>>(path, { method: "POST", body: JSON.stringify(data) }),
+
   // Purchasing & AP
+  listPurchaseOrders: () => request<FinanceOrderSummary[]>("/purchases/orders"),
+  approvePurchaseOrder: (id: string) => request<{ status: string }>(`/purchases/orders/${id}/approve`, { method: "POST" }),
   createPurchaseOrder: (data: any) => request<any>("/purchases/orders", { method: "POST", body: JSON.stringify(data) }),
-  createPurchaseReceipt: (data: any) => request<any>("/purchases/receipts", { method: "POST", body: JSON.stringify(data) }),
-  createPurchaseInvoice: (data: any) => request<any>("/purchases/invoices", { method: "POST", body: JSON.stringify(data) }),
-  createPurchasePayment: (data: any) => request<any>("/purchases/payments", { method: "POST", body: JSON.stringify(data) }),
-  createPurchaseReturn: (data: any) => request<any>("/purchases/returns", { method: "POST", body: JSON.stringify(data) }),
   getAgingAP: () => request<any[]>("/purchases/aging-ap"),
 
   // Sales & AR
+  listSalesOrders: () => request<FinanceOrderSummary[]>("/sales/orders"),
   createSalesOrder: (data: any) => request<any>("/sales/orders", { method: "POST", body: JSON.stringify(data) }),
-  createDeliveryOrder: (data: any) => request<any>("/sales/deliveries", { method: "POST", body: JSON.stringify(data) }),
-  createSalesInvoice: (data: any) => request<any>("/sales/invoices", { method: "POST", body: JSON.stringify(data) }),
-  createSalesReceipt: (data: any) => request<any>("/sales/receipts", { method: "POST", body: JSON.stringify(data) }),
-  createSalesReturn: (data: any) => request<any>("/sales/returns", { method: "POST", body: JSON.stringify(data) }),
   getAgingAR: () => request<any[]>("/sales/aging-ar"),
 
   // Retail POS
@@ -185,7 +318,7 @@ export const api = {
   createAsset: (data: any) => request<any>("/assets", { method: "POST", body: JSON.stringify(data) }),
   getAssetSchedule: (id: string) => request<any[]>(`/assets/${id}/schedule`),
   depreciateAllAssets: (deprecDate?: string) => {
-    const url = deprecDate ? `/assets/depreciate-all?depreciation_date=${deprecDate}` : "/assets/depreciate-all";
+    const url = deprecDate ? `/assets/depreciate-all?deprec_date=${deprecDate}` : "/assets/depreciate-all";
     return request<any>(url, { method: "POST" });
   },
   disposeAsset: (id: string, data: any) => request<any>(`/assets/${id}/dispose`, { method: "POST", body: JSON.stringify(data) }),
@@ -195,6 +328,7 @@ export const api = {
   listFiscalYears: () => request<any[]>("/period/years"),
   closeMonth: (data: any) => request<any>("/period/close-month", { method: "POST", body: JSON.stringify(data) }),
   closeYear: (data: any) => request<any>("/period/close-year", { method: "POST", body: JSON.stringify(data) }),
+  reopenYear: (data: { fiscal_year_id: string; reason: string }) => request<any>("/period/reopen-year", { method: "POST", body: JSON.stringify(data) }),
   unlockPeriod: (data: any) => request<any>("/period/unlock", { method: "POST", body: JSON.stringify(data) }),
 
   // Extended Reports
@@ -211,7 +345,7 @@ export const api = {
     return request<any>(url);
   },
   getEFakturExport: (startDate?: string, endDate?: string) => {
-    let url = "/reports/efaktur-export";
+    let url = "/reports/tax/efaktur-export";
     const params = new URLSearchParams();
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
@@ -251,17 +385,77 @@ export const api = {
   listHoldingGroups: () => request<any[]>("/consolidation/groups"),
   addHoldingMember: (groupId: string, data: any) => request<any>(`/consolidation/groups/${groupId}/members`, { method: "POST", body: JSON.stringify(data) }),
   getConsolidatedBalanceSheet: (groupId: string, asOfDate?: string) => {
-    const url = asOfDate ? `/consolidation/groups/${groupId}/reports/balance-sheet?as_of_date=${asOfDate}` : `/consolidation/groups/${groupId}/reports/balance-sheet`;
+    const params = new URLSearchParams({ group_id: groupId });
+    if (asOfDate) params.set("as_of_date", asOfDate);
+    const url = `/consolidation/reports/balance-sheet?${params}`;
     return request<any>(url);
   },
   getConsolidatedIncomeStatement: (groupId: string, startDate?: string, endDate?: string) => {
-    let url = `/consolidation/groups/${groupId}/reports/income-statement`;
-    const params = new URLSearchParams();
+    let url = "/consolidation/reports/income-statement";
+    const params = new URLSearchParams({ group_id: groupId });
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
     if (params.toString()) url += `?${params.toString()}`;
     return request<any>(url);
   },
+
+  removeHoldingMember: (groupId: string, tenantId: string) => request<void>(`/consolidation/groups/${groupId}/members/${tenantId}`, { method: "DELETE" }),
+  listConsolidationInvitations: () => request<ConsolidationInvitation[]>("/consolidation/invitations"),
+  decideConsolidationInvitation: (id: string, decision: "accept" | "decline" | "revoke") =>
+    request<unknown>(`/consolidation/invitations/${id}/${decision}`, { method: "POST" }),
+  listEliminations: (groupId: string) => request<Elimination[]>(`/consolidation/groups/${groupId}/eliminations`),
+  createElimination: (groupId: string, data: Omit<Elimination, "id">) =>
+    request<unknown>(`/consolidation/groups/${groupId}/eliminations`, { method: "POST", body: JSON.stringify(data) }),
+  deleteElimination: (groupId: string, id: string) =>
+    request<void>(`/consolidation/groups/${groupId}/eliminations/${id}`, { method: "DELETE" }),
+
+  // Jurnal dari modul operasional
+  listSourcePostings: (query: Record<string, string>) => request<SourcePostings>(`/source-postings${toQuery(query)}`),
+  retrySourcePostings: (id?: string, postingDate?: string) => request<{ posted: number; failed: { source_number: string; error: string }[] }>(
+    `/source-postings/${id ? `${id}/` : ""}retry`, { method: "POST", body: JSON.stringify({ posting_date: postingDate || null }) }),
+  getStockReconciliation: () => request<StockReconciliationRow[]>("/source-postings/stock-reconciliation"),
+  postStockOpening: (openingDate: string) =>
+    request<unknown>("/source-postings/stock-reconciliation/opening", { method: "POST", body: JSON.stringify({ opening_date: openingDate }) }),
+
+  // Kurs & revaluasi valas
+  listCurrencies: () => request<Currency[]>("/currencies"),
+  listCurrencyRates: (code: string) => request<CurrencyRate[]>(`/currencies/rates${toQuery({ code })}`),
+  saveCurrencyRate: (data: { code: string; name?: string; rate_date: string; rate: string }) =>
+    request<unknown>("/currencies/rates", { method: "POST", body: JSON.stringify(data) }),
+  previewRevaluation: (asOfDate: string) => request<ForexPosition[]>(`/currencies/revaluation${toQuery({ as_of_date: asOfDate })}`),
+  postRevaluation: (asOfDate: string) => request<{ gain: string; loss: string; voucher_number: string | null }>(
+    "/currencies/revaluation", { method: "POST", body: JSON.stringify({ as_of_date: asOfDate }) }),
+  setForeignOpening: (accountId: string, amount: string) =>
+    request<unknown>("/currencies/opening-balance", { method: "POST", body: JSON.stringify({ account_id: accountId, amount }) }),
+
+  // Pajak penghasilan
+  getIncomeTaxSummary: (month: number, year: number) => request<IncomeTaxSummary>(`/taxes/income/summary${toQuery({ month, year })}`),
+  listWithholdings: (month: number, year: number) => request<Withholding[]>(`/taxes/income/withholdings${toQuery({ month, year })}`),
+  downloadWithholdings: async (month: number, year: number) => {
+    const res = await fetch(`${API_BASE}/taxes/income/withholdings${toQuery({ month, year, format: "csv" })}`, {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    });
+    if (!res.ok) throw new Error("Daftar bukti potong gagal diunduh.");
+    return res.blob();
+  },
+  createWithholding: (data: Record<string, unknown>) => request<unknown>("/taxes/income/withholdings", { method: "POST", body: JSON.stringify(data) }),
+  setWithholdingCertificate: (id: string, certificateNumber: string) =>
+    request<unknown>(`/taxes/income/withholdings/${id}`, { method: "PATCH", body: JSON.stringify({ certificate_number: certificateNumber }) }),
+  payIncomeTax: (data: Record<string, unknown>) =>
+    request<{ voucher_number: string }>("/taxes/income/payments", { method: "POST", body: JSON.stringify(data) }),
+  cancelIncomeTaxPayment: (id: string) => request<unknown>(`/taxes/income/payments/${id}`, { method: "DELETE" }),
+  accrueFinalTax: (data: Record<string, unknown>) =>
+    request<{ turnover: string; tax_amount: string; posted: string }>("/taxes/income/final-accrual", { method: "POST", body: JSON.stringify(data) }),
+  getCorporateTax: (year: number) => request<CorporateTax>(`/taxes/income/annual/${year}`),
+  saveCorporateTax: (year: number, data: CorporateTaxInputs) =>
+    request<CorporateTax>(`/taxes/income/annual/${year}`, { method: "PUT", body: JSON.stringify(data) }),
+  decideCorporateTax: (year: number, action: "post" | "cancel") =>
+    request<unknown>(`/taxes/income/annual/${year}/${action}`, { method: "POST" }),
+
+  // Faktur pemasok untuk barang yang diterima di modul Inventory
+  listUnbilledInventory: () => request<UnbilledReceipt[]>("/purchases/unbilled-inventory"),
+  createInventoryInvoice: (data: Record<string, unknown>) =>
+    request<{ invoice_number: string }>("/purchases/invoices/from-inventory", { method: "POST", body: JSON.stringify(data) }),
 
   // Cryptographic Audit Log
   verifyCryptoChain: () => request<any>("/audit/verify-chain"),
@@ -292,19 +486,13 @@ export const api = {
   // Manufacturing & BOM
   listBOMs: () => request<any[]>("/manufacturing/boms"),
   createBOM: (data: any) => request<any>("/manufacturing/boms", { method: "POST", body: JSON.stringify(data) }),
-  buildAssembly: (bomId: string, data: any) => request<any>(`/manufacturing/boms/${bomId}/assemble`, { method: "POST", body: JSON.stringify(data) }),
+  buildAssembly: (data: any) => request<any>("/manufacturing/assemblies", { method: "POST", body: JSON.stringify(data) }),
 
   // Budgets & Variance
   getBudgetVariance: (fiscalYear: number, month?: number | "") => {
     const monthQuery = month ? `&month=${month}` : "";
     return request<any>(`/budgets/variance?fiscal_year=${fiscalYear}${monthQuery}`);
   },
-
-  // Payroll & PPh 21
-  listPayrollEmployees: () => request<any[]>("/payroll/employees"),
-  createPayrollEmployee: (data: any) => request<any>("/payroll/employees", { method: "POST", body: JSON.stringify(data) }),
-  runPayroll: (data: any) => request<any>("/payroll/runs", { method: "POST", body: JSON.stringify(data) }),
-  postPayrollJournal: (runId: string) => request<any>(`/payroll/runs/${runId}/post`, { method: "POST" }),
 
   // Recurring Journals
   listRecurringJournals: () => request<any[]>("/recurring-journals"),

@@ -1,5 +1,8 @@
 "use client";
 
+import FinanceGrid from "../FinanceGrid";
+
+import Link from "next/link";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   FileText, Plus, Calendar, ShieldCheck, ArrowRightLeft,
@@ -7,6 +10,8 @@ import {
   Scale, ArrowLeftRight, Sparkles, Trash2, SlidersHorizontal, BookOpen
 } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
+import { usePerm } from "@/components/PermissionGate";
 import { Select2, Select2Option } from "@/components/Select2";
 
 interface JournalLineItem {
@@ -19,6 +24,14 @@ interface JournalLineItem {
 }
 
 export default function JournalsPage() {
+  const access = usePerm("/finance/journals");
+  const legacyAccess = usePerm("/finance/journal");
+  const { canRead: canReadRecurring } = usePerm("/finance/recurring-journals");
+  const { canRead: canReadPostings } = usePerm("/finance/source-postings");
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
   const [journals, setJournals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,16 +63,33 @@ export default function JournalsPage() {
     loadJournals();
   }, []);
 
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("entry");
+    if (!id) return;
+    let active = true;
+    api.getJournalById(id).then(entry => {
+      if (active) {
+        setSelectedJournal(entry);
+        setIsDetailOpen(true);
+      }
+    }).catch(err => {
+      if (active) setFormError(apiErrorMessage(err, "Rincian jurnal gagal dimuat."));
+    });
+    return () => { active = false; };
+  }, []);
+
   async function loadJournals() {
+    if (startDate && endDate && startDate > endDate) {
+      setError("Tanggal awal harus sebelum atau sama dengan tanggal akhir.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const data = await api.listJournals(startDate || undefined, endDate || undefined);
       setJournals(data);
-      const accounts = await api.listAccounts();
-      setAllAccounts(accounts);
-    } catch (err: any) {
-      setError(err.message || "Gagal memuat daftar jurnal.");
+    } catch (err) {
+      setError(apiErrorMessage(err, "Gagal memuat daftar jurnal."));
     } finally {
       setLoading(false);
     }
@@ -203,10 +233,25 @@ export default function JournalsPage() {
     });
   };
 
+  async function openManualJournal() {
+    setFormError("");
+    setLoading(true);
+    try {
+      setAllAccounts(await api.listAccounts());
+      setIsManualModalOpen(true);
+    } catch (err) {
+      setFormError(apiErrorMessage(err, "Bagan akun gagal dimuat."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
+    setFormError("");
     if (!isBalanced) {
-      alert("Jurnal ditolak: Total Debit dan Total Kredit harus seimbang (Selisih Rp 0)!");
+      setFormError("Total debit dan kredit harus seimbang.");
       return;
     }
 
@@ -214,17 +259,18 @@ export default function JournalsPage() {
     for (let i = 0; i < manualForm.lines.length; i++) {
       const l = manualForm.lines[i];
       if (!l.account_id) {
-        alert(`Baris #${i + 1} belum memilih Akun Buku Besar!`);
+        setFormError(`Baris ${i + 1} belum memilih Akun Buku Besar!`);
         return;
       }
       const debitVal = parseFloat(l.debit) || 0;
       const creditVal = parseFloat(l.credit) || 0;
       if (debitVal === 0 && creditVal === 0) {
-        alert(`Baris #${i + 1} harus memiliki nominal Debit atau Kredit!`);
+        setFormError(`Baris ${i + 1} harus memiliki nominal Debit atau Kredit!`);
         return;
       }
     }
 
+    setSaving(true);
     try {
       const payloadLines = manualForm.lines.map((l, idx) => ({
         account_id: l.account_id,
@@ -240,7 +286,7 @@ export default function JournalsPage() {
         lines: payloadLines,
       });
 
-      alert("Voucher jurnal memorial berhasil dibukukan!");
+      setNotice("Jurnal berhasil dibukukan.");
       setIsManualModalOpen(false);
       // Reset form
       setManualForm({
@@ -252,47 +298,58 @@ export default function JournalsPage() {
         ],
       });
       loadJournals();
-    } catch (err: any) {
-      alert("Gagal menyimpan jurnal: " + err.message);
+    } catch (err) {
+      setFormError(apiErrorMessage(err, "Gagal menyimpan jurnal."));
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleReverseJournal() {
-    if (!selectedJournal) return;
+    if (!selectedJournal || reversalLoading) return;
     if (!confirm(`Yakin ingin membuat Jurnal Pembalik untuk voucher ${selectedJournal.voucher_number}?`)) return;
 
+    setFormError("");
     setReversalLoading(true);
     try {
       const rev = await api.reverseJournal(selectedJournal.id, {
         memo: `Jurnal Pembalik untuk ${selectedJournal.voucher_number}`,
       });
-      alert(`Jurnal Pembalik berhasil diterbitkan dengan nomor: ${rev.voucher_number}`);
+      setNotice(`Jurnal pembalik ${rev.voucher_number} berhasil diterbitkan.`);
       setIsDetailOpen(false);
       loadJournals();
-    } catch (err: any) {
-      alert("Gagal membalikkan jurnal: " + err.message);
+    } catch (err) {
+      setFormError(apiErrorMessage(err, "Gagal membalikkan jurnal."));
     } finally {
       setReversalLoading(false);
     }
   }
+
+  const query = search.trim().toLowerCase();
+  const filteredJournals = journals.filter(entry =>
+    [entry.voucher_number, entry.memo ?? "", entry.reference_type].some(value => value.toLowerCase().includes(query))
+  );
 
   return (
     <div className="erp-page">
       {/* Topbar */}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Jurnal Umum Memorial (General Journal)</div>
-          <div className="erp-topbar-sub">Buku Besar Entri Ganda, Audit SHA-256 Hash, & Jurnal Pembalik (Reversal)</div>
+          <div className="erp-topbar-title">Jurnal Umum</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="erp-btn erp-btn-secondary" onClick={loadJournals} disabled={loading}>
             <RefreshCw size={13} className={loading ? "erp-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={() => setIsManualModalOpen(true)}>
-            <Plus size={13} />
-            <span>Input Jurnal Memorial</span>
-          </button>
+          {canReadRecurring && <Link href="/finance/recurring-journals" className="erp-btn">Jurnal Berulang</Link>}
+          {canReadPostings && <Link href="/finance/source-postings" className="erp-btn">Jurnal Operasional</Link>}
+          {(access.canCreate || legacyAccess.canCreate) && (
+            <button type="button" className="erp-btn erp-btn-primary" onClick={() => void openManualJournal()} disabled={loading}>
+              <Plus size={13} />
+              Buat jurnal
+            </button>
+          )}
         </div>
       </div>
 
@@ -305,6 +362,8 @@ export default function JournalsPage() {
             </div>
           )}
 
+          {notice && <p className="erp-hint" role="status">{notice}</p>}
+          {formError && !isManualModalOpen && !isDetailOpen && <p className="erp-hint" role="alert">{formError}</p>}
           {/* Date Range Filter Card */}
           <div className="erp-card" style={{ padding: 14 }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
@@ -330,10 +389,9 @@ export default function JournalsPage() {
                 />
               </div>
 
-              <button className="erp-btn erp-btn-secondary erp-btn-sm" onClick={loadJournals}>
-                <Search size={13} />
-                <span>Filter Periode</span>
-              </button>
+              <input type="search" className="erp-input" aria-label="Cari jurnal" placeholder="No. voucher atau memo" value={search}
+                onChange={event => setSearch(event.target.value)} style={{ width: 220 }} />
+              <button type="button" className="erp-btn erp-btn-secondary" disabled={loading} onClick={loadJournals}>Terapkan periode</button>
             </div>
           </div>
 
@@ -342,10 +400,10 @@ export default function JournalsPage() {
             <div className="erp-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div className="erp-card-label">
                 <FileText size={16} style={{ color: "var(--brand)" }} />
-                Daftar Voucher Jurnal Terposting
+                Daftar Jurnal
               </div>
               <div style={{ fontSize: 11, color: "var(--text-sub)" }}>
-                Total: <strong>{journals.length}</strong> Voucher
+                {filteredJournals.length} voucher
               </div>
             </div>
 
@@ -354,93 +412,94 @@ export default function JournalsPage() {
                 <RefreshCw size={24} className="erp-spin" style={{ color: "var(--brand)" }} />
                 <span style={{ fontSize: 13, color: "var(--text-sub)" }}>Memuat buku besar jurnal...</span>
               </div>
-            ) : journals.length === 0 ? (
+            ) : filteredJournals.length === 0 ? (
               <div style={{ padding: 48, textAlign: "center", fontSize: 13, color: "var(--text-sub)" }}>
-                Belum ada voucher jurnal yang dicatat dalam rentang tanggal ini.
+                Tidak ada jurnal yang sesuai dengan filter.
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th>No. Voucher & Tanggal</th>
-                      <th>Modul / Ref</th>
-                      <th>Keterangan / Memo</th>
-                      <th style={{ textAlign: "right" }}>Total Debit (Rp)</th>
-                      <th style={{ textAlign: "right" }}>Total Kredit (Rp)</th>
-                      <th style={{ textAlign: "center" }}>Status Guard</th>
-                      <th style={{ textAlign: "center" }}>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {journals.map((entry) => {
-                      const totalDebitVal = entry.lines.reduce((acc: number, l: any) => acc + (parseFloat(l.debit) || 0), 0);
-                      const totalCreditVal = entry.lines.reduce((acc: number, l: any) => acc + (parseFloat(l.credit) || 0), 0);
-                      return (
-                        <tr
-                          key={entry.id}
-                          onClick={() => { setSelectedJournal(entry); setIsDetailOpen(true); }}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <td>
-                            <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                              {entry.voucher_number}
-                            </div>
-                            <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
-                              {entry.voucher_date}
-                            </div>
-                          </td>
-
-                          <td>
-                            <span className="chip chip-info font-mono">
-                              {entry.reference_type}
-                            </span>
-                          </td>
-
-                          <td style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            <div style={{ fontWeight: 500, color: "var(--text-main)" }}>{entry.memo || "-"}</div>
-                            {entry.entry_hash && (
-                              <div style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "monospace", display: "flex", alignItems: "center", gap: 3 }}>
-                                <Hash size={10} />
-                                <span>{entry.entry_hash.slice(0, 16)}...</span>
+              <FinanceGrid rows={filteredJournals} label="Daftar Jurnal" filterKey={JSON.stringify([search, startDate, endDate])}>
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th>No. Voucher & Tanggal</th>
+                        <th>Modul / Ref</th>
+                        <th>Keterangan / Memo</th>
+                        <th style={{ textAlign: "right" }}>Total Debit (Rp)</th>
+                        <th style={{ textAlign: "right" }}>Total Kredit (Rp)</th>
+                        <th style={{ textAlign: "center" }}>Status</th>
+                        <th style={{ textAlign: "center" }}>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map((entry) => {
+                        const totalDebitVal = entry.lines.reduce((acc: number, l: any) => acc + (parseFloat(l.debit) || 0), 0);
+                        const totalCreditVal = entry.lines.reduce((acc: number, l: any) => acc + (parseFloat(l.credit) || 0), 0);
+                        return (
+                          <tr
+                            key={entry.id}
+                            onClick={() => { setSelectedJournal(entry); setIsDetailOpen(true); }}
+                            style={{ cursor: "pointer" }}
+                          >
+                            <td>
+                              <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
+                                {entry.voucher_number}
                               </div>
-                            )}
-                          </td>
+                              <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
+                                {entry.voucher_date}
+                              </div>
+                            </td>
 
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
-                            Rp {totalDebitVal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </td>
+                            <td>
+                              <span className="chip chip-info font-mono">
+                                {entry.reference_type}
+                              </span>
+                            </td>
 
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
-                            Rp {totalCreditVal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </td>
+                            <td style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              <div style={{ fontWeight: 500, color: "var(--text-main)" }}>{entry.memo || "-"}</div>
+                              {entry.entry_hash && (
+                                <div style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "monospace", display: "flex", alignItems: "center", gap: 3 }}>
+                                  <Hash size={10} />
+                                  <span>{entry.entry_hash.slice(0, 16)}...</span>
+                                </div>
+                              )}
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <span className="chip chip-success">
-                              <CheckCircle2 size={11} style={{ marginRight: 3 }} />
-                              BALANCED
-                            </span>
-                          </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
+                              Rp {totalDebitVal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn-sm erp-btn-secondary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedJournal(entry);
-                                setIsDetailOpen(true);
-                              }}
-                            >
-                              Detail
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
+                              Rp {totalCreditVal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <span className={`chip ${entry.is_posted ? "chip-success" : "chip-warning"}`}>
+                                {entry.is_posted ? "Terposting" : "Draf"}
+                              </span>
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm erp-btn-secondary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedJournal(entry);
+                                  setIsDetailOpen(true);
+                                }}
+                              >
+                                Detail
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             )}
           </div>
         </div>
@@ -452,7 +511,7 @@ export default function JournalsPage() {
           <div className="erp-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 1040, width: "min(1040px, 96vw)", maxHeight: "90vh" }}>
             <div className="erp-modal-header">
               <div>
-                <div className="erp-modal-title">Formulir Jurnal Umum Memorial (General Journal)</div>
+                <div className="erp-modal-title">Formulir Jurnal Umum</div>
                 <div style={{ fontSize: 11, color: "var(--text-sub)", marginTop: 2 }}>
                   Sistem Double-Entry Balancing & Verifikasi Posisi Akun Rekening
                 </div>
@@ -464,7 +523,7 @@ export default function JournalsPage() {
 
             <form onSubmit={handleManualSubmit} style={{ display: "flex", flexDirection: "column", flex: 1, overflow: "hidden" }}>
               <div className="erp-modal-body" style={{ maxHeight: "72vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
-                
+
                 {/* Quick Templates Bar */}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 12px", background: "var(--surface-hover)", borderRadius: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "var(--text-sub)", textTransform: "uppercase" }}>
@@ -822,17 +881,18 @@ export default function JournalsPage() {
                 </div>
               </div>
 
+              {formError && <p className="erp-hint" role="alert" style={{ padding: "0 16px" }}>{formError}</p>}
               <div className="erp-modal-footer">
-                <button type="button" className="erp-btn erp-btn-secondary" onClick={() => setIsManualModalOpen(false)}>
+                <button type="button" className="erp-btn erp-btn-secondary" disabled={saving} onClick={() => setIsManualModalOpen(false)}>
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={!isBalanced}
+                  disabled={!isBalanced || saving}
                   className="erp-btn erp-btn-primary"
                   title={!isBalanced ? "Total Debit dan Kredit harus seimbang sebelum disimpan" : undefined}
                 >
-                  Simpan Voucher Jurnal
+                  {saving ? "Menyimpan…" : "Simpan jurnal"}
                 </button>
               </div>
             </form>
@@ -895,8 +955,10 @@ export default function JournalsPage() {
               </div>
             </div>
 
+            {formError && <p className="erp-hint" role="alert" style={{ padding: "0 16px" }}>{formError}</p>}
             <div className="erp-modal-footer" style={{ display: "flex", justifyContent: "space-between" }}>
-              {selectedJournal.reference_type !== "REVERSAL" ? (
+              {(access.canUpdate || legacyAccess.canUpdate || access.canCreate || legacyAccess.canCreate) &&
+                selectedJournal.is_posted && selectedJournal.reference_type !== "REVERSAL" ? (
                 <button
                   type="button"
                   disabled={reversalLoading}

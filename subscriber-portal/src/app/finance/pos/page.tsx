@@ -7,7 +7,6 @@ import { api } from "@/lib/accountingApi";
 
 export default function POSOverviewPage() {
   const [products, setProducts] = useState<any[]>([]);
-  const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -17,20 +16,14 @@ export default function POSOverviewPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const [pList, wList] = await Promise.all([
-        api.listProducts(),
-        api.listWarehouses(),
-      ]);
+      const pList = await api.listProducts();
       setProducts(pList);
-      setWarehouses(wList);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
   }
-
-  const storeWarehouses = warehouses.filter(w => w.code.includes("TOKO") || w.code.includes("STORE") || w.code.includes("RETAIL"));
 
   return (
     <div className="erp-page">
@@ -56,100 +49,6 @@ export default function POSOverviewPage() {
       </div>
 
       <div className="erp-scroll p-6 space-y-6">
-        {/* KPI Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Total Produk Aktif</span>
-            <div className="text-xl font-bold font-mono text-[var(--text-main)] mt-1">
-              {products.length} SKU
-            </div>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">
-              Siap ditransaksikan di kasir
-            </span>
-          </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Gerai / Gudang Ritel</span>
-            <div className="text-xl font-bold font-mono text-primary mt-1">
-              {storeWarehouses.length || warehouses.length} Lokasi
-            </div>
-            <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-              Terhubung ke HO Inventory
-            </span>
-          </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Metode Pembayaran</span>
-            <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-              CASH / QRIS / DEBIT
-            </div>
-            <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-              Auto-Journal ke Kas Kasir
-            </span>
-          </div>
-
-          <div className="erp-card p-4">
-            <span className="text-xs text-[var(--text-muted)] font-medium">Standar Harga</span>
-            <div className="text-xl font-bold font-mono text-[var(--text-main)] mt-1">
-              PPN 11% Included
-            </div>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">
-              Coretax compliant receipts
-            </span>
-          </div>
-        </div>
-
-        {/* Feature Navigation Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Link
-            href="/finance/pos/kasir"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3">
-              <ShoppingBag className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Terminal Kasir POS</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Transaksi kasir penjualan langsung, pemilihan gerai toko, keranjang belanja cepat, perhitungan kembalian, dan cetak struk POS.
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/pos/distribusi"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center mb-3">
-              <ArrowRightLeft className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Transfer HO-to-Store (In-Transit)</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Alokasi pasokan barang dari gudang pusat HO ke gerai toko dengan tracking status Barang Dalam Perjalanan (In-Transit) dan auto clearing.
-            </p>
-          </Link>
-
-          <Link
-            href="/finance/pos/markdown"
-            className="erp-card p-5 hover:border-primary transition group block"
-          >
-            <div className="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center mb-3">
-              <Tag className="w-5 h-5" />
-            </div>
-            <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-primary transition flex items-center justify-between">
-              <span>Markdown Pricing Engine</span>
-              <ChevronRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" />
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-2 leading-relaxed">
-              Manajemen aturan diskon terencana (Planned), cuci gudang (Clearance), dan penyesuaian harga barang cacat/kadaluarsa dengan reason code.
-            </p>
-          </Link>
-        </div>
-
         {/* Catalog Preview */}
         <div className="erp-card p-5">
           <div className="flex items-center justify-between mb-4 pb-3 border-b border-[var(--border)]">
@@ -166,7 +65,7 @@ export default function POSOverviewPage() {
             </Link>
           </div>
 
-          <div className="erp-table-container">
+          <div className="erp-grid-scroll" role="region" aria-label="Tabel pos" tabIndex={0}>
             <table className="erp-table">
               <thead>
                 <tr>

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, TrendingUp, RefreshCw, Download, FileText, FileSpreadsheet, Calendar, AlertCircle } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from "@/lib/reportExportHelper";
 
 export default function ReportsLabaRugiPage() {
@@ -20,11 +21,12 @@ export default function ReportsLabaRugiPage() {
   async function loadReport() {
     setLoading(true);
     setError(null);
+    setData(null);
     try {
       const res = await api.getIncomeStatement(startDate, endDate);
       setData(res);
-    } catch (err: any) {
-      setError(err.message || "Gagal memuat Laporan Laba Rugi");
+    } catch (err) {
+      setError(apiErrorMessage(err, "Gagal memuat Laporan Laba Rugi"));
     } finally {
       setLoading(false);
     }
@@ -51,19 +53,21 @@ export default function ReportsLabaRugiPage() {
     rows.push([]);
 
     rows.push(['3. BEBAN OPERASIONAL (OPEX)', '']);
-    (data.opex || []).forEach((o: any) => {
+    (data.operating_expenses || []).forEach((o: any) => {
       rows.push([`   ${o.account_code || ''} ${o.account_name}`, parseFloat(o.amount || 0)]);
     });
-    rows.push(['TOTAL BEBAN OPERASIONAL', parseFloat(data.total_opex || 0)]);
-    rows.push(['LABA OPERASIONAL', parseFloat(data.operating_profit || 0)]);
+    rows.push(['TOTAL BEBAN OPERASIONAL', parseFloat(data.total_operating_expenses || 0)]);
+    rows.push(['LABA OPERASIONAL', parseFloat(data.operating_income || 0)]);
     rows.push([]);
 
-    rows.push(['LABA / (RUGI) BERSIH TAHUN BERJALAN', parseFloat(data.net_profit || 0)]);
+    for (const row of data.other_revenues) rows.push([row.account_name, Number(row.amount)]);
+    for (const row of data.other_expenses) rows.push([row.account_name, -Number(row.amount)]);
+    rows.push(['LABA / (RUGI) BERSIH PERIODE', parseFloat(data.net_income || 0)]);
 
     exportGenericTableToExcel({
-      filename: `Laba_Rugi_${startDate}_${endDate}`,
+      filename: `Laba_Rugi_${data.start_date}_${data.end_date}`,
       title: 'LAPORAN LABA RUGI KOMPREHENSIF',
-      subtitle: `Periode: ${startDate} s/d ${endDate} | Standar SAK EMKM`,
+      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}`,
       headers,
       rows
     });
@@ -90,19 +94,21 @@ export default function ReportsLabaRugiPage() {
     rows.push(['', '']);
 
     rows.push(['3. BEBAN OPERASIONAL (OPEX)', '']);
-    (data.opex || []).forEach((o: any) => {
+    (data.operating_expenses || []).forEach((o: any) => {
       rows.push([`   ${o.account_code || ''} ${o.account_name}`, parseFloat(o.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
     });
-    rows.push(['TOTAL BEBAN OPERASIONAL', parseFloat(data.total_opex || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['LABA OPERASIONAL', parseFloat(data.operating_profit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
+    rows.push(['TOTAL BEBAN OPERASIONAL', parseFloat(data.total_operating_expenses || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
+    rows.push(['LABA OPERASIONAL', parseFloat(data.operating_income || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
     rows.push(['', '']);
 
-    rows.push(['LABA / (RUGI) BERSIH TAHUN BERJALAN', parseFloat(data.net_profit || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
+    for (const row of data.other_revenues) rows.push([row.account_name, Number(row.amount)]);
+    for (const row of data.other_expenses) rows.push([row.account_name, -Number(row.amount)]);
+    rows.push(['LABA / (RUGI) BERSIH PERIODE', parseFloat(data.net_income || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
 
     exportGenericTableToWord({
-      filename: `Laba_Rugi_${startDate}_${endDate}`,
+      filename: `Laba_Rugi_${data.start_date}_${data.end_date}`,
       title: 'LAPORAN LABA RUGI KOMPREHENSIF',
-      subtitle: `Periode: ${startDate} s/d ${endDate} | Standar SAK EMKM`,
+      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}`,
       headers,
       rows
     });
@@ -111,7 +117,7 @@ export default function ReportsLabaRugiPage() {
   const handleExportPdf = () => {
     const el = document.getElementById('report-canvas');
     if (el) {
-      exportElementToPdf(el, `Laba_Rugi_${startDate}_${endDate}`, 'portrait');
+      exportElementToPdf(el, `Laba_Rugi_${data.start_date}_${data.end_date}`, 'portrait');
     }
   };
 
@@ -131,15 +137,15 @@ export default function ReportsLabaRugiPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleExportPdf} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
+          <button onClick={handleExportPdf} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
             <Download className="w-3.5 h-3.5 mr-1" />
             Unduh PDF
           </button>
-          <button onClick={handleExportWord} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
+          <button onClick={handleExportWord} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
             <FileText className="w-3.5 h-3.5 mr-1" />
             Unduh Word
           </button>
-          <button onClick={handleExportExcel} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
+          <button onClick={handleExportExcel} disabled={loading || !data} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
             <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
             Unduh Excel
           </button>
@@ -264,7 +270,7 @@ export default function ReportsLabaRugiPage() {
                   3. BEBAN OPERASIONAL (OPERATING EXPENSES)
                 </h3>
                 <div className="space-y-1 pl-4">
-                  {(data.expenses || []).map((e: any, idx: number) => (
+                  {(data.operating_expenses || []).map((e: any, idx: number) => (
                     <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)]">
                       <span>{e.name || e.account_name}</span>
                       <span className="font-mono">
@@ -275,15 +281,21 @@ export default function ReportsLabaRugiPage() {
                   <div className="flex justify-between py-2 font-bold text-red-500 border-t border-[var(--border)]">
                     <span>TOTAL BEBAN OPERASIONAL</span>
                     <span className="font-mono">
-                      (Rp {parseFloat(data.total_expenses || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })})
+                      (Rp {parseFloat(data.total_operating_expenses || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })})
                     </span>
                   </div>
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <div className="flex justify-between"><strong>Laba / rugi operasional</strong><span>Rp {Number(data.operating_income).toLocaleString('id-ID')}</span></div>
+                <div className="flex justify-between"><span>Pendapatan lain-lain</span><span>Rp {Number(data.total_other_revenue).toLocaleString('id-ID')}</span></div>
+                <div className="flex justify-between"><span>Beban lain-lain</span><span>Rp {Number(data.total_other_expense).toLocaleString('id-ID')}</span></div>
+              </div>
+
               {/* Laba Bersih */}
               <div className="p-4 rounded-lg bg-emerald-500/10 border-2 border-emerald-500/30 flex justify-between font-bold text-base">
-                <span className="text-emerald-700 dark:text-emerald-300">LABA BERSIH TAHUN BERJALAN (NET INCOME)</span>
+                <span className="text-emerald-700 dark:text-emerald-300">LABA / RUGI BERSIH PERIODE</span>
                 <span className="font-mono text-emerald-600 dark:text-emerald-400">
                   Rp {parseFloat(data.net_income || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
                 </span>

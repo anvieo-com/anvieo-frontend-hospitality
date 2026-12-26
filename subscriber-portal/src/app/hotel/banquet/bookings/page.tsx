@@ -11,7 +11,7 @@ import {
   Archive, CheckSquare, FolderCheck, CheckCheck, ArrowRight,
   CreditCard, ShieldAlert, FileCheck
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── TYPES & INTERFACES ──────────────────────────────────────────────────────
@@ -276,7 +276,14 @@ export default function BanquetBookingsPage() {
     city_ledger_id: '',
     notes: '',
     is_preauth: false,
+    folio_id: '',
   });
+  const [openFolios, setOpenFolios] = useState<{ id: string; folio_no: string; room_number: string | null; guest_name: string }[]>([]);
+  const [closing, setClosing] = useState<'cancel' | 'no-show' | null>(null);
+  const [closeForm, setCloseForm] = useState({ reason: '', forfeit: false });
+  const [refunding, setRefunding] = useState<BanquetPaymentRecord | null>(null);
+  const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
+  const [saving, setSaving] = useState(false);
 
   // ── FORM DATA (FOR ALL 3 TABS) ────────────────────────────────────────────
 
@@ -434,19 +441,28 @@ export default function BanquetBookingsPage() {
 
   // Recalculate financial breakdown
   const roomBlocksTotal = useMemo(() => {
+    // Booking lama menyimpan biaya kamar tanpa rincian kamarnya.
+    if (!roomBlocks.length && drawerMode !== 'create' && !selectedBooking?.accommodation_requested?.length) return Number(selectedBooking?.room_charge || 0);
     return roomBlocks.reduce((acc, r) => acc + (Number(r.subtotal) || 0), 0);
-  }, [roomBlocks]);
+  }, [roomBlocks, drawerMode, selectedBooking]);
 
   const menuItemsTotal = useMemo(() => {
     return menuItems.reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
   }, [menuItems]);
 
-  const liveSubtotal = Number(venueCharge || 0) + roomBlocksTotal + menuItemsTotal;
+  // Harga paket yang sudah disepakati tetap berlaku sampai paket atau jumlah tamunya diubah.
+  const totalPaxCount = adultPax + childPax;
+  const keepsPackage = drawerMode !== 'create' && selectedBooking && (selectedBooking.package_id || '') === packageId
+    && (selectedBooking.adult_pax || selectedBooking.guaranteed_pax || 50) + (selectedBooking.child_pax || 0) === totalPaxCount;
+  const packageCharge = keepsPackage
+    ? Number(selectedBooking.package_charge || 0)
+    : Number(packages.find(p => p.id === packageId)?.rate_per_person || 0) * totalPaxCount;
+  const equipmentCharge = drawerMode === 'create' ? 0 : Number(selectedBooking?.equipment_charge || 0);
+
+  const liveSubtotal = Number(venueCharge || 0) + packageCharge + equipmentCharge + roomBlocksTotal + menuItemsTotal;
   const liveService = Math.round(liveSubtotal * 0.10);
   const liveTax = Math.round((liveSubtotal + liveService) * 0.10);
   const liveGrandTotal = Math.max(0, liveSubtotal + liveService + liveTax - Number(discountAmount || 0) + Number(roundOff || 0));
-
-  const totalPaxCount = adultPax + childPax;
 
   // ── DRAWER OPEN HANDLERS ──────────────────────────────────────────────────
   const openCreateDrawer = (isBackdated = false) => {
@@ -500,7 +516,7 @@ export default function BanquetBookingsPage() {
     setVenueId(venues[0]?.id || '');
     setSeatingPlanId(seatingPlans[0]?.id || '');
     setThemeId(themes[0]?.id || '');
-    setPackageId(packages[0]?.id || '');
+    setPackageId('');
     setBoardToRead('');
 
     setVenueCharge(5000000);
@@ -513,21 +529,7 @@ export default function BanquetBookingsPage() {
     setSpecialRequirements('');
     setChargeableNotes('');
 
-    setMenuItems([
-      {
-        main_menu: 'Hall Rental',
-        sub_menu: 'Rental',
-        item_name: 'Hall Rent',
-        unit: 'Day',
-        rate: 5000000,
-        quantity: 1.00,
-        tax: 0,
-        discount_percent: 0,
-        discount_amount: 0,
-        amount: 5000000,
-        remark: 'Sewa ruang ballroom acara'
-      }
-    ]);
+    setMenuItems([]);
 
     setBookingPayments([]);
     setIsDrawerOpen(true);
@@ -583,35 +585,17 @@ export default function BanquetBookingsPage() {
     setPackageId(b.package_id || '');
     setBoardToRead(b.board_to_read || b.event_name);
 
-    setVenueCharge(Number(b.venue_charge || 5000000));
+    setVenueCharge(Number(b.venue_charge ?? 0));
     setDiscountAmount(Number(b.discount_amount || 0));
     setRoundOff(Number(b.round_off || 0));
-    setMinimumDeposit(Number(b.minimum_deposit || 1500000));
+    setMinimumDeposit(Number(b.minimum_deposit ?? 0));
 
     setRemarks(b.remarks || '');
     setHousekeepingNotes(b.housekeeping_notes || '');
     setSpecialRequirements(b.special_instructions || '');
     setChargeableNotes(b.chargeable_notes || '');
 
-    if (b.menu_items && Array.isArray(b.menu_items) && b.menu_items.length > 0) {
-      setMenuItems(b.menu_items);
-    } else {
-      setMenuItems([
-        {
-          main_menu: 'Hall Rental',
-          sub_menu: 'Rental',
-          item_name: 'Hall Rent',
-          unit: 'Day',
-          rate: Number(b.venue_charge || 5000000),
-          quantity: 1.00,
-          tax: 0,
-          discount_percent: 0,
-          discount_amount: 0,
-          amount: Number(b.venue_charge || 5000000),
-          remark: 'Sewa ruang acara'
-        }
-      ]);
-    }
+    setMenuItems(b.menu_items ?? []);
 
     // Load payments for this booking
     try {
@@ -673,9 +657,9 @@ export default function BanquetBookingsPage() {
       city_ledger_id: cityLedgerId || undefined,
       settlement_mode: settlementMode,
       venue_charge: venueCharge,
-      package_charge: Number(packages.find(p => p.id === packageId)?.rate_per_person || 0) * totalPaxCount,
+      package_charge: packageCharge,
       room_charge: roomBlocksTotal,
-      equipment_charge: 0,
+      equipment_charge: equipmentCharge,
       accommodation_requested: roomBlocks,
       menu_items: menuItems,
       subtotal: liveSubtotal,
@@ -708,17 +692,43 @@ export default function BanquetBookingsPage() {
     }
   };
 
-  const handleVoidBooking = async () => {
-    if (!selectedBooking) return;
-    const reason = prompt('Masukkan alasan pembatalan / void booking banquet:');
-    if (reason === null) return;
+  /** Pesan berhasil beserta peringatan bila jurnalnya belum bisa terbit. */
+  const notifySaved = (message: string, result: { journal_status?: string | null; journal_error?: string | null }) => {
+    if (result?.journal_status === 'pending') notify(`${message} Jurnalnya tertunda: ${result.journal_error ?? 'lihat Jurnal Operasional di menu Akuntansi.'}`, false);
+    else notify(message);
+  };
+
+  const handleCloseBooking = async () => {
+    if (!selectedBooking || !closing || saving) return;
+    setSaving(true);
     try {
-      await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/cancel`, { cancellation_reason: reason });
-      notify('Reservasi banquet berhasil di-void');
+      const result = await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/${closing}`, {
+        cancellation_reason: closeForm.reason, forfeit_deposit: closeForm.forfeit,
+      });
+      notifySaved(closing === 'cancel' ? 'Acara dibatalkan.' : 'Acara ditandai tidak datang.', result);
+      setClosing(null);
       setIsDrawerOpen(false);
       loadAll();
-    } catch (err: any) {
-      notify(err.message || 'Gagal membatalkan reservasi', false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Status acara gagal diubah.'), false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCompleteBooking = async () => {
+    if (!selectedBooking || saving) return;
+    if (!confirm('Tandai acara selesai? Pendapatannya dibukukan dan tagihannya tidak bisa diubah lagi.')) return;
+    setSaving(true);
+    try {
+      const result = await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/complete`, {});
+      notifySaved('Acara selesai.', result);
+      setIsDrawerOpen(false);
+      loadAll();
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Acara gagal diselesaikan.'), false);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -789,29 +799,37 @@ export default function BanquetBookingsPage() {
       city_ledger_id: cityLedgerId,
       notes: '',
       is_preauth: false,
+      folio_id: '',
     });
     setIsPaymentModalOpen(true);
   };
 
   const handleSavePayment = async () => {
-    if (!selectedBooking) return;
+    if (!selectedBooking || saving) return;
+    if (paymentForm.payment_mode === 'ROOM_CHARGE' && !paymentForm.folio_id) {
+      notify('Pilih kamar tamu yang ditagih.', false);
+      return;
+    }
+    setSaving(true);
     try {
-      await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments`, paymentForm);
-      notify('Pembayaran banquet berhasil dicatat!');
+      const result = await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments`, { ...paymentForm, folio_id: paymentForm.folio_id || null });
+      notifySaved('Pembayaran banquet tercatat.', result);
       setIsPaymentModalOpen(false);
       const pRes = await api.get(`/hotel/banquet/bookings/${selectedBooking.id}/payments`);
       setBookingPayments(pRes || []);
       loadAll();
     } catch (err: any) {
       notify(err.message || 'Gagal mencatat pembayaran', false);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleEncashPayment = async (payId: string) => {
     if (!selectedBooking) return;
     try {
-      await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments/${payId}/encash`, {});
-      notify('Kartu kredit authorized berhasil di-encash!');
+      const result = await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments/${payId}/encash`, {});
+      notifySaved('Otorisasi kartu dicairkan.', result);
       const pRes = await api.get(`/hotel/banquet/bookings/${selectedBooking.id}/payments`);
       setBookingPayments(pRes || []);
       loadAll();
@@ -820,18 +838,22 @@ export default function BanquetBookingsPage() {
     }
   };
 
-  const handleRefundPayment = async (payId: string) => {
-    if (!selectedBooking) return;
-    const reason = prompt('Masukkan alasan refund pembayaran:');
-    if (reason === null) return;
+  const handleRefundPayment = async () => {
+    if (!selectedBooking || !refunding || saving) return;
+    setSaving(true);
     try {
-      await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments/${payId}/refund`, { reason });
-      notify('Pembayaran berhasil di-refund!');
+      const result = await api.post(`/hotel/banquet/bookings/${selectedBooking.id}/payments/${refunding.id}/refund`, {
+        refund_amount: refundForm.amount, reason: refundForm.reason,
+      });
+      notifySaved('Dana dikembalikan.', result);
+      setRefunding(null);
       const pRes = await api.get(`/hotel/banquet/bookings/${selectedBooking.id}/payments`);
       setBookingPayments(pRes || []);
       loadAll();
-    } catch (err: any) {
-      notify(err.message || 'Gagal refund payment', false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Dana gagal dikembalikan.'), false);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1165,15 +1187,24 @@ export default function BanquetBookingsPage() {
                   <Printer size={14} />
                   <span>Print BEO</span>
                 </button>
-                {drawerMode !== 'create' && (
-                  <button
-                    className="erp-btn erp-btn-danger"
-                    style={{ fontSize: 12, padding: '5px 12px' }}
-                    onClick={handleVoidBooking}
-                  >
-                    <Ban size={14} />
-                    <span>Void Acara</span>
-                  </button>
+                {drawerMode !== 'create' && selectedBooking && !['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(selectedBooking.status) && (
+                  <>
+                    <button className="erp-btn" style={{ fontSize: 12, padding: '5px 12px' }} disabled={saving} onClick={handleCompleteBooking}>
+                      <Check size={14} />
+                      <span>Acara Selesai</span>
+                    </button>
+                    <button className="erp-btn" style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => { setCloseForm({ reason: '', forfeit: true }); setClosing('no-show'); }}>
+                      Tidak Datang
+                    </button>
+                    <button
+                      className="erp-btn erp-btn-danger"
+                      style={{ fontSize: 12, padding: '5px 12px' }}
+                      onClick={() => { setCloseForm({ reason: '', forfeit: false }); setClosing('cancel'); }}
+                    >
+                      <Ban size={14} />
+                      <span>Void Acara</span>
+                    </button>
+                  </>
                 )}
                 <button className="erp-drawer-close" onClick={() => setIsDrawerOpen(false)}>
                   <X size={18} />
@@ -1767,6 +1798,16 @@ export default function BanquetBookingsPage() {
                           </select>
                         </div>
 
+                        <label className="erp-field">
+                          <span className="erp-label">Paket</span>
+                          <select className="erp-select" value={packageId} onChange={e => setPackageId(e.target.value)}>
+                            <option value="">Tanpa paket</option>
+                            {packages.map(p => (
+                              <option key={p.id} value={p.id}>{p.package_name} · Rp {Number(p.rate_per_person).toLocaleString('id-ID')}/orang</option>
+                            ))}
+                          </select>
+                        </label>
+
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                           <div className="erp-field">
                             <label className="erp-label">Seating Plan</label>
@@ -2037,7 +2078,7 @@ export default function BanquetBookingsPage() {
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
                                   {pay.is_refunded ? (
-                                    <span className="chip chip-danger" style={{ fontSize: 10 }}>Refunded</span>
+                                    <span className="chip chip-danger" style={{ fontSize: 10 }}>Dikembalikan Rp {Number(pay.refund_amount || pay.amount).toLocaleString('id-ID')}</span>
                                   ) : pay.is_preauth ? (
                                     <span className="chip chip-warning" style={{ fontSize: 10 }}>Pre-Auth</span>
                                   ) : (
@@ -2064,24 +2105,26 @@ export default function BanquetBookingsPage() {
                                         <Check size={12} />
                                       </button>
                                     )}
-                                    {!pay.is_refunded && (
+                                    {!pay.is_refunded && pay.is_encashed !== false && pay.payment_mode !== 'ROOM_CHARGE' && (
                                       <button
                                         type="button"
                                         className="erp-btn-icon erp-btn-icon-warning"
-                                        onClick={() => handleRefundPayment(pay.id)}
+                                        onClick={() => { setRefundForm({ amount: String(Number(pay.amount)), reason: '' }); setRefunding(pay); }}
                                         title="Refund"
                                       >
                                         <DollarSign size={12} />
                                       </button>
                                     )}
-                                    <button
-                                      type="button"
-                                      className="erp-btn-icon erp-btn-icon-danger"
-                                      onClick={() => handleVoidPayment(pay.id)}
-                                      title="Void Payment"
-                                    >
-                                      <Trash2 size={12} />
-                                    </button>
+                                    {!pay.is_refunded && pay.payment_mode !== 'ROOM_CHARGE' && selectedBooking?.status !== 'COMPLETED' && (
+                                      <button
+                                        type="button"
+                                        className="erp-btn-icon erp-btn-icon-danger"
+                                        onClick={() => handleVoidPayment(pay.id)}
+                                        title="Void Payment"
+                                      >
+                                        <Trash2 size={12} />
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -2434,6 +2477,16 @@ export default function BanquetBookingsPage() {
                   <strong style={{ color: 'var(--text-main)' }}>Rp {venueCharge.toLocaleString('id-ID')}</strong>
                 </div>
                 <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Paket: </span>
+                  <strong style={{ color: 'var(--text-main)' }}>Rp {packageCharge.toLocaleString('id-ID')}</strong>
+                </div>
+                {equipmentCharge > 0 && (
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Peralatan: </span>
+                    <strong style={{ color: 'var(--text-main)' }}>Rp {equipmentCharge.toLocaleString('id-ID')}</strong>
+                  </div>
+                )}
+                <div>
                   <span style={{ color: 'var(--text-muted)' }}>Kamar: </span>
                   <strong style={{ color: 'var(--text-main)' }}>Rp {roomBlocksTotal.toLocaleString('id-ID')}</strong>
                 </div>
@@ -2637,15 +2690,32 @@ export default function BanquetBookingsPage() {
                   <select
                     className="erp-select"
                     value={paymentForm.payment_mode}
-                    onChange={e => setPaymentForm({ ...paymentForm, payment_mode: e.target.value })}
+                    onChange={e => {
+                      setPaymentForm({ ...paymentForm, payment_mode: e.target.value });
+                      if (e.target.value === 'ROOM_CHARGE' && !openFolios.length) {
+                        api.get('/hotel/folios?status=open').then(rows => setOpenFolios(rows || []))
+                          .catch(err => notify(apiErrorMessage(err, 'Daftar kamar tamu gagal dimuat.'), false));
+                      }
+                    }}
                   >
                     <option value="CASH">Cash / Tunai</option>
                     <option value="BANK_TRANSFER">Bank Transfer (BCA / Mandiri)</option>
                     <option value="CREDIT_CARD">Credit Card EDC</option>
                     <option value="CREDIT_CARD_PREAUTH">Credit Card Pre-Authorization</option>
                     <option value="CITY_LEDGER">City Ledger</option>
+                    <option value="ROOM_CHARGE">Tagihkan ke Kamar</option>
                   </select>
                 </div>
+
+                {paymentForm.payment_mode === 'ROOM_CHARGE' && (
+                  <label className="erp-field">
+                    <span className="erp-label">Kamar tamu *</span>
+                    <select className="erp-select" value={paymentForm.folio_id} onChange={e => setPaymentForm({ ...paymentForm, folio_id: e.target.value })}>
+                      <option value="">{openFolios.length ? 'Pilih kamar' : 'Belum ada folio terbuka'}</option>
+                      {openFolios.map(folio => <option key={folio.id} value={folio.id}>{folio.room_number ?? '-'} · {folio.guest_name} · {folio.folio_no}</option>)}
+                    </select>
+                  </label>
+                )}
 
                 <div className="erp-field">
                   <label className="erp-label">Nominal Pembayaran (Rp) *</label>
@@ -2686,7 +2756,7 @@ export default function BanquetBookingsPage() {
               <button type="button" className="erp-btn" onClick={() => setIsPaymentModalOpen(false)}>
                 Batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSavePayment}>
+              <button type="button" className="erp-btn erp-btn-primary" disabled={saving} onClick={handleSavePayment}>
                 <Check size={14} />
                 <span>Simpan Pembayaran</span>
               </button>
@@ -2695,6 +2765,48 @@ export default function BanquetBookingsPage() {
         </div>
       )}
 
+      {closing && selectedBooking && (
+        <div className="erp-modal-overlay">
+          <section className="erp-modal" style={{ maxWidth: 480 }} role="dialog" aria-modal="true" aria-labelledby="close-booking">
+            <div className="erp-modal-header"><h3 id="close-booking" className="erp-modal-title">{closing === 'cancel' ? 'Batalkan acara' : 'Tamu tidak datang'}</h3></div>
+            <form onSubmit={event => { event.preventDefault(); void handleCloseBooking(); }}>
+              <div className="erp-modal-body flex flex-col gap-3">
+                {closing === 'cancel' && <label className="erp-field"><span className="erp-label">Alasan pembatalan</span>
+                  <textarea required className="erp-input" rows={2} value={closeForm.reason} onChange={e => setCloseForm({ ...closeForm, reason: e.target.value })} /></label>}
+                {Number(selectedBooking.paid_deposit) > 0 ? <fieldset className="flex flex-col gap-2">
+                  <legend className="erp-label">Uang muka Rp {Number(selectedBooking.paid_deposit).toLocaleString('id-ID')}</legend>
+                  <label className="flex items-center gap-2"><input type="radio" name="deposit" checked={!closeForm.forfeit} onChange={() => setCloseForm({ ...closeForm, forfeit: false })} /> Dikembalikan ke klien lewat tombol Refund</label>
+                  <label className="flex items-center gap-2"><input type="radio" name="deposit" checked={closeForm.forfeit} onChange={() => setCloseForm({ ...closeForm, forfeit: true })} /> Hangus dan menjadi pendapatan hotel</label>
+                </fieldset> : <p className="erp-hint">Belum ada uang muka yang diterima.</p>}
+              </div>
+              <div className="erp-modal-footer">
+                <button type="button" className="erp-btn" disabled={saving} onClick={() => setClosing(null)}>Kembali</button>
+                <button type="submit" className="erp-btn erp-btn-danger" disabled={saving}>{closing === 'cancel' ? 'Batalkan acara' : 'Tandai tidak datang'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {refunding && (
+        <div className="erp-modal-overlay">
+          <section className="erp-modal" style={{ maxWidth: 480 }} role="dialog" aria-modal="true" aria-labelledby="refund-payment">
+            <div className="erp-modal-header"><h3 id="refund-payment" className="erp-modal-title">Kembalikan dana {refunding.receipt_no}</h3></div>
+            <form onSubmit={event => { event.preventDefault(); void handleRefundPayment(); }}>
+              <div className="erp-modal-body flex flex-col gap-3">
+                <label className="erp-field"><span className="erp-label">Jumlah (Rp), maksimal {Number(refunding.amount).toLocaleString('id-ID')}</span>
+                  <input type="number" required min="1" max={Number(refunding.amount)} step="any" className="erp-input" value={refundForm.amount} onChange={e => setRefundForm({ ...refundForm, amount: e.target.value })} /></label>
+                <label className="erp-field"><span className="erp-label">Alasan</span>
+                  <textarea required className="erp-input" rows={2} value={refundForm.reason} onChange={e => setRefundForm({ ...refundForm, reason: e.target.value })} /></label>
+              </div>
+              <div className="erp-modal-footer">
+                <button type="button" className="erp-btn" disabled={saving} onClick={() => setRefunding(null)}>Batal</button>
+                <button type="submit" className="erp-btn erp-btn-primary" disabled={saving}>Kembalikan dana</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

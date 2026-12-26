@@ -98,47 +98,6 @@ export default function BudgetsPage() {
             </div>
           )}
 
-          {/* Summary KPI Cards */}
-          {varianceReport && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <div className="erp-card p-5">
-                <div className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Total Pagu Anggaran
-                </div>
-                <div className="text-2xl font-black text-[var(--text-main)] font-mono mt-2">
-                  Rp {parseFloat(varianceReport.total_budget || "0").toLocaleString("id-ID")}
-                </div>
-                <div className="text-xs text-[var(--text-muted)] mt-1">Target biaya/pendapatan RKAP</div>
-              </div>
-
-              <div className="erp-card p-5">
-                <div className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Total Realisasi Aktual
-                </div>
-                <div className="text-2xl font-black text-primary font-mono mt-2">
-                  Rp {parseFloat(varianceReport.total_actual || "0").toLocaleString("id-ID")}
-                </div>
-                <div className="text-xs text-[var(--text-muted)] mt-1">Realisasi mutasi buku besar</div>
-              </div>
-
-              <div className="erp-card p-5">
-                <div className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Selisih / Varians
-                </div>
-                <div
-                  className={`text-2xl font-black font-mono mt-2 ${
-                    parseFloat(varianceReport.total_variance || "0") > 0
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  Rp {parseFloat(varianceReport.total_variance || "0").toLocaleString("id-ID")}
-                </div>
-                <div className="text-xs text-[var(--text-muted)] mt-1">Actual - Budget (Realisasi vs Target)</div>
-              </div>
-            </div>
-          )}
-
           {/* Variance Table */}
           <div className="erp-card overflow-hidden p-0">
             <div className="p-4 border-b border-[var(--border)] flex items-center justify-between">
@@ -151,58 +110,67 @@ export default function BudgetsPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>Kode & Nama Akun</th>
-                    <th className="text-right">Anggaran (Budget)</th>
-                    <th className="text-right">Realisasi (Actual)</th>
-                    <th className="text-right">Selisih (Variance Rp)</th>
-                    <th className="text-right">% Realisasi</th>
-                    <th className="text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {varianceReport?.items?.map((item: any) => (
-                    <tr key={item.account_id}>
-                      <td>
-                        <div className="font-semibold text-[var(--text-main)]">{item.account_name}</div>
-                        <div className="text-[10px] text-[var(--text-muted)] font-mono">{item.account_code}</div>
-                      </td>
-                      <td className="text-right font-mono font-medium text-[var(--text-muted)]">
-                        Rp {parseFloat(item.budget_amount).toLocaleString("id-ID")}
-                      </td>
-                      <td className="text-right font-mono font-bold text-primary">
-                        Rp {parseFloat(item.actual_amount).toLocaleString("id-ID")}
-                      </td>
-                      <td className="text-right font-mono text-xs">
-                        Rp {parseFloat(item.variance_amount).toLocaleString("id-ID")}
-                      </td>
-                      <td className="text-right font-mono font-bold text-xs text-[var(--text-main)]">
-                        {parseFloat(item.variance_percentage).toFixed(1)}%
-                      </td>
-                      <td className="text-center">
-                        {item.status === "FAVORABLE" ? (
-                          <span className="chip chip-success">
-                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Favorable
-                          </span>
-                        ) : (
-                          <span className="chip chip-danger">
-                            <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Over Budget
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {(!varianceReport || varianceReport.items?.length === 0) && (
+              <div className="erp-grid-scroll" role="region" aria-label="Anggaran dan realisasi" tabIndex={0}>
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
-                        {loading ? "Memuat perbandingan anggaran..." : "Belum ada data anggaran yang disetujui untuk tahun fiskal ini."}
-                      </td>
+                      <th>Kode & Nama Akun</th>
+                      <th className="text-right">Anggaran (Budget)</th>
+                      <th className="text-right">Realisasi (Actual)</th>
+                      <th className="text-right">Selisih (Variance Rp)</th>
+                      <th className="text-right">% Realisasi</th>
+                      <th className="text-center">Status</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {varianceReport?.items?.map((item: any) => (
+                      <tr key={item.account_id}>
+                        <td>
+                          <div className="font-semibold text-[var(--text-main)]">{item.account_name}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] font-mono">{item.account_code}</div>
+                        </td>
+                        <td className="text-right font-mono font-medium text-[var(--text-muted)]">
+                          Rp {parseFloat(item.budget_amount).toLocaleString("id-ID")}
+                        </td>
+                        <td className="text-right font-mono font-bold text-primary">
+                          Rp {parseFloat(item.actual_amount).toLocaleString("id-ID")}
+                        </td>
+                        <td className="text-right font-mono text-xs">
+                          Rp {parseFloat(item.variance_amount).toLocaleString("id-ID")}
+                        </td>
+                        <td className="text-right font-mono font-bold text-xs text-[var(--text-main)]">
+                          {parseFloat(item.variance_percentage).toFixed(1)}%
+                        </td>
+                        <td className="text-center">
+                          {item.status === "FAVORABLE" ? (
+                            <span className="chip chip-success">
+                              <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Favorable
+                            </span>
+                          ) : (
+                            <span className="chip chip-danger">
+                              <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Over Budget
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {(!varianceReport || varianceReport.items?.length === 0) && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
+                          {loading ? "Memuat perbandingan anggaran..." : "Belum ada data anggaran yang disetujui untuk tahun fiskal ini."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {varianceReport && <tfoot><tr>
+                    <td>Total</td>
+                    <td className="text-right">Rp {Number(varianceReport.total_budget).toLocaleString("id-ID")}</td>
+                    <td className="text-right">Rp {Number(varianceReport.total_actual).toLocaleString("id-ID")}</td>
+                    <td className="text-right">Rp {Number(varianceReport.total_variance).toLocaleString("id-ID")}</td>
+                    <td colSpan={2} />
+                  </tr></tfoot>}
+                </table>
+              </div>
             </div>
           </div>
         </div>

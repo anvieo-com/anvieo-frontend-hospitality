@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -112,7 +114,7 @@ export default function KartuStokPage() {
             title="Refresh Kartu Stok"
           >
             <RefreshCw size={13} className={cardLoading ? "animate-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
         </div>
       </div>
@@ -214,64 +216,66 @@ export default function KartuStokPage() {
               </span>
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>TANGGAL</th>
-                    <th>JENIS TRANSAKSI / VOUCHER</th>
-                    <th style={{ textAlign: "right" }}>MASUK (+)</th>
-                    <th style={{ textAlign: "right" }}>KELUAR (-)</th>
-                    <th style={{ textAlign: "right" }}>SALDO AKHIR</th>
-                    <th style={{ textAlign: "right" }}>HPP SATUAN</th>
-                    <th style={{ textAlign: "right" }}>TOTAL NILAI STOK</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cardLoading ? (
+            <FinanceGrid rows={stockCardRows} label="Kartu Stok" filterKey={JSON.stringify([selectedProduct, selectedWarehouse])}>
+              {pageRows => (
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
-                        Memuat mutasi kartu stok FIFO...
-                      </td>
+                      <th>TANGGAL</th>
+                      <th>JENIS TRANSAKSI / VOUCHER</th>
+                      <th style={{ textAlign: "right" }}>MASUK (+)</th>
+                      <th style={{ textAlign: "right" }}>KELUAR (-)</th>
+                      <th style={{ textAlign: "right" }}>SALDO AKHIR</th>
+                      <th style={{ textAlign: "right" }}>HPP SATUAN</th>
+                      <th style={{ textAlign: "right" }}>TOTAL NILAI STOK</th>
                     </tr>
-                  ) : stockCardRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        Belum ada mutasi transaksi untuk produk ini pada gudang yang dipilih.
-                      </td>
-                    </tr>
-                  ) : (
-                    stockCardRows.map((r, idx) => (
-                      <tr key={r.id || idx}>
-                        <td style={{ fontFamily: "monospace", fontSize: 12 }}>{r.transaction_date}</td>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{r.voucher_type}</div>
-                          {r.batch_ref && (
-                            <div style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace" }}>{r.batch_ref}</div>
-                          )}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--success)" }}>
-                          {Number(r.qty_in) > 0 ? `+${Number(r.qty_in)}` : "-"}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--danger)" }}>
-                          {Number(r.qty_out) > 0 ? `-${Number(r.qty_out)}` : "-"}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--text-main)" }}>
-                          {Number(r.running_balance)}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--text-muted)" }}>
-                          Rp {Number(r.unit_cost || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--brand)" }}>
-                          Rp {Number(r.total_cost || 0).toLocaleString("id-ID")}
+                  </thead>
+                  <tbody>
+                    {cardLoading ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                          Memuat mutasi kartu stok FIFO...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : stockCardRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          Belum ada mutasi transaksi untuk produk ini pada gudang yang dipilih.
+                        </td>
+                      </tr>
+                    ) : (
+                      pageRows.map((r, idx) => (
+                        <tr key={r.id || idx}>
+                          <td style={{ fontFamily: "monospace", fontSize: 12 }}>{r.transaction_date}</td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{r.voucher_type}</div>
+                            {r.batch_ref && (
+                              <div style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace" }}>{r.batch_ref}</div>
+                            )}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--success)" }}>
+                            {Number(r.qty_in) > 0 ? `+${Number(r.qty_in)}` : "-"}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--danger)" }}>
+                            {Number(r.qty_out) > 0 ? `-${Number(r.qty_out)}` : "-"}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--text-main)" }}>
+                            {Number(r.running_balance)}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--text-muted)" }}>
+                            Rp {Number(r.unit_cost || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--brand)" }}>
+                            Rp {Number(r.total_cost || 0).toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>

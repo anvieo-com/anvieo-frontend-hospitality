@@ -1,296 +1,115 @@
-"use client";
+'use client';
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import { ArrowLeft, BarChart3, RefreshCw, Download, FileText, FileSpreadsheet, Calendar, AlertCircle } from "lucide-react";
-import { api } from "@/lib/accountingApi";
-import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from "@/lib/reportExportHelper";
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import { api, apiErrorMessage } from '@/lib/api';
+import { exportElementToPdf, exportGenericTableToExcel, exportGenericTableToWord } from '@/lib/reportExportHelper';
 
-export default function ReportsArusKasPage() {
-  const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), 0, 1).toISOString().split("T")[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split("T")[0]);
-  const [data, setData] = useState<any | null>(null);
+const money = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 2 });
+
+interface CashLine { account_code: string; account_name: string; amount: string }
+
+interface CashReport {
+  operating_inflows: CashLine[];
+  operating_outflows: CashLine[];
+  total_operating_cash: string;
+  investing_activities: CashLine[];
+  total_investing_cash: string;
+  financing_activities: CashLine[];
+  total_financing_cash: string;
+  start_date: string;
+  end_date: string;
+  beginning_cash_balance: string;
+  cash_inflows: string;
+  cash_outflows: string;
+  net_cash_change: string;
+  ending_cash_balance: string;
+}
+
+export default function CashFlowPage() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const yearStart = today.slice(0, 4) + '-01-01';
+  const [startDate, setStartDate] = useState(yearStart);
+  const [endDate, setEndDate] = useState(today);
+  const [report, setReport] = useState<CashReport | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadReport();
-  }, []);
-
-  async function loadReport() {
+  const fetchData = useCallback(async (start: string, end: string) => {
+    setReport(null);
+    setError('');
     setLoading(true);
-    setError(null);
     try {
-      const res = await api.getCashFlow(startDate, endDate);
-      setData(res);
-    } catch (err: any) {
-      setError(err.message || "Gagal memuat Laporan Arus Kas");
+      const params = new URLSearchParams({ start_date: start, end_date: end });
+      setReport(await api.get<CashReport>(`/finance/reports/cash-flow?${params}`));
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Arus kas gagal dimuat.'));
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  const handleExportExcel = () => {
-    if (!data) return;
-    const headers = ['Aktivitas Kas', 'Arus Kas Masuk / (Keluar) (Rp)'];
-    const rows: (string | number)[][] = [];
+  useEffect(() => { void fetchData(yearStart, today); }, [fetchData, yearStart, today]);
 
-    rows.push(['1. ARUS KAS DARI AKTIVITAS OPERASI', '']);
-    (data.operating_activities || []).forEach((o: any) => {
-      rows.push([`   ${o.description || o.account_name}`, parseFloat(o.amount || 0)]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS OPERASI', parseFloat(data.net_operating_cash || 0)]);
-    rows.push([]);
-
-    rows.push(['2. ARUS KAS DARI AKTIVITAS INVESTASI', '']);
-    (data.investing_activities || []).forEach((i: any) => {
-      rows.push([`   ${i.description || i.account_name}`, parseFloat(i.amount || 0)]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS INVESTASI', parseFloat(data.net_investing_cash || 0)]);
-    rows.push([]);
-
-    rows.push(['3. ARUS KAS DARI AKTIVITAS PENDANAAN', '']);
-    (data.financing_activities || []).forEach((f: any) => {
-      rows.push([`   ${f.description || f.account_name}`, parseFloat(f.amount || 0)]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS PENDANAAN', parseFloat(data.net_financing_cash || 0)]);
-    rows.push([]);
-
-    rows.push(['KENAIKAN / (PENURUNAN) BERSIH KAS', parseFloat(data.net_cash_change || 0)]);
-    rows.push(['SALDO AWAL KAS DAN SETARA KAS', parseFloat(data.beginning_cash || 0)]);
-    rows.push(['SALDO AKHIR KAS DAN SETARA KAS', parseFloat(data.ending_cash || 0)]);
-
-    exportGenericTableToExcel({
-      filename: `Arus_Kas_${startDate}_${endDate}`,
-      title: 'LAPORAN ARUS KAS (METODE LANGSUNG)',
-      subtitle: `Periode: ${startDate} s/d ${endDate} | Standar PSAK No. 2`,
-      headers,
-      rows
-    });
-  };
-
-  const handleExportWord = () => {
-    if (!data) return;
-    const headers = ['Aktivitas Kas', 'Arus Kas Masuk / (Keluar) (Rp)'];
-    const rows: (string | number)[][] = [];
-
-    rows.push(['1. ARUS KAS DARI AKTIVITAS OPERASI', '']);
-    (data.operating_activities || []).forEach((o: any) => {
-      rows.push([`   ${o.description || o.account_name}`, parseFloat(o.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS OPERASI', parseFloat(data.net_operating_cash || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['', '']);
-
-    rows.push(['2. ARUS KAS DARI AKTIVITAS INVESTASI', '']);
-    (data.investing_activities || []).forEach((i: any) => {
-      rows.push([`   ${i.description || i.account_name}`, parseFloat(i.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS INVESTASI', parseFloat(data.net_investing_cash || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['', '']);
-
-    rows.push(['3. ARUS KAS DARI AKTIVITAS PENDANAAN', '']);
-    (data.financing_activities || []).forEach((f: any) => {
-      rows.push([`   ${f.description || f.account_name}`, parseFloat(f.amount || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    });
-    rows.push(['ARUS KAS BERSIH DARI AKTIVITAS PENDANAAN', parseFloat(data.net_financing_cash || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['', '']);
-
-    rows.push(['KENAIKAN / (PENURUNAN) BERSIH KAS', parseFloat(data.net_cash_change || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['SALDO AWAL KAS DAN SETARA KAS', parseFloat(data.beginning_cash || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-    rows.push(['SALDO AKHIR KAS DAN SETARA KAS', parseFloat(data.ending_cash || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
-
-    exportGenericTableToWord({
-      filename: `Arus_Kas_${startDate}_${endDate}`,
-      title: 'LAPORAN ARUS KAS (METODE LANGSUNG)',
-      subtitle: `Periode: ${startDate} s/d ${endDate} | Standar PSAK No. 2`,
-      headers,
-      rows
-    });
-  };
-
-  const handleExportPdf = () => {
-    const el = document.getElementById('report-canvas');
-    if (el) {
-      exportElementToPdf(el, `Arus_Kas_${startDate}_${endDate}`, 'portrait');
-    }
-  };
+  const activities = report ? [
+    { title: 'Aktivitas operasi', lines: [...report.operating_inflows, ...report.operating_outflows], total: report.total_operating_cash },
+    { title: 'Aktivitas investasi', lines: report.investing_activities, total: report.total_investing_cash },
+    { title: 'Aktivitas pendanaan', lines: report.financing_activities, total: report.total_financing_cash },
+  ] : [];
+  const rows: [string, number, boolean][] = report ? [
+    ['Saldo kas awal', Number(report.beginning_cash_balance), true],
+    ...activities.flatMap(({ title, lines, total }): [string, number, boolean][] => [
+      ...lines.map((line): [string, number, boolean] => [`${line.account_code} · ${line.account_name}`, Number(line.amount), false]),
+      [`Kas bersih dari ${title.toLowerCase()}`, Number(total), true],
+    ]),
+    ['Perubahan bersih kas', Number(report.net_cash_change), true],
+    ['Saldo kas akhir', Number(report.ending_cash_balance), true],
+  ] : [];
+  const period = report ? `${report.start_date} s.d. ${report.end_date}` : '';
+  const filename = report ? `Arus_Kas_${report.start_date}_${report.end_date}` : 'Arus_Kas';
+  const exportOptions = { filename, title: 'LAPORAN ARUS KAS', subtitle: period, headers: ['Keterangan', 'Jumlah (Rp)'], rows: rows.map(([label, amount]) => [label, amount]) };
 
   return (
     <div className="erp-page">
-      <div className="erp-topbar print:hidden">
+      <LoadingOverlay loading={loading} text="Memuat arus kas…" />
+      <header className="erp-topbar">
         <div>
-          <h1 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
-            <Link href="/finance/reports" className="text-[var(--text-muted)] hover:text-primary transition">
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <BarChart3 className="w-4 h-4 text-cyan-600" />
-            <span>Laporan Arus Kas Langsung (Statement of Cash Flows)</span>
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Klasifikasi mutasi kas riil: Aktivitas Operasi, Aktivitas Investasi, dan Aktivitas Pendanaan
-          </p>
+          <Link href="/finance/reports" className="erp-topbar-sub">Laporan Keuangan</Link>
+          <h1 className="erp-topbar-title">Arus Kas</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={handleExportPdf} className="erp-btn erp-btn-secondary text-xs" title="Unduh PDF">
-            <Download className="w-3.5 h-3.5 mr-1" />
-            Unduh PDF
-          </button>
-          <button onClick={handleExportWord} className="erp-btn erp-btn-secondary text-xs" title="Unduh Word (.doc)">
-            <FileText className="w-3.5 h-3.5 mr-1" />
-            Unduh Word
-          </button>
-          <button onClick={handleExportExcel} className="erp-btn erp-btn-secondary text-xs" title="Unduh Excel (.xlsx)">
-            <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
-            Unduh Excel
-          </button>
-          <button onClick={loadReport} className="erp-btn erp-btn-secondary text-xs" title="Refresh">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
-
-      <div className="erp-scroll p-6 space-y-6">
-        {/* Filter bar */}
-        <div className="erp-card p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3">
-            <Calendar className="w-4 h-4 text-primary" />
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-[var(--text-muted)]">Periode Arus Kas:</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="erp-input text-xs py-1"
-              />
-              <span className="text-[var(--text-muted)]">s/d</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="erp-input text-xs py-1"
-              />
-            </div>
-          </div>
-          <button onClick={loadReport} className="erp-btn erp-btn-primary text-xs">
-            Terapkan Filter
-          </button>
-        </div>
-
-        {error && (
-          <div className="p-3 rounded-lg border border-red-500/20 bg-red-500/10 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+        {report && (
+          <div className="flex gap-2">
+            <button className="erp-btn" onClick={() => exportGenericTableToExcel(exportOptions)}>Excel</button>
+            <button className="erp-btn" onClick={() => exportGenericTableToWord(exportOptions)}>Word</button>
+            <button className="erp-btn" onClick={() => {
+              const element = document.getElementById('cash-report');
+              if (element) void exportElementToPdf(element, filename, 'portrait');
+            }}>PDF</button>
           </div>
         )}
-
-        {/* Report Canvas */}
-        <div id="report-canvas" className="erp-card p-6">
-          <div className="text-center pb-4 border-b border-[var(--border)] mb-4">
-            <h2 className="text-base font-bold text-[var(--text-main)] uppercase tracking-wider">
-              LAPORAN ARUS KAS (METODE LANGSUNG)
-            </h2>
-            <p className="text-xs font-mono text-[var(--text-muted)] mt-1">
-              Periode: {startDate} s/d {endDate} | Standar PSAK No. 2
-            </p>
-          </div>
-
-          {loading ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-              Mengkalkulasi arus kas per aktivitas...
+      </header>
+      <div className="erp-scroll space-y-4">
+        <form className="erp-form-row items-end" onSubmit={(event) => { event.preventDefault(); void fetchData(startDate, endDate); }}>
+          <label className="erp-field"><span className="erp-label">Tanggal awal</span><input className="erp-input" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></label>
+          <label className="erp-field"><span className="erp-label">Tanggal akhir</span><input className="erp-input" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required /></label>
+          <button className="erp-btn erp-btn-primary justify-self-start" disabled={loading}>Terapkan</button>
+        </form>
+        <p className="erp-topbar-sub">Dihitung dari jurnal yang menyentuh kas dan bank, dirinci menurut akun lawannya. Transfer antar rekening tidak dihitung.{report && ` Total kas masuk ${money.format(Number(report.cash_inflows))}, kas keluar ${money.format(Number(report.cash_outflows))}.`}</p>
+        {error && <p role="alert" className="erp-card p-4">{error}</p>}
+        {report && (
+          <section id="cash-report" className="erp-card">
+            <div style={{ padding: 16 }}><h2 className="erp-topbar-title">Arus Kas</h2><p className="erp-topbar-sub">{period}</p></div>
+            <div className="erp-grid-scroll" role="region" aria-label="Tabel arus kas" tabIndex={0}>
+              <table className="erp-table">
+                <thead><tr><th scope="col">Keterangan</th><th scope="col" className="text-right">Jumlah</th></tr></thead>
+                <tbody>{rows.map(([label, amount, total], index) => (
+                  <tr key={index} className={total ? 'font-semibold' : undefined}><th scope="row" className={total ? undefined : 'pl-8 font-normal'}>{label}</th><td className="text-right tabular-nums">{money.format(amount)}</td></tr>
+                ))}</tbody>
+              </table>
             </div>
-          ) : !data ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-              Data arus kas tidak tersedia untuk periode ini.
-            </div>
-          ) : (
-            <div className="space-y-6 text-xs max-w-3xl mx-auto">
-              {/* 1. Aktivitas Operasi */}
-              <div>
-                <h3 className="font-bold text-xs uppercase text-primary pb-1 border-b border-[var(--border)] mb-2">
-                  1. ARUS KAS DARI AKTIVITAS OPERASI
-                </h3>
-                <div className="space-y-1 pl-4">
-                  {(data.operating_activities || []).map((o: any, idx: number) => (
-                    <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)]">
-                      <span>{o.description || o.name}</span>
-                      <span className="font-mono">
-                        Rp {parseFloat(o.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between py-2 font-bold text-primary border-t border-[var(--border)]">
-                    <span>ARUS KAS BERSIH DARI AKTIVITAS OPERASI</span>
-                    <span className="font-mono">
-                      Rp {parseFloat(data.net_operating_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Aktivitas Investasi */}
-              <div>
-                <h3 className="font-bold text-xs uppercase text-primary pb-1 border-b border-[var(--border)] mb-2">
-                  2. ARUS KAS DARI AKTIVITAS INVESTASI
-                </h3>
-                <div className="space-y-1 pl-4">
-                  {(data.investing_activities || []).map((i: any, idx: number) => (
-                    <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)]">
-                      <span>{i.description || i.name}</span>
-                      <span className="font-mono">
-                        Rp {parseFloat(i.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between py-2 font-bold text-purple-600 border-t border-[var(--border)]">
-                    <span>ARUS KAS BERSIH DARI AKTIVITAS INVESTASI</span>
-                    <span className="font-mono">
-                      Rp {parseFloat(data.net_investing_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Aktivitas Pendanaan */}
-              <div>
-                <h3 className="font-bold text-xs uppercase text-primary pb-1 border-b border-[var(--border)] mb-2">
-                  3. ARUS KAS DARI AKTIVITAS PENDANAAN
-                </h3>
-                <div className="space-y-1 pl-4">
-                  {(data.financing_activities || []).map((f: any, idx: number) => (
-                    <div key={idx} className="flex justify-between py-1 border-b border-dashed border-[var(--border)]">
-                      <span>{f.description || f.name}</span>
-                      <span className="font-mono">
-                        Rp {parseFloat(f.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between py-2 font-bold text-emerald-600 dark:text-emerald-400 border-t border-[var(--border)]">
-                    <span>ARUS KAS BERSIH DARI AKTIVITAS PENDANAAN</span>
-                    <span className="font-mono">
-                      Rp {parseFloat(data.net_financing_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Net Cash & Reconciliation */}
-              <div className="p-4 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border)] space-y-2 font-mono text-xs">
-                <div className="flex justify-between font-bold text-primary">
-                  <span>KENAIKAN / (PENURUNAN) BERSIH KAS:</span>
-                  <span>Rp {parseFloat(data.net_change_in_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-[var(--text-muted)]">
-                  <span>SALDO KAS AWAL PERIODE:</span>
-                  <span>Rp {parseFloat(data.beginning_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between font-bold text-sm text-emerald-600 dark:text-emerald-400 pt-2 border-t border-[var(--border)]">
-                  <span>SALDO KAS AKHIR PERIODE (REKONSILIASI KAS & BANK):</span>
-                  <span>Rp {parseFloat(data.ending_cash || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+          </section>
+        )}
       </div>
     </div>
   );

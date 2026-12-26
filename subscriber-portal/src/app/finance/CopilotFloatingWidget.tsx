@@ -267,7 +267,7 @@ function GardaDataMetricsSnapshot({ data, onNavigate }: { data: any; onNavigate?
             </strong>
           </div>
         )}
-        {data.current_ratio !== undefined && (
+        {data.current_ratio != null && (
           <div className="p-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-100 dark:border-slate-800">
             <span className="text-slate-400 block text-[9px]">Current Ratio</span>
             <strong className="text-xs text-indigo-600 dark:text-indigo-400">

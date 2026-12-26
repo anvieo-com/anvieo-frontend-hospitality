@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -26,6 +28,8 @@ export default function TransferPage() {
   const [transferForm, setTransferForm] = useState({
     from_account_id: "",
     to_account_id: "",
+    from_currency_amount: "",
+    to_currency_amount: "",
     amount: "",
     voucher_date: new Date().toISOString().split("T")[0],
     memo: "Transfer Dana Kas/Bank Antar Rekening",
@@ -70,6 +74,13 @@ export default function TransferPage() {
       setLoading(false);
     }
   }
+
+  const foreignCurrency = (id: string) => {
+    const currency = liquidAccounts.find((a) => a.id === id)?.currency;
+    return currency && currency !== "IDR" ? currency : null;
+  };
+  const fromCurrency = foreignCurrency(transferForm.from_account_id);
+  const toCurrency = foreignCurrency(transferForm.to_account_id);
 
   // Select2 Options
   const liquidOptions: Select2Option[] = useMemo(() => {
@@ -121,6 +132,8 @@ export default function TransferPage() {
         from_account_id: transferForm.from_account_id,
         to_account_id: transferForm.to_account_id,
         amount: amountVal,
+        from_currency_amount: (fromCurrency && transferForm.from_currency_amount) || null,
+        to_currency_amount: (toCurrency && transferForm.to_currency_amount) || null,
         voucher_date: transferForm.voucher_date,
         memo: transferForm.memo,
       });
@@ -130,6 +143,8 @@ export default function TransferPage() {
       setTransferForm((p) => ({
         ...p,
         amount: "",
+        from_currency_amount: "",
+        to_currency_amount: "",
         memo: "Transfer Dana Kas/Bank Antar Rekening",
       }));
       loadData();
@@ -163,7 +178,7 @@ export default function TransferPage() {
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="erp-btn erp-btn-secondary" onClick={loadData} disabled={loading}>
             <RefreshCw size={13} className={loading ? "erp-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
           <button className="erp-btn erp-btn-primary" onClick={() => setIsModalOpen(true)}>
             <Plus size={13} />
@@ -180,34 +195,6 @@ export default function TransferPage() {
               {errorMessage}
             </div>
           )}
-
-          {/* KPI Summary Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid var(--brand)" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Total Volume Mutasi Transfer</div>
-              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", color: "var(--brand)", marginTop: 4 }}>
-                Rp {totalVolume.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Volume mutasi likuiditas internal</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid #7c3aed" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Total Transaksi Transfer</div>
-              <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", color: "#7c3aed", marginTop: 4 }}>
-                {displayList.length} <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-sub)" }}>Voucher TRF</span>
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Mutasi kas antar rekening terbukukan</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: "14px 18px", borderLeft: "4px solid var(--success)" }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-sub)", textTransform: "uppercase" }}>Integritas Saldo Antar Bank</div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--success)", marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
-                <CheckCircle2 size={16} />
-                <span>Zero Suspense (100% Balanced)</span>
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Tanpa akun perantara menggantung</div>
-            </div>
-          </div>
 
           {/* Filters Bar */}
           <div className="erp-card" style={{ padding: "12px 16px" }}>
@@ -276,94 +263,96 @@ export default function TransferPage() {
                 Belum ada transaksi Transfer Kas/Bank pada rentang tanggal ini.
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="erp-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 150 }}>No. Voucher & Tanggal</th>
-                      <th style={{ minWidth: 200 }}>Dari Rekening (Sumber)</th>
-                      <th style={{ minWidth: 200 }}>Ke Rekening (Tujuan)</th>
-                      <th style={{ minWidth: 220 }}>Keterangan / Memo</th>
-                      <th style={{ width: 160, textAlign: "right" }}>Nominal Transfer (Rp)</th>
-                      <th style={{ width: 120, textAlign: "center" }}>Status Jurnal</th>
-                      <th style={{ width: 80, textAlign: "center" }}>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayList.map((item) => {
-                      const creditLine = (item.lines || []).find((l: any) => parseFloat(l.credit) > 0);
-                      const debitLine = (item.lines || []).find((l: any) => parseFloat(l.debit) > 0);
-                      const nominal = debitLine ? parseFloat(debitLine.debit) : 0;
+              <FinanceGrid rows={displayList} label="Transfer" filterKey={JSON.stringify([searchQuery])}>
+                {pageRows => (
+                  <table className="erp-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 150 }}>No. Voucher & Tanggal</th>
+                        <th style={{ minWidth: 200 }}>Dari Rekening (Sumber)</th>
+                        <th style={{ minWidth: 200 }}>Ke Rekening (Tujuan)</th>
+                        <th style={{ minWidth: 220 }}>Keterangan / Memo</th>
+                        <th style={{ width: 160, textAlign: "right" }}>Nominal Transfer (Rp)</th>
+                        <th style={{ width: 120, textAlign: "center" }}>Status Jurnal</th>
+                        <th style={{ width: 80, textAlign: "center" }}>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map((item) => {
+                        const creditLine = (item.lines || []).find((l: any) => parseFloat(l.credit) > 0);
+                        const debitLine = (item.lines || []).find((l: any) => parseFloat(l.debit) > 0);
+                        const nominal = debitLine ? parseFloat(debitLine.debit) : 0;
 
-                      return (
-                        <tr
-                          key={item.id}
-                          onClick={() => { setSelectedTrf(item); setIsDetailOpen(true); }}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <td>
-                            <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                              {item.voucher_number}
-                            </div>
-                            <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
-                              {item.voucher_date}
-                            </div>
-                          </td>
-
-                          <td>
-                            {creditLine ? (
-                              <div>
-                                <strong style={{ color: "var(--danger)" }}>{creditLine.account_code}</strong>
-                                <div style={{ fontSize: 11, color: "var(--text-sub)" }}>{creditLine.account_name}</div>
+                        return (
+                          <tr
+                            key={item.id}
+                            onClick={() => { setSelectedTrf(item); setIsDetailOpen(true); }}
+                            style={{ cursor: "pointer" }}
+                          >
+                            <td>
+                              <div style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
+                                {item.voucher_number}
                               </div>
-                            ) : "-"}
-                          </td>
-
-                          <td>
-                            {debitLine ? (
-                              <div>
-                                <strong style={{ color: "var(--success)" }}>{debitLine.account_code}</strong>
-                                <div style={{ fontSize: 11, color: "var(--text-sub)" }}>{debitLine.account_name}</div>
+                              <div style={{ fontSize: 11, color: "var(--text-sub)", fontFamily: "monospace" }}>
+                                {item.voucher_date}
                               </div>
-                            ) : "-"}
-                          </td>
+                            </td>
 
-                          <td>
-                            <div style={{ fontWeight: 500, color: "var(--text-main)" }}>
-                              {item.memo || "-"}
-                            </div>
-                          </td>
+                            <td>
+                              {creditLine ? (
+                                <div>
+                                  <strong style={{ color: "var(--danger)" }}>{creditLine.account_code}</strong>
+                                  <div style={{ fontSize: 11, color: "var(--text-sub)" }}>{creditLine.account_name}</div>
+                                </div>
+                              ) : "-"}
+                            </td>
 
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                            Rp {nominal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                          </td>
+                            <td>
+                              {debitLine ? (
+                                <div>
+                                  <strong style={{ color: "var(--success)" }}>{debitLine.account_code}</strong>
+                                  <div style={{ fontSize: 11, color: "var(--text-sub)" }}>{debitLine.account_name}</div>
+                                </div>
+                              ) : "-"}
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <span className="chip chip-success">
-                              <CheckCircle2 size={11} style={{ marginRight: 3 }} />
-                              TERPOSTING
-                            </span>
-                          </td>
+                            <td>
+                              <div style={{ fontWeight: 500, color: "var(--text-main)" }}>
+                                {item.memo || "-"}
+                              </div>
+                            </td>
 
-                          <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn-sm erp-btn-secondary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedTrf(item);
-                                setIsDetailOpen(true);
-                              }}
-                            >
-                              Detail
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
+                              Rp {nominal.toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <span className="chip chip-success">
+                                <CheckCircle2 size={11} style={{ marginRight: 3 }} />
+                                TERPOSTING
+                              </span>
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm erp-btn-secondary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedTrf(item);
+                                  setIsDetailOpen(true);
+                                }}
+                              >
+                                Detail
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </FinanceGrid>
             )}
           </div>
         </div>
@@ -428,6 +417,16 @@ export default function TransferPage() {
                       style={{ fontSize: 14 }}
                     />
                   </div>
+                  {fromCurrency && <label className="erp-field">
+                    <span className="erp-label">{fromCurrency} keluar (kosong = dari kurs)</span>
+                    <input type="number" min="0" step="any" className="erp-input font-mono" value={transferForm.from_currency_amount}
+                      onChange={(e) => setTransferForm({ ...transferForm, from_currency_amount: e.target.value })} />
+                  </label>}
+                  {toCurrency && <label className="erp-field">
+                    <span className="erp-label">{toCurrency} masuk (kosong = dari kurs)</span>
+                    <input type="number" min="0" step="any" className="erp-input font-mono" value={transferForm.to_currency_amount}
+                      onChange={(e) => setTransferForm({ ...transferForm, to_currency_amount: e.target.value })} />
+                  </label>}
 
                   <div className="erp-field">
                     <label className="erp-label">Tanggal Transaksi *</label>

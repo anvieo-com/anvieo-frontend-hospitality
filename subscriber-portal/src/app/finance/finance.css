@@ -1,0 +1,108 @@
+.erp-finance-workspace .erp-scroll {
+  min-height: 0;
+}
+
+.erp-finance-workspace .erp-grid-scroll {
+  max-height: min(60dvh, 48rem);
+  overflow: auto;
+}
+
+.erp-finance-workspace .erp-grid-scroll > table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.erp-finance-workspace .erp-grid-scroll > table > thead {
+  position: static;
+}
+
+.erp-finance-workspace .erp-grid-scroll > table > thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-hover);
+}
+
+.erp-finance-workspace .erp-grid-scroll > table > tfoot {
+  z-index: 1;
+}
+
+.erp-finance-workspace .erp-finance-grid-footer {
+  z-index: 3;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.erp-finance-grid-controls,
+.erp-finance-grid-controls label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.erp-finance-grid-controls .erp-select {
+  width: auto;
+}
+
+.erp-finance-workflow-nav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.erp-finance-workflow-nav a[aria-current="page"] {
+  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-light);
+}
+
+@media print {
+  .erp-finance-workspace .erp-grid-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .erp-finance-workspace .erp-grid-scroll thead th,
+  .erp-finance-workspace .erp-grid-scroll tfoot,
+  .erp-finance-workspace .erp-grid-scroll tfoot td {
+    position: static;
+  }
+
+  .erp-finance-workspace .erp-finance-grid-footer {
+    display: none;
+  }
+}
+
+.erp-finance-export .erp-grid-scroll {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.erp-finance-export .erp-grid-scroll thead th,
+.erp-finance-export .erp-grid-scroll tfoot,
+.erp-finance-export .erp-grid-scroll tfoot td {
+  position: static !important;
+}
+
+.erp-finance-export .erp-finance-grid-footer {
+  display: none;
+}
+
+.erp-finance-tree-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-hover);
+  border-bottom: 1px solid var(--border);
+}

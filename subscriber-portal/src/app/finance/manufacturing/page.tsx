@@ -3,8 +3,12 @@
 import React, { useState, useEffect } from "react";
 import { Layers, Plus, Cpu, ArrowRight, CheckCircle2, Factory, Hammer, PackageCheck, X, AlertCircle, RefreshCw } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { usePerm } from "@/components/PermissionGate";
+import FinanceGrid from "../FinanceGrid";
 
 export default function ManufacturingPage() {
+  const permission = usePerm("/finance/manufacturing");
+  const [query, setQuery] = useState("");
   const [boms, setBoms] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -105,7 +109,7 @@ export default function ManufacturingPage() {
         notes: assemblyForm.notes,
       };
 
-      const data = await api.buildAssembly(selectedBOMForAssembly.id, payload);
+      const data = await api.buildAssembly(payload);
       setShowAssemblyModal(false);
       setAlert({
         type: "success",
@@ -140,6 +144,7 @@ export default function ManufacturingPage() {
           </button>
           <button
             onClick={() => setShowBOMModal(true)}
+            disabled={!permission.canCreate}
             className="erp-btn erp-btn-primary erp-btn-sm"
           >
             <Plus className="w-4 h-4" />
@@ -168,88 +173,45 @@ export default function ManufacturingPage() {
             </div>
           )}
 
-          {/* BOM Cards List */}
-          {boms.length === 0 && !loading ? (
-            <div className="erp-card py-12 text-center space-y-3">
-              <Factory className="w-10 h-10 text-[var(--text-muted)] mx-auto opacity-40" />
-              <p className="text-sm font-semibold text-[var(--text-main)]">Belum ada formula Bill of Materials (BOM)</p>
-              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                Buat formula perakitan barang baru untuk menghubungkan komponen bahan baku ke produk jadi dengan kalkulasi HPP otomatis.
-              </p>
-              <button onClick={() => setShowBOMModal(true)} className="erp-btn erp-btn-primary erp-btn-sm inline-flex">
-                <Plus className="w-4 h-4" /> Tambah Formula BOM
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {boms.map((bom) => {
-                const finishedProd = products.find((p) => p.id === bom.finished_product_id);
-                return (
-                  <div key={bom.id} className="erp-card flex flex-col justify-between hover:border-primary transition">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="chip chip-purple font-mono font-bold">
-                          {bom.bom_code}
-                        </span>
-                        <span className="text-xs text-[var(--text-muted)]">Target: {Number(bom.target_qty)} Unit</span>
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-base text-[var(--text-main)]">{bom.name}</h3>
-                        <div className="text-xs text-[var(--text-muted)] mt-1 flex items-center gap-1.5">
-                          <PackageCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>Hasil: <strong className="text-[var(--text-main)]">{finishedProd?.name || "Produk Jadi"}</strong></span>
-                        </div>
-                      </div>
-
-                      <div className="border-t border-[var(--border)] pt-3">
-                        <div className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider mb-2">Bahan Baku (Komponen):</div>
-                        <ul className="space-y-1 text-xs">
-                          {bom.items?.map((item: any) => {
-                            const rawProd = products.find((p) => p.id === item.raw_product_id);
-                            return (
-                              <li key={item.id} className="flex justify-between font-mono bg-[var(--surface-sunken)] px-2.5 py-1 rounded-lg">
-                                <span className="text-[var(--text-main)] font-sans">{rawProd?.name || item.raw_product_id}</span>
-                                <span className="text-primary font-bold">{Number(item.required_qty)} {rawProd?.unit || "Unit"}</span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                        <div className="bg-[var(--surface-sunken)] p-2 rounded-lg border border-[var(--border)]">
-                          <div className="text-[var(--text-muted)] text-[10px]">BTKL Standar</div>
-                          <div className="font-mono font-bold text-[var(--text-main)]">Rp {Number(bom.standard_labor_cost).toLocaleString("id-ID")}</div>
-                        </div>
-                        <div className="bg-[var(--surface-sunken)] p-2 rounded-lg border border-[var(--border)]">
-                          <div className="text-[var(--text-muted)] text-[10px]">FOH Standar</div>
-                          <div className="font-mono font-bold text-[var(--text-main)]">Rp {Number(bom.standard_overhead_cost).toLocaleString("id-ID")}</div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-4 mt-4 border-t border-[var(--border)]">
-                      <button
-                        onClick={() => {
-                          setSelectedBOMForAssembly(bom);
-                          setAssemblyForm({
-                            ...assemblyForm,
-                            actual_labor_cost: String(bom.standard_labor_cost),
-                            actual_overhead_cost: String(bom.standard_overhead_cost),
-                          });
-                          setShowAssemblyModal(true);
-                        }}
-                        className="erp-btn erp-btn-secondary w-full justify-center"
-                      >
-                        <Hammer className="w-3.5 h-3.5 text-primary" />
-                        <span>Jalankan Perintah Perakitan (WO)</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <label className="erp-field max-w-sm">
+            <span className="erp-label">Cari formula</span>
+            <input type="search" className="erp-input" placeholder="Kode atau nama formula" value={query}
+              onChange={event => setQuery(event.target.value)} />
+          </label>
+          <div className="erp-card">
+            <FinanceGrid rows={boms.filter(bom => [bom.bom_code, bom.name].some(
+              value => value.toLowerCase().includes(query.trim().toLowerCase())
+            ))} filterKey={query} label="Formula Perakitan">
+              {rows => <table className="erp-table">
+                <thead><tr><th>Kode</th><th>Formula / Produk Jadi</th><th>Target</th><th>Komponen</th><th>Biaya Standar</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  {!rows.length && <tr><td colSpan={6}>{loading ? "Memuat formula…" : "Tidak ada formula yang sesuai."}</td></tr>}
+                  {rows.map(bom => <tr key={bom.id}>
+                    <td>{bom.bom_code}</td>
+                    <td><strong>{bom.name}</strong><p className="erp-hint">{products.find(product => product.id === bom.finished_product_id)?.name ?? "—"}</p></td>
+                    <td>{Number(bom.target_qty)}</td>
+                    <td><details>
+                      <summary className="cursor-pointer">{bom.items?.length ?? 0} bahan</summary>
+                      <ul>{bom.items?.map((item: any) => <li key={item.id}>
+                        {products.find(product => product.id === item.raw_product_id)?.name ?? item.raw_product_id} · {Number(item.required_qty)}
+                      </li>)}</ul>
+                    </details></td>
+                    <td>Tenaga kerja Rp {Number(bom.standard_labor_cost).toLocaleString("id-ID")}<br />
+                      Overhead Rp {Number(bom.standard_overhead_cost).toLocaleString("id-ID")}</td>
+                    <td>{permission.canCreate && <button type="button" className="erp-btn erp-btn-sm" onClick={() => {
+                      setSelectedBOMForAssembly(bom);
+                      setAssemblyForm(current => ({
+                        ...current,
+                        actual_labor_cost: String(bom.standard_labor_cost),
+                        actual_overhead_cost: String(bom.standard_overhead_cost),
+                      }));
+                      setShowAssemblyModal(true);
+                    }}>Rakit</button>}</td>
+                  </tr>)}
+                </tbody>
+              </table>}
+            </FinanceGrid>
+          </div>
         </div>
       </div>
 

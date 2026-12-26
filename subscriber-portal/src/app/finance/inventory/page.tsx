@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../FinanceGrid";
+
 import React, { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import {
@@ -10,7 +12,6 @@ import { api } from "@/lib/accountingApi";
 
 function InventoryContent() {
   const [products, setProducts] = useState<any[]>([]);
-  const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -40,12 +41,8 @@ function InventoryContent() {
     try {
       setLoading(true);
       setErrorMessage(null);
-      const [pList, wList] = await Promise.all([
-        api.listProducts(),
-        api.listWarehouses(),
-      ]);
+      const pList = await api.listProducts();
       setProducts(pList || []);
-      setWarehouses(wList || []);
     } catch (e: any) {
       setErrorMessage("Gagal memuat data persediaan: " + e.message);
     } finally {
@@ -90,18 +87,6 @@ function InventoryContent() {
     }
   }
 
-  // Inventory Totals
-  const totalValuation = useMemo(() => {
-    return (products || []).reduce(
-      (sum, p) => sum + (Number(p.stock || 0) * Number(p.cost_price || 0)),
-      0
-    );
-  }, [products]);
-
-  const totalStockUnits = useMemo(() => {
-    return (products || []).reduce((sum, p) => sum + Number(p.stock || 0), 0);
-  }, [products]);
-
   const filteredProducts = useMemo(() => {
     if (!searchQuery.trim()) return products;
     const q = searchQuery.toLowerCase();
@@ -118,9 +103,9 @@ function InventoryContent() {
       {/* Topbar: Fixed Header without tabs, using direct navigation to standalone subpages */}
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Persediaan Multi-Gudang (Inventory Hub)</div>
+          <div className="erp-topbar-title">Persediaan Finance</div>
           <div className="erp-topbar-sub">
-            Katalog 5 Matriks AutoCount, Penilaian HPP FIFO, Mutasi Antar Gudang & Stock Opname
+            Katalog produk, kartu stok dan mutasi gudang
           </div>
         </div>
 
@@ -195,98 +180,6 @@ function InventoryContent() {
             </div>
           )}
 
-          {/* KPI Summary Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }}>
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL VALUASI PERSEDIAAN</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--brand)" }}>
-                Rp {totalValuation.toLocaleString("id-ID")}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Total nilai aset FIFO di neraca</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL KUANTITAS FISIK</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--success)" }}>
-                {totalStockUnits.toLocaleString("id-ID")} Unit
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Stok tersimpan di multi-gudang</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>KATALOG SKU AKTIF</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#8b5cf6" }}>
-                {products.length} SKU
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Barang jadi & bahan baku</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>LOKASI GUDANG</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--warning)" }}>
-                {warehouses.length} Gudang
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Titik logistik aktif</div>
-            </div>
-          </div>
-
-          {/* Quick Subpage Cards Grid */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
-            <Link href="/finance/inventory/kartu-stok" className="erp-card hover:border-[var(--brand)] transition-all cursor-pointer" style={{ padding: 16, textDecoration: "none" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 8, background: "rgba(16, 185, 129, 0.12)", color: "var(--success)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <History size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, color: "var(--text-main)", fontSize: 14 }}>Kartu Stok Elektronik FIFO</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Mutasi masuk, keluar & saldo</div>
-                  </div>
-                </div>
-                <ArrowRight size={14} style={{ color: "var(--text-muted)" }} />
-              </div>
-              <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-                Buku pembantu persediaan barang lengkap dengan filter SKU & gudang via Select2, running balance dan HPP FIFO.
-              </p>
-            </Link>
-
-            <Link href="/finance/inventory/transfer" className="erp-card hover:border-[var(--brand)] transition-all cursor-pointer" style={{ padding: 16, textDecoration: "none" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 8, background: "rgba(14, 165, 233, 0.12)", color: "var(--brand)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <ArrowRightLeft size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, color: "var(--text-main)", fontSize: 14 }}>Transfer Antar Gudang Fisik</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Mutasi fisik antar lokasi</div>
-                  </div>
-                </div>
-                <ArrowRight size={14} style={{ color: "var(--text-muted)" }} />
-              </div>
-              <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-                Perpindahan stok barang antar gudang cabang secara fisik tanpa mempengaruhi laporan laba/rugi.
-              </p>
-            </Link>
-
-            <Link href="/finance/inventory/opname" className="erp-card hover:border-[var(--brand)] transition-all cursor-pointer" style={{ padding: 16, textDecoration: "none" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 8, background: "rgba(139, 92, 246, 0.12)", color: "#8b5cf6", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <ClipboardCheck size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, color: "var(--text-main)", fontSize: 14 }}>Stock Opname & Jurnal Selisih</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Kalibrasi fisik vs buku stok</div>
-                  </div>
-                </div>
-                <ArrowRight size={14} style={{ color: "var(--text-muted)" }} />
-              </div>
-              <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-                Penyesuaian stok riil dengan pencatatan selisih otomatis ke COGS atau akun Beban Selisih Stok.
-              </p>
-            </Link>
-          </div>
-
           {/* Master Product Catalog Table */}
           <div className="erp-card" style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -306,69 +199,71 @@ function InventoryContent() {
               </div>
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>SKU / KODE</th>
-                    <th>NAMA PRODUK</th>
-                    <th>GROUP / BRAND</th>
-                    <th>KATEGORI</th>
-                    <th style={{ textAlign: "right" }}>STOK</th>
-                    <th style={{ textAlign: "right" }}>HPP FIFO</th>
-                    <th style={{ textAlign: "right" }}>HARGA JUAL</th>
-                    <th style={{ textAlign: "right" }}>NILAI ASET</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
+            <FinanceGrid rows={filteredProducts} label="Produk Finance" filterKey={JSON.stringify([searchQuery])}>
+              {pageRows => (
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={8} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
-                        Memuat katalog produk...
-                      </td>
+                      <th>SKU / KODE</th>
+                      <th>NAMA PRODUK</th>
+                      <th>GROUP / BRAND</th>
+                      <th>KATEGORI</th>
+                      <th style={{ textAlign: "right" }}>STOK</th>
+                      <th style={{ textAlign: "right" }}>HPP FIFO</th>
+                      <th style={{ textAlign: "right" }}>HARGA JUAL</th>
+                      <th style={{ textAlign: "right" }}>NILAI ASET</th>
                     </tr>
-                  ) : filteredProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        Belum ada data produk. Klik "+ Tambah Produk" untuk mendaftarkan barang baru.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredProducts.map((p) => {
-                      const stock = Number(p.stock || 0);
-                      const cost = Number(p.cost_price || 0);
-                      const val = stock * cost;
-                      return (
-                        <tr key={p.id || p.sku}>
-                          <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{p.sku || p.code}</td>
-                          <td style={{ fontWeight: 500 }}>{p.name}</td>
-                          <td>
-                            <span className="chip chip-purple" style={{ marginRight: 4 }}>{p.item_group || "Umum"}</span>
-                            <span className="chip chip-secondary">{p.item_brand || "Standar"}</span>
-                          </td>
-                          <td>
-                            <span className="chip chip-info">{p.item_category || "Barang Jadi"}</span>
-                          </td>
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: stock > 0 ? "var(--success)" : "var(--danger)" }}>
-                            {stock} {p.unit || "PCS"}
-                          </td>
-                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--text-muted)" }}>
-                            Rp {cost.toLocaleString("id-ID")}
-                          </td>
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--brand)" }}>
-                            Rp {Number(p.sale_price || 0).toLocaleString("id-ID")}
-                          </td>
-                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
-                            Rp {val.toLocaleString("id-ID")}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                          Memuat katalog produk...
+                        </td>
+                      </tr>
+                    ) : filteredProducts.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          Belum ada data produk. Klik "+ Tambah Produk" untuk mendaftarkan barang baru.
+                        </td>
+                      </tr>
+                    ) : (
+                      pageRows.map((p) => {
+                        const stock = Number(p.current_stock ?? p.stock ?? 0);
+                        const cost = Number(p.cost_price || 0);
+                        const val = stock * cost;
+                        return (
+                          <tr key={p.id || p.sku}>
+                            <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{p.sku || p.code}</td>
+                            <td style={{ fontWeight: 500 }}>{p.name}</td>
+                            <td>
+                              <span className="chip chip-purple" style={{ marginRight: 4 }}>{p.item_group || "Umum"}</span>
+                              <span className="chip chip-secondary">{p.item_brand || "Standar"}</span>
+                            </td>
+                            <td>
+                              <span className="chip chip-info">{p.item_category || "Barang Jadi"}</span>
+                            </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: stock > 0 ? "var(--success)" : "var(--danger)" }}>
+                              {stock} {p.unit || "PCS"}
+                            </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--text-muted)" }}>
+                              Rp {cost.toLocaleString("id-ID")}
+                            </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 600, color: "var(--brand)" }}>
+                              Rp {Number(p.sale_price || 0).toLocaleString("id-ID")}
+                            </td>
+                            <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700 }}>
+                              Rp {val.toLocaleString("id-ID")}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>

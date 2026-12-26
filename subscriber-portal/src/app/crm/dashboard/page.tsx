@@ -27,6 +27,8 @@ const fmtIDR = (val?: number | string | null) => {
   }).format(Number(val));
 };
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
 export default function CrmDashboardPage() {
   const { can, hasCode } = useCrmPerm('leads');
   const canExportReport = hasCode('crm.reports.export');
@@ -140,7 +142,7 @@ export default function CrmDashboardPage() {
               {fmtIDR(kpis.annual_target)}
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
-              Target revenue konsolidasi {new Date().getFullYear()}
+              Target revenue konsolidasi {data?.fiscal_year || new Date().getFullYear()}
             </div>
           </div>
 
@@ -205,14 +207,14 @@ export default function CrmDashboardPage() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {(Array.isArray(pacing) ? pacing : []).slice(0, 6).map((p: any) => {
+              {pacing.map((p: any) => {
                 const target = Number(p.target || 0);
                 const won = Number(p.won || 0);
                 const pct = target > 0 ? (won / target) * 100 : 0;
                 return (
                   <div key={p.month} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                      <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>Bulan {p.month}</span>
+                      <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{MONTHS[(p.calendar_month || p.month) - 1]}</span>
                       <span style={{ color: 'var(--text-sub)' }}>
                         {fmtIDR(won)} / {fmtIDR(target)} ({pct.toFixed(0)}%)
                       </span>

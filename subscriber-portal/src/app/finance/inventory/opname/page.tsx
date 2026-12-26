@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -159,10 +161,10 @@ export default function StockOpnamePage() {
             onClick={loadData}
             disabled={loading}
             className="erp-btn erp-btn-secondary"
-            title="Refresh Data"
+            title="Muat ulang data"
           >
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
           <button
             onClick={() => { setIsModalOpen(true); setSuccessMessage(null); setErrorMessage(null); }}
@@ -197,33 +199,6 @@ export default function StockOpnamePage() {
             </div>
           )}
 
-          {/* KPI Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL VOUCHER OPNAME</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--brand)" }}>
-                {opnameList.length} Penyesuaian
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Opname fisik terverifikasi</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>METODE PENYESUAIAN</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#8b5cf6" }}>
-                Auto-Variance
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Otomatis posting selisih fisik vs buku</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>STATUS BUKU BESAR</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--success)" }}>
-                Sinkron FIFO
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Nilai aset neraca terkalibrasi</div>
-            </div>
-          </div>
-
           {/* Filter Bar */}
           <div className="erp-card" style={{ padding: 16, display: "flex", gap: 12, alignItems: "center" }}>
             <div style={{ position: "relative", flex: 1, maxWidth: 360 }}>
@@ -247,59 +222,61 @@ export default function StockOpnamePage() {
               </span>
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>NO. VOUCHER OPNAME</th>
-                    <th>TANGGAL OPNAME</th>
-                    <th>KETERANGAN / ALASAN</th>
-                    <th style={{ textAlign: "right" }}>NILAI PENYESUAIAN</th>
-                    <th style={{ textAlign: "center" }}>STATUS</th>
-                    <th style={{ textAlign: "center" }}>AKSI</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
+            <FinanceGrid rows={displayList} label="Stock Opname" filterKey={JSON.stringify([searchQuery])}>
+              {pageRows => (
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
-                        Memuat data Stock Opname...
-                      </td>
+                      <th>NO. VOUCHER OPNAME</th>
+                      <th>TANGGAL OPNAME</th>
+                      <th>KETERANGAN / ALASAN</th>
+                      <th style={{ textAlign: "right" }}>NILAI PENYESUAIAN</th>
+                      <th style={{ textAlign: "center" }}>STATUS</th>
+                      <th style={{ textAlign: "center" }}>AKSI</th>
                     </tr>
-                  ) : displayList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        Belum ada riwayat stock opname. Klik "+ Catat Opname" untuk menyesuaikan stok fisik.
-                      </td>
-                    </tr>
-                  ) : (
-                    displayList.map((opn) => (
-                      <tr key={opn.id || opn.voucher_number}>
-                        <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{opn.voucher_number}</td>
-                        <td style={{ color: "var(--text-muted)" }}>{opn.voucher_date}</td>
-                        <td>{opn.description || opn.memo || "Stock Opname Fisik"}</td>
-                        <td style={{ textAlign: "right", fontWeight: 600 }}>
-                          Rp {Number(opn.total_debit || opn.total_credit || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <span className="chip chip-success">ADJUSTED</span>
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <button
-                            onClick={() => setSelectedOpn(opn)}
-                            className="erp-btn erp-btn-secondary"
-                            style={{ padding: "4px 8px", fontSize: 11 }}
-                          >
-                            Detail
-                          </button>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                          Memuat data Stock Opname...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : displayList.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          Belum ada riwayat stock opname. Klik "+ Catat Opname" untuk menyesuaikan stok fisik.
+                        </td>
+                      </tr>
+                    ) : (
+                      pageRows.map((opn) => (
+                        <tr key={opn.id || opn.voucher_number}>
+                          <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{opn.voucher_number}</td>
+                          <td style={{ color: "var(--text-muted)" }}>{opn.voucher_date}</td>
+                          <td>{opn.description || opn.memo || "Stock Opname Fisik"}</td>
+                          <td style={{ textAlign: "right", fontWeight: 600 }}>
+                            Rp {Number(opn.total_debit || opn.total_credit || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "center" }}>
+                            <span className="chip chip-success">ADJUSTED</span>
+                          </td>
+                          <td style={{ textAlign: "center" }}>
+                            <button
+                              onClick={() => setSelectedOpn(opn)}
+                              className="erp-btn erp-btn-secondary"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                            >
+                              Detail
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>

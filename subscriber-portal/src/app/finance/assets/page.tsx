@@ -208,83 +208,85 @@ export default function AssetsPage() {
           {/* Asset Table Card */}
           <div className="erp-card overflow-hidden p-0">
             <div className="overflow-x-auto">
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>Kode & Nama Aset</th>
-                    <th>Golongan & Metode</th>
-                    <th>Tgl Perolehan</th>
-                    <th className="text-right">Nilai Perolehan (Rp)</th>
-                    <th className="text-right">Akum. Penyusutan (Rp)</th>
-                    <th className="text-right">Nilai Buku (Rp)</th>
-                    <th className="text-center">Status</th>
-                    <th className="text-center">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assets.length === 0 ? (
+              <div className="erp-grid-scroll" role="region" aria-label="Tabel assets" tabIndex={0}>
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
-                        {loading ? "Memuat buku aset tetap..." : "Belum ada aset tetap yang terdaftar. Klik tombol Tambah Aset Tetap untuk memulai."}
-                      </td>
+                      <th>Kode & Nama Aset</th>
+                      <th>Golongan & Metode</th>
+                      <th>Tgl Perolehan</th>
+                      <th className="text-right">Nilai Perolehan (Rp)</th>
+                      <th className="text-right">Akum. Penyusutan (Rp)</th>
+                      <th className="text-right">Nilai Buku (Rp)</th>
+                      <th className="text-center">Status</th>
+                      <th className="text-center">Aksi</th>
                     </tr>
-                  ) : (
-                    assets.map((asset) => (
-                      <tr key={asset.id}>
-                        <td>
-                          <p className="font-mono font-bold text-primary">{asset.code}</p>
-                          <p className="font-semibold text-[var(--text-main)]">{asset.name}</p>
-                        </td>
-                        <td>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="chip chip-default text-[10px] font-mono">
-                              {asset.fiscal_group}
-                            </span>
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              {asset.depreciation_method === "STRAIGHT_LINE" ? "Garis Lurus" : "Saldo Menurun"} ({asset.useful_life_years} Thn)
-                            </span>
-                          </div>
-                        </td>
-                        <td className="font-mono text-xs">{asset.acquisition_date}</td>
-                        <td className="text-right font-mono font-bold text-[var(--text-main)]">
-                          {parseFloat(asset.acquisition_cost).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="text-right font-mono text-rose-600 dark:text-rose-400 font-bold">
-                          {parseFloat(asset.accumulated_depreciation).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {parseFloat(asset.book_value).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="text-center">
-                          <span className={`chip ${asset.status === "ACTIVE" ? "chip-success" : "chip-default"}`}>
-                            {asset.status === "ACTIVE" ? "AKTIF" : "DILEPASKAN"}
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            <button
-                              onClick={() => handleViewSchedule(asset)}
-                              title="Lihat Jadwal Depresiasi"
-                              className="erp-btn erp-btn-secondary erp-btn-icon erp-btn-sm"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-primary" />
-                            </button>
-                            {asset.status === "ACTIVE" && (
-                              <button
-                                onClick={() => handleOpenDisposal(asset)}
-                                title="Pelepasan / Penjualan Aset"
-                                className="erp-btn erp-btn-secondary erp-btn-icon erp-btn-sm"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                              </button>
-                            )}
-                          </div>
+                  </thead>
+                  <tbody>
+                    {assets.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
+                          {loading ? "Memuat buku aset tetap..." : "Belum ada aset tetap yang terdaftar. Klik tombol Tambah Aset Tetap untuk memulai."}
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      assets.map((asset) => (
+                        <tr key={asset.id}>
+                          <td>
+                            <p className="font-mono font-bold text-primary">{asset.code}</p>
+                            <p className="font-semibold text-[var(--text-main)]">{asset.name}</p>
+                          </td>
+                          <td>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="chip chip-default text-[10px] font-mono">
+                                {asset.fiscal_group}
+                              </span>
+                              <span className="text-[11px] text-[var(--text-muted)]">
+                                {asset.depreciation_method === "STRAIGHT_LINE" ? "Garis Lurus" : "Saldo Menurun"} ({asset.useful_life_years} Thn)
+                              </span>
+                            </div>
+                          </td>
+                          <td className="font-mono text-xs">{asset.acquisition_date}</td>
+                          <td className="text-right font-mono font-bold text-[var(--text-main)]">
+                            {parseFloat(asset.acquisition_cost).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="text-right font-mono text-rose-600 dark:text-rose-400 font-bold">
+                            {parseFloat(asset.accumulated_depreciation).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
+                            {parseFloat(asset.book_value).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="text-center">
+                            <span className={`chip ${asset.status === "ACTIVE" ? "chip-success" : "chip-default"}`}>
+                              {asset.status === "ACTIVE" ? "AKTIF" : "DILEPASKAN"}
+                            </span>
+                          </td>
+                          <td className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                onClick={() => handleViewSchedule(asset)}
+                                title="Lihat Jadwal Depresiasi"
+                                className="erp-btn erp-btn-secondary erp-btn-icon erp-btn-sm"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-primary" />
+                              </button>
+                              {asset.status === "ACTIVE" && (
+                                <button
+                                  onClick={() => handleOpenDisposal(asset)}
+                                  title="Pelepasan / Penjualan Aset"
+                                  className="erp-btn erp-btn-secondary erp-btn-icon erp-btn-sm"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

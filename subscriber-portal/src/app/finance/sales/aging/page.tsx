@@ -1,7 +1,10 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { FinanceWorkflowNav } from "../../FinanceWorkflow";
 import {
   Clock, RefreshCw, Search, X, CheckCircle2,
   Calendar, Building, ArrowLeft, AlertTriangle, AlertCircle
@@ -96,15 +99,16 @@ export default function AgingArPage() {
             onClick={loadAging}
             disabled={loading}
             className="erp-btn erp-btn-secondary"
-            title="Refresh Data"
+            title="Muat ulang data"
           >
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
         </div>
       </div>
 
       <div className="erp-scroll">
+        <FinanceWorkflowNav workflow="sales"/>
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           {/* Notifications */}
           {errorMessage && (
@@ -116,41 +120,6 @@ export default function AgingArPage() {
               <button onClick={() => setErrorMessage(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit" }}><X size={14} /></button>
             </div>
           )}
-
-          {/* KPI Summary Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL PIUTANG (AR)</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: "var(--brand)" }}>
-                Rp {totals.total.toLocaleString("id-ID")}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Total tagihan ke pelanggan</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>LANCAR / BELUM JT</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: "var(--success)" }}>
-                Rp {totals.current.toLocaleString("id-ID")}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Belum jatuh tempo</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>JATUH TEMPO 1-60 HARI</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: "var(--warning)" }}>
-                Rp {(totals.d1_30 + totals.d31_60).toLocaleString("id-ID")}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Kirim penagihan reminder</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>KRITIS &gt;60 HARI</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: "var(--danger)" }}>
-                Rp {(totals.d61_90 + totals.d90_plus).toLocaleString("id-ID")}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Risiko piutang tak tertagih</div>
-            </div>
-          </div>
 
           {/* Filter Bar */}
           <div className="erp-card" style={{ padding: 16, display: "flex", gap: 12, alignItems: "center" }}>
@@ -175,87 +144,89 @@ export default function AgingArPage() {
               </span>
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>PELANGGAN (CLIENT)</th>
-                    <th style={{ textAlign: "right" }}>LANCAR</th>
-                    <th style={{ textAlign: "right" }}>1 - 30 HARI</th>
-                    <th style={{ textAlign: "right" }}>31 - 60 HARI</th>
-                    <th style={{ textAlign: "right" }}>61 - 90 HARI</th>
-                    <th style={{ textAlign: "right" }}>&gt; 90 HARI</th>
-                    <th style={{ textAlign: "right" }}>TOTAL PIUTANG</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
+            <FinanceGrid rows={displayList} label="Umur Piutang" filterKey={JSON.stringify([searchQuery])}>
+              {pageRows => (
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
-                        Menganalisa data umur piutang pelanggan...
-                      </td>
+                      <th>PELANGGAN (CLIENT)</th>
+                      <th style={{ textAlign: "right" }}>LANCAR</th>
+                      <th style={{ textAlign: "right" }}>1 - 30 HARI</th>
+                      <th style={{ textAlign: "right" }}>31 - 60 HARI</th>
+                      <th style={{ textAlign: "right" }}>61 - 90 HARI</th>
+                      <th style={{ textAlign: "right" }}>&gt; 90 HARI</th>
+                      <th style={{ textAlign: "right" }}>TOTAL PIUTANG</th>
                     </tr>
-                  ) : displayList.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        Tidak ada catatan piutang usaha yang menunggak saat ini.
-                      </td>
-                    </tr>
-                  ) : (
-                    displayList.map((row, idx) => (
-                      <tr key={idx}>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{row.customer_name || row.partner_name || "Pelanggan"}</div>
-                          <div style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>{row.customer_code || row.partner_code || "-"}</div>
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--success)" }}>
-                          Rp {Number(row.current || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
-                          Rp {Number(row.d1_30 || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
-                          Rp {Number(row.d31_60 || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
-                          Rp {Number(row.d61_90 || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
-                          Rp {Number(row.d90_plus || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                          Rp {Number(row.total || 0).toLocaleString("id-ID")}
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                          Menganalisa data umur piutang pelanggan...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr style={{ background: "var(--bg-subtle)", fontWeight: 700 }}>
-                    <td>TOTAL KESELURUHAN</td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--success)" }}>
-                      Rp {totals.current.toLocaleString("id-ID")}
-                    </td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
-                      Rp {totals.d1_30.toLocaleString("id-ID")}
-                    </td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
-                      Rp {totals.d31_60.toLocaleString("id-ID")}
-                    </td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
-                      Rp {totals.d61_90.toLocaleString("id-ID")}
-                    </td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
-                      Rp {totals.d90_plus.toLocaleString("id-ID")}
-                    </td>
-                    <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--brand)" }}>
-                      Rp {totals.total.toLocaleString("id-ID")}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                    ) : displayList.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          Tidak ada catatan piutang usaha yang menunggak saat ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      pageRows.map((row, idx) => (
+                        <tr key={idx}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{row.customer_name || row.partner_name || "Pelanggan"}</div>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>{row.customer_code || row.partner_code || "-"}</div>
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--success)" }}>
+                            Rp {Number(row.current || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
+                            Rp {Number(row.d1_30 || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
+                            Rp {Number(row.d31_60 || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
+                            Rp {Number(row.d61_90 || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
+                            Rp {Number(row.d90_plus || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
+                            Rp {Number(row.total || 0).toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{ background: "var(--bg-subtle)", fontWeight: 700 }}>
+                      <td>TOTAL KESELURUHAN</td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--success)" }}>
+                        Rp {totals.current.toLocaleString("id-ID")}
+                      </td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
+                        Rp {totals.d1_30.toLocaleString("id-ID")}
+                      </td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--warning)" }}>
+                        Rp {totals.d31_60.toLocaleString("id-ID")}
+                      </td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
+                        Rp {totals.d61_90.toLocaleString("id-ID")}
+                      </td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--danger)" }}>
+                        Rp {totals.d90_plus.toLocaleString("id-ID")}
+                      </td>
+                      <td style={{ textAlign: "right", fontFamily: "monospace", color: "var(--brand)" }}>
+                        Rp {totals.total.toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>

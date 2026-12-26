@@ -1,5 +1,6 @@
 "use client";
 
+import FinanceGrid from "../FinanceGrid";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Folder, FileText, Plus, Settings2, Search,
@@ -165,27 +166,24 @@ export default function CoaPage() {
     { key: "OTHER", label: "7. Lain-lain" },
   ];
 
-  function renderNode(node: AccountNode, depth: number = 0) {
-    const isExpanded = expandedNodes[node.id];
-    const hasChildren = node.children && node.children.length > 0;
+  const query = searchQuery.trim().toLowerCase();
 
-    // Filter check
-    if (selectedFilter !== "ALL" && node.classification !== selectedFilter) {
-      return null;
-    }
+  function matches(node: AccountNode): boolean {
+    return (selectedFilter === "ALL" || node.classification === selectedFilter) &&
+      (!query || node.account_code.toLowerCase().includes(query) ||
+        node.account_name.toLowerCase().includes(query) || node.children?.some(matches) === true);
+  }
 
-    if (
-      searchQuery &&
-      !node.account_code.toLowerCase().includes(searchQuery.toLowerCase()) &&
-      !node.account_name.toLowerCase().includes(searchQuery.toLowerCase())
-    ) {
-      const hasMatchingChild = node.children?.some(
-        (c: AccountNode) =>
-          c.account_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          c.account_name.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-      if (!hasMatchingChild) return null;
-    }
+  function visibleAccounts(nodes: AccountNode[], depth = 0): {node: AccountNode; depth: number}[] {
+    return nodes.filter(matches).flatMap(node => [
+      { node, depth },
+      ...(node.children && (query || expandedNodes[node.id]) ? visibleAccounts(node.children, depth + 1) : []),
+    ]);
+  }
+
+  function renderNode(node: AccountNode, depth: number) {
+    const isExpanded = Boolean(query || expandedNodes[node.id]);
+    const hasChildren = Boolean(node.children?.length);
 
     return (
       <div key={node.id} style={{ userSelect: "none" }}>
@@ -206,6 +204,10 @@ export default function CoaPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
             {hasChildren ? (
               <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-label={`${isExpanded ? "Tutup" : "Buka"} ${node.account_code}`}
+                disabled={Boolean(query)}
                 onClick={() => toggleNode(node.id)}
                 className="erp-btn-icon erp-btn-icon-sm"
                 style={{ border: "none", background: "transparent" }}
@@ -243,9 +245,6 @@ export default function CoaPage() {
           </div>
         </div>
 
-        {hasChildren && isExpanded && (
-          <div>{node.children.map((child) => renderNode(child, depth + 1))}</div>
-        )}
       </div>
     );
   }
@@ -310,25 +309,16 @@ export default function CoaPage() {
 
           {/* Tree View Table Card */}
           <div className="erp-card" style={{ overflow: "hidden" }}>
-            <div className="erp-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div className="erp-card-label">Struktur Hierarki Bagan Akun</div>
-              <div style={{ fontSize: 11, color: "var(--text-sub)", fontWeight: 700, textTransform: "uppercase" }}>Saldo Normal & Tipe</div>
-            </div>
-
-            {loading ? (
-              <div style={{ padding: 48, textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-                <RefreshCw size={24} className="erp-spin" style={{ color: "var(--brand)" }} />
-                <span style={{ fontSize: 13, color: "var(--text-sub)" }}>Memuat struktur bagan akun...</span>
-              </div>
-            ) : treeData.length === 0 ? (
-              <div style={{ padding: 48, textAlign: "center", fontSize: 13, color: "var(--text-sub)" }}>
-                Belum ada bagan akun yang dibuat. Silakan inisialisasi melalui Onboarding Wizard.
-              </div>
-            ) : (
-              <div>
-                {treeData.map((rootNode) => renderNode(rootNode, 0))}
-              </div>
-            )}
+            <FinanceGrid rows={visibleAccounts(treeData)} label="Bagan Akun" filterKey={JSON.stringify([query, selectedFilter, expandedNodes])}>
+              {rows => (
+                <>
+                  <div className="erp-finance-tree-header"><span>Kode dan Nama Akun</span><span>Saldo Normal / Jenis</span></div>
+                  {loading && <p className="p-4" role="status">Memuat bagan akun…</p>}
+                  {!loading && !rows.length && <p className="p-4">Tidak ada akun yang sesuai.</p>}
+                  {rows.map(({node, depth}) => renderNode(node, depth))}
+                </>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>
@@ -399,6 +389,12 @@ export default function CoaPage() {
                       <option value="CREDIT">CREDIT</option>
                     </select>
                   </div>
+
+                  <label className="erp-field">
+                    <span className="erp-label">Mata uang</span>
+                    <input required pattern="[A-Z]{3}" title="Kode tiga huruf, misalnya IDR atau USD" maxLength={3} className="erp-input font-mono"
+                      value={newAccForm.currency} onChange={(e) => setNewAccForm({ ...newAccForm, currency: e.target.value.toUpperCase() })} />
+                  </label>
                 </div>
 
                 <div className="erp-field">

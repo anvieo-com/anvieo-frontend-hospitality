@@ -117,10 +117,10 @@ export default function CoretaxPage() {
                 Total DPP Penyerahan
               </p>
               <p style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--text-main)" }}>
-                Rp {(taxData?.total_dpp || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                Rp {(sptData?.formulir_induk_1111?.bagian_i_penyerahan?.penyerahan_terutang_ppn_dpp || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
               </p>
               <p style={{ fontSize: 11, color: "var(--text-sub)", margin: 0 }}>
-                {taxData?.invoice_count || 0} Faktur Terbit
+                {taxData?.invoice_count || 0} faktur ber-PPN
               </p>
             </div>
 
@@ -129,10 +129,10 @@ export default function CoretaxPage() {
                 Pajak Keluaran (PK)
               </p>
               <p style={{ fontSize: 20, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--brand)" }}>
-                Rp {(taxData?.total_ppn || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                Rp {(sptData?.formulir_induk_1111?.bagian_ii_penghitungan?.pajak_keluaran_pk || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
               </p>
               <p style={{ fontSize: 11, color: "var(--text-sub)", margin: 0 }}>
-                Tarif Efektif 11% SAK/UU HPP
+                Sudah dikurangi PPN retur penjualan
               </p>
             </div>
 
@@ -144,7 +144,7 @@ export default function CoretaxPage() {
                 Rp {(sptData?.formulir_induk_1111?.bagian_ii_penghitungan?.pajak_masukan_pm || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
               </p>
               <p style={{ fontSize: 11, color: "var(--text-sub)", margin: 0 }}>
-                Dapat Dikreditkan
+                Sudah dikurangi PPN retur pembelian
               </p>
             </div>
 
@@ -166,7 +166,7 @@ export default function CoretaxPage() {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <ShieldCheck size={20} style={{ color: "var(--success)" }} />
               <span style={{ fontSize: 13, color: "var(--text-main)" }}>
-                Format file sesuai standar skema XML & CSV Coretax DJP PER-2025 siap diunggah ke portal resmi Wajib Pajak.
+                Berkas memuat faktur ber-PPN pada masa ini. Lengkapi NPWP penjual dan pembeli, lalu periksa hasilnya di Coretax; nomor seri faktur diterbitkan di sana.
               </span>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
@@ -189,7 +189,7 @@ export default function CoretaxPage() {
                 Daftar Faktur Pajak Keluaran (Masa {month}/{year})
               </div>
               <span style={{ fontSize: 11, fontFamily: "monospace", color: "var(--text-sub)" }}>
-                NPWP Penjual: {taxData?.seller_npwp || "0000000000000000"}
+                NPWP Penjual: {taxData?.seller_npwp || "belum diisi"}
               </span>
             </div>
 
@@ -199,7 +199,7 @@ export default function CoretaxPage() {
                 <span style={{ fontSize: 13, color: "var(--text-sub)" }}>Memuat data faktur Coretax...</span>
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="erp-grid-scroll" role="region" aria-label="Tabel coretax" tabIndex={0}>
                 <table className="erp-table">
                   <thead>
                     <tr>
@@ -209,7 +209,7 @@ export default function CoretaxPage() {
                       <th>NPWP 16 Digit Pembeli</th>
                       <th>Nama Pembeli</th>
                       <th style={{ textAlign: "right" }}>DPP (Rp)</th>
-                      <th style={{ textAlign: "right" }}>PPN 11% (Rp)</th>
+                      <th style={{ textAlign: "right" }}>PPN (Rp)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -217,7 +217,7 @@ export default function CoretaxPage() {
                       taxData.faktur_list.map((fp: any, idx: number) => (
                         <tr key={idx}>
                           <td style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--danger)" }}>
-                            {fp.nsfp}
+                            {fp.nsfp || "Diterbitkan Coretax"}
                           </td>
                           <td style={{ fontFamily: "monospace", color: "var(--text-sub)" }}>
                             {fp.invoice_number}
@@ -226,7 +226,7 @@ export default function CoretaxPage() {
                             {fp.invoice_date}
                           </td>
                           <td style={{ fontFamily: "monospace", color: "var(--brand)", fontWeight: 600 }}>
-                            {fp.buyer_npwp}
+                            {fp.buyer_npwp || "belum diisi"}
                           </td>
                           <td style={{ fontWeight: 600 }}>
                             {fp.buyer_name}

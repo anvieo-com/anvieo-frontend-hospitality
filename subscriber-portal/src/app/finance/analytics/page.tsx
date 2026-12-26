@@ -7,6 +7,10 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/accountingApi";
 
+const NO_DATA = "Belum ada data";
+const figure = (value: string | null, digits: number, unit: string) =>
+  value === null ? NO_DATA : `${parseFloat(value).toFixed(digits)}${unit}`;
+
 export default function AnalyticsHealthBEPPage() {
   const [health, setHealth] = useState<any | null>(null);
   const [bep, setBep] = useState<any | null>(null);
@@ -101,7 +105,7 @@ export default function AnalyticsHealthBEPPage() {
                         Rasio Lancar (Current Ratio)
                       </p>
                       <p style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--text-main)" }}>
-                        {parseFloat(health.current_ratio).toFixed(2)}x
+                        {figure(health.current_ratio, 2, "x")}
                       </p>
                       <p style={{ fontSize: 11, color: "var(--text-faint)", margin: 0 }}>Batas aman &gt; 1.5x (Aset / Kewajiban)</p>
                     </div>
@@ -111,7 +115,7 @@ export default function AnalyticsHealthBEPPage() {
                         Rasio Cepat (Quick Ratio)
                       </p>
                       <p style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--text-main)" }}>
-                        {parseFloat(health.quick_ratio).toFixed(2)}x
+                        {figure(health.quick_ratio, 2, "x")}
                       </p>
                       <p style={{ fontSize: 11, color: "var(--text-faint)", margin: 0 }}>Batas aman &gt; 1.0x (Tanpa Persediaan)</p>
                     </div>
@@ -121,7 +125,7 @@ export default function AnalyticsHealthBEPPage() {
                         Debt to Equity (DER)
                       </p>
                       <p style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--text-main)" }}>
-                        {parseFloat(health.debt_to_equity_ratio).toFixed(2)}x
+                        {figure(health.debt_to_equity_ratio, 2, "x")}
                       </p>
                       <p style={{ fontSize: 11, color: "var(--text-faint)", margin: 0 }}>Batas aman &lt; 1.0x (Solvabilitas Hutang)</p>
                     </div>
@@ -131,7 +135,7 @@ export default function AnalyticsHealthBEPPage() {
                         Margin Laba Bersih (NPM)
                       </p>
                       <p style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--success)" }}>
-                        {parseFloat(health.net_profit_margin_percent).toFixed(1)}%
+                        {figure(health.net_profit_margin_percent, 1, "%")}
                       </p>
                       <p style={{ fontSize: 11, color: "var(--text-faint)", margin: 0 }}>Rentabilitas laba bersih terhadap omzet</p>
                     </div>
@@ -161,7 +165,7 @@ export default function AnalyticsHealthBEPPage() {
                       ) : (
                         <span className="chip chip-warning">
                           <AlertTriangle size={12} style={{ marginRight: 4 }} />
-                          BELUM MENCAPAI BEP
+                          {bep.bep_revenue_target === null ? "BEP BELUM DAPAT DIHITUNG" : "BELUM MENCAPAI BEP"}
                         </span>
                       )}
                     </div>
@@ -172,7 +176,7 @@ export default function AnalyticsHealthBEPPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 600 }}>
                       <span style={{ color: "var(--text-sub)" }}>Progres Omzet terhadap Target BEP:</span>
                       <span style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--brand)" }}>
-                        {parseFloat(bep.bep_achievement_percent).toFixed(1)}%
+                        {figure(bep.bep_achievement_percent, 1, "%")}
                       </span>
                     </div>
                     <div style={{ width: "100%", background: "var(--surface-hover)", borderRadius: 999, height: 10, overflow: "hidden", border: "1px solid var(--border)" }}>
@@ -182,7 +186,7 @@ export default function AnalyticsHealthBEPPage() {
                           borderRadius: 999,
                           transition: "all 0.5s",
                           background: bep.is_break_even_achieved ? "var(--success)" : "var(--brand)",
-                          width: `${Math.min(100, Math.max(0, parseFloat(bep.bep_achievement_percent)))}%`
+                          width: `${Math.min(100, Math.max(0, parseFloat(bep.bep_achievement_percent ?? "0")))}%`
                         }}
                       />
                     </div>
@@ -214,10 +218,10 @@ export default function AnalyticsHealthBEPPage() {
                         Target Omzet Minimal BEP
                       </p>
                       <p style={{ fontSize: 16, fontWeight: 800, fontFamily: "monospace", margin: "6px 0 2px", color: "var(--brand)" }}>
-                        Rp {parseFloat(bep.bep_revenue_target).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                        {bep.bep_revenue_target === null ? NO_DATA : `Rp ${parseFloat(bep.bep_revenue_target).toLocaleString("id-ID", { minimumFractionDigits: 2 })}`}
                       </p>
                       <p style={{ fontSize: 10, color: "var(--brand)", margin: 0 }}>
-                        Margin Kontribusi: {(parseFloat(bep.contribution_margin_ratio) * 100).toFixed(1)}%
+                        Margin Kontribusi: {bep.contribution_margin_ratio === null ? NO_DATA : `${(parseFloat(bep.contribution_margin_ratio) * 100).toFixed(1)}%`}
                       </p>
                     </div>
 
@@ -314,7 +318,7 @@ export default function AnalyticsHealthBEPPage() {
                     <div className="erp-card-header">
                       <div className="erp-card-label">Jadwal Proyeksi Kas Harian (14 Hari Pertama)</div>
                     </div>
-                    <div style={{ overflowX: "auto", maxHeight: 320 }}>
+                    <div className="erp-grid-scroll" role="region" aria-label="Tabel analytics" tabIndex={0}>
                       <table className="erp-table erp-table-compact">
                         <thead>
                           <tr>

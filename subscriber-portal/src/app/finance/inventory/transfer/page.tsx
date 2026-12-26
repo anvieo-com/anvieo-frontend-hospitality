@@ -1,5 +1,7 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -161,10 +163,10 @@ export default function TransferGudangPage() {
             onClick={loadData}
             disabled={loading}
             className="erp-btn erp-btn-secondary"
-            title="Refresh Data"
+            title="Muat ulang data"
           >
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-            <span>Refresh</span>
+            <span>Muat ulang</span>
           </button>
           <button
             onClick={() => { setIsModalOpen(true); setSuccessMessage(null); setErrorMessage(null); }}
@@ -199,33 +201,6 @@ export default function TransferGudangPage() {
             </div>
           )}
 
-          {/* KPI Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>TOTAL TRANSFER GUDANG</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--brand)" }}>
-                {transferList.length} Mutasi
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Perpindahan stok tercatat</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>LOKASI GUDANG TERSEDIA</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#8b5cf6" }}>
-                {warehouses.length} Titik
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Gudang logistik & cabang</div>
-            </div>
-
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6, fontWeight: 600 }}>INTEGRITAS SALDO LABA/RUGI</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "var(--success)" }}>
-                Netral (Rp 0)
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Hanya mutasi kuantitas lokasi</div>
-            </div>
-          </div>
-
           {/* Filter Bar */}
           <div className="erp-card" style={{ padding: 16, display: "flex", gap: 12, alignItems: "center" }}>
             <div style={{ position: "relative", flex: 1, maxWidth: 360 }}>
@@ -249,59 +224,61 @@ export default function TransferGudangPage() {
               </span>
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="erp-table">
-                <thead>
-                  <tr>
-                    <th>NO. VOUCHER TRF</th>
-                    <th>TANGGAL MUTASI</th>
-                    <th>KETERANGAN / CATATAN</th>
-                    <th style={{ textAlign: "right" }}>NILAI TRANSFER</th>
-                    <th style={{ textAlign: "center" }}>STATUS</th>
-                    <th style={{ textAlign: "center" }}>AKSI</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
+            <FinanceGrid rows={displayList} label="Transfer Gudang" filterKey={JSON.stringify([searchQuery])}>
+              {pageRows => (
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
-                        Memuat data Transfer Antar Gudang...
-                      </td>
+                      <th>NO. VOUCHER TRF</th>
+                      <th>TANGGAL MUTASI</th>
+                      <th>KETERANGAN / CATATAN</th>
+                      <th style={{ textAlign: "right" }}>NILAI TRANSFER</th>
+                      <th style={{ textAlign: "center" }}>STATUS</th>
+                      <th style={{ textAlign: "center" }}>AKSI</th>
                     </tr>
-                  ) : displayList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                        Belum ada riwayat transfer antar gudang. Klik "+ Transfer Fisik Baru" untuk memindahkan stok.
-                      </td>
-                    </tr>
-                  ) : (
-                    displayList.map((trf) => (
-                      <tr key={trf.id || trf.voucher_number}>
-                        <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{trf.voucher_number}</td>
-                        <td style={{ color: "var(--text-muted)" }}>{trf.voucher_date}</td>
-                        <td>{trf.description || trf.memo || "Transfer Antar Gudang"}</td>
-                        <td style={{ textAlign: "right", fontWeight: 600 }}>
-                          Rp {Number(trf.total_debit || 0).toLocaleString("id-ID")}
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <span className="chip chip-success">COMPLETED</span>
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <button
-                            onClick={() => setSelectedTrf(trf)}
-                            className="erp-btn erp-btn-secondary"
-                            style={{ padding: "4px 8px", fontSize: 11 }}
-                          >
-                            Detail
-                          </button>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          <RefreshCw size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+                          Memuat data Transfer Antar Gudang...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : displayList.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                          Belum ada riwayat transfer antar gudang. Klik "+ Transfer Fisik Baru" untuk memindahkan stok.
+                        </td>
+                      </tr>
+                    ) : (
+                      pageRows.map((trf) => (
+                        <tr key={trf.id || trf.voucher_number}>
+                          <td style={{ fontWeight: 600, fontFamily: "monospace" }}>{trf.voucher_number}</td>
+                          <td style={{ color: "var(--text-muted)" }}>{trf.voucher_date}</td>
+                          <td>{trf.description || trf.memo || "Transfer Antar Gudang"}</td>
+                          <td style={{ textAlign: "right", fontWeight: 600 }}>
+                            Rp {Number(trf.total_debit || 0).toLocaleString("id-ID")}
+                          </td>
+                          <td style={{ textAlign: "center" }}>
+                            <span className="chip chip-success">COMPLETED</span>
+                          </td>
+                          <td style={{ textAlign: "center" }}>
+                            <button
+                              onClick={() => setSelectedTrf(trf)}
+                              className="erp-btn erp-btn-secondary"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                            >
+                              Detail
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </FinanceGrid>
           </div>
         </div>
       </div>

@@ -143,8 +143,8 @@ export default function POSMarkdownPage() {
       <div className="erp-scroll p-6 space-y-6">
         {alert && (
           <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
-            alert.type === "success" 
-              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" 
+            alert.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
               : "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
           }`}>
             {alert.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
@@ -199,7 +199,7 @@ export default function POSMarkdownPage() {
             </div>
           </div>
 
-          <div className="erp-table-container">
+          <div className="erp-grid-scroll" role="region" aria-label="Tabel markdown" tabIndex={0}>
             <table className="erp-table">
               <thead>
                 <tr>
@@ -260,7 +260,7 @@ export default function POSMarkdownPage() {
                   ✕
                 </button>
               </div>
-              <form onSubmit={handleCreateMarkdown} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCreateMarkdown} className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div>
                   <label className="erp-label">Target Produk / SKU</label>
                   <Select2

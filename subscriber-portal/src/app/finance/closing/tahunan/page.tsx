@@ -1,21 +1,31 @@
 "use client";
 
+import FinanceGrid from "../../FinanceGrid";
+
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, Calendar, CheckCircle2, AlertCircle, RefreshCw, Lock, DollarSign, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import { apiErrorMessage } from "@/lib/api";
+import { usePerm } from "@/components/PermissionGate";
 import Select2 from "@/components/Select2";
 
 export default function ClosingTahunanPage() {
+  const perms = usePerm("/finance/closing/tahunan");
+  const closingPerms = usePerm("/finance/closing");
+  const canChange = perms.canCreate || perms.canUpdate || closingPerms.canCreate || closingPerms.canUpdate;
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
   const [fiscalYears, setFiscalYears] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isYearModalOpen, setIsYearModalOpen] = useState(false);
+  const [reopening, setReopening] = useState<any | null>(null);
+  const [reason, setReason] = useState("");
 
   const [yearForm, setYearForm] = useState({
     fiscal_year_id: "",
     closing_date: new Date().toISOString().split("T")[0],
-    retained_earnings_account_id: "",
   });
 
   useEffect(() => {
@@ -44,6 +54,9 @@ export default function ClosingTahunanPage() {
 
   async function handleCloseYear(e: React.FormEvent) {
     e.preventDefault();
+    if (!yearForm.fiscal_year_id || submitting || !canChange) return;
+    setSubmitting(true);
+    setFormError("");
     try {
       const res = await api.closeYear(yearForm);
       setAlert({
@@ -53,13 +66,32 @@ export default function ClosingTahunanPage() {
       setIsYearModalOpen(false);
       loadData();
     } catch (err: any) {
-      setAlert({ type: "error", message: "Gagal tutup buku tahunan: " + err.message });
+      setFormError(apiErrorMessage(err, "Tahun fiskal gagal ditutup."));
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  const yearOptions = fiscalYears.map(y => ({
+  async function handleReopen(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reopening || submitting) return;
+    setSubmitting(true);
+    setFormError("");
+    try {
+      const res = await api.reopenYear({ fiscal_year_id: reopening.id, reason });
+      setAlert({ type: "success", message: res?.message || `Tahun ${reopening.year_name} dibuka kembali.` });
+      setReopening(null);
+      loadData();
+    } catch (err) {
+      setFormError(apiErrorMessage(err, "Tahun fiskal gagal dibuka kembali."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const yearOptions = fiscalYears.filter(y => !y.is_closed).map(y => ({
     value: y.id,
-    label: `Tahun Fiskal ${y.year} (${y.start_date} s/d ${y.end_date})`,
+    label: `${y.year_name} (${y.start_date} s/d ${y.end_date})`,
     description: `Status: ${y.is_closed ? "Sudah Ditutup" : "Aktif (Terbuka)"}`
   }));
 
@@ -79,7 +111,7 @@ export default function ClosingTahunanPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => setIsYearModalOpen(true)} className="erp-btn erp-btn-primary text-xs">
+          <button onClick={() => { setFormError(""); setIsYearModalOpen(true); }} disabled={!canChange || !yearOptions.length || loading} className="erp-btn erp-btn-primary text-xs">
             <Calendar className="w-3.5 h-3.5 mr-1" />
             Proses Tutup Buku Tahun
           </button>
@@ -92,44 +124,14 @@ export default function ClosingTahunanPage() {
       <div className="erp-scroll p-6 space-y-6">
         {alert && (
           <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
-            alert.type === "success" 
-              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" 
+            alert.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
               : "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
           }`}>
             {alert.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
             <span>{alert.message}</span>
           </div>
         )}
-
-        {/* Informational Guidance */}
-        <div className="erp-card p-5 border-l-4 border-l-purple-500">
-          <h3 className="text-xs font-bold text-[var(--text-main)] uppercase tracking-wider mb-2">
-            Prosedur Standar Akuntansi Tutup Buku Tahunan (SAK)
-          </h3>
-          <p className="text-xs text-[var(--text-muted)] leading-relaxed mb-4">
-            Pada akhir tahun buku fiskal, seluruh akun nominal (Kelompok 4: Pendapatan, Kelompok 5: Beban Pokok, Kelompok 6: Beban Operasional, Kelompok 8-9: Pendapatan & Beban Lain) harus di-nol-kan (*zeroed out*) melalui Jurnal Penutup (Closing Entries).
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border)]">
-              <span className="font-bold text-primary block mb-1">1. Ikhtisar Laba Rugi</span>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Kompilasi saldo pendapatan di sisi debit dan beban di sisi kredit untuk menentukan laba/rugi bersih tahun berjalan.
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border)]">
-              <span className="font-bold text-emerald-600 dark:text-emerald-400 block mb-1">2. Saldo Laba Ditahan</span>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Selisih laba bersih otomatis diposting ke akun Ekuitas: Laba Ditahan (Retained Earnings 3-2001).
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border)]">
-              <span className="font-bold text-purple-600 block mb-1">3. Neraca Awal Baru</span>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Saldo akun riil (Aset, Kewajiban, Ekuitas) diteruskan sebagai neraca awal periode tahun buku berikutnya.
-              </p>
-            </div>
-          </div>
-        </div>
 
         {/* Fiscal Years Table */}
         <div className="erp-card p-5">
@@ -144,49 +146,74 @@ export default function ClosingTahunanPage() {
             </div>
           </div>
 
-          <div className="erp-table-container">
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>TAHUN FISKAL</th>
-                  <th>TANGGAL AWAL</th>
-                  <th>TANGGAL AKHIR</th>
-                  <th className="text-center">STATUS PENUTUPAN</th>
-                  <th className="text-right">AKSI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fiscalYears.map((y) => (
-                  <tr key={y.id}>
-                    <td className="font-mono text-xs font-bold text-primary">Tahun {y.year}</td>
-                    <td className="text-xs font-mono text-[var(--text-muted)]">{y.start_date}</td>
-                    <td className="text-xs font-mono text-[var(--text-muted)]">{y.end_date}</td>
-                    <td className="text-center">
-                      <span className={`chip text-[10px] ${y.is_closed ? "chip-danger" : "chip-success"}`}>
-                        {y.is_closed ? "SUDAH DITUTUP (CLOSED)" : "TERBUKA (ACTIVE)"}
-                      </span>
-                    </td>
-                    <td className="text-right">
-                      {!y.is_closed ? (
-                        <button
-                          onClick={() => {
-                            setYearForm((prev) => ({ ...prev, fiscal_year_id: y.id, closing_date: y.end_date }));
-                            setIsYearModalOpen(true);
-                          }}
-                          className="erp-btn erp-btn-secondary text-[11px] py-1 text-purple-600"
-                        >
-                          Tutup Tahun Ini
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)] italic">Finalized</span>
-                      )}
-                    </td>
+          <FinanceGrid rows={fiscalYears} label="Tahun Fiskal">
+            {pageRows => (
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>TAHUN FISKAL</th>
+                    <th>TANGGAL AWAL</th>
+                    <th>TANGGAL AKHIR</th>
+                    <th className="text-center">STATUS PENUTUPAN</th>
+                    <th className="text-right">AKSI</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pageRows.map((y) => (
+                    <tr key={y.id}>
+                      <td className="font-mono text-xs font-bold text-primary">{y.year_name}</td>
+                      <td className="text-xs font-mono text-[var(--text-muted)]">{y.start_date}</td>
+                      <td className="text-xs font-mono text-[var(--text-muted)]">{y.end_date}</td>
+                      <td className="text-center">
+                        <span className={`chip text-[10px] ${y.is_closed ? "chip-danger" : "chip-success"}`}>
+                          {y.is_closed ? "SUDAH DITUTUP (CLOSED)" : "TERBUKA (ACTIVE)"}
+                        </span>
+                      </td>
+                      <td className="text-right">
+                        {!y.is_closed && canChange ? (
+                          <button
+                            onClick={() => {
+                              setYearForm((prev) => ({ ...prev, fiscal_year_id: y.id, closing_date: y.end_date }));
+                              setFormError("");
+                              setIsYearModalOpen(true);
+                            }}
+                            className="erp-btn erp-btn-secondary text-[11px] py-1 text-purple-600"
+                          >
+                            Tutup Tahun Ini
+                          </button>
+                        ) : (
+                          y.is_closed && canChange
+                            ? <button type="button" onClick={() => { setFormError(""); setReason(""); setReopening(y); }} className="erp-btn erp-btn-sm">Buka kembali</button>
+                            : <span className="text-[11px] text-[var(--text-muted)] italic">{y.is_closed ? "Ditutup" : "Terbuka"}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </FinanceGrid>
         </div>
+
+        {reopening && (
+          <div className="erp-modal-overlay">
+            <section className="erp-modal" role="dialog" aria-modal="true" aria-labelledby="reopen-year-title">
+              <div className="erp-modal-header"><h2 id="reopen-year-title" className="erp-modal-title">Buka Kembali Tahun {reopening.year_name}</h2></div>
+              <form onSubmit={handleReopen}>
+                <div className="erp-modal-body flex flex-col gap-4">
+                  <p>Jurnal penutup dibalik sehingga laba kembali ke tahun berjalan. Bulan terakhir dibuka untuk koreksi, bulan lain tetap terkunci dan bisa dibuka lewat Tutup Buku Bulanan. Setelah selesai, tutup tahun ini lagi.</p>
+                  <label className="erp-field"><span className="erp-label">Alasan</span>
+                    <textarea required minLength={3} className="erp-textarea" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+                  {formError && <p role="alert">{formError}</p>}
+                </div>
+                <div className="erp-modal-footer">
+                  <button type="button" className="erp-btn" disabled={submitting} onClick={() => setReopening(null)}>Batal</button>
+                  <button type="submit" className="erp-btn erp-btn-primary" disabled={submitting}>Buka kembali</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
 
         {/* Modal Tutup Buku Tahunan */}
         {isYearModalOpen && (
@@ -203,12 +230,12 @@ export default function ClosingTahunanPage() {
                   ✕
                 </button>
               </div>
-              <form onSubmit={handleCloseYear} className="p-5 space-y-4 text-xs">
+              <form onSubmit={handleCloseYear} className="erp-modal-body flex flex-col gap-4 text-xs">
                 <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-[11px] flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold mb-0.5">Peringatan Permanen:</p>
-                    <p>Setelah tutup buku tahunan dieksekusi, tahun buku fiskal akan dikunci secara permanen dan saldo laba bersih dipindahkan ke Laba Ditahan. Pastikan seluruh penyesuaian akhir tahun telah diposting.</p>
+                    <p className="font-bold mb-0.5">Periksa sebelum menutup:</p>
+                    <p>Semua bulan pada tahun ini akan dikunci dan laba bersih dipindahkan ke Laba Ditahan. Pastikan penyesuaian akhir tahun sudah diposting. Bila perlu koreksi, tahun dapat dibuka kembali; jurnal penutupnya dibalik dan alasannya tercatat.</p>
                   </div>
                 </div>
 
@@ -216,7 +243,10 @@ export default function ClosingTahunanPage() {
                   <label className="erp-label">Tahun Fiskal yang Akan Ditutup</label>
                   <Select2
                     value={yearForm.fiscal_year_id}
-                    onChange={(val) => setYearForm({ ...yearForm, fiscal_year_id: val })}
+                    onChange={(val) => {
+                      const selected = fiscalYears.find(year => year.id === val);
+                      if (selected) setYearForm({ ...yearForm, fiscal_year_id: val, closing_date: selected.end_date });
+                    }}
                     options={yearOptions}
                     placeholder="Pilih tahun fiskal..."
                   />
@@ -227,7 +257,7 @@ export default function ClosingTahunanPage() {
                   <input
                     type="date"
                     value={yearForm.closing_date}
-                    onChange={(e) => setYearForm({ ...yearForm, closing_date: e.target.value })}
+                    readOnly
                     className="erp-input text-xs"
                   />
                 </div>
@@ -236,7 +266,8 @@ export default function ClosingTahunanPage() {
                   <button type="button" onClick={() => setIsYearModalOpen(false)} className="erp-btn erp-btn-secondary text-xs">
                     Batal
                   </button>
-                  <button type="submit" className="erp-btn erp-btn-primary text-xs bg-purple-600 hover:bg-purple-700 text-white">
+                  {formError && <p role="alert">{formError}</p>}
+                  <button type="submit" disabled={submitting || !yearForm.fiscal_year_id} className="erp-btn erp-btn-primary text-xs bg-purple-600 hover:bg-purple-700 text-white">
                     Konfirmasi Tutup Buku Tahunan
                   </button>
                 </div>
