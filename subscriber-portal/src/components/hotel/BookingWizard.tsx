@@ -787,10 +787,19 @@ export default function BookingWizard({
     if (!guardPerm(canVoid, 'membatalkan booking massal')) return;
     const items = targetGroupRooms();
     if (items.length > 0 && !confirm(`Batalkan ${items.length} kamar dalam grup ini?`)) return;
+    let held = 0;
     void runForRooms(items, async item => {
-      await api.patch(`/hotel/reservations/${item.id}`, { status: 'cancelled' });
+      // Uang muka grup menumpuk di satu folio, jadi nasibnya diputuskan per kamar lewat Daftar Reservasi
+      const result = await api.post<{ deposit: number }>(`/hotel/reservations/${item.id}/release`, {
+        kind: 'cancelled', reason: 'Pembatalan grup', fee: 0, remainder: 'keep'
+      });
+      held += Number(result.deposit) || 0;
       return { status: 'cancelled' as const };
-    }, 'Pembatalan Kamar');
+    }, 'Pembatalan Kamar').then(() => {
+      if (held > 0) {
+        notify(`Uang muka Rp ${fmtMoney(held)} masih tersimpan di folio. Buka Daftar Reservasi, filter Cancelled, lalu pilih Cancel untuk mengembalikan atau menghanguskannya.`, false, 'Uang Muka');
+      }
+    });
   };
 
   // Manual Assign Single Room

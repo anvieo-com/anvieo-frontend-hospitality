@@ -40,6 +40,8 @@ export interface FolioReservationData {
   adults?: number;
   children?: number;
   nightlyRate?: number;
+  /** Tarif setiap malam, bila berbeda-beda */
+  nightly?: { date: string; rate: number }[];
   rateMode?: 'inclusive' | 'exclusive';
   billTo?: string;
   isGroupBooking?: boolean;
@@ -208,6 +210,9 @@ export default function FolioPrintPreviewDrawer({
     // 1. Room Charges per Night
     const nightly = data.nightlyRate || Math.round(bCalc.baseRoomCharge / Math.max(1, data.nights));
     const checkInD = new Date(data.checkInDate || todayStr);
+    // Bagian tiap malam dari sewa dan pajak; rata bila tarifnya sama semua
+    const rateSum = (data.nightly || []).reduce((sum, n) => sum + n.rate, 0);
+    const share = (i: number) => (rateSum > 0 ? (data.nightly?.[i]?.rate || 0) / rateSum : 1 / Math.max(1, data.nights));
 
     for (let i = 0; i < Math.max(1, data.nights); i++) {
       const curDate = new Date(checkInD);
@@ -220,7 +225,7 @@ export default function FolioPrintPreviewDrawer({
         ref: `RC-${data.roomNumber}-${i + 1}`,
         dept: 'Front Desk',
         desc: `Tarif Kamar (Night ${i + 1}/${data.nights}) - Kamar ${data.roomNumber} (${data.roomTypeName || 'Standard'})`,
-        debit: data.rateMode === 'inclusive' ? Math.round(bCalc.totalRoomNet / data.nights) : nightly,
+        debit: data.rateMode === 'inclusive' ? Math.round(bCalc.totalRoomNet * share(i)) : data.nightly?.[i]?.rate ?? nightly,
         credit: 0,
         folioNo: data.folioNo || 'FN1'
       });
@@ -233,7 +238,7 @@ export default function FolioPrintPreviewDrawer({
           ref: `TAX-${data.roomNumber}-${i + 1}`,
           dept: 'Tax & Service',
           desc: `Pajak Pemerintah (10%) & Service (5%) Night ${i + 1}`,
-          debit: Math.round(bCalc.totalTax / data.nights),
+          debit: Math.round(bCalc.totalTax * share(i)),
           credit: 0,
           folioNo: data.folioNo || 'FN1'
         });
@@ -266,9 +271,9 @@ export default function FolioPrintPreviewDrawer({
           time: '14:15',
           ref: p.referenceNo || `PAY-${idx + 1}`,
           dept: 'Cashier',
-          desc: `${p.isDeposit ? 'Deposit Masuk' : 'Pembayaran'} via ${p.paymentTypeName || 'Tunai/Cash'} ${p.remark ? `[${p.remark}]` : ''}`,
-          debit: 0,
-          credit: p.amountIDR || p.amount,
+          desc: `${p.paymentTypeName || 'Pembayaran'} ${p.remark ? `[${p.remark}]` : ''}`.trim(),
+          debit: p.isRefund ? p.amountIDR : 0,
+          credit: p.isRefund ? 0 : p.amountIDR,
           folioNo: p.folioNo || data.folioNo || 'FN1'
         });
       });

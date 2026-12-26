@@ -157,3 +157,81 @@ export const priceStay = ({
     grandTotal: cents(total * n),
   };
 };
+
+// ── Tarif berbeda per malam ─────────────────────────────────────────────────
+
+/** Tarif khusus menurut tanggal malam; malam yang tidak disebut memakai tarif dasar */
+export type NightRates = Record<string, number>;
+
+export interface NightlyRate {
+  date: string;
+  rate: number;
+}
+
+export const NO_NIGHT_RATES: NightRates = {};
+
+const nextDay = (date: string, days: number): string => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+
+export const ratesPerNight = (checkIn: string, nights: number, base: number, special: NightRates): NightlyRate[] => {
+  const from = day(checkIn);
+  if (!from) return [];
+  return Array.from({ length: Math.max(1, Math.trunc(nights) || 1) }, (_, i) => {
+    const date = nextDay(from, i);
+    return { date, rate: special[date] ?? base };
+  });
+};
+
+/** Tarif setelah kamar dipilih: tarif yang diketik sendiri tidak ditimpa tarif dasar kamar */
+export const rateForRoom = (
+  current: number, previous: { base_rate?: number | string } | null | undefined, next: { base_rate?: number | string }
+): number => {
+  const typed = current > 0 && current !== Number(previous?.base_rate || 0);
+  return typed ? current : Number(next.base_rate || 0) || current;
+};
+
+/** Daftar untuk dikirim ke server, atau undefined bila semua malam memakai tarif dasar */
+export const nightlyRatesPayload = (
+  checkIn: string, nights: number, base: number, special: NightRates
+): NightlyRate[] | undefined => {
+  const list = ratesPerNight(checkIn, nights, base, special);
+  return list.some((n) => n.rate !== base) ? list : undefined;
+};
+
+/**
+ * Tarif tersimpan menjadi tarif khusus per tanggal. Malam yang ditambahkan server lewat
+ * perpanjangan mengikuti malam tersimpan sebelumnya, sama seperti di server.
+ */
+export const savedNightRates = (saved: NightlyRate[] | undefined, checkIn: string, nights: number): NightRates => {
+  if (!Array.isArray(saved) || saved.length === 0) return {};
+  const list = [...saved].sort((a, b) => a.date.localeCompare(b.date));
+  const rates: NightRates = {};
+  ratesPerNight(checkIn, nights, 0, {}).forEach(({ date }) => {
+    const source = list.filter((n) => n.date <= date).pop() || list[0];
+    rates[date] = Number(source.rate);
+  });
+  return rates;
+};
+
+/** Harga masa inap yang tarifnya bisa berbeda tiap malam; potongan dibagi rata per malam */
+export const priceNights = ({
+  nightly, roomDiscount = 0, flatDiscount = 0, ...offer
+}: Omit<StayPriceInput, 'rate' | 'nights'> & { nightly: NightlyRate[] }): StayPrice => {
+  const count = Math.max(1, nightly.length);
+  const first = nightly[0]?.rate ?? 0;
+  if (nightly.every((n) => n.rate === first)) {
+    return priceStay({ ...offer, rate: first, nights: count, roomDiscount, flatDiscount });
+  }
+  const total: StayPrice = { roomCharge: 0, service: 0, vat: 0, luxury: 0, grandTotal: 0 };
+  nightly.forEach(({ rate }) => {
+    const night = priceStay({
+      ...offer, rate, nights: 1, roomDiscount: roomDiscount / count, flatDiscount: flatDiscount / count,
+    });
+    (Object.keys(total) as (keyof StayPrice)[]).forEach((key) => {
+      total[key] = Math.round((total[key] + night[key]) * 100) / 100;
+    });
+  });
+  return total;
+};

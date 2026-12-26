@@ -16,7 +16,9 @@ import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
-import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
+import {
+  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, taxRatesFromConfig, type NightRates
+} from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
@@ -24,6 +26,7 @@ import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
+import VoucherEmailModal from './VoucherEmailModal';
 import PaymentDetailsTab, { PaymentItem, PaymentType, DepositType, CityLedgerAccount, Currency } from './PaymentDetailsTab';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
 
@@ -318,6 +321,7 @@ export default function ReservationWizard({
   const [rateMode, setRateMode] = useState<'inclusive' | 'exclusive'>('inclusive');
   const [isCompRate, setIsCompRate] = useState<boolean>(false);
   const [nightlyRate, setNightlyRate] = useState<number>(initialNightlyRate || 0);
+  const [nightRates, setNightRates] = useState<NightRates>({}); // tarif khusus per tanggal
   const [savedNonCompRate, setSavedNonCompRate] = useState<number>(initialNightlyRate || 0);
 
   // Step 2: Select Room State
@@ -569,8 +573,7 @@ export default function ReservationWizard({
 
   // 11. Email Voucher Modal State
   const [showEmailVoucherModal, setShowEmailVoucherModal] = useState(false);
-  const [emailTarget, setEmailTarget] = useState(guestEmail);
-  const [emailSubject, setEmailSubject] = useState(`Konfirmasi Reservasi Hotel Anvieo - ${docReservationNo || 'DRAFT'}`);
+  const [savedReservationId, setSavedReservationId] = useState('');
 
   // 12. Void Reservation Modal State
   const [showVoidModal, setShowVoidModal] = useState(false);
@@ -757,30 +760,6 @@ export default function ReservationWizard({
     setDeletionFollowUpTarget(null);
     setDeletionReason('');
     notify('Jadwal follow up telah dihapus dan dicatat di log audit.', true);
-  };
-
-  const handleSendEmailVoucher = () => {
-    if (!guardPerm(canPrint, 'mengirim / mencetak voucher')) return;
-    if (!emailTarget.trim()) {
-      notify('Alamat email penerima wajib diisi.', false);
-      return;
-    }
-    if (!docReservationNo) {
-      notify('Simpan reservasi terlebih dahulu; voucher membutuhkan nomor reservasi.', false, 'Belum Disimpan');
-      return;
-    }
-    // Server belum memiliki pengiriman email, jadi isinya dibuka di aplikasi email staf
-    const body = [
-      `Nomor reservasi: ${docReservationNo}`,
-      `Tamu: ${guestFirstName} ${guestLastName}`.trim(),
-      `Kamar: ${selectedRoom?.room_number || '-'} (${selectedRoom?.room_type_name || '-'})`,
-      `Menginap: ${checkInDate} s/d ${checkOutDate} (${nights} malam)`,
-      `Total: Rp ${fmtMoney(calculations.grandTotal)}`,
-      `Deposit: Rp ${fmtMoney(calculations.depositTotal)}`
-    ].join('\n');
-    window.location.href = `mailto:${encodeURIComponent(emailTarget.trim())}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(body)}`;
-    setShowEmailVoucherModal(false);
-    notify('Aplikasi email dibuka. Periksa isinya lalu tekan kirim di sana.', true, 'Email Disiapkan');
   };
 
   // Formulir ini hanya untuk reservasi baru: membatalkan berarti menutup draf yang belum tersimpan.
@@ -1095,9 +1074,8 @@ export default function ReservationWizard({
 
   // Financial Calculations
   const calculations = useMemo(() => {
-    const price = priceStay({
-      rate: isCompRate ? 0 : nightlyRate,
-      nights,
+    const price = priceNights({
+      nightly: ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates),
       rates: taxRates,
       inclusive: rateMode === 'inclusive',
       exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury }
@@ -1126,7 +1104,7 @@ export default function ReservationWizard({
       grandTotal,
       balanceDue
     };
-  }, [nightlyRate, nights, isCompRate, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury, extraChargeItems, paymentItems]);
+  }, [checkInDate, nightlyRate, nightRates, nights, isCompRate, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury, extraChargeItems, paymentItems]);
 
   // Susun payload Registration Card dari state wizard (untuk pratinjau cetak)
   const buildPrintData = useCallback((): ReservationPrintData => ({
@@ -1181,10 +1159,6 @@ export default function ReservationWizard({
       notify('Tarif masih Rp 0. Isi tarif, atau centang Comp. Rate bila kamarnya gratis.', false, 'Tarif Belum Diisi');
       return;
     }
-    if (paymentItems.some(p => !p.isVoided && (p.isRefund || p.paymentTypeId === 'XFER'))) {
-      notify('Refund dan transfer antar folio belum bisa disimpan bersama reservasi baru.', false, 'Belum Didukung');
-      return;
-    }
     if (extraChargeItems.some(i => !i.isVoided && i.isAllowance)) {
       notify('Allowance baru bisa dicatat setelah tamu Check-In.', false, 'Belum Didukung');
       return;
@@ -1195,6 +1169,7 @@ export default function ReservationWizard({
     const depositMethod = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
     // Deposit pertama ikut reservasi; cara bayar lainnya dicatat sebagai transaksi tersendiri
     const [firstDeposit, ...otherDeposits] = deposits;
+    const nightlyRates = isCompRate ? undefined : nightlyRatesPayload(checkInDate, nights, nightlyRate, nightRates);
     setSubmitting(true);
 
     try {
@@ -1212,6 +1187,7 @@ export default function ReservationWizard({
         meal_plan: rateTypeId.includes('bb') ? 'CP' : rateTypeId.includes('ap') ? 'AP' : 'EP',
         booking_source: businessSources.find(s => s.id === selectedBusinessSourceId)?.name || selectedMarketPlace,
         nightly_rate: isCompRate ? 0 : nightlyRate,
+        nightly_rates: nightlyRates,
         rate_mode: rateMode,
         tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
         deposit_amount: firstDeposit?.amountIDR || 0,
@@ -1240,7 +1216,8 @@ export default function ReservationWizard({
             mode: rateMode,
             tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
             room_discount: 0,
-            flat_discount: 0
+            flat_discount: 0,
+            nightly_rates: nightlyRates
           },
           ...(isGroupBooking && {
             is_group_booking: true,
@@ -1259,6 +1236,7 @@ export default function ReservationWizard({
       const res: any = await api.post('/hotel/reservations', payload);
       const generatedNo: string = res.reservation_no;
       setDocReservationNo(generatedNo);
+      setSavedReservationId(res.id);
 
       // Reservasinya sudah tersimpan; yang gagal di bawah ini disebutkan satu per satu
       const failed: string[] = [];
@@ -2031,9 +2009,10 @@ export default function ReservationWizard({
                                   onClick={() => {
                                     setSelectedRoom(rm);
                                     setSelectedRoomId(rm.id);
-                                    if (rm.base_rate && !isCompRate) {
-                                      setNightlyRate(Number(rm.base_rate));
-                                      setSavedNonCompRate(Number(rm.base_rate));
+                                    if (!isCompRate) {
+                                      const rate = rateForRoom(nightlyRate, selectedRoom, rm);
+                                      setNightlyRate(rate);
+                                      setSavedNonCompRate(rate);
                                     }
                                   }}
                                   style={{
@@ -3045,7 +3024,9 @@ export default function ReservationWizard({
                   adults={adults}
                   numChildren={children}
                   infants={infants}
-                  baseNightlyRate={nightlyRate}
+                  baseNightlyRate={isCompRate ? 0 : nightlyRate}
+                  nightRates={isCompRate ? NO_NIGHT_RATES : nightRates}
+                  onNightRatesChange={setNightRates}
                   rateTypeId={rateTypeId}
                   rateTypes={rateTypes}
                   taxExemptLuxury={taxExemptLuxury}
@@ -3239,8 +3220,10 @@ export default function ReservationWizard({
                         onClick={() => {
                           if (!guardPerm(canPrint, 'mengirim voucher via email')) return;
                           setShowPrintMenu(false);
-                          setEmailTarget(guestEmail);
-                          setEmailSubject(`Konfirmasi Reservasi Hotel Anvieo - ${docReservationNo || 'RSV-DRAFT'}`);
+                          if (!savedReservationId) {
+                            notify('Simpan reservasi terlebih dahulu; voucher membutuhkan nomor reservasi.', false, 'Belum Disimpan');
+                            return;
+                          }
                           setShowEmailVoucherModal(true);
                         }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: canPrint ? 'pointer' : 'not-allowed', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8, opacity: canPrint ? 1 : 0.45 }}
@@ -3596,6 +3579,15 @@ export default function ReservationWizard({
                 }}
               >
                 <Printer size={13} /> Cetak Voucher
+              </button>
+              <button
+                type="button"
+                className="erp-btn"
+                onClick={() => {
+                  if (guardPerm(canPrint, 'mengirim voucher via email')) setShowEmailVoucherModal(true);
+                }}
+              >
+                <Mail size={13} /> Kirim Email
               </button>
               <button
                 type="button"
@@ -4541,52 +4533,12 @@ export default function ReservationWizard({
       )}
 
       {/* 14. EMAIL VOUCHER MODAL */}
-      {showEmailVoucherModal && (
-        <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={() => setShowEmailVoucherModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 480, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Mail size={18} color="#2563eb" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Email Reservation Voucher</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowEmailVoucherModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="erp-field">
-                <label className="erp-label">Email Penerima *</label>
-                <input
-                  type="email"
-                  className="erp-input"
-                  placeholder="tamu@example.com"
-                  value={emailTarget}
-                  onChange={e => setEmailTarget(e.target.value)}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label">Subjek Email</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  value={emailSubject}
-                  onChange={e => setEmailSubject(e.target.value)}
-                />
-              </div>
-              <div style={{ padding: '10px 12px', background: 'var(--surface-hover)', borderRadius: 6, fontSize: 11.5, color: 'var(--text-sub)' }}>
-                Rincian reservasi akan dibuka di aplikasi email komputer ini. Anda yang menekan tombol kirim.
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowEmailVoucherModal(false)}>
-                Batal
-              </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSendEmailVoucher}>
-                <Send size={13} /> Buka di Email
-              </button>
-            </div>
-          </div>
-        </div>
+      {showEmailVoucherModal && savedReservationId && (
+        <VoucherEmailModal
+          reservationId={savedReservationId}
+          onClose={() => setShowEmailVoucherModal(false)}
+          onSent={message => notify(message, true, 'Voucher Terkirim')}
+        />
       )}
 
       {/* 15. FOREIGN CURRENCY MODAL */}

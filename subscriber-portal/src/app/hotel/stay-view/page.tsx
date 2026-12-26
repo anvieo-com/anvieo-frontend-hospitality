@@ -28,6 +28,8 @@ import ReservationWizard from '@/components/hotel/ReservationWizard';
 import ReservationPrintPreview, { ReservationPrintData } from '@/components/hotel/ReservationPrintPreview';
 import ConfirmDialog, { DEFAULT_CONFIRM_STATE, type ConfirmDialogState } from '@/components/hotel/ConfirmDialog';
 import SortableTh, { TABLE_SORT_LABELS, type TableSortKey } from '@/components/hotel/SortableTh';
+import ReleaseReservationModal, { PAYMENT_METHODS, type ReleaseKind, type ReleaseResult } from '@/components/hotel/ReleaseReservationModal';
+import VoucherEmailModal from '@/components/hotel/VoucherEmailModal';
 import BookingWizard from '@/components/hotel/BookingWizard';
 import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/holidayMasterService';
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
@@ -185,6 +187,17 @@ interface PhoneContact {
 const withVoidStatus = (r: Reservation): Reservation =>
   r.status === 'cancelled' && (r.special_requests || '').includes('[VOID') ? { ...r, status: 'void' } : r;
 
+/** Nomor, tanggal, dan alasan pembatalan yang dicatat server; pembatalan lama hanya punya nomor di catatan */
+const withRelease = (r: Reservation): Reservation => {
+  const release = r.other_information?.release;
+  return {
+    ...withVoidStatus(r),
+    cancellation_no: release?.number || r.special_requests?.match(/\[BATAL ([^:\]]+):/)?.[1],
+    cancellation_date: release?.date,
+    cancellation_reason: release?.reason,
+  };
+};
+
 const cashierRows = (summary: CashierSummary | null): [string, number][] => [
   ['Penerimaan Kas / Tunai', summary?.cash ?? 0],
   ['Penerimaan EDC / Kartu', summary?.card ?? 0],
@@ -210,7 +223,7 @@ interface Reservation extends GuestTierFields {
   cancellation_no?: string;
   cancellation_date?: string;
   cancellation_reason?: string;
-  void_reason?: string;
+  other_information?: { release?: { number?: string; date?: string; reason?: string } } | null;
   res_date?: string;
   created_at?: string;
   guest_id?: string;
@@ -897,8 +910,12 @@ function StayView() {
     actualCheckOut: string;
     actualNights: number;
     originalNights: number;
-    bill: { total_nights: number; total_charges: number; already_paid: number; settled_amount: number; refund_due: number } | null;
+    bill: {
+      total_nights: number; total_charges: number; already_paid: number; settled_amount: number; refund_due: number;
+      outstanding_key_cards: number;
+    } | null;
     paymentMethod: string;
+    refundMethod: string;
     posCleared: boolean;
     minibarCleared: boolean;
     keyReturned: boolean;
@@ -915,6 +932,7 @@ function StayView() {
     originalNights: 1,
     bill: null,
     paymentMethod: 'cash',
+    refundMethod: 'cash',
     posCleared: true,
     minibarCleared: true,
     keyReturned: true,
@@ -955,9 +973,6 @@ function StayView() {
       return false;
     }
   };
-
-  const withNote = (res: Reservation, note: string) =>
-    res.special_requests ? `${res.special_requests} | ${note}` : note;
 
   const guardPerm = useCallback((allowed: boolean | undefined, action: string): boolean => {
     if (allowed) return true;
@@ -1663,31 +1678,18 @@ function StayView() {
 
   // Sub-wizard states
   const [resActionWizard, setResActionWizard] = useState<
-    'none' | 'noshow' | 'cancel' | 'reinstate' | 'void' | 'print'
+    'none' | 'reinstate' | 'print'
   >('none');
   const [resActionTarget, setResActionTarget] = useState<Reservation | null>(null);
 
   // Sub-wizard forms
-  const [noShowFee, setNoShowFee] = useState<number>(0);
-  const [noShowPaymentOpt, setNoShowPaymentOpt] = useState<string>('deposit');
-
-  const [cancelForm, setCancelForm] = useState({
-    cancelNo: '',
-    reason: 'Permintaan Tamu',
-    notes: '',
-    fee: 0,
-    refundOpt: 'refund_full',
-  });
+  const [voucherEmailFor, setVoucherEmailFor] = useState<string | null>(null);
+  const [releaseRequest, setReleaseRequest] = useState<{ kind: ReleaseKind; res: Reservation } | null>(null);
 
   const [reinstateForm, setReinstateForm] = useState({
     checkInDate: '',
     checkOutDate: '',
     roomNumber: '',
-  });
-
-  const [voidForm, setVoidForm] = useState({
-    reason: 'Kesalahan Input Petugas Front Desk',
-    notes: '',
   });
 
   const handleResetSearchCriteria = () => {
@@ -1716,19 +1718,36 @@ function StayView() {
     showToast('Reset Selesai', 'Kriteria pencarian telah dikembalikan ke kondisi default.', 'info');
   };
 
-  const openCancelWizard = (res: Reservation) => {
-    setResActionTarget(res);
-    const todayStr = getHotelToday();
-    const cleanDate = todayStr.replace(/-/g, '');
-    const suffix = (res.id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '0015';
-    setCancelForm({
-      cancelNo: `CAN-${cleanDate}-${suffix}`,
-      reason: 'Permintaan Tamu',
-      notes: '',
-      fee: 0,
-      refundOpt: 'refund_full',
-    });
-    setResActionWizard('cancel');
+  const openRelease = (kind: ReleaseKind, res: Reservation) => setReleaseRequest({ kind, res });
+
+  const handleReleased = (result: ReleaseResult, reason: string) => {
+    if (!releaseRequest) return;
+    const { kind, res } = releaseRequest;
+    setReleaseRequest(null);
+    setTimelineData((prev) => ({
+      ...prev,
+      reservations: prev.reservations.map((r) => r.id === res.id ? {
+        ...r,
+        status: kind,
+        cancellation_no: result.number,
+        cancellation_date: getHotelToday(),
+        cancellation_reason: reason,
+      } : r),
+    }));
+    fetchTimeline(startDate, true, true);
+    const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
+    const money = [
+      result.fee > 0 && `Biaya ${rp(result.fee)} masuk folio.`,
+      result.refunded > 0 && `Kembalikan ${rp(result.refunded)} ke tamu.`,
+      result.forfeited > 0 && `Uang muka ${rp(result.forfeited)} hangus.`,
+      result.balance > 0 && `Masih terutang ${rp(result.balance)}.`,
+      result.balance < 0 && `Uang muka ${rp(-result.balance)} masih tersimpan di folio.`,
+    ].filter(Boolean).join(' ');
+    showToast(
+      { cancelled: 'Reservasi Dibatalkan', no_show: 'Ditandai No-Show', void: 'Reservasi di-Void' }[kind],
+      `${res.guest_name}, nomor ${result.number}. ${money}`.trim(),
+      'success'
+    );
   };
 
   const openReinstateWizard = (res: Reservation) => {
@@ -1739,22 +1758,6 @@ function StayView() {
       roomNumber: res.room_number || '',
     });
     setResActionWizard('reinstate');
-  };
-
-  const openNoShowWizard = (res: Reservation) => {
-    setResActionTarget(res);
-    setNoShowFee(0);
-    setNoShowPaymentOpt('deposit');
-    setResActionWizard('noshow');
-  };
-
-  const openVoidWizard = (res: Reservation) => {
-    setResActionTarget(res);
-    setVoidForm({
-      reason: 'Kesalahan Input Petugas Front Desk',
-      notes: '',
-    });
-    setResActionWizard('void');
   };
 
   const openPrintModal = (res: Reservation) => {
@@ -1826,7 +1829,7 @@ function StayView() {
   useEffect(() => {
     if (!isResListOpen) return;
     api.get('/hotel/reservations')
-      .then((res) => setAllReservations(Array.isArray(res) ? res.map(withVoidStatus) : []))
+      .then((res) => setAllReservations(Array.isArray(res) ? res.map(withRelease) : []))
       .catch((e) => showToast('Daftar Reservasi Gagal Dimuat', apiErrorMessage(e, 'Hanya menampilkan reservasi pada timeline.'), 'warn'));
   }, [isResListOpen, timelineData.reservations, showToast]);
 
@@ -5569,6 +5572,7 @@ function StayView() {
       originalNights: origNights,
       bill,
       paymentMethod: 'cash',
+      refundMethod: 'cash',
       posCleared: true,
       minibarCleared: true,
       keyReturned: true,
@@ -5660,8 +5664,9 @@ function StayView() {
     };
 
     let refund = 0;
+    let refunded = 0;
     try {
-      const result = await api.post<{ refund_due?: number }>(`/hotel/reservations/${res.id}/check-out`, {
+      const result = await api.post<{ refund_due?: number; refunded_amount?: number }>(`/hotel/reservations/${res.id}/check-out`, {
         actual_check_out_date: actualCheckOut,
         actual_check_out: actualCheckOut,
         notes: auditNote,
@@ -5670,10 +5675,12 @@ function StayView() {
         pos_cleared: posCleared,
         minibar_cleared: minibarCleared,
         payment_method: paymentMethod.toUpperCase(),
+        refund_method: checkOutForm.refundMethod || undefined,
         supervisor_name: supervisorName.trim() || undefined,
         supervisor_approved: supervisorApproved,
       });
       refund = Number(result?.refund_due || 0);
+      refunded = Number(result?.refunded_amount || 0);
     } catch (e) {
       showToast('Check-Out Gagal', apiErrorMessage(e, 'Server menolak check-out. Tamu masih berstatus In-House.'), 'warn');
       return;
@@ -5694,7 +5701,9 @@ function StayView() {
         : `Tamu ${res.guest_name} telah check-out dari Kamar ${res.room_number}. Kamar berstatus Dirty.`,
       'success'
     );
-    if (refund > 0) {
+    if (refunded > 0) {
+      showToast('Refund Tercatat', `Kembalikan Rp ${refunded.toLocaleString('id-ID')} kepada ${res.guest_name}. Refund sudah masuk folio.`, 'warn');
+    } else if (refund > 0) {
       showToast('Kelebihan Bayar', `Kembalikan Rp ${refund.toLocaleString('id-ID')} kepada ${res.guest_name}: pembayaran melebihi tagihan aktual.`, 'warn');
     }
     fetchTimeline(startDate, true, true);
@@ -5840,23 +5849,10 @@ function StayView() {
   };
 
   // Batalkan satu reservasi belum dapat kamar
-  const handleDismissUnassigned = async (res: { id: string; reservation_no?: string; guest_name: string }) => {
+  const handleDismissUnassigned = (res: { id: string; reservation_no?: string; guest_name: string }) => {
     if (!guardPerm(canVoid, 'membatalkan reservasi')) return;
-    const ok = await askConfirm({
-      title: 'Batalkan Reservasi?',
-      message: `Batalkan reservasi ${res.reservation_no || res.id} atas nama ${res.guest_name}? Tindakan ini tidak dapat dibatalkan kembali.`,
-      confirmLabel: 'Ya, Batalkan',
-    });
-    if (!ok) return;
-    const saved = await saveReservation(res.id, { status: 'cancelled' }, 'Pembatalan Gagal');
-    if (!saved) return;
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) =>
-        r.id === res.id ? { ...r, status: 'cancelled' } : r
-      ),
-    }));
-    showToast('Reservasi Dibatalkan', `${res.guest_name} telah dibatalkan.`, 'info');
+    const target = timelineData.reservations.find((r) => r.id === res.id);
+    if (target) openRelease('cancelled', target);
   };
 
   // Auto Assign All Unassigned Reservations
@@ -11105,6 +11101,23 @@ function StayView() {
         </div>
       )}
 
+      {releaseRequest && (
+        <ReleaseReservationModal
+          kind={releaseRequest.kind}
+          target={releaseRequest.res}
+          canVoid={canVoid}
+          onClose={() => setReleaseRequest(null)}
+          onDone={handleReleased}
+        />
+      )}
+      {voucherEmailFor && (
+        <VoucherEmailModal
+          reservationId={voucherEmailFor}
+          onClose={() => setVoucherEmailFor(null)}
+          onSent={(message) => showToast('Voucher Terkirim', message, 'success')}
+        />
+      )}
+
       {/* MODAL 2: RESERVATION WIZARD & 95% SLIDER DRAWER */}
       <ReservationWizard
         key={activeModal === 'new_res' ? `res-${walkInForm.room_number || 'new'}-${walkInForm.check_in_date}-${walkInForm.check_out_date}` : 'res-closed'}
@@ -11963,7 +11976,7 @@ function StayView() {
                       onClick={() => {
                         const target = resContextMenu.reservation;
                         setResContextMenu(null);
-                        openCancelWizard(target);
+                        openRelease('cancelled', target);
                       }}
                     >
                       <span><span style={{ textDecoration: 'underline' }}>C</span>ancel</span>
@@ -12019,7 +12032,7 @@ function StayView() {
                       onClick={() => {
                         const target = resContextMenu.reservation;
                         setResContextMenu(null);
-                        openNoShowWizard(target);
+                        openRelease('no_show', target);
                       }}
                     >
                       <span>Mark <span style={{ textDecoration: 'underline' }}>N</span>oShow</span>
@@ -12077,7 +12090,7 @@ function StayView() {
                       onClick={() => {
                         const target = resContextMenu.reservation;
                         setResContextMenu(null);
-                        openVoidWizard(target);
+                        openRelease('void', target);
                       }}
                     >
                       <span><span style={{ textDecoration: 'underline' }}>V</span>oid</span>
@@ -12115,235 +12128,7 @@ function StayView() {
                 </div>
               )}
 
-              {/* ACTION WIZARDS (CANCELLATION, NOSHOW, REINSTATE, VOID, PRINT) */}
-              {/* 1. CANCELLATION WIZARD */}
-              {resActionWizard === 'cancel' && resActionTarget && (
-                <div
-                  className="erp-overlay"
-                  style={{ zIndex: 11200 }}
-                  onClick={() => setResActionWizard('none')}
-                >
-                  <div
-                    className="erp-modal"
-                    style={{ maxWidth: 520 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="erp-modal-header" style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca' }}>
-                      <div className="erp-modal-title" style={{ color: '#b91c1c', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <X size={18} />
-                        <span>Cancellation Wizard (Pembatalan Reservasi)</span>
-                      </div>
-                      <button type="button" className="erp-modal-close" onClick={() => setResActionWizard('none')}>
-                        <X size={16} />
-                      </button>
-                    </div>
-                    <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <div style={{ background: 'var(--surface-hover)', padding: '10px 12px', border: '1px solid var(--border)', fontSize: 12 }}>
-                        <div><strong>No. Reservasi:</strong> {resActionTarget.reservation_no}</div>
-                        <div><strong>Nama Tamu:</strong> {resActionTarget.guest_name}</div>
-                        <div><strong>Kamar:</strong> {resActionTarget.room_number ? `Kamar ${resActionTarget.room_number}` : 'Belum Ditentukan'}</div>
-                        <div><strong>Periode Menginap:</strong> {resActionTarget.check_in_date} s/d {resActionTarget.check_out_date}</div>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">No. Pembatalan (Cancellation Number) *</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          value={cancelForm.cancelNo}
-                          onChange={(e) => setCancelForm({ ...cancelForm, cancelNo: e.target.value })}
-                          required
-                          style={{ fontFamily: 'monospace', fontWeight: 700 }}
-                        />
-                        <span style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>
-                          Nomor pembatalan dapat digunakan untuk melacak riwayat pembatalan di masa mendatang.
-                        </span>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Alasan Pembatalan (Cancellation Reason) *</label>
-                        <select
-                          className="erp-select"
-                          value={cancelForm.reason}
-                          onChange={(e) => setCancelForm({ ...cancelForm, reason: e.target.value })}
-                        >
-                          <option value="Permintaan Tamu">Permintaan Tamu (Guest Request)</option>
-                          <option value="Perubahan Rencana Perjalanan">Perubahan Rencana Perjalanan</option>
-                          <option value="Kondisi Medis / Darurat">Kondisi Medis / Darurat</option>
-                          <option value="Penerbangan / Transportasi Batal">Penerbangan / Transportasi Batal</option>
-                          <option value="Double Booking / Kesalahan Jadwal">Double Booking / Kesalahan Jadwal</option>
-                          <option value="Lainnya">Alasan Lainnya</option>
-                        </select>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Catatan Tambahan</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Keterangan tambahan..."
-                          value={cancelForm.notes}
-                          onChange={(e) => setCancelForm({ ...cancelForm, notes: e.target.value })}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Biaya Pembatalan (Cancellation Extra Charge)</label>
-                        <input
-                          type="number"
-                          className="erp-input"
-                          placeholder="Rp 0"
-                          value={cancelForm.fee || ''}
-                          onChange={(e) => setCancelForm({ ...cancelForm, fee: Number(e.target.value) || 0 })}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Penyelesaian Pembayaran / Deposit (Settlement / Refund)</label>
-                        <select
-                          className="erp-select"
-                          value={cancelForm.refundOpt}
-                          onChange={(e) => setCancelForm({ ...cancelForm, refundOpt: e.target.value })}
-                        >
-                          <option value="refund_full">Refund Penuh Uang Muka / Deposit</option>
-                          <option value="deduct_fee">Potong Biaya Pembatalan &amp; Refund Sisa</option>
-                          <option value="void_payment">Void Seluruh Pembayaran</option>
-                          <option value="no_refund">Tanpa Refund (Non-Refundable)</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="erp-modal-footer">
-                      <button type="button" className="erp-btn" onClick={() => setResActionWizard('none')}>
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        className="erp-btn erp-btn-primary"
-                        style={{ background: '#dc2626', borderColor: '#b91c1c' }}
-                        onClick={async () => {
-                          if (!guardPerm(canVoid, 'membatalkan reservasi')) return;
-                          const cNo = cancelForm.cancelNo.trim() || `CAN-${getHotelToday().replace(/-/g, '')}-001`;
-                          const note = `[BATAL ${cNo}: ${cancelForm.reason}${cancelForm.notes ? ` (${cancelForm.notes})` : ''}, biaya Rp ${cancelForm.fee.toLocaleString('id-ID')}, penyelesaian: ${cancelForm.refundOpt}]`;
-                          const saved = await saveReservation(
-                            resActionTarget.id,
-                            { status: 'cancelled', special_requests: withNote(resActionTarget, note) },
-                            'Pembatalan Gagal'
-                          );
-                          if (!saved) return;
-                          setTimelineData(prev => ({
-                            ...prev,
-                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
-                              ...r,
-                              status: 'cancelled',
-                              cancellation_no: cNo,
-                              cancellation_date: getHotelToday(),
-                              cancellation_reason: cancelForm.reason + (cancelForm.notes ? ` (${cancelForm.notes})` : '')
-                            } : r)
-                          }));
-                          showToast('Reservasi Dibatalkan', `Reservasi ${resActionTarget.reservation_no} dibatalkan. No. Pembatalan: ${cNo}. Biaya dan refund hanya dicatat; proses pembayarannya di folio.`, 'success');
-                          setResActionWizard('none');
-                        }}
-                      >
-                        Finish / Konfirmasi Pembatalan
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. MARK NO SHOW WIZARD */}
-              {resActionWizard === 'noshow' && resActionTarget && (
-                <div
-                  className="erp-overlay"
-                  style={{ zIndex: 11200 }}
-                  onClick={() => setResActionWizard('none')}
-                >
-                  <div
-                    className="erp-modal"
-                    style={{ maxWidth: 500 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="erp-modal-header" style={{ background: '#fffbeb', borderBottom: '1px solid #fde68a' }}>
-                      <div className="erp-modal-title" style={{ color: '#b45309', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <AlertCircle size={18} />
-                        <span>Mark 'No Show' Wizard</span>
-                      </div>
-                      <button type="button" className="erp-modal-close" onClick={() => setResActionWizard('none')}>
-                        <X size={16} />
-                      </button>
-                    </div>
-                    <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <div style={{ background: 'var(--surface-hover)', padding: '10px 12px', border: '1px solid var(--border)', fontSize: 12 }}>
-                        <div><strong>No. Reservasi:</strong> {resActionTarget.reservation_no}</div>
-                        <div><strong>Nama Tamu:</strong> {resActionTarget.guest_name}</div>
-                        <div><strong>Kamar:</strong> {resActionTarget.room_number ? `Kamar ${resActionTarget.room_number}` : 'Belum Ditentukan'}</div>
-                        <div><strong>Jadwal Kedatangan:</strong> {resActionTarget.check_in_date}</div>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Biaya No Show (No Show Extra Charge)</label>
-                        <input
-                          type="number"
-                          className="erp-input"
-                          placeholder="Rp 0"
-                          value={noShowFee || ''}
-                          onChange={(e) => setNoShowFee(Number(e.target.value) || 0)}
-                        />
-                        <span style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>
-                          Bila hotel memiliki kebijakan No Show Charge, masukkan besaran biaya yang dibebankan.
-                        </span>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Penyelesaian Pembayaran (Settlement / Refund / Void)</label>
-                        <select
-                          className="erp-select"
-                          value={noShowPaymentOpt}
-                          onChange={(e) => setNoShowPaymentOpt(e.target.value)}
-                        >
-                          <option value="deposit">Potong dari Deposit Uang Muka</option>
-                          <option value="folio">Bebankan ke Tagihan Folio Tamu</option>
-                          <option value="refund">Refund / Void Pembayaran Tamu</option>
-                          <option value="waive">Bebaskan Biaya (Waive Charge)</option>
-                        </select>
-                      </div>
-
-                      <div style={{ background: 'rgba(217, 119, 6, 0.08)', border: '1px solid rgba(217, 119, 6, 0.25)', padding: '8px 12px', fontSize: 11, color: '#b45309' }}>
-                        <strong>Catatan Operasional (sesuai Manual):</strong> Reservasi yang ditandai sebagai 'No Show' tidak akan muncul di timeline kamar/in-house, melainkan hanya tersimpan di daftar dan laporan No Show. Pembayaran yang diambil akan tercermin pada Daily Receipt Report.
-                      </div>
-                    </div>
-                    <div className="erp-modal-footer">
-                      <button type="button" className="erp-btn" onClick={() => setResActionWizard('none')}>
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        className="erp-btn erp-btn-primary"
-                        style={{ background: '#d97706', borderColor: '#b45309' }}
-                        onClick={async () => {
-                          if (!guardPerm(canVoid, 'menandai no show')) return;
-                          const note = `[NO SHOW ${getHotelToday()}: biaya Rp ${noShowFee.toLocaleString('id-ID')}, penyelesaian: ${noShowPaymentOpt}]`;
-                          const saved = await saveReservation(
-                            resActionTarget.id,
-                            { status: 'no_show', special_requests: withNote(resActionTarget, note) },
-                            'No Show Gagal'
-                          );
-                          if (!saved) return;
-                          setTimelineData(prev => ({
-                            ...prev,
-                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? { ...r, status: 'no_show' } : r)
-                          }));
-                          showToast('Tandai No Show Berhasil', `Reservasi ${resActionTarget.reservation_no} (${resActionTarget.guest_name}) ditandai sebagai No Show. Biaya hanya dicatat; proses pembayarannya di folio.`, 'success');
-                          setResActionWizard('none');
-                        }}
-                      >
-                        Tandai No Show
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
+              {/* ACTION WIZARDS (REINSTATE, PRINT) */}
               {/* 3. MAKE ACTIVATE (REINSTATE) WIZARD */}
               {resActionWizard === 'reinstate' && resActionTarget && (
                 <div
@@ -12433,101 +12218,6 @@ function StayView() {
                 </div>
               )}
 
-              {/* 4. VOID RESERVATION WIZARD */}
-              {resActionWizard === 'void' && resActionTarget && (
-                <div
-                  className="erp-overlay"
-                  style={{ zIndex: 11200 }}
-                  onClick={() => setResActionWizard('none')}
-                >
-                  <div
-                    className="erp-modal"
-                    style={{ maxWidth: 480 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="erp-modal-header" style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca' }}>
-                      <div className="erp-modal-title" style={{ color: '#b91c1c', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <X size={18} />
-                        <span>Void Reservation</span>
-                      </div>
-                      <button type="button" className="erp-modal-close" onClick={() => setResActionWizard('none')}>
-                        <X size={16} />
-                      </button>
-                    </div>
-                    <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <p style={{ fontSize: 11.5, color: 'var(--text-sub)', margin: 0 }}>
-                        Opsi ini digunakan jika terdapat kesalahan input dari petugas front desk atau alasan administratif lainnya.
-                      </p>
-
-                      <div style={{ background: 'var(--surface-hover)', padding: '10px 12px', border: '1px solid var(--border)', fontSize: 12 }}>
-                        <div><strong>No. Reservasi:</strong> {resActionTarget.reservation_no}</div>
-                        <div><strong>Nama Tamu:</strong> {resActionTarget.guest_name}</div>
-                        <div><strong>Kamar:</strong> {resActionTarget.room_number ? `Kamar ${resActionTarget.room_number}` : '-'}</div>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Alasan Void (Void Reason) *</label>
-                        <select
-                          className="erp-select"
-                          value={voidForm.reason}
-                          onChange={(e) => setVoidForm({ ...voidForm, reason: e.target.value })}
-                        >
-                          <option value="Kesalahan Input Petugas Front Desk">Kesalahan Input Petugas Front Desk</option>
-                          <option value="Duplikasi Data Reservasi">Duplikasi Data Reservasi</option>
-                          <option value="Salah Pilih Kamar / Tanggal Fatal">Salah Pilih Kamar / Tanggal Fatal</option>
-                          <option value="Reservasi Uji Coba / Training System">Reservasi Uji Coba / Training System</option>
-                          <option value="Lainnya">Alasan Lainnya</option>
-                        </select>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Keterangan Tambahan</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Catatan tambahan alasan void..."
-                          value={voidForm.notes}
-                          onChange={(e) => setVoidForm({ ...voidForm, notes: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    <div className="erp-modal-footer">
-                      <button type="button" className="erp-btn" onClick={() => setResActionWizard('none')}>
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        className="erp-btn erp-btn-primary"
-                        style={{ background: '#dc2626', borderColor: '#b91c1c' }}
-                        onClick={async () => {
-                          if (!guardPerm(canVoid, 'melakukan void reservasi')) return;
-                          const reason = voidForm.reason + (voidForm.notes ? ` (${voidForm.notes})` : '');
-                          // Backend tidak mengenal status void: disimpan sebagai batal dengan catatan VOID
-                          const saved = await saveReservation(
-                            resActionTarget.id,
-                            { status: 'cancelled', special_requests: withNote(resActionTarget, `[VOID ${getHotelToday()}: ${reason}]`) },
-                            'Void Gagal'
-                          );
-                          if (!saved) return;
-                          setTimelineData(prev => ({
-                            ...prev,
-                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
-                              ...r,
-                              status: 'void',
-                              void_reason: reason
-                            } : r)
-                          }));
-                          showToast('Reservasi di-Void', `Reservasi ${resActionTarget.reservation_no} telah di-Void.`, 'success');
-                          setResActionWizard('none');
-                        }}
-                      >
-                        Konfirmasi Void
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* 5. PRINT CONFIRMATION MODAL */}
               {resActionWizard === 'print' && resActionTarget && (
                 <div
@@ -12602,6 +12292,15 @@ function StayView() {
                     <div className="erp-modal-footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                       <button type="button" className="erp-btn" onClick={() => setResActionWizard('none')}>
                         Tutup
+                      </button>
+                      <button
+                        type="button"
+                        className="erp-btn"
+                        onClick={() => {
+                          if (guardPerm(canPrint, 'mengirim voucher')) setVoucherEmailFor(resActionTarget.id);
+                        }}
+                      >
+                        Kirim Email
                       </button>
                       <button
                         type="button"
@@ -19291,6 +18990,22 @@ function StayView() {
                         <span>{value}</span>
                       </div>
                     ))}
+                    {checkOutForm.bill.refund_due > 0 && (
+                      <div className="erp-field">
+                        <label className="erp-label">Dikembalikan lewat</label>
+                        <select
+                          className="erp-select"
+                          value={checkOutForm.refundMethod}
+                          onChange={(e) => setCheckOutForm((prev) => ({ ...prev, refundMethod: e.target.value }))}
+                        >
+                          {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                          <option value="">Belum dikembalikan</option>
+                        </select>
+                      </div>
+                    )}
+                    {checkOutForm.bill.outstanding_key_cards > 0 && (
+                      <div>{checkOutForm.bill.outstanding_key_cards} kartu kunci masih dipegang tamu.</div>
+                    )}
                     {checkOutForm.bill.settled_amount > 0 && (
                       <div className="erp-field">
                         <label className="erp-label">Dibayar dengan</label>

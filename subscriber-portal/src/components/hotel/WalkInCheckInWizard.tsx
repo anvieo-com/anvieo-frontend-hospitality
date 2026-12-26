@@ -21,7 +21,9 @@ import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { isVvipGuest, normalizeVipTier, vipTierLabel } from '@/lib/guestVip';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
-import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
+import {
+  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, savedNightRates, taxRatesFromConfig, type NightRates, type NightlyRate
+} from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
@@ -29,7 +31,11 @@ import OtherInformationTab, { OtherInformationData } from './OtherInformationTab
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
 import PaymentDetailsTab, { PaymentItem, PaymentType, DepositType, CityLedgerAccount, Currency } from './PaymentDetailsTab';
+import KeyCardModal from './KeyCardModal';
+import VoucherEmailModal from './VoucherEmailModal';
+import { PAYMENT_METHODS } from './ReleaseReservationModal';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
+import { chargeTotal, paidTotal, savedFolioOf, type SavedFolio } from './folioEntries';
 import FolioPrintPreviewDrawer, { FolioPrintMode } from './FolioPrintPreviewDrawer';
 import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
 
@@ -269,6 +275,7 @@ interface RateOffer {
   tax_exempt: { service: boolean; vat: boolean; luxury: boolean };
   room_discount: number;
   flat_discount: number;
+  nightly_rates?: NightlyRate[]; // hanya bila tarifnya berbeda antar malam
 }
 
 const rateOfferOf = (res: any): RateOffer => {
@@ -284,6 +291,7 @@ const rateOfferOf = (res: any): RateOffer => {
       },
       room_discount: Number(saved.room_discount || 0),
       flat_discount: Number(saved.flat_discount || 0),
+      nightly_rates: saved.nightly_rates,
     };
   }
   // Tanpa catatan itu (reservasi lama, bot): tarif tersimpan adalah tarif sebelum pajak
@@ -570,6 +578,7 @@ export default function WalkInCheckInWizard({
   const [taxExemptVat, setTaxExemptVat] = useState<boolean>(false);
   const [taxExemptService, setTaxExemptService] = useState<boolean>(false);
   const [rateMode, setRateMode] = useState<'inclusive' | 'exclusive'>('inclusive');
+  const [nightRates, setNightRates] = useState<NightRates>({}); // tarif khusus per tanggal
   const [nightlyRate, setNightlyRate] = useState<number>(() => {
     if (initialNightlyRate && initialNightlyRate > 0) return initialNightlyRate;
     if (initialMatchedRoom?.base_rate) return initialMatchedRoom.base_rate;
@@ -1526,6 +1535,7 @@ export default function WalkInCheckInWizard({
   const [billTo, setBillTo] = useState('Guest Personal');
   const [folioNo, setFolioNo] = useState('');
   const [folioTransferTarget, setFolioTransferTarget] = useState<{
+    reservation_id: string;
     roomId: string;
     roomNumber: string;
     folioNumber: string;
@@ -1535,6 +1545,7 @@ export default function WalkInCheckInWizard({
   const [showFolioSearchModal, setShowFolioSearchModal] = useState(false);
   const [folioSearchKeyword, setFolioSearchKeyword] = useState('');
   const [highlightedTargetRoom, setHighlightedTargetRoom] = useState<{
+    reservation_id: string;
     roomId: string;
     roomNumber: string;
     folioNumber: string;
@@ -1867,54 +1878,37 @@ export default function WalkInCheckInWizard({
   }, [selectedRoom, checkOutDate, timelineReservations, initialReservation, tomorrowStr]);
 
   // Candidates for Folio Transfer (In-House Rooms & Active Folios)
-  const inHouseFolioCandidates = useMemo(() => {
+  const inHouseFolios = useMemo(() => {
     const currentRoomNum = selectedRoom?.room_number || initialRoomNumber || '';
-    const list: Array<{
-      roomId: string;
-      roomNumber: string;
-      folioNumber: string;
-      guestName: string;
-      roomType?: string;
-    }> = [];
+    // Tagihan hanya bisa dipindah ke tamu yang sedang menginap
+    const list = (timelineReservations || [])
+      .filter((res: any) => res.status === 'in_house' && res.id !== initialReservation?.id && res.room_number !== currentRoomNum)
+      .map((res: any) => ({
+        reservation_id: String(res.id),
+        roomId: String(res.room_id || res.id),
+        roomNumber: res.room_number || '-',
+        folioNumber: res.folio_no || res.folio_number || res.reservation_no || '-',
+        guestName: res.guest_name || '-',
+        roomType: res.room_type_name
+      }));
 
-    // 1. From timelineReservations
-    if (Array.isArray(timelineReservations)) {
-      timelineReservations.forEach((res: any) => {
-        if (res.room_number !== currentRoomNum && (res.status === 'in_house' || res.status === 'confirmed')) {
-          list.push({
-            roomId: String(res.room_id || res.id),
-            roomNumber: res.room_number,
-            folioNumber: res.folio_number || `FOL-${res.room_number || res.id}-09`,
-            guestName: res.guest_name || 'In-House Guest',
-            roomType: res.room_type || res.room_type_name
-          });
-        }
-      });
-    }
+    return list;
+  }, [timelineReservations, initialReservation?.id, selectedRoom, initialRoomNumber]);
 
-    // 2. From allRooms / timelineRooms
-    const baseRooms = (timelineRooms && timelineRooms.length > 0) ? timelineRooms : allRooms;
-    baseRooms.forEach((r: any) => {
-      if (r.room_number !== currentRoomNum && !list.some(item => item.roomNumber === r.room_number)) {
-        list.push({
-          roomId: String(r.id),
-          roomNumber: r.room_number,
-          folioNumber: `FOL-${r.room_number}-001`,
-          guestName: `Tamu Kamar ${r.room_number}`,
-          roomType: r.room_type_name
-        });
-      }
-    });
-
-    if (!folioSearchKeyword.trim()) return list.slice(0, 30);
-    const kw = folioSearchKeyword.toLowerCase();
-    return list.filter(
+  const inHouseFolioCandidates = useMemo(() => {
+    const kw = folioSearchKeyword.trim().toLowerCase();
+    return inHouseFolios.filter(
       item =>
         item.roomNumber.toLowerCase().includes(kw) ||
         item.guestName.toLowerCase().includes(kw) ||
         item.folioNumber.toLowerCase().includes(kw)
     );
-  }, [timelineReservations, timelineRooms, allRooms, selectedRoom, initialRoomNumber, folioSearchKeyword]);
+  }, [inHouseFolios, folioSearchKeyword]);
+
+  const transferTargets = useMemo(
+    () => inHouseFolios.map(f => ({ reservationId: f.reservation_id, label: `Kamar ${f.roomNumber} - ${f.guestName}` })),
+    [inHouseFolios]
+  );
 
   // 6. Documentation Information (Col 3)
   const [docFolioNo, setDocFolioNo] = useState('');
@@ -2214,6 +2208,7 @@ export default function WalkInCheckInWizard({
 
   // Key Card Encoder Modal
   const [showKeyCardModal, setShowKeyCardModal] = useState(false);
+  const [showVoucherEmail, setShowVoucherEmail] = useState(false);
 
   // Change Stay Modal
   const [showChangeStayModal, setShowChangeStayModal] = useState(false);
@@ -2318,6 +2313,9 @@ export default function WalkInCheckInWizard({
   // Cari folio_id milik stay ini. Tanpa ini, settlement / extra charge /
   // allowance tidak bisa diposting karena UI hanya tahu nomor folio.
   const [serverFolio, setServerFolio] = useState<{ id: string; folio_no: string; status: string } | null>(null);
+  // Isi folio yang sudah tersimpan; null = belum ada folio, angka diambil dari data reservasi
+  const [savedFolio, setSavedFolio] = useState<SavedFolio | null>(null);
+  const savedFolioFor = useRef<string | null>(null);
   const [opBusy, setOpBusy] = useState<string>('');
   const [auditLogsFromServer, setAuditLogsFromServer] = useState<any[]>([]);
   // Tanggal Night Audit (Tutup Hari) terakhir — dipakai untuk mengunci
@@ -2379,10 +2377,27 @@ export default function WalkInCheckInWizard({
     return null;
   }, [serverFolio, activeReservationId]);
 
+  const loadSavedFolio = useCallback(async (reservationId: string) => {
+    savedFolioFor.current = reservationId;
+    try {
+      const list: any = await api.get(`/hotel/folios?reservation_id=${reservationId}`);
+      const folio = Array.isArray(list) ? list.find((f) => f.status === 'open') || list[0] : null;
+      const detail: any = folio ? await api.get(`/hotel/folios/${folio.id}`) : null;
+      if (savedFolioFor.current !== reservationId) return; // sudah pindah ke reservasi lain
+      setServerFolio(folio ? { id: String(folio.id), folio_no: folio.folio_no, status: folio.status } : null);
+      setSavedFolio(detail ? savedFolioOf(detail.transactions || []) : null);
+    } catch (e) {
+      if (savedFolioFor.current !== reservationId) return;
+      notify(apiErrorMessage(e, 'Isi folio gagal dimuat. Sisa tagihan di layar ini belum tentu benar.'), false, 'Folio');
+    }
+  }, []);
+
   useEffect(() => {
+    savedFolioFor.current = null;
+    setSavedFolio(null);
     if (isDrawerOpen && activeReservationId) {
       setServerFolio(null);
-      resolveFolio();
+      void loadSavedFolio(activeReservationId);
       void fetchFollowUps();
       void fetchLastNightAudit();
     }
@@ -2586,16 +2601,18 @@ export default function WalkInCheckInWizard({
         });
         break;
       case 'key_card':
-        setShowKeyCardModal(true);
+      case 'email_voucher':
+        if (!initialReservation?.id) {
+          notify('Simpan reservasinya dulu.', false, 'Belum Disimpan');
+        } else if (docKey === 'key_card') {
+          setShowKeyCardModal(true);
+        } else {
+          setShowVoucherEmail(true);
+        }
         break;
       default:
         break;
     }
-  };
-
-  // Belum ada encoder yang tersambung ke portal, jadi jangan mengaku kartunya sudah dibuat
-  const handleEncodeKeyCard = () => {
-    notify('Encoder kartu kunci belum tersambung ke sistem. Buat kartu lewat aplikasi bawaan encoder.', 'warning', 'Key Card');
   };
 
   // Permission guard — konsisten dengan page.tsx & ReservationWizard
@@ -2783,7 +2800,7 @@ export default function WalkInCheckInWizard({
           description: desc,
           amount: quickSettlementAmount,
         });
-        setDepositAmount(prev => prev + quickSettlementAmount);
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddSettlementModal(false);
         addAuditLog('ADD_SETTLEMENT', `Pembayaran cepat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${quickSettlementType}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
         notify(`Pembayaran Rp ${quickSettlementAmount.toLocaleString('id-ID')} berhasil diposting ke folio ${folio.folio_no}!`);
@@ -2814,7 +2831,7 @@ export default function WalkInCheckInWizard({
           description: `${extraChargeItem} x${extraChargeQty}`,
           amount: totalExtra,
         });
-        setExtraCharges(prev => prev + totalExtra);
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddExtraChargeModal(false);
         addAuditLog('ADD_EXTRA_CHARGE', `Layanan tambahan: ${extraChargeItem} x${extraChargeQty} = Rp ${totalExtra.toLocaleString('id-ID')}`);
         notify(`Extra charge ${extraChargeItem} senilai Rp ${totalExtra.toLocaleString('id-ID')} ditambahkan ke folio ${folio.folio_no}!`);
@@ -2844,7 +2861,7 @@ export default function WalkInCheckInWizard({
           category: 'allowance',
         });
         // Sudah menjadi kredit di folio, jadi tidak boleh ikut tersimpan lagi sebagai potongan tarif
-        setExtraCharges(prev => prev - allowanceAmount);
+        if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddAllowanceModal(false);
         addAuditLog('ADD_ALLOWANCE', `Allowance/Kredit koreksi: Rp ${allowanceAmount.toLocaleString('id-ID')} (${allowanceReason || 'Kredit koreksi'})`);
         notify(`Allowance Rp ${allowanceAmount.toLocaleString('id-ID')} berhasil diposting ke folio ${folio.folio_no}!`);
@@ -3880,7 +3897,20 @@ export default function WalkInCheckInWizard({
             setTaxExemptLuxury(offer.tax_exempt.luxury);
             setTaxExemptVat(offer.tax_exempt.vat);
             setTaxExemptService(offer.tax_exempt.service);
-            loadedOfferRef.current = JSON.stringify(isComp ? { ...offer, rate: 0 } : offer);
+            const stayIn = (res.check_in_date || '').slice(0, 10);
+            const stayNights = Math.max(1, diffDaysYmd(stayIn, (res.check_out_date || '').slice(0, 10)));
+            const special = isComp ? {} : savedNightRates(offer.nightly_rates, stayIn, stayNights);
+            if (!isComp && res.status === 'in_house') {
+              // Malam yang sudah ditagih tetap memakai harga lamanya walau tarif dasar diubah
+              ratesPerNight(stayIn, stayNights, offer.rate, special).forEach(n => {
+                if (n.date < todayStr) special[n.date] = n.rate;
+              });
+            }
+            setNightRates(special);
+            const baseRate = isComp ? 0 : offer.rate;
+            loadedOfferRef.current = JSON.stringify({
+              ...offer, rate: baseRate, nightly_rates: nightlyRatesPayload(stayIn, stayNights, baseRate, special)
+            });
             if (res.commission_plan) setCommissionPlan(res.commission_plan);
             if (res.commission_value !== undefined) setCommissionValue(Number(res.commission_value));
             if (res.sub_source) setSelectedSubSource(res.sub_source);
@@ -3953,6 +3983,7 @@ export default function WalkInCheckInWizard({
           setFollowUpList([]);
           setSharedGuests([]);
           setIsGroupBooking(false);
+          setNightRates({});
           setRemarks({ guest: '', res: '', in: '', out: '', cancel: '', hk: '' });
 
           const bDate = todayStr;
@@ -4128,9 +4159,7 @@ export default function WalkInCheckInWizard({
     }
     setSelectedRoomId(room.id);
     setSelectedRoom(room);
-    if (!isCompRate && room.base_rate) {
-      setNightlyRate(room.base_rate);
-    }
+    if (!isCompRate) setNightlyRate(rateForRoom(nightlyRate, selectedRoom, room));
   };
 
   // Device Scanner Integration — Direct eSCL & Scan polling
@@ -4216,31 +4245,30 @@ export default function WalkInCheckInWizard({
   // ----------------------------------------------------
   // Billing Formula Calculations (Sync with Hotel Configuration Master)
   // ----------------------------------------------------
-  const tabCharges = extraChargeItems
-    .filter(i => !i.isVoided)
-    .reduce((sum, i) => sum + (i.isAllowance ? -Math.abs(i.netAmount) : i.netAmount), 0);
-  const tabPayments = paymentItems
-    .filter(p => !p.isVoided)
-    .reduce((sum, p) => sum + (p.isRefund ? -p.amountIDR : p.amountIDR), 0);
+  const tabCharges = chargeTotal(extraChargeItems);
+  const tabPayments = paidTotal(paymentItems);
+  // Bila folionya sudah ada, uang masuk dan layanan dibaca dari folio, bukan dari data reservasi
+  const folioPaid = savedFolio ? paidTotal(savedFolio.payments) : depositAmount + amountPaid;
+  const depositHeld = savedFolio ? Math.min(depositAmount, Math.max(0, folioPaid)) : depositAmount;
+  const postedCharges = savedFolio ? chargeTotal(savedFolio.charges) : extraCharges;
 
   const billingCalculations = useMemo(() => {
-    const effectiveRate = isCompRate ? 0 : nightlyRate;
-    const price = priceStay({
-      rate: effectiveRate,
-      nights,
+    const nightly = ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates);
+    const price = priceNights({
+      nightly,
       rates: taxRates,
       inclusive: rateMode === 'inclusive',
       exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
       roomDiscount
     });
     const totalTax = price.service + price.vat + price.luxury;
-    const totalCharges = price.grandTotal + extraCharges + tabCharges;
+    const totalCharges = price.grandTotal + postedCharges + tabCharges;
     const totalWithDiscount = Math.max(0, totalCharges - flatDiscount);
-    const paid = amountPaid + tabPayments;
-    const balance = Math.round((totalWithDiscount - paid - depositAmount + roundOff) * 100) / 100;
+    const paid = folioPaid - depositHeld + tabPayments;
+    const balance = Math.round((totalWithDiscount - paid - depositHeld + roundOff) * 100) / 100;
 
     return {
-      baseRoomCharge: effectiveRate * nights,
+      baseRoomCharge: nightly.reduce((sum, n) => sum + n.rate, 0),
       roomDiscount,
       totalRoomNet: price.roomCharge,
       totalService: price.service,
@@ -4248,20 +4276,20 @@ export default function WalkInCheckInWizard({
       totalVat: price.vat,
       totalTax,
       totalRate: price.grandTotal,
-      extraCharges: extraCharges + tabCharges,
+      extraCharges: postedCharges + tabCharges,
       total: totalCharges,
       totalCharges,
       flatDiscount,
       amountPaid: paid,
-      depositAmount,
+      depositAmount: depositHeld,
       roundOff,
       totalWithDiscount,
       grandTotal: totalWithDiscount,
       balance
     };
   }, [
-    isCompRate, nightlyRate, nights, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury,
-    roomDiscount, extraCharges, tabCharges, flatDiscount, amountPaid, tabPayments, depositAmount, roundOff
+    checkInDate, isCompRate, nightlyRate, nightRates, nights, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury,
+    roomDiscount, postedCharges, tabCharges, flatDiscount, folioPaid, tabPayments, depositHeld, roundOff
   ]);
 
   // ----------------------------------------------------
@@ -4344,7 +4372,8 @@ export default function WalkInCheckInWizard({
       mode: rateMode,
       tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
       room_discount: roomDiscount,
-      flat_discount: flatDiscount
+      flat_discount: flatDiscount,
+      nightly_rates: isCompRate ? undefined : nightlyRatesPayload(checkInDate, nights, nightlyRate, nightRates)
     };
     const finalOtherInfo = {
       ...otherInfo,
@@ -4364,10 +4393,6 @@ export default function WalkInCheckInWizard({
     const charges = extraChargeItems.filter(i => !i.isVoided && !i.isAllowance);
     const allowances = extraChargeItems.filter(i => !i.isVoided && i.isAllowance);
     const newPayments = paymentItems.filter(p => !p.isVoided);
-    if (newPayments.some(p => p.isRefund || p.paymentTypeId === 'XFER')) {
-      notify('Refund dan transfer antar folio belum bisa disimpan dari layar ini. Hapus baris tersebut di tab Payment sebelum menyimpan.', false, 'Belum Didukung');
-      return;
-    }
 
     const methodOf = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
     const paymentLabel = (p: PaymentItem) =>
@@ -4405,6 +4430,7 @@ export default function WalkInCheckInWizard({
         if (awaiting && selectedRoom.id !== initialReservation.room_id) changes.room_id = selectedRoom.id;
         if (JSON.stringify(offer) !== loadedOfferRef.current) {
           changes.nightly_rate = offer.rate;
+          changes.nightly_rates = offer.nightly_rates;
           changes.rate_mode = offer.mode;
           changes.tax_exempt = offer.tax_exempt;
           changes.room_discount = offer.room_discount;
@@ -4442,13 +4468,27 @@ export default function WalkInCheckInWizard({
             setExtraChargeItems(prev => prev.filter(x => x.id !== i.id));
           }
           for (const p of newPayments) {
-            await api.post(`/hotel/folios/${folio.id}/transactions`, {
-              transaction_type: 'payment',
-              category: `payment_${methodOf(p)}`,
-              description: paymentLabel(p),
-              amount: p.amountIDR,
-              reference_no: p.referenceNo || undefined
-            });
+            if (p.isRefund) {
+              await api.post(`/hotel/folios/${folio.id}/refund`, {
+                amount: p.amountIDR,
+                method: methodOf(p),
+                reason: p.remark || p.paymentTypeName.replace('REFUND — ', '')
+              });
+            } else if (p.transferReservationId) {
+              await api.post(`/hotel/folios/${folio.id}/transfer`, {
+                target_reservation_id: p.transferReservationId,
+                amount: p.amountIDR,
+                reason: p.remark || undefined
+              });
+            } else {
+              await api.post(`/hotel/folios/${folio.id}/transactions`, {
+                transaction_type: 'payment',
+                category: `payment_${methodOf(p)}`,
+                description: paymentLabel(p),
+                amount: p.amountIDR,
+                reference_no: p.referenceNo || undefined
+              });
+            }
             setPaymentItems(prev => prev.filter(x => x.id !== p.id));
           }
         }
@@ -4508,6 +4548,7 @@ export default function WalkInCheckInWizard({
         adults: Math.max(1, adults),
         children,
         nightly_rate: offer.rate,
+        nightly_rates: offer.nightly_rates,
         rate_mode: offer.mode,
         tax_exempt: offer.tax_exempt,
         discount: offer.room_discount,
@@ -4571,9 +4612,13 @@ export default function WalkInCheckInWizard({
     total_charges: number;
     already_paid: number;
     settled_amount: number;
+    transferred_amount: number;
     refund_due: number;
+    outstanding_key_cards: number;
   } | null>(null);
   const [checkOutPaymentName, setCheckOutPaymentName] = useState('');
+  const [checkOutRefundMethod, setCheckOutRefundMethod] = useState('cash');
+  const [checkOutKeyReturned, setCheckOutKeyReturned] = useState(false);
 
   const openCheckOut = async () => {
     if (!guardPerm(canUpdate, 'memproses check-out')) return;
@@ -4597,18 +4642,23 @@ export default function WalkInCheckInWizard({
       const billNumber = flagGenerateBill
         ? (initialReservation?.bill_number || `BILL-${selectedRoom?.room_number || '-'}-${Date.now().toString().slice(-4)}`)
         : undefined;
-      const result = await api.post<{ settled_amount?: number; refund_due?: number }>('/hotel/front-desk/check-out', {
+      const result = await api.post<{ settled_amount?: number; refund_due?: number; refunded_amount?: number; transferred_amount?: number }>('/hotel/front-desk/check-out', {
         reservation_id: initialReservation.id,
         folio_transfer_target: folioTransferTarget,
-        settlement_payment_method: paymentMethodOf(checkOutPaymentName || paymentTypesCfg[0]?.name)
+        settlement_payment_method: paymentMethodOf(checkOutPaymentName || paymentTypesCfg[0]?.name),
+        refund_method: checkOutRefundMethod || undefined,
+        key_returned: checkOutKeyReturned
       });
       const settled = Number(result?.settled_amount || 0);
       const refund = Number(result?.refund_due || 0);
-      const paymentMsg = refund > 0
-        ? ` Kelebihan bayar Rp ${fmtMoney(refund)} harus dikembalikan ke tamu.`
-        : settled > 0
-          ? ` Pelunasan Rp ${fmtMoney(settled)} dicatat ke folio.`
-          : '';
+      const refunded = Number(result?.refunded_amount || 0);
+      const transferred = Number(result?.transferred_amount || 0);
+      const paymentMsg = [
+        transferred > 0 && ` Tagihan Rp ${fmtMoney(transferred)} dipindahkan ke Kamar ${folioTransferTarget?.roomNumber}.`,
+        settled > 0 && ` Pelunasan Rp ${fmtMoney(settled)} dicatat ke folio.`,
+        refunded > 0 && ` Refund Rp ${fmtMoney(refunded)} dicatat; serahkan ke tamu.`,
+        refund > 0 && ` Kelebihan bayar Rp ${fmtMoney(refund)} belum dikembalikan ke tamu.`
+      ].filter(Boolean).join('');
       setCheckOutPreview(null);
       if (onSuccess) onSuccess({
         status: 'checked_out',
@@ -7718,7 +7768,7 @@ export default function WalkInCheckInWizard({
                             lineHeight: 1.35
                           }}
                         >
-                          <strong>Transfer Saldo Aktif:</strong> The balance amount of this folio will be transferred to <strong>Kamar {folioTransferTarget.roomNumber} ({folioTransferTarget.guestName} - {folioTransferTarget.folioNumber})</strong> when you check out this folio. You can see the balance amount of this folio in <em>&ldquo;Extra Charge&rdquo;</em> of selected folio.
+                          <strong>Transfer Saldo Aktif:</strong> Saat check-out, sisa tagihan folio ini dipindahkan ke <strong>Kamar {folioTransferTarget.roomNumber} ({folioTransferTarget.guestName} - {folioTransferTarget.folioNumber})</strong>.
                         </div>
                       )}
                     </div>
@@ -8706,7 +8756,7 @@ export default function WalkInCheckInWizard({
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Deposit</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(depositAmount)}</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
                           </tr>
                           <tr>
                             <td className="folio-calc-label">Round Off</td>
@@ -9237,7 +9287,10 @@ export default function WalkInCheckInWizard({
                   adults={adults}
                   numChildren={children}
                   infants={infants}
-                  baseNightlyRate={nightlyRate}
+                  baseNightlyRate={isCompRate ? 0 : nightlyRate}
+                  nightRates={isCompRate ? NO_NIGHT_RATES : nightRates}
+                  onNightRatesChange={setNightRates}
+                  lockedBefore={initialReservation?.status === 'in_house' ? todayStr : undefined}
                   rateTypeId={rateTypeId}
                   rateTypes={rateTypes}
                   taxExemptLuxury={taxExemptLuxury}
@@ -9251,9 +9304,6 @@ export default function WalkInCheckInWizard({
                   sharedGuests={sharedGuests}
                   onRateChange={newRate => setNightlyRate(newRate)}
                   onRateTypeChange={newRtId => setRateTypeId(newRtId)}
-                  onDiscountChange={newDisc => {
-                    setRoomDiscount(newDisc);
-                  }}
                   onTaxExemptChange={exempts => {
                     setTaxExemptLuxury(exempts.luxury);
                     setTaxExemptVat(exempts.vat);
@@ -9281,6 +9331,7 @@ export default function WalkInCheckInWizard({
                     extraChargeTypes={extraChargeTypesCfg}
                     packages={extraPackagesCfg}
                     items={extraChargeItems}
+                    savedItems={savedFolio?.charges}
                     onChange={setExtraChargeItems}
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
@@ -9300,7 +9351,10 @@ export default function WalkInCheckInWizard({
                     cityLedgerAccounts={cityLedgerCfg}
                     currencies={currenciesCfg}
                     payments={paymentItems}
+                    savedPayments={savedFolio?.payments}
                     onChange={setPaymentItems}
+                    canRefund={Boolean(initialReservation) && canVoid}
+                    transferTargets={initialReservation?.status === 'in_house' ? transferTargets : undefined}
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
                   />
@@ -9563,7 +9617,8 @@ export default function WalkInCheckInWizard({
                         { key: 'settlement_details', label: 'Settlement Details' },
                         { key: 'extra_charge_details', label: 'Extra Charge Details' },
                         { key: 'commission_form', label: 'Commission Form' },
-                        { key: 'key_card', label: 'Key Card (RFID Encoder)' }
+                        { key: 'email_voucher', label: 'Kirim Voucher lewat Email' },
+                        { key: 'key_card', label: 'Kartu Kunci' }
                       ].map(item => (
                         <button
                           key={item.key}
@@ -10120,6 +10175,8 @@ export default function WalkInCheckInWizard({
                 ['Sudah dibayar', `Rp ${fmtMoney(checkOutPreview.already_paid)}`],
                 checkOutPreview.refund_due > 0
                   ? ['Dikembalikan ke tamu', `Rp ${fmtMoney(checkOutPreview.refund_due)}`]
+                  : checkOutPreview.transferred_amount > 0
+                  ? [`Dipindahkan ke Kamar ${folioTransferTarget?.roomNumber}`, `Rp ${fmtMoney(checkOutPreview.transferred_amount)}`]
                   : ['Harus dibayar sekarang', `Rp ${fmtMoney(checkOutPreview.settled_amount)}`]
               ].map(([label, value], i) => (
                 <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontWeight: i === 4 ? 700 : 400 }}>
@@ -10127,6 +10184,21 @@ export default function WalkInCheckInWizard({
                   <span>{value}</span>
                 </div>
               ))}
+              {checkOutPreview.refund_due > 0 && (
+                <div className="erp-field">
+                  <label className="erp-label">Dikembalikan lewat</label>
+                  <select className="erp-select" value={checkOutRefundMethod} onChange={e => setCheckOutRefundMethod(e.target.value)}>
+                    {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    <option value="">Belum dikembalikan</option>
+                  </select>
+                </div>
+              )}
+              {checkOutPreview.outstanding_key_cards > 0 && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input type="checkbox" checked={checkOutKeyReturned} onChange={e => setCheckOutKeyReturned(e.target.checked)} />
+                  {checkOutPreview.outstanding_key_cards} kartu kunci sudah diterima kembali
+                </label>
+              )}
               {checkOutPreview.settled_amount > 0 && (
                 <div className="erp-field">
                   <label className="erp-label">Dibayar dengan</label>
@@ -12353,13 +12425,14 @@ export default function WalkInCheckInWizard({
           adults,
           children,
           nightlyRate,
+          nightly: ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates),
           rateMode,
           billTo,
           isGroupBooking,
           groupData,
           billingCalculations,
-          extraCharges: extraChargeItems,
-          payments: paymentItems,
+          extraCharges: [...(savedFolio?.charges || []), ...extraChargeItems],
+          payments: [...(savedFolio?.payments || []), ...paymentItems],
           folios: folioEntries,
           currencies: currenciesCfg,
           businessDate: todayStr,
@@ -12497,70 +12570,23 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 10. Key Card RFID Encoder Modal */}
-      {showKeyCardModal && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowKeyCardModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <KeyRound size={18} color="var(--brand)" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Key Card RFID Encoder Interface</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowKeyCardModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '24px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, textAlign: 'center' }}>
-              <div
-                style={{
-                  width: 200,
-                  height: 120,
-                  borderRadius: 10,
-                  background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
-                  border: '2px solid rgba(255,255,255,0.1)',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  color: '#ffffff',
-                  textAlign: 'left',
-                  position: 'relative'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1 }}>ANVIEO RFID KEY</span>
-                  <KeyRound size={16} color="#38bdf8" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 20, fontWeight: 900, color: '#38bdf8' }}>
-                    ROOM {selectedRoom?.room_number || '-'}
-                  </div>
-                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
-                    Valid: {checkOutDate} 12:00 WIB
-                  </div>
-                </div>
-              </div>
-
-              <p style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0 }}>
-                Encoder kartu belum tersambung ke sistem. Gunakan data di atas pada aplikasi bawaan encoder.
-              </p>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowKeyCardModal(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={handleEncodeKeyCard}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <KeyRound size={14} /> Encode Key Card
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* 10. Kartu Kunci */}
+      {showKeyCardModal && initialReservation?.id && (
+        <KeyCardModal
+          reservationId={initialReservation.id}
+          roomNumber={selectedRoom?.room_number || initialReservation.room_number || '-'}
+          guestName={`${guestFirstName} ${guestLastName}`.trim()}
+          inHouse={initialReservation.status === 'in_house'}
+          canUpdate={canUpdate}
+          onClose={() => setShowKeyCardModal(false)}
+        />
+      )}
+      {showVoucherEmail && initialReservation?.id && (
+        <VoucherEmailModal
+          reservationId={initialReservation.id}
+          onClose={() => setShowVoucherEmail(false)}
+          onSent={message => notify(message)}
+        />
       )}
 
       {/* 11. Change Stay Modal */}
@@ -13041,7 +13067,7 @@ export default function WalkInCheckInWizard({
 
             <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
-                Pilih kamar atau nomor folio yang akan menerima posting tagihan kamar ini:
+                Pilih kamar yang akan menanggung sisa tagihan kamar ini:
               </div>
 
               {/* Search Filter */}
@@ -13146,7 +13172,7 @@ export default function WalkInCheckInWizard({
               )}
 
               <div style={{ fontSize: 10.5, color: 'var(--text-sub)', fontStyle: 'italic', lineHeight: 1.3 }}>
-                * Highlight the Room &bull; hit on select button. The balance amount of this folio will be transferred in other folio when you check out this folio (visible in Extra Charge).
+                Pilih kamar yang tamunya sedang menginap. Sisa tagihan folio ini dipindahkan ke folio kamar itu saat check-out.
               </div>
             </div>
 

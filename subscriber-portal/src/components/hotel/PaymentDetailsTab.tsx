@@ -6,6 +6,7 @@ import {
   ArrowLeftRight, CreditCard, Building2, FileX, RotateCcw
 } from 'lucide-react';
 import { getHotelToday } from '@/lib/hotelBusinessDate';
+import { paidTotal } from './folioEntries';
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -31,6 +32,7 @@ export interface PaymentItem {
   isRefund: boolean;
   isVoided: boolean;
   remark: string;
+  transferReservationId?: string; // tagihan dipindah ke folio reservasi ini
 }
 
 export interface PaymentType       { id: string; name: string; requiresCardSwipe?: boolean; }
@@ -47,8 +49,14 @@ export interface PaymentDetailsTabProps {
   cityLedgerAccounts: CityLedgerAccount[];
   currencies: Currency[];
   payments: PaymentItem[];
+  /** Pembayaran yang sudah ada di folio server; hanya ditampilkan */
+  savedPayments?: PaymentItem[];
   onChange: (items: PaymentItem[]) => void;
   readOnly?: boolean;
+  /** Refund butuh folio tersimpan dan hak Void */
+  canRefund?: boolean;
+  /** Kamar in-house yang bisa menanggung tagihan ini; kosong untuk reservasi yang belum check-in */
+  transferTargets?: { reservationId: string; label: string }[];
   businessDate?: string;
   notify?: (msg: string, isSuccess?: boolean) => void;
 }
@@ -60,6 +68,7 @@ export interface PaymentDetailsTabProps {
 const fmtMoney = (n: number) =>
   n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const uid = () => Math.random().toString(36).slice(2, 10);
+const NO_PAYMENTS: PaymentItem[] = [];
 const VOID_REASONS = ['Kesalahan input', 'Permintaan tamu', 'Duplikat', 'Koreksi manajer', 'Lainnya'];
 
 // ─────────────────────────────────────────────────────────────────
@@ -75,8 +84,11 @@ export default function PaymentDetailsTab({
   cityLedgerAccounts,
   currencies,
   payments,
+  savedPayments = NO_PAYMENTS,
   onChange,
   readOnly = false,
+  canRefund = false,
+  transferTargets = [],
   businessDate,
   notify
 }: PaymentDetailsTabProps) {
@@ -114,8 +126,7 @@ export default function PaymentDetailsTab({
   const [refRemark, setRefRemark]       = useState('');
 
   // Folio Xfer form
-  const [xferFromFolio, setXferFromFolio] = useState(folioList[0]?.id || '');
-  const [xferToFolio, setXferToFolio]     = useState(folioList[1]?.id || '');
+  const [xferTarget, setXferTarget]       = useState('');
   const [xferAmount, setXferAmount]       = useState<number>(0);
   const [xferRemark, setXferRemark]       = useState('');
 
@@ -126,12 +137,13 @@ export default function PaymentDetailsTab({
 
   const selectedPayType = paymentTypes.find(p => p.id === mPayTypeId);
 
-  const totalPayments  = useMemo(() => payments.filter(p => !p.isVoided && !p.isRefund && !p.isCityLedger).reduce((a, p) => a + p.amountIDR, 0), [payments]);
-  const totalDeposits  = useMemo(() => payments.filter(p => !p.isVoided && p.isDeposit).reduce((a, p) => a + p.amountIDR, 0), [payments]);
-  const totalRefunds   = useMemo(() => payments.filter(p => !p.isVoided && p.isRefund).reduce((a, p) => a + p.amountIDR, 0), [payments]);
-  const totalCL        = useMemo(() => payments.filter(p => !p.isVoided && p.isCityLedger).reduce((a, p) => a + p.amountIDR, 0), [payments]);
+  const rows = useMemo(() => [...savedPayments, ...payments], [savedPayments, payments]);
+  const totalPayments  = useMemo(() => rows.filter(p => !p.isVoided && !p.isRefund && !p.isCityLedger).reduce((a, p) => a + p.amountIDR, 0), [rows]);
+  const totalDeposits  = useMemo(() => rows.filter(p => !p.isVoided && p.isDeposit).reduce((a, p) => a + p.amountIDR, 0), [rows]);
+  const totalRefunds   = useMemo(() => rows.filter(p => !p.isVoided && p.isRefund).reduce((a, p) => a + p.amountIDR, 0), [rows]);
+  const totalCL        = useMemo(() => rows.filter(p => !p.isVoided && p.isCityLedger).reduce((a, p) => a + p.amountIDR, 0), [rows]);
   const netPaid        = totalPayments + totalCL - totalRefunds;
-  const remaining      = balanceDue - netPaid;
+  const remaining      = balanceDue - paidTotal(payments); // balanceDue sudah memperhitungkan yang tersimpan
 
   const overlayStyle: React.CSSProperties = {
     position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.72)',
@@ -153,7 +165,7 @@ export default function PaymentDetailsTab({
     };
     onChange([...payments, newPay]);
     setIsModalOpen(false);
-    if (notify) notify(`Pembayaran Rp ${fmtMoney(mAmountIDR)} (${pt?.name}) dicatat.`, true);
+    if (notify) notify(`Pembayaran Rp ${fmtMoney(mAmountIDR)} (${pt?.name}) ditambahkan. Simpan untuk mencatatnya di folio.`, true);
   };
 
   const handleSaveCityLedger = () => {
@@ -169,7 +181,7 @@ export default function PaymentDetailsTab({
     };
     onChange([...payments, cl]);
     setIsCLOpen(false);
-    if (notify) notify(`City Ledger ${acct?.name} Rp ${fmtMoney(clAmount)} dicatat.`, true);
+    if (notify) notify(`City Ledger ${acct?.name} Rp ${fmtMoney(clAmount)} ditambahkan. Simpan untuk mencatatnya di folio.`, true);
   };
 
   const handleSaveRefund = () => {
@@ -183,27 +195,21 @@ export default function PaymentDetailsTab({
     };
     onChange([...payments, ref]);
     setIsRefundOpen(false);
-    if (notify) notify(`Refund Rp ${fmtMoney(refAmount)} dicatat.`, true);
+    if (notify) notify(`Refund Rp ${fmtMoney(refAmount)} ditambahkan. Simpan untuk mencatatnya di folio.`, true);
   };
 
   const handleSaveFolioXfer = () => {
-    if (!xferFromFolio || !xferToFolio || xferFromFolio === xferToFolio) return;
-    const debit: PaymentItem = {
-      id: uid(), date: bizDate, folioNo: xferFromFolio,
-      paymentTypeId: 'XFER', paymentTypeName: `Transfer → ${xferToFolio}`,
+    const target = transferTargets.find(t => t.reservationId === xferTarget);
+    if (!target) return;
+    onChange([...payments, {
+      id: uid(), date: bizDate, folioNo: folioList[0]?.id || 'FN1',
+      paymentTypeId: 'XFER', paymentTypeName: `Dipindah ke ${target.label}`,
       amount: xferAmount, currency: 'IDR', exchangeRate: 1, amountIDR: xferAmount,
       referenceNo: '', isDeposit: false, isCityLedger: false, isRefund: false, isVoided: false,
-      remark: `Folio Transfer ke ${xferToFolio}. ${xferRemark}`
-    };
-    const credit: PaymentItem = {
-      ...debit, id: uid(), folioNo: xferToFolio,
-      paymentTypeName: `Transfer ← ${xferFromFolio}`,
-      amountIDR: -xferAmount, amount: -xferAmount,
-      remark: `Folio Transfer dari ${xferFromFolio}. ${xferRemark}`
-    };
-    onChange([...payments, debit, credit]);
+      remark: xferRemark, transferReservationId: target.reservationId
+    }]);
     setIsFolioXferOpen(false);
-    if (notify) notify(`Transfer Rp ${fmtMoney(xferAmount)}: ${xferFromFolio} → ${xferToFolio}`, true);
+    if (notify) notify(`Rp ${fmtMoney(xferAmount)} akan dipindah ke ${target.label} setelah disimpan.`, true);
   };
 
   const handleVoid = () => {
@@ -246,12 +252,15 @@ export default function PaymentDetailsTab({
               <Building2 size={13} /> City Ledger
             </button>
             <button type="button" className="erp-btn" onClick={() => { setRefPayTypeId(paymentTypes[0]?.id || ''); setRefAmount(0); setRefRemark(''); setIsRefundOpen(true); }}
+              disabled={!canRefund}
+              title={canRefund ? undefined : 'Butuh reservasi tersimpan dan hak Void'}
               style={{ height: 27, fontSize: 12, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 5 }}>
               <RotateCcw size={13} /> Refund
             </button>
-            <button type="button" className="erp-btn" onClick={() => { setXferFromFolio(folioList[0]?.id || ''); setXferToFolio(folioList[1]?.id || ''); setXferAmount(0); setXferRemark(''); setIsFolioXferOpen(true); }}
-              disabled={folioList.length < 2}
-              style={{ height: 27, fontSize: 12, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 5, opacity: folioList.length < 2 ? 0.45 : 1 }}>
+            <button type="button" className="erp-btn" onClick={() => { setXferTarget(''); setXferAmount(Math.max(0, remaining)); setXferRemark(''); setIsFolioXferOpen(true); }}
+              disabled={transferTargets.length === 0}
+              title={transferTargets.length === 0 ? 'Hanya untuk tamu in-house, bila ada kamar lain yang terisi' : undefined}
+              style={{ height: 27, fontSize: 12, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 5, opacity: transferTargets.length === 0 ? 0.45 : 1 }}>
               <ArrowLeftRight size={13} /> Folio Transfer
             </button>
             <button type="button" className="erp-btn"
@@ -309,13 +318,14 @@ export default function PaymentDetailsTab({
             </tr>
           </thead>
           <tbody>
-            {payments.length === 0 && (
+            {rows.length === 0 && (
               <tr><td colSpan={12} style={{ padding: 48, textAlign: 'center', color: 'var(--text-sub)', fontSize: 13 }}>
                 Belum ada pembayaran. Gunakan <strong>New Payment</strong>, <strong>City Ledger</strong>, atau <strong>Folio Transfer</strong>.
               </td></tr>
             )}
-            {payments.map(pay => {
+            {rows.map(pay => {
               const sel = selectedId === pay.id;
+              const saved = savedPayments.includes(pay);
               const rowBg = sel
                 ? 'rgba(99,102,241,0.10)'
                 : pay.isVoided ? 'rgba(239,68,68,0.04)'
@@ -323,8 +333,8 @@ export default function PaymentDetailsTab({
                 : pay.isCityLedger ? 'rgba(16,185,129,0.05)'
                 : 'transparent';
               return (
-                <tr key={pay.id} onClick={() => setSelectedId(sel ? null : pay.id)} style={{
-                  background: rowBg, cursor: 'pointer', borderBottom: '1px solid var(--border)',
+                <tr key={pay.id} onClick={() => { if (!saved) setSelectedId(sel ? null : pay.id); }} style={{
+                  background: rowBg, cursor: saved ? 'default' : 'pointer', borderBottom: '1px solid var(--border)',
                   opacity: pay.isVoided ? 0.5 : 1,
                   textDecoration: pay.isVoided ? 'line-through' : 'none'
                 }}>
@@ -347,9 +357,9 @@ export default function PaymentDetailsTab({
                   <td style={{ padding: '5px 10px', fontSize: 11 }}>
                     <span style={{
                       padding: '2px 6px', borderRadius: 2, fontWeight: 600, fontSize: 10,
-                      background: pay.isVoided ? '#f3f4f6' : pay.isRefund ? '#fee2e2' : '#dcfce7',
-                      color: pay.isVoided ? '#6b7280' : pay.isRefund ? '#b91c1c' : '#15803d'
-                    }}>{pay.isVoided ? 'VOID' : pay.isRefund ? 'REFUND' : 'PAID'}</span>
+                      background: pay.isVoided ? '#f3f4f6' : !saved ? '#fef3c7' : pay.isRefund ? '#fee2e2' : '#dcfce7',
+                      color: pay.isVoided ? '#6b7280' : !saved ? '#92400e' : pay.isRefund ? '#b91c1c' : '#15803d'
+                    }}>{pay.isVoided ? 'VOID' : !saved ? 'BELUM DISIMPAN' : pay.isRefund ? 'REFUND' : 'PAID'}</span>
                   </td>
                 </tr>
               );
@@ -539,17 +549,12 @@ export default function PaymentDetailsTab({
               <button type="button" onClick={() => setIsFolioXferOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}><X size={15} color="var(--text-sub)" /></button>
             </div>
             <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 11, fontSize: 12.5 }}>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-sub)' }}>Pindahkan saldo dari satu folio ke folio lain. Digunakan untuk Room Sharing atau pemisahan tagihan.</p>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-sub)' }}>Sebagian atau seluruh tagihan kamar ini ditanggung kamar lain yang sedang menginap.</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <label style={{ minWidth: 110, fontSize: 12, color: 'var(--text-sub)' }}>From Folio</label>
-                <select className="erp-select" value={xferFromFolio} onChange={e => setXferFromFolio(e.target.value)} style={{ height: 28, flex: 1 }}>
-                  {folioList.map(f => <option key={f.id} value={f.id}>{f.id} — {f.label}</option>)}
-                </select>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <label style={{ minWidth: 110, fontSize: 12, color: 'var(--text-sub)' }}>To Folio</label>
-                <select className="erp-select" value={xferToFolio} onChange={e => setXferToFolio(e.target.value)} style={{ height: 28, flex: 1 }}>
-                  {folioList.filter(f => f.id !== xferFromFolio).map(f => <option key={f.id} value={f.id}>{f.id} — {f.label}</option>)}
+                <label style={{ minWidth: 110, fontSize: 12, color: 'var(--text-sub)' }}>Pindahkan ke</label>
+                <select className="erp-select" value={xferTarget} onChange={e => setXferTarget(e.target.value)} style={{ height: 28, flex: 1 }}>
+                  <option value="">Pilih kamar</option>
+                  {transferTargets.map(t => <option key={t.reservationId} value={t.reservationId}>{t.label}</option>)}
                 </select>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -562,7 +567,7 @@ export default function PaymentDetailsTab({
               </div>
             </div>
             <div style={{ padding: '9px 16px', borderTop: '1px solid var(--border)', background: 'var(--surface-hover)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveFolioXfer} disabled={xferAmount <= 0 || xferFromFolio === xferToFolio} style={{ height: 30, fontSize: 13, padding: '0 16px' }}>Transfer</button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveFolioXfer} disabled={xferAmount <= 0 || !xferTarget} style={{ height: 30, fontSize: 13, padding: '0 16px' }}>Transfer</button>
               <button type="button" className="erp-btn" onClick={() => setIsFolioXferOpen(false)} style={{ height: 30, fontSize: 13, padding: '0 14px' }}>Cancel</button>
             </div>
           </div>
