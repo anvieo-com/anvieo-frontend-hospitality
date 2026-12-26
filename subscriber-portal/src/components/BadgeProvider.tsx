@@ -54,7 +54,7 @@ const BadgeContext = createContext<BadgeContextType | undefined>(undefined);
 const BADGE_CONFIGS: { path: string; key: keyof BadgeCounts; title: string; icon: string; color: string }[] = [
   // ── Hotel Front Office & Operations ──
   { path: '/hotel/stay-view', key: 'hotel_unassigned', title: 'Stay View (Reservasi Belum Assign)', icon: 'BedDouble', color: '#ef4444' },
-  { path: '/hotel/room-history', key: 'hotel_room_issues', title: 'Status Kamar OOO / OOS / Rusak', icon: 'Wrench', color: '#dc2626' },
+  { path: '/hotel/maintenance/room-status', key: 'hotel_room_issues', title: 'Status Kamar OOO / OOS / Rusak', icon: 'Wrench', color: '#dc2626' },
   // ── Hotel Housekeeping ──
   { path: '/hotel/housekeeping/rooms', key: 'hotel_dirty_rooms', title: 'Kamar Kotor Butuh Dibersihkan (HK)', icon: 'Sparkles', color: '#f97316' },
   { path: '/hotel/housekeeping/schedules', key: 'hk_pending_schedules', title: 'Jadwal Pembersihan Menunggu (HK)', icon: 'Calendar', color: '#3b82f6' },
