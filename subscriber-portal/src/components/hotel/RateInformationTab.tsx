@@ -6,6 +6,7 @@ import {
   Check, X, AlertTriangle, ArrowRight, ShieldCheck, ChevronRight,
   Info, Sparkles, Filter, Edit3, CheckSquare, Square
 } from 'lucide-react';
+import { priceStay, type TaxExempt } from '@/lib/stayRules';
 
 export interface DailyRateItem {
   id: string;
@@ -142,7 +143,7 @@ export default function RateInformationTab({
   taxExemptLuxury,
   taxExemptVat,
   taxExemptService,
-  luxuryRatePercent = 10,
+  luxuryRatePercent = 0,
   vatRatePercent = 10,
   serviceRatePercent = 5,
   rateMode = 'exclusive',
@@ -162,20 +163,30 @@ export default function RateInformationTab({
     return found?.name || 'American Plan';
   }, [rateTypes, rateTypeId]);
 
+  // Pajak satu malam dengan rumus yang sama seperti ringkasan tagihan dan server
+  const exempt: TaxExempt = { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury };
+  const nightTotals = (rate: number, without: TaxExempt) => {
+    const price = priceStay({
+      rate,
+      nights: 1,
+      rates: { service: serviceRatePercent, vat: vatRatePercent, luxury: luxuryRatePercent },
+      inclusive: rateMode === 'inclusive',
+      exempt: without
+    });
+    return { lux: price.luxury, vat: price.vat, srv: price.service, tot: price.grandTotal };
+  };
+
   // Master Breakdown Table State (One row per night of stay)
   const [dailyRates, setDailyRates] = useState<DailyRateItem[]>(() => {
     const totalNights = Math.max(1, nights);
     const items: DailyRateItem[] = [];
-    const baseRate = baseNightlyRate > 0 ? baseNightlyRate : 320;
+    const baseRate = Math.max(0, baseNightlyRate);
 
     for (let i = 0; i < totalNights; i++) {
       const curDateStr = addDaysYmd(checkInDate, i);
       const discount = 0;
       const taxable = Math.max(0, baseRate - discount);
-      const lux = taxExemptLuxury ? 0 : Math.round(taxable * (luxuryRatePercent / 100) * 100) / 100;
-      const vat = taxExemptVat ? 0 : Math.round(taxable * (vatRatePercent / 100) * 100) / 100;
-      const srv = taxExemptService ? 0 : Math.round(taxable * (serviceRatePercent / 100) * 100) / 100;
-      const tot = taxable + lux + vat + srv;
+      const { lux, vat, srv, tot } = nightTotals(taxable, exempt);
 
       items.push({
         id: `night-${i}-${curDateStr}`,
@@ -207,7 +218,7 @@ export default function RateInformationTab({
     setDailyRates(prev => {
       const totalNights = Math.max(1, nights);
       const items: DailyRateItem[] = [];
-      const baseRate = baseNightlyRate > 0 ? baseNightlyRate : 320;
+      const baseRate = Math.max(0, baseNightlyRate);
 
       for (let i = 0; i < totalNights; i++) {
         const curDateStr = addDaysYmd(checkInDate, i);
@@ -223,10 +234,7 @@ export default function RateInformationTab({
           const discount = existing?.discount ?? 0;
           const currentRate = existing?.baseRate ?? baseRate;
           const taxable = Math.max(0, currentRate - discount);
-          const lux = taxExemptLuxury ? 0 : Math.round(taxable * (luxuryRatePercent / 100) * 100) / 100;
-          const vat = taxExemptVat ? 0 : Math.round(taxable * (vatRatePercent / 100) * 100) / 100;
-          const srv = taxExemptService ? 0 : Math.round(taxable * (serviceRatePercent / 100) * 100) / 100;
-          const tot = taxable + lux + vat + srv;
+          const { lux, vat, srv, tot } = nightTotals(taxable, exempt);
 
           items.push({
             id: `night-${i}-${curDateStr}`,
@@ -270,7 +278,7 @@ export default function RateInformationTab({
   // Form Controls in Top Panel
   const [formRateType, setFormRateType] = useState<string>(rateTypeId || 'American Plan');
   const [formApplyNewTariff, setFormApplyNewTariff] = useState<boolean>(true);
-  const [formRate, setFormRate] = useState<number>(baseNightlyRate || 320);
+  const [formRate, setFormRate] = useState<number>(baseNightlyRate || 0);
   const [formDiscount, setFormDiscount] = useState<number>(0);
   const [formTaxExemptLuxury, setFormTaxExemptLuxury] = useState<boolean>(taxExemptLuxury);
   const [formTaxExemptVat, setFormTaxExemptVat] = useState<boolean>(taxExemptVat);
@@ -295,19 +303,18 @@ export default function RateInformationTab({
   }, [selectedRowIndex, dailyRates]);
 
   // Calculated fields for Top Panel Form
+  const formExempt: TaxExempt = { service: formTaxExemptService, vat: formTaxExemptVat, luxury: formTaxExemptLuxury };
   const formTaxableRate = Math.max(0, formRate - formDiscount);
-  const formLuxuryTaxAmount = formTaxExemptLuxury ? 0 : Math.round(formTaxableRate * (luxuryRatePercent / 100) * 100) / 100;
-  const formVatTaxAmount = formTaxExemptVat ? 0 : Math.round(formTaxableRate * (vatRatePercent / 100) * 100) / 100;
-  const formServiceTaxAmount = formTaxExemptService ? 0 : Math.round(formTaxableRate * (serviceRatePercent / 100) * 100) / 100;
-  const formNetRate = formTaxableRate + formLuxuryTaxAmount + formVatTaxAmount + formServiceTaxAmount;
+  const {
+    lux: formLuxuryTaxAmount, vat: formVatTaxAmount, srv: formServiceTaxAmount, tot: formNetRate
+  } = nightTotals(formTaxableRate, formExempt);
 
   // Handle manual Net Rate change
   const handleNetRateChange = (newNetVal: number) => {
-    // Reverse calculation: Net = Taxable * (1 + combinedTaxRate)
-    const combinedRate = (formTaxExemptLuxury ? 0 : luxuryRatePercent / 100) +
-                         (formTaxExemptVat ? 0 : vatRatePercent / 100) +
-                         (formTaxExemptService ? 0 : serviceRatePercent / 100);
-    const derivedTaxable = Math.round((newNetVal / (1 + combinedRate)) * 100) / 100;
+    const multiplier = rateMode === 'inclusive' ? 1 :
+      (1 + (formTaxExemptService ? 0 : serviceRatePercent / 100) + (formTaxExemptLuxury ? 0 : luxuryRatePercent / 100)) *
+      (1 + (formTaxExemptVat ? 0 : vatRatePercent / 100));
+    const derivedTaxable = Math.round((newNetVal / multiplier) * 100) / 100;
     const derivedBaseRate = derivedTaxable + formDiscount;
     setFormRate(derivedBaseRate);
   };
@@ -352,10 +359,7 @@ export default function RateInformationTab({
         const newBaseRate = formRate;
         const newDiscount = formDiscount;
         const newTaxable = Math.max(0, newBaseRate - newDiscount);
-        const lux = formTaxExemptLuxury ? 0 : Math.round(newTaxable * (luxuryRatePercent / 100) * 100) / 100;
-        const vat = formTaxExemptVat ? 0 : Math.round(newTaxable * (vatRatePercent / 100) * 100) / 100;
-        const srv = formTaxExemptService ? 0 : Math.round(newTaxable * (serviceRatePercent / 100) * 100) / 100;
-        const tot = newTaxable + lux + vat + srv;
+        const { lux, vat, srv, tot } = nightTotals(newTaxable, formExempt);
 
         return {
           ...item,
@@ -443,10 +447,7 @@ export default function RateInformationTab({
         }
 
         const newTaxable = Math.max(0, item.baseRate - nightDiscount);
-        const lux = formTaxExemptLuxury ? 0 : Math.round(newTaxable * (luxuryRatePercent / 100) * 100) / 100;
-        const vat = formTaxExemptVat ? 0 : Math.round(newTaxable * (vatRatePercent / 100) * 100) / 100;
-        const srv = formTaxExemptService ? 0 : Math.round(newTaxable * (serviceRatePercent / 100) * 100) / 100;
-        const tot = newTaxable + lux + vat + srv;
+        const { lux, vat, srv, tot } = nightTotals(newTaxable, formExempt);
 
         return {
           ...item,
@@ -553,7 +554,7 @@ export default function RateInformationTab({
   const standardRatePlans: RateTypeItem[] = useMemo(() => {
     if (rateTypes && rateTypes.length > 0) return rateTypes;
     return [
-      { id: 'rt-ap', code: 'AP', name: 'American Plan', plan_type: 'Full Board (B+L+D)', base_rate: 320, description: 'Termasuk makan pagi, siang, dan malam' },
+      { id: 'rt-ap', code: 'AP', name: 'American Plan', plan_type: 'Full Board (B+L+D)', base_rate: 0, description: 'Termasuk makan pagi, siang, dan malam' },
       { id: 'rt-map', code: 'MAP', name: 'Modified American Plan', plan_type: 'Half Board (B+D)', base_rate: 280, description: 'Termasuk sarapan dan makan malam' },
       { id: 'rt-cp', code: 'CP', name: 'Continental Plan', plan_type: 'Bed & Breakfast', base_rate: 240, description: 'Termasuk sarapan pagi ala kontinental' },
       { id: 'rt-ep', code: 'EP', name: 'European Plan', plan_type: 'Room Only', base_rate: 200, description: 'Hanya kamar tanpa makan (Kamar Standar)' },
@@ -730,7 +731,7 @@ export default function RateInformationTab({
                 Rate
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>$</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -868,7 +869,7 @@ export default function RateInformationTab({
                 Net Rate
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>$</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -1522,7 +1523,7 @@ export default function RateInformationTab({
                         <td style={{ padding: '2px 8px', fontWeight: 600, color: 'var(--brand)' }}>{plan.code || 'RP'}</td>
                         <td style={{ padding: '2px 8px' }}>{plan.name}</td>
                         <td style={{ padding: '2px 8px', color: 'var(--text-sub)' }}>{plan.plan_type || '-'}</td>
-                        <td style={{ padding: '2px 8px', textAlign: 'right', fontWeight: 600 }}>${(plan.base_rate || 320).toFixed(2)}</td>
+                        <td style={{ padding: '2px 8px', textAlign: 'right', fontWeight: 600 }}>${(plan.base_rate || 0).toFixed(2)}</td>
                         <td style={{ padding: '2px 8px', textAlign: 'center' }}>
                           <button
                             type="button"

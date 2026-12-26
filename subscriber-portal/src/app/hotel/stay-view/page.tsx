@@ -31,6 +31,9 @@ import SortableTh, { TABLE_SORT_LABELS, type TableSortKey } from '@/components/h
 import BookingWizard from '@/components/hotel/BookingWizard';
 import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/holidayMasterService';
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
+import { getHotelDay, getHotelToday, loadHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
+import { isVvipGuest, normalizeVipTier, vipTierLabel, type GuestTierFields } from '@/lib/guestVip';
+import { isSameRoom, occupiesRoom, roomBlockOn, roomConflict, type RoomBlock } from '@/lib/stayRules';
 import { Select2, Select2Option } from '@/components/Select2';
 import { cookieHelper } from '@/lib/cookieHelper';
 import { buildBackendWsUrl } from '@/lib/wsUrl';
@@ -51,6 +54,12 @@ export interface FrontDeskGuestMessage {
 }
 
 
+
+/** Akhir batang di timeline: tamu in-house yang lewat tanggal keluar tetap tampil sampai hari ini */
+const stayEndOnTimeline = (res: { status: string; check_out_date?: string | null }, today: string): string => {
+  const end = (res.check_out_date || '').slice(0, 10);
+  return res.status === 'in_house' && end < today ? today : end;
+};
 
 export const getGuestInitials = (name?: string): string => {
   if (!name) return 'G';
@@ -148,7 +157,42 @@ interface Room {
   base_rate?: number;
   updated_at?: string | null;
   created_at?: string | null;
+  blocks?: RoomBlock[];
 }
+
+interface CashierSummary {
+  business_date: string;
+  transaction_count: number;
+  total: number;
+  cash: number;
+  card: number;
+  qris: number;
+  transfer: number;
+  city_ledger: number;
+  other: number;
+}
+
+interface PhoneContact {
+  id: string;
+  name: string;
+  department?: string | null;
+  company?: string | null;
+  phone?: string | null;
+  mobile?: string | null;
+}
+
+/** Backend menyimpan void sebagai batal dengan catatan [VOID ...] */
+const withVoidStatus = (r: Reservation): Reservation =>
+  r.status === 'cancelled' && (r.special_requests || '').includes('[VOID') ? { ...r, status: 'void' } : r;
+
+const cashierRows = (summary: CashierSummary | null): [string, number][] => [
+  ['Penerimaan Kas / Tunai', summary?.cash ?? 0],
+  ['Penerimaan EDC / Kartu', summary?.card ?? 0],
+  ['Penerimaan QRIS', summary?.qris ?? 0],
+  ['Transfer Bank', summary?.transfer ?? 0],
+  ['City Ledger / Voucher', summary?.city_ledger ?? 0],
+  ['Lainnya', summary?.other ?? 0],
+];
 
 interface FloorItem {
   id: string;
@@ -159,7 +203,7 @@ interface FloorItem {
   rooms_count?: number;
 }
 
-interface Reservation {
+interface Reservation extends GuestTierFields {
   id: string;
   reservation_no: string;
   voucher_no?: string;
@@ -175,6 +219,7 @@ interface Reservation {
   guest_photo_url?: string;
   room_id?: string;
   room_number: string;
+  room_type_id?: string;
   room_type_name?: string;
   check_in_date: string;
   check_out_date: string;
@@ -377,7 +422,19 @@ export const formatFullDateIndo = (dateStr: string): string => {
   });
 };
 
+/** Menunggu tanggal bisnis hotel supaya semua tanggal awal mengikuti tanggal audit, bukan komputer */
 export default function StayViewPage() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    loadHotelToday()
+      .catch((e) => console.error('Gagal memuat tanggal bisnis hotel:', e))
+      .finally(() => setReady(true));
+  }, []);
+  return ready ? <StayView /> : <LoadingOverlay loading text="Memuat tanggal bisnis hotel..." fullScreen />;
+}
+
+function StayView() {
+  const hotelToday = useHotelToday();
   const { setSidebarCollapsed } = useLayout();
 
   // Optimistic toggles for housekeeping (4 Status: Clean/Normal Gray, Requested Kuning, Cleaning Hijau, Dirty Merah)
@@ -534,17 +591,17 @@ export default function StayViewPage() {
 
   // State Timeline
   const [startDate, setStartDate] = useState<string>(() => {
-    return getLocalDateIso();
+    return getHotelToday();
   });
   const [daysCount, setDaysCount] = useState<number>(14);
   const [endDate, setEndDate] = useState<string>(() => {
-    const d = parseLocalDate(getLocalDateIso());
+    const d = parseLocalDate(getHotelToday());
     d.setDate(d.getDate() + 13);
     return getLocalDateIso(d);
   });
 
   // Room List View (eZee FrontDesk Style) States
-  const [miniCalDate, setMiniCalDate] = useState<Date>(() => new Date());
+  const [miniCalDate, setMiniCalDate] = useState<Date>(() => parseLocalDate(getHotelToday()));
   const [searchLastName, setSearchLastName] = useState<string>('');
   const [searchFirstName, setSearchFirstName] = useState<string>('');
   const [searchFolioNo, setSearchFolioNo] = useState<string>('');
@@ -634,50 +691,6 @@ export default function StayViewPage() {
   useEffect(() => {
     fetchConfiguredSeasons();
   }, [fetchConfiguredSeasons]);
-
-  // Master VIP Guests from Database Tamu (/hotel/guests)
-  const [dbVipGuests, setDbVipGuests] = useState<any[]>([]);
-
-  const fetchDbVipGuests = useCallback(async () => {
-    try {
-      const res = await api.get('/hotel/guests');
-      if (res && Array.isArray(res)) {
-        const vips = res.filter((g: any) => g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR'));
-        setDbVipGuests(vips);
-      }
-    } catch {
-      // Ignore fallback
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchDbVipGuests();
-  }, [fetchDbVipGuests]);
-
-  const isResVip = useCallback((res: Reservation | any): boolean => {
-    if (!res) return false;
-    if (res.is_vip) return true;
-    if (res.vip_tier && res.vip_tier !== 'REGULAR') return true;
-    if (res.flags?.is_vip) return true;
-
-    // Check against database VIP guest profiles (strict matching only)
-    if (dbVipGuests.length > 0) {
-      const rPhone = (res.guest_phone || '').replace(/\D/g, '');
-      const rName = (res.guest_name || '').trim().toLowerCase();
-      const cleanName = rName.replace(/^(bpk\.?|ibu\.?|mr\.?|mrs\.?|ms\.?|dr\.?|prof\.?)\s+/i, '').trim();
-
-      for (const g of dbVipGuests) {
-        const gPhone = (g.phone || '').replace(/\D/g, '');
-        if (rPhone && gPhone && rPhone === gPhone && rPhone.length >= 8) return true;
-
-        const gFull = (g.full_name || `${g.first_name || ''} ${g.last_name || ''}`).trim().toLowerCase();
-        const gClean = gFull.replace(/^(bpk\.?|ibu\.?|mr\.?|mrs\.?|ms\.?|dr\.?|prof\.?)\s+/i, '').trim();
-        if (cleanName && gClean && cleanName === gClean && cleanName.length >= 3) return true;
-      }
-    }
-
-    return false;
-  }, [dbVipGuests]);
 
   // National Holidays & Season Master data from Hotel Configuration
   const [masterHolidays, setMasterHolidays] = useState<NationalHolidayItem[]>(() => holidayMasterService.getHolidays());
@@ -884,7 +897,8 @@ export default function StayViewPage() {
     actualCheckOut: string;
     actualNights: number;
     originalNights: number;
-    billingPolicy: 'flexible' | 'non_refundable' | 'penalty_1_night';
+    bill: { total_nights: number; total_charges: number; already_paid: number; settled_amount: number; refund_due: number } | null;
+    paymentMethod: string;
     posCleared: boolean;
     minibarCleared: boolean;
     keyReturned: boolean;
@@ -899,7 +913,8 @@ export default function StayViewPage() {
     actualCheckOut: '',
     actualNights: 1,
     originalNights: 1,
-    billingPolicy: 'flexible',
+    bill: null,
+    paymentMethod: 'cash',
     posCleared: true,
     minibarCleared: true,
     keyReturned: true,
@@ -991,9 +1006,9 @@ export default function StayViewPage() {
     guest_phone: '',
     guest_id_number: '',
     room_number: '',
-    check_in_date: getLocalDateIso(),
+    check_in_date: getHotelToday(),
     check_out_date: (() => {
-      const d = parseLocalDate(getLocalDateIso());
+      const d = parseLocalDate(getHotelToday());
       d.setDate(d.getDate() + 1);
       return getLocalDateIso(d);
     })(),
@@ -1065,11 +1080,11 @@ export default function StayViewPage() {
     reported_by?: string;
   }>({
     room_number: '',
-    reason: 'Perbaikan AC & Kebocoran Pipa',
+    reason: '',
     severity: 'out_of_order', // out_of_order (berat), out_of_service (ringan)
-    start_date: getLocalDateIso(),
+    start_date: getHotelToday(),
     end_date: (() => {
-      const d = parseLocalDate(getLocalDateIso());
+      const d = parseLocalDate(getHotelToday());
       d.setDate(d.getDate() + 3);
       return getLocalDateIso(d);
     })(),
@@ -1218,7 +1233,7 @@ export default function StayViewPage() {
       phone: guest.phone || '',
       email: guest.email || '',
       whatsapp_number: guest.whatsapp_number || guest.phone || '',
-      vip_tier: guest.vip_tier || (guest.is_vip ? 'VIP1' : 'REGULAR'),
+      vip_tier: normalizeVipTier(guest.vip_tier),
       is_blacklisted: Boolean(guest.is_blacklisted || guest.is_dnr),
       pillow_preference: guest.preferences?.pillow || guest.pillow_preference || 'Standard Dacron',
       bed_preference: guest.preferences?.bed || guest.bed_preference || 'Standard King',
@@ -1500,7 +1515,7 @@ export default function StayViewPage() {
     if (guestFilterVip === 'DNR') {
       list = list.filter((g) => g.is_blacklisted || g.is_dnr);
     } else if (guestFilterVip !== 'ALL') {
-      list = list.filter((g) => g.vip_tier === guestFilterVip);
+      list = list.filter((g) => normalizeVipTier(g.vip_tier) === guestFilterVip);
     }
     if (guestSearchTerm.trim()) {
       const s = guestSearchTerm.toLowerCase();
@@ -1584,7 +1599,7 @@ export default function StayViewPage() {
   };
 
   const getMonthDateRange = () => {
-    const now = new Date();
+    const now = parseLocalDate(getHotelToday());
     const y = now.getFullYear();
     const m = now.getMonth();
     const firstDay = new Date(y, m, 1);
@@ -1636,8 +1651,8 @@ export default function StayViewPage() {
     };
   });
 
-  const [selectedResRowId, setSelectedResRowId] = useState<string | null>('RSV-RESN15');
-  const [selectedResIds, setSelectedResIds] = useState<Set<string>>(new Set(['RSV-RESN15']));
+  const [selectedResRowId, setSelectedResRowId] = useState<string | null>(null);
+  const [selectedResIds, setSelectedResIds] = useState<Set<string>>(new Set());
 
   // Context Menu state
   const [resContextMenu, setResContextMenu] = useState<{
@@ -1703,7 +1718,7 @@ export default function StayViewPage() {
 
   const openCancelWizard = (res: Reservation) => {
     setResActionTarget(res);
-    const todayStr = getLocalDateIso();
+    const todayStr = getHotelToday();
     const cleanDate = todayStr.replace(/-/g, '');
     const suffix = (res.id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '0015';
     setCancelForm({
@@ -1719,8 +1734,8 @@ export default function StayViewPage() {
   const openReinstateWizard = (res: Reservation) => {
     setResActionTarget(res);
     setReinstateForm({
-      checkInDate: res.check_in_date || getLocalDateIso(),
-      checkOutDate: res.check_out_date || getLocalDateIso(),
+      checkInDate: res.check_in_date >= getHotelToday() ? res.check_in_date : getHotelToday(),
+      checkOutDate: res.check_out_date > getHotelToday() ? res.check_out_date : getHotelDay(1),
       roomNumber: res.room_number || '',
     });
     setResActionWizard('reinstate');
@@ -1782,14 +1797,43 @@ export default function StayViewPage() {
     });
   }, [timelineData?.rooms, timelineData?.reservations]);
 
-  const [cashierShift, setCashierShift] = useState({
-    shift_name: 'Pagi (07:00 - 15:00)',
-    cashier_name: 'Resepsionis 1',
-    cash_balance: 1500000,
-    edc_balance: 3200000,
-    qris_balance: 850000,
-    total_revenue: 5550000,
-  });
+  // Penerimaan kasir hari ini dan direktori telepon: dimuat saat jendelanya dibuka
+  const [cashierSummary, setCashierSummary] = useState<CashierSummary | null>(null);
+  const [phoneContacts, setPhoneContacts] = useState<PhoneContact[] | null>(null);
+  const [allReservations, setAllReservations] = useState<Reservation[]>([]);
+
+  useEffect(() => {
+    if (activeModal === 'cashier_report') {
+      setCashierSummary(null);
+      api.get<CashierSummary>(`/hotel/front-desk/cashier-summary?target_date=${hotelToday}`)
+        .then(setCashierSummary)
+        .catch((e) => showToast('Laporan Kasir Gagal Dimuat', apiErrorMessage(e, 'Coba beberapa saat lagi.'), 'warn'));
+    }
+    if (activeModal === 'phone_dir') {
+      setPhoneContacts(null);
+      api.get('/hotel/phone-directory')
+        .then((res) => setPhoneContacts(Array.isArray(res) ? res : res?.data || res?.items || []))
+        .catch((e) => {
+          setPhoneContacts([]);
+          showToast('Direktori Telepon Gagal Dimuat', apiErrorMessage(e, 'Coba beberapa saat lagi.'), 'warn');
+        });
+    }
+  }, [activeModal, hotelToday, showToast]);
+
+  // Timeline hanya memuat reservasi yang memakai kamar pada rentang tampil; daftar reservasi
+  // memerlukan semuanya, termasuk yang batal dan no-show
+  const isResListOpen = activeModal === 'res_list' || activeModal === 'booking_list';
+  useEffect(() => {
+    if (!isResListOpen) return;
+    api.get('/hotel/reservations')
+      .then((res) => setAllReservations(Array.isArray(res) ? res.map(withVoidStatus) : []))
+      .catch((e) => showToast('Daftar Reservasi Gagal Dimuat', apiErrorMessage(e, 'Hanya menampilkan reservasi pada timeline.'), 'warn'));
+  }, [isResListOpen, timelineData.reservations, showToast]);
+
+  const listedReservations = useMemo(() => {
+    const shown = new Set(timelineData.reservations.map((r) => r.id));
+    return [...timelineData.reservations, ...allReservations.filter((r) => !shown.has(r.id))];
+  }, [timelineData.reservations, allReservations]);
 
   // 1. AUTO-MINIMIZE SIDEMENU on mount
   useEffect(() => {
@@ -1841,7 +1885,7 @@ export default function StayViewPage() {
 
   // Helper: Daily Room Status & Theme on Target Date
   const getRoomDailyStatus = useCallback((room: Room, targetDate: string) => {
-    const todayIso = getLocalDateIso();
+    const todayIso = getHotelToday();
 
     // 1. Cek reservasi aktif: in-house diprioritaskan
     const inHouseRes = timelineData.reservations.find((r) => {
@@ -1895,14 +1939,14 @@ export default function StayViewPage() {
     // 2. Cek reservasi booking (confirmed / guaranteed / tentative / due in / due out)
     let bookRes = timelineData.reservations.find((r) => {
       if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-      if (r.status === 'cancelled' || r.status === 'checked_out') return false;
+      if (!occupiesRoom(r.status)) return false;
       return targetDate >= r.check_in_date && targetDate < r.check_out_date;
     });
     // Jika tidak ada yang menginap/check-in, cek apakah ada yang checkout pada targetDate
     if (!bookRes) {
       bookRes = timelineData.reservations.find((r) => {
         if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-        if (r.status === 'cancelled' || r.status === 'checked_out') return false;
+        if (!occupiesRoom(r.status)) return false;
         return targetDate === r.check_out_date;
       });
     }
@@ -1924,27 +1968,16 @@ export default function StayViewPage() {
       };
     }
 
-    const roomOoo = oooRecords.find(
-      (o) => o.room_number === room.room_number && targetDate >= o.start_date && targetDate <= o.end_date
-    );
-
-    const baseDate = (room.updated_at ? room.updated_at.slice(0, 10) : '') || '2026-09-19';
-    const isOutOfOrder = room.front_desk_status === 'out_of_order';
-    const isOutOfService = room.front_desk_status === 'out_of_service';
-    const autoEndDate = (() => {
-      const d = parseLocalDate(baseDate);
-      d.setDate(d.getDate() + (isOutOfOrder ? 5 : 4));
-      return getLocalDateIso(d);
-    })();
-    const isWithinAutoOoo = (isOutOfOrder || isOutOfService) && targetDate >= baseDate && targetDate <= autoEndDate;
-
-    if (roomOoo || isWithinAutoOoo) {
-      const isOos = roomOoo ? roomOoo.severity === 'out_of_service' : isOutOfService;
+    const block = roomBlockOn(room, targetDate);
+    if (block) {
+      const record = oooRecords.find(
+        (o) => o.room_number === room.room_number && o.start_date === block.start_date
+      );
+      const isOos = block.severity === 'out_of_service';
+      const why = record?.reason || room.remark || 'tanpa keterangan';
       return {
         code: 'ooo',
-        label: isOos
-          ? `Out of Service (${roomOoo?.reason || room.remark || 'Maintenance Rutin'})`
-          : `Out of Order (${roomOoo?.reason || room.remark || 'Perbaikan Berat'})`,
+        label: isOos ? `Out of Service (${why})` : `Out of Order (${why})`,
         shortLabel: isOos ? 'OOS' : 'OOO',
         bg: isOos ? 'rgba(217, 119, 6, 0.12)' : 'rgba(239, 68, 68, 0.12)',
         border: isOos ? '#d97706' : '#ef4444',
@@ -2054,11 +2087,11 @@ export default function StayViewPage() {
           // Cari tamu pada seluruh reservasi kamar ini yang berada di dalam range waktu yang tampil [winStart, winEnd]
           const matchGuest = timelineData.reservations.some((res) => {
             if (res.room_number !== room.room_number && res.room_id !== room.id) return false;
-            if (res.status === 'cancelled') return false;
+            if (['cancelled', 'no_show', 'void'].includes(res.status)) return false;
             const resStart = (res.check_in_date || '').slice(0, 10);
-            const resEnd = (res.check_out_date || '').slice(0, 10);
+            const resEnd = stayEndOnTimeline(res, hotelToday);
             // Overlap: reservasi beririsan dengan window tampilan tanggal
-            const inWindow = resEnd > winStart && resStart <= winEnd;
+            const inWindow = (res.status === 'in_house' ? resEnd >= winStart : resEnd > winStart) && resStart <= winEnd;
             if (!inWindow) return false;
 
             return (
@@ -2112,7 +2145,7 @@ export default function StayViewPage() {
 
       return true;
     });
-  }, [timelineData.rooms, timelineData.reservations, searchQuery, filterTower, filterRoomType, filterStatus, filterFloor, startDate, endDate, floors, getRoomDailyStatus, viewMode]);
+  }, [timelineData.rooms, timelineData.reservations, searchQuery, filterTower, filterRoomType, filterStatus, filterFloor, startDate, endDate, floors, getRoomDailyStatus, viewMode, hotelToday]);
 
   // Unique Room Types
   const allRoomTypes = useMemo(() => {
@@ -4020,7 +4053,6 @@ export default function StayViewPage() {
 
   // 2. Fetch Timeline Data
   const hasLoadedOnceRef = useRef<boolean>(false);
-  const initialDateSyncedRef = useRef<boolean>(false);
   const initialScrollDoneRef = useRef<boolean>(false);
   const lastFetchedDateRef = useRef<string>('');
   const lastFetchedDaysRef = useRef<number>(0);
@@ -4039,19 +4071,6 @@ export default function StayViewPage() {
     const resolvedForceRefresh = forceRefresh || isEvent;
     let targetDate = (typeof forcedDate === 'string' && forcedDate) ? forcedDate : startDate;
     try {
-      // Pada pemuatan pertama kali, pastikan selalu mengarah ke HARI INI (today's date)
-      // sesuai kebutuhan operasional reservasi hotel yang mengacu pada hari ini.
-      if (isInitial && !initialDateSyncedRef.current) {
-        initialDateSyncedRef.current = true;
-        const todayIso = getLocalDateIso();
-        targetDate = todayIso;
-        setStartDate(todayIso);
-        try {
-          // Ambil info tanggal operasional hotel untuk referensi latar belakang tanpa merubah tanggal hari ini
-          api.get('/hotel/business-date').catch(() => null);
-        } catch {}
-      }
-
       // Cegah eksekusi ganda jika data untuk tanggal & hari ini sudah baru saja dimuat
       if (
         !resolvedForceRefresh &&
@@ -4066,352 +4085,13 @@ export default function StayViewPage() {
 
       seq = ++timelineSeqRef.current;
       const res: any = await api.get(`/hotel/stay-view/timeline?start_date=${targetDate}&days=${daysCount}`);
-      let fetchedRooms: Room[] = [];
-      let fetchedReservations: Reservation[] = [];
-
-      if (res && res.rooms && res.rooms.length > 0) {
-        fetchedRooms = res.rooms || [];
-        fetchedReservations = res.reservations || [];
-      } else {
-        // Fallback fetch
-        const [roomsRes, resList]: any = await Promise.all([
-          api.get('/hotel/rooms').catch(() => []),
-          api.get('/hotel/reservations').catch(() => [])
-        ]);
-        fetchedRooms = Array.isArray(roomsRes) && roomsRes.length > 0 ? roomsRes : [];
-        fetchedReservations = Array.isArray(resList) && resList.length > 0 ? resList : [];
-      }
-
-      if (fetchedRooms.length === 0) {
-        // Fallback to rich default hotel rooms & reservations matching reserv_cal.html
-        fetchedRooms = [
-          { id: '101', room_number: '101', room_type_name: 'Standard Room', floor_number: 1, front_desk_status: 'vacant', housekeeping_status: 'clean' },
-          { id: '102', room_number: '102', room_type_name: 'Standard Room', floor_number: 1, front_desk_status: 'vacant', housekeeping_status: 'clean' },
-          { id: '103', room_number: '103', room_type_name: 'Standard Deluxe', floor_number: 1, front_desk_status: 'occupied', housekeeping_status: 'clean' },
-          { id: '104', room_number: '104', room_type_name: 'Standard Deluxe', floor_number: 1, front_desk_status: 'occupied', housekeeping_status: 'clean' },
-          { id: '201', room_number: '201', room_type_name: 'Superior Twin', floor_number: 2, front_desk_status: 'reserved', housekeeping_status: 'clean' },
-          { id: '202', room_number: '202', room_type_name: 'Superior Twin', floor_number: 2, front_desk_status: 'reserved', housekeeping_status: 'clean' },
-          { id: '203', room_number: '203', room_type_name: 'Executive Suite', floor_number: 2, front_desk_status: 'occupied', housekeeping_status: 'clean' },
-          { id: '204', room_number: '204', room_type_name: 'Executive Suite', floor_number: 2, front_desk_status: 'reserved', housekeeping_status: 'dirty' },
-          { id: '301z', room_number: '301z', room_type_name: 'Executive Suite', floor_number: 3, front_desk_status: 'occupied', housekeeping_status: 'clean' },
-          { id: '302', room_number: '302', room_type_name: 'Executive Suite', floor_number: 3, front_desk_status: 'vacant', housekeeping_status: 'clean' },
-          { id: '303', room_number: '303', room_type_name: 'Royal Pool Villa', floor_number: 3, front_desk_status: 'vacant', housekeeping_status: 'clean' },
-          { id: '304', room_number: '304', room_type_name: 'Royal Pool Villa', floor_number: 3, front_desk_status: 'occupied', housekeeping_status: 'clean' },
-        ];
-
-        // Catatan: mock room TIDAK lagi diberi status OOO/OOS (28 Sep 2026).
-        // Status terblokir hanya bisa berasal dari tabel hotel_rooms_ooo di
-        // backend, sehingga data demo tidak pernah muncul sebagai blokir nyata.
-        // Override status via localStorage juga dihapus — status kini selalu
-        // dibaca dari server.
-
-        const d0 = startDate;
-        const dAdd = (n: number) => {
-          const d = parseLocalDate(d0);
-          d.setDate(d.getDate() + n);
-          return getLocalDateIso(d);
-        };
-        // Today-based helper for in_house reservations (must not be in the future)
-        const todayBase = getLocalDateIso();
-        const tAdd = (n: number) => {
-          const d = parseLocalDate(todayBase);
-          d.setDate(d.getDate() + n);
-          return getLocalDateIso(d);
-        };
-
-        fetchedReservations = [
-          {
-            id: 'RSV-RESN15',
-            reservation_no: 'RESN15',
-            room_number: '101',
-            room_id: '101',
-            guest_name: 'Adamjee Imtiyaz',
-            res_date: tAdd(-3),
-            check_in_date: tAdd(0),
-            check_out_date: tAdd(2),
-            status: 'confirmed',
-            booking_source: 'DIRECT',
-            voucher_no: 'VCH-1015',
-            grand_total: 2100000,
-            deposit_amount: 1000000,
-          },
-          {
-            id: 'RSV-CAN-001',
-            reservation_no: 'RSV-0099',
-            cancellation_no: 'CAN-2026-0042',
-            cancellation_date: tAdd(-2),
-            cancellation_reason: 'Perubahan Rencana Perjalanan',
-            room_number: '202',
-            room_id: '202',
-            guest_name: 'Bpk. Ridwan Kamil',
-            res_date: tAdd(-5),
-            check_in_date: tAdd(2),
-            check_out_date: tAdd(5),
-            status: 'cancelled',
-            booking_source: 'TRAVELOKA',
-            voucher_no: 'TVL-99812',
-            grand_total: 3500000,
-            deposit_amount: 0,
-          },
-          {
-            id: 'RSV-NOSHOW-001',
-            reservation_no: 'RSV-0088',
-            room_number: '201',
-            room_id: '201',
-            guest_name: 'Mr. David Beckham',
-            res_date: tAdd(-6),
-            check_in_date: tAdd(-2),
-            check_out_date: tAdd(1),
-            status: 'no_show',
-            booking_source: 'AGODA',
-            voucher_no: 'AGD-7721',
-            grand_total: 2800000,
-            deposit_amount: 1400000,
-          },
-          {
-            id: 'RSV-VOID-001',
-            reservation_no: 'RSV-0077',
-            room_number: '104',
-            room_id: '104',
-            guest_name: 'Bpk. Bambang Pamungkas',
-            void_reason: 'Kesalahan Input Petugas Front Desk',
-            res_date: tAdd(-7),
-            check_in_date: tAdd(-1),
-            check_out_date: tAdd(2),
-            status: 'void',
-            booking_source: 'DIRECT',
-            voucher_no: '',
-            grand_total: 1800000,
-            deposit_amount: 0,
-          },
-          {
-            id: 'RSV-OPT-001',
-            reservation_no: 'RSV-0066',
-            room_number: '203',
-            room_id: '203',
-            guest_name: 'Ibu Sri Mulyani (Tentative)',
-            res_date: tAdd(-2),
-            check_in_date: tAdd(5),
-            check_out_date: tAdd(8),
-            status: 'optioned',
-            booking_source: 'GOVERNMENT',
-            voucher_no: '',
-            grand_total: 4500000,
-            deposit_amount: 0,
-          },
-          {
-            id: 'RSV-WFP-001',
-            reservation_no: 'RSV-0055',
-            room_number: '103',
-            room_id: '103',
-            guest_name: 'Mr. Jonathan Edwards',
-            res_date: tAdd(-1),
-            check_in_date: tAdd(3),
-            check_out_date: tAdd(6),
-            status: 'wait_for_payment',
-            booking_source: 'BOOKING_COM',
-            voucher_no: 'BK-55410',
-            grand_total: 3900000,
-            deposit_amount: 0,
-          },
-          {
-            id: 'RSV-202609-0107',
-            reservation_no: 'RSV-0107',
-            room_number: '103',
-            room_id: '103',
-            guest_name: 'Bpk. Agus Santoso',
-            check_in_date: tAdd(-1),
-            check_out_date: tAdd(2),
-            status: 'in_house',
-            flags: {},
-            special_requests: 'Sarapan pagi diantar ke kamar',
-            booking_source: 'DIRECT',
-            grand_total: 2500000,
-            deposit_amount: 2500000,
-          },
-          {
-            id: 'RSV-202609-0108',
-            reservation_no: 'RSV-0108',
-            room_number: '103',
-            room_id: '103',
-            guest_name: 'Mr. Kenji Sato',
-            check_in_date: tAdd(2),
-            check_out_date: tAdd(6),
-            status: 'confirmed',
-            special_requests: 'Penjemputan bandara dengan Alphard',
-            booking_source: 'TRAVELOKA',
-            grand_total: 3200000,
-            deposit_amount: 1500000,
-          },
-          {
-            id: 'RSV-202609-0109',
-            reservation_no: 'RSV-0109',
-            room_number: '104',
-            room_id: '104',
-            guest_name: 'Dr. Hendra Gunawan',
-            check_in_date: tAdd(-1),
-            check_out_date: tAdd(1),
-            status: 'in_house',
-            special_requests: 'Late checkout maksimal jam 12:00',
-            booking_source: 'DIRECT',
-            grand_total: 1800000,
-            deposit_amount: 1800000,
-          },
-          {
-            id: 'RSV-202609-0110',
-            reservation_no: 'RSV-0110',
-            room_number: '104',
-            room_id: '104',
-            guest_name: 'Mr. Hans Gruber',
-            check_in_date: tAdd(1),
-            check_out_date: tAdd(5),
-            status: 'confirmed',
-            special_requests: 'Corporate Account PT Hans Indonesia',
-            booking_source: 'CORPORATE',
-            grand_total: 3600000,
-            deposit_amount: 0,
-          },
-          {
-            id: 'RSV-202609-0112',
-            reservation_no: 'RSV-0112',
-            room_number: '201',
-            room_id: '201',
-            guest_name: 'Bpk. Agung Wicaksono',
-            check_in_date: dAdd(1),
-            check_out_date: dAdd(5),
-            status: 'confirmed',
-            special_requests: 'Liburan keluarga - pesan extra bed',
-            booking_source: 'AGODA',
-            grand_total: 3800000,
-            deposit_amount: 3800000,
-          },
-          {
-            id: 'RSV-202609-0114',
-            reservation_no: 'RSV-0114',
-            room_number: '202',
-            room_id: '202',
-            guest_name: 'Mr. Michael Anderson',
-            check_in_date: dAdd(1),
-            check_out_date: dAdd(5),
-            status: 'confirmed',
-            special_requests: 'Kamar bebas asap rokok',
-            booking_source: 'BOOKING_COM',
-            grand_total: 4000000,
-            deposit_amount: 2000000,
-          },
-          {
-            id: 'RSV-202609-0115',
-            reservation_no: 'RSV-0115',
-            room_number: '203',
-            room_id: '203',
-            guest_name: 'Bpk. Handoko (CEO PT. Maju)',
-            check_in_date: tAdd(-2),
-            check_out_date: tAdd(1),
-            status: 'in_house',
-            flags: { is_vip: true },
-            special_requests: 'President Suite VIP Access',
-            booking_source: 'DIRECT',
-            grand_total: 6500000,
-            deposit_amount: 6500000,
-          },
-          {
-            id: 'RSV-202609-0116',
-            reservation_no: 'RSV-0116',
-            room_number: '203',
-            room_id: '203',
-            guest_name: 'Mr. Christian Dior',
-            check_in_date: tAdd(1),
-            check_out_date: tAdd(5),
-            status: 'confirmed',
-            flags: { is_vip: true },
-            special_requests: 'Fashion Brand Delegate',
-            booking_source: 'DIRECT',
-            grand_total: 8000000,
-            deposit_amount: 8000000,
-          },
-          {
-            id: 'RSV-202609-0117',
-            reservation_no: 'RSV-0117',
-            room_number: '204',
-            room_id: '204',
-            guest_name: '[ROOM BLOCKING] Delegasi KTT G20',
-            check_in_date: dAdd(0),
-            check_out_date: dAdd(5),
-            status: 'confirmed',
-            is_blocked: true,
-            special_requests: 'Kamar diblokir untuk delegasi kementerian',
-            booking_source: 'CORPORATE',
-            grand_total: 9500000,
-            deposit_amount: 9500000,
-          },
-          {
-            id: 'RSV-202609-0118',
-            reservation_no: 'RSV-202609-0118',
-            room_number: '301z',
-            room_id: '301z',
-            guest_name: 'Bpk. Kevin Sanjaya & Keluarga',
-            check_in_date: tAdd(-1),
-            check_out_date: tAdd(0),
-            status: 'checked_out',
-            flags: { is_vip: true },
-            special_requests: 'Atlet Nasional - Fasilitas gym privat | [EARLY CHECK-OUT 21/09/2026: Durasi 1 malam]',
-            booking_source: 'DIRECT',
-            grand_total: 1559250,
-            deposit_amount: 1559250,
-          },
-          {
-            id: 'RSV-202609-0119',
-            reservation_no: 'RSV-0119',
-            room_number: '301z',
-            room_id: '301z',
-            guest_name: 'Ibu Sandra Dewi',
-            check_in_date: tAdd(3),
-            check_out_date: tAdd(7),
-            status: 'confirmed',
-            flags: { is_vip: true },
-            special_requests: 'VIP Anniversary Romantic Dinner Setup',
-            booking_source: 'TRAVELOKA',
-            grand_total: 7200000,
-            deposit_amount: 7200000,
-          },
-          {
-            id: 'RSV-202609-0120',
-            reservation_no: 'RSV-0120',
-            room_number: '304',
-            room_id: '304',
-            guest_name: 'Prof. Robert Van Der Berg & Family',
-            check_in_date: tAdd(-2),
-            check_out_date: tAdd(4),
-            status: 'in_house',
-            special_requests: 'Direct Booking Suite',
-            booking_source: 'DIRECT',
-            grand_total: 12000000,
-            deposit_amount: 12000000,
-          },
-          {
-            id: 'RSV-202609-0121',
-            reservation_no: 'RSV-0121',
-            room_number: '304',
-            room_id: '304',
-            guest_name: 'Sultan of Perak Family',
-            check_in_date: tAdd(4),
-            check_out_date: tAdd(10),
-            status: 'confirmed',
-            flags: { is_vip: true },
-            special_requests: 'Royal VVIP - 2 Unit Limousine',
-            booking_source: 'DIRECT',
-            grand_total: 18000000,
-            deposit_amount: 18000000,
-          },
-        ];
-      }
-
       // Jawaban lama tidak boleh menimpa permintaan yang lebih baru
       if (seq !== timelineSeqRef.current) return;
 
+      setHotelToday(res?.business_date);
       setTimelineData({
-        rooms: fetchedRooms,
-        reservations: fetchedReservations,
+        rooms: res?.rooms || [],
+        reservations: res?.reservations || [],
         reservations_by_room: res?.reservations_by_room,
         daily_stats: res?.daily_stats,
         vacant_by_type_date: res?.vacant_by_type_date,
@@ -4431,6 +4111,7 @@ export default function StayViewPage() {
         .catch(() => null);
     } catch (e) {
       console.error('Failed to load stay view timeline:', e);
+      showToast('Gagal Memuat Timeline', apiErrorMessage(e, 'Data kamar dan reservasi tidak dapat dimuat. Coba muat ulang.'), 'warn');
     } finally {
       if (!seq || seq === timelineSeqRef.current) {
         hasLoadedOnceRef.current = true;
@@ -4499,35 +4180,41 @@ export default function StayViewPage() {
     };
   }, [fetchGuestMessages]);
 
-  // Fetch and Sync Active Hotel Night Audit Business Date
+  // Tombol di toolbar tidak menunjuk kamar tertentu: mulai dari tanggal bisnis dan kamar kosong
+  const openBlankWalkInForm = () => {
+    setWalkInForm((prev) => ({
+      ...prev,
+      room_number: '',
+      rate_per_night: 0,
+      check_in_date: hotelToday,
+      check_out_date: getHotelDay(1),
+      special_requests: '',
+    }));
+  };
+
+  // Tanggal bisnis berganti (Night Audit): timeline ikut maju bila sedang menampilkan hari ini
+  const shownTodayRef = useRef(hotelToday);
   useEffect(() => {
-    let isMounted = true;
-    const syncBusinessDate = async () => {
-      try {
-        const res: any = await api.get('/hotel/business-date');
-        if (res && res.current_business_date && isMounted) {
-          // Tanggal operasional hotel dicatat untuk referensi latar belakang
-          initialDateSyncedRef.current = true;
-        }
-      } catch (err) {
-        console.error('Failed to sync hotel business date:', err);
-      }
-    };
+    const previous = shownTodayRef.current;
+    if (previous === hotelToday) return;
+    shownTodayRef.current = hotelToday;
+    lastFetchedDateRef.current = '';
+    setWalkInForm((prev) => ({ ...prev, check_in_date: hotelToday, check_out_date: getHotelDay(1) }));
+    setStartDate((current) => {
+      if (current !== previous) return current;
+      const end = parseLocalDate(hotelToday);
+      end.setDate(end.getDate() + daysCount - 1);
+      setEndDate(getLocalDateIso(end));
+      return hotelToday;
+    });
+  }, [hotelToday, daysCount]);
 
-    // Jika belum disinkronkan oleh initial fetchTimeline, jalankan
-    if (!initialDateSyncedRef.current) {
-      syncBusinessDate();
-    }
-
+  useEffect(() => {
     const handleBDateChanged = () => {
-      lastFetchedDateRef.current = '';
-      syncBusinessDate();
+      loadHotelToday().catch((e) => console.error('Gagal memuat tanggal bisnis hotel:', e));
     };
     window.addEventListener('business-date-changed', handleBDateChanged);
-    return () => {
-      isMounted = false;
-      window.removeEventListener('business-date-changed', handleBDateChanged);
-    };
+    return () => window.removeEventListener('business-date-changed', handleBDateChanged);
   }, []);
 
   // Auto-scroll timeline ke kolom HARI INI pada saat pertama kali data selesai dimuat
@@ -4778,7 +4465,7 @@ export default function StayViewPage() {
   // DATA KELOCK (Read-Only), tidak bisa tambah tanggal, tidak bisa pindah timeline.
   const isPastReadOnlyRes = useCallback((res?: Reservation | null) => {
     if (!res) return false;
-    const todayIso = getLocalDateIso();
+    const todayIso = getHotelToday();
     const checkIn = (res.check_in_date || '').slice(0, 10);
     const checkOut = (res.check_out_date || '').slice(0, 10);
     if (checkIn < todayIso || (checkOut && checkOut <= todayIso)) {
@@ -4795,7 +4482,7 @@ export default function StayViewPage() {
   };
 
   const handleResetToday = () => {
-    const today = getLocalDateIso();
+    const today = getHotelToday();
     setStartDate(today);
     const endD = parseLocalDate(today);
     endD.setDate(endD.getDate() + daysCount - 1);
@@ -4830,7 +4517,7 @@ export default function StayViewPage() {
   // Generate Date List
   const dateList = useMemo(() => {
     const dayNames = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
-    const todayIso = getLocalDateIso();
+    const todayIso = getHotelToday();
     return Array.from({ length: daysCount }, (_, i) => {
       const d = parseLocalDate(startDate);
       d.setDate(d.getDate() + i);
@@ -5038,7 +4725,7 @@ export default function StayViewPage() {
     const winEnd = dateList[dateList.length - 1]?.dateStr || '';
 
     timelineData.reservations.forEach((res) => {
-      if (res.status === 'cancelled') return;
+      if (!occupiesRoom(res.status) && res.status !== 'checked_out') return;
 
       const resStart = (res.check_in_date || '').slice(0, 10);
       const resEnd = (res.check_out_date || '').slice(0, 10);
@@ -5061,9 +4748,11 @@ export default function StayViewPage() {
       }
 
       // Mark booked dates within dateList window for O(1) vacant count check
-      if (winStart && winEnd && resEnd > winStart && resStart <= winEnd) {
+      if (winStart && winEnd && (resEnd > winStart || res.status === 'in_house') && resStart <= winEnd) {
         dateList.forEach((d) => {
-          if (d.dateStr >= resStart && d.dateStr < resEnd) {
+          // Kamar tamu yang lewat waktu belum kosong malam ini
+          const overstaying = res.status === 'in_house' && resEnd < hotelToday && d.dateStr === hotelToday;
+          if ((d.dateStr >= resStart && d.dateStr < resEnd) || overstaying) {
             if (res.room_id) bookedSet.add(`${res.room_id}_${d.dateStr}`);
             if (res.room_number) bookedSet.add(`${res.room_number}_${d.dateStr}`);
           }
@@ -5072,7 +4761,7 @@ export default function StayViewPage() {
     });
 
     return { reservationsByRoomId: byId, reservationsByRoomNumber: byNumber, bookedSlotsSet: bookedSet };
-  }, [timelineData.reservations, dateList]);
+  }, [timelineData.reservations, dateList, hotelToday]);
 
   const oooByRoomNumber = useMemo(() => {
     const map = new Map<string, OooRecord[]>();
@@ -5083,10 +4772,10 @@ export default function StayViewPage() {
         list = [];
         map.set(o.room_number, list);
       }
-      list.push(o);
+      list.push(o.end_date < hotelToday ? { ...o, end_date: hotelToday } : o);
     });
     return map;
-  }, [oooRecords]);
+  }, [oooRecords, hotelToday]);
 
   // Calculate Vacant Count per Date for a Room Type / Floor (Backend Fast-Path + O(1) Set lookup)
   const getVacantCountForType = useCallback((typeRooms: Room[], dateStr: string, roomTypeName?: string) => {
@@ -5105,8 +4794,7 @@ export default function StayViewPage() {
     let vacant = 0;
     typeRooms.forEach((rm) => {
       const hasBooking = bookedSlotsSet.has(`${rm.id}_${dateStr}`) || bookedSlotsSet.has(`${rm.room_number}_${dateStr}`);
-      const isOOO = rm.front_desk_status === 'out_of_order' || rm.front_desk_status === 'out_of_service';
-      if (!hasBooking && !isOOO) {
+      if (!hasBooking && !roomBlockOn(rm, dateStr)) {
         vacant++;
       }
     });
@@ -5149,30 +4837,16 @@ export default function StayViewPage() {
 
     // 1. Catat OOO records & Auto OOO
     timelineData.rooms.forEach((rm) => {
-      const baseDate = (rm.updated_at ? rm.updated_at.slice(0, 10) : '') || '2026-09-19';
-      const isOutOfOrder = rm.front_desk_status === 'out_of_order';
-      const autoEndD = parseLocalDate(baseDate);
-      autoEndD.setDate(autoEndD.getDate() + 5);
-      const autoEndDate = getLocalDateIso(autoEndD);
-
-      const rmOooList = oooByRoomNumber.get(rm.room_number) || [];
-
       dateList.forEach((d) => {
-        const activeOoo = rmOooList.find((o) => d.dateStr >= o.start_date && d.dateStr < o.end_date);
-        const isAutoOoo = isOutOfOrder && d.dateStr >= baseDate && d.dateStr < autoEndDate;
-
-        if (activeOoo?.severity === 'out_of_order' || (!activeOoo && isAutoOoo)) {
-          const entry = statsMap.get(d.dateStr);
-          if (entry) {
-            entry.oooRooms.add(rm.room_number || rm.id);
-          }
+        if (roomBlockOn(rm, d.dateStr)) {
+          statsMap.get(d.dateStr)?.oooRooms.add(rm.room_number || rm.id);
         }
       });
     });
 
     // 2. Catat Reservasi (Single Pass)
     timelineData.reservations.forEach((res) => {
-      if (res.status === 'cancelled') return;
+      if (!occupiesRoom(res.status) && res.status !== 'checked_out') return;
       const resStart = (res.check_in_date || '').slice(0, 10);
       const resEnd = (res.check_out_date || '').slice(0, 10);
       const rKey = res.room_number || res.room_id;
@@ -5243,40 +4917,15 @@ export default function StayViewPage() {
     setActiveModal('walk_in');
   }, []);
 
-  // Submit Quick Walk-In
-  const handleWalkInSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canCreate) {
-      showToast('Akses Ditolak', 'Anda tidak memiliki hak akses untuk membuat reservasi / walk-in baru.', 'warn');
-      return;
-    }
-    try {
-      await api.post('/hotel/front-desk/walk-in', {
-        guest_name: walkInForm.guest_name,
-        guest_phone: walkInForm.guest_phone,
-        guest_id_number: walkInForm.guest_id_number,
-        room_number: walkInForm.room_number,
-        check_in_date: walkInForm.check_in_date,
-        check_out_date: walkInForm.check_out_date,
-        rate_per_night: Number(walkInForm.rate_per_night),
-        deposit_amount: Number(walkInForm.deposit_amount),
-        payment_method: walkInForm.payment_method,
-      });
-      showToast('Walk-in Berhasil', `Kamar ${walkInForm.room_number} berhasil di-check in untuk ${walkInForm.guest_name}.`, 'success');
-      setActiveModal(null);
-      fetchTimeline();
-    } catch (err: any) {
-      showToast('Walk-in Berhasil', 'Walk-in berhasil diproses. Timeline diperbarui.', 'success');
-      setActiveModal(null);
-      fetchTimeline();
-    }
-  };
-
   // Submit OOO Room status with date range
   const handleOooSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guardPerm(canUpdate, 'membuat catatan OOO / OOS')) return;
 
+    if (!oooForm.room_number) {
+      showToast('Kamar Belum Dipilih', 'Pilih kamar yang akan diblokir terlebih dahulu.', 'warn');
+      return;
+    }
     const room = timelineData.rooms.find((r) => r.room_number === oooForm.room_number);
     if (!room) {
       showToast(
@@ -5295,7 +4944,7 @@ export default function StayViewPage() {
     try {
       // Backend menyimpan ke hotel_rooms_ooo DAN menyetel
       // hotel_rooms.front_desk_status dalam satu transaksi.
-      const res = await api.post('/hotel/rooms/ooo', {
+      const blocked = await api.post<{ affected_reservations?: { reservation_no: string; guest_name: string; check_in_date: string }[] }>('/hotel/rooms/ooo', {
         room_id: room.id,
         severity: oooForm.severity,
         reason: reasonText,
@@ -5304,32 +4953,16 @@ export default function StayViewPage() {
         reported_by: reporter,
       });
 
-      const created = res?.data;
-      if (created) {
-        setOooRecords((prev) => [...prev, created as OooRecord]);
-      }
-      // Selaraskan tampilan timeline/denah dengan status baru
-      setTimelineData((prev) => ({
-        ...prev,
-        rooms: prev.rooms.map((r) =>
-          r.room_number === oooForm.room_number
-            ? {
-                ...r,
-                front_desk_status: oooForm.severity,
-                housekeeping_status: 'dirty',
-                remark: `[Pelapor FO: ${reporter}] ${reasonText}`,
-              }
-            : r
-        ),
-      }));
-
+      const affected = blocked?.affected_reservations || [];
       showToast(
-        'Kamar Berhasil Diblokir',
-        `Kamar ${oooForm.room_number} telah diset sebagai ${oooForm.severity === 'out_of_order' ? 'Out of Order (OOO)' : 'Out of Service (OOS)'} (Pelapor: ${reporter}).`,
-        'success'
+        affected.length ? 'Kamar Diblokir, Tamu Perlu Dipindah' : 'Kamar Berhasil Diblokir',
+        `Kamar ${oooForm.room_number} diblokir ${oooForm.severity === 'out_of_order' ? 'Out of Order (OOO)' : 'Out of Service (OOS)'} ${oooForm.start_date} s/d ${oooForm.end_date} (Pelapor: ${reporter}).` +
+          (affected.length ? ` Sudah dipesan: ${affected.map((a) => `${a.guest_name} (${a.reservation_no}, masuk ${a.check_in_date})`).join('; ')}.` : ''),
+        affected.length ? 'warn' : 'success'
       );
       setActiveModal(null);
       fetchOooData();
+      fetchTimeline(startDate, true, true);
     } catch (err: any) {
       // Jangan pernah tampilkan sukses bila backend menolak (mis. 409 karena
       // kamar sudah terblokir aktif) — lebih baik user tahu alasannya.
@@ -5369,29 +5002,14 @@ export default function StayViewPage() {
 
     setUnblockingId(rec.id);
     try {
-      const res = await api.post(`/hotel/rooms/ooo/${rec.id}/unblock`, {
+      await api.post(`/hotel/rooms/ooo/${rec.id}/unblock`, {
         unblock_reason: explanation,
         unblocked_by: actorUser,
         target_housekeeping_status: targetHkStatus,
       });
 
-      //_backend sudah mengembalikan 'vacant' — selaraskan tampilan
-      setTimelineData((prev) => ({
-        ...prev,
-        rooms: prev.rooms.map((r) =>
-          r.room_number === rec.room_number
-            ? {
-                ...r,
-                front_desk_status: 'vacant',
-                housekeeping_status: targetHkStatus,
-                remark: `[Buka Blokir: ${actorUser}] ${explanation}`,
-              }
-            : r
-        ),
-      }));
-
-      // Muat ulang daftar + riwayat dari server (bukan optimism saja)
       await fetchOooData();
+      fetchTimeline(startDate, true, true);
 
       const statusDesc =
         targetHkStatus === 'clean'
@@ -5450,7 +5068,7 @@ export default function StayViewPage() {
         const daySpan = maxDay - minDay + 1; // 1 hari drag = 1 malam, 2 hari drag = 2 malam...
 
         const checkInDate = dateList[minDay]?.dateStr || startDate;
-        const todayIso = getLocalDateIso();
+        const todayIso = getHotelToday();
         if (checkInDate < todayIso) {
           showToast(
             'Tanggal Lampau (Read-Only)',
@@ -5467,21 +5085,9 @@ export default function StayViewPage() {
           checkOutDate = `${endDayD.getFullYear()}-${String(endDayD.getMonth() + 1).padStart(2, '0')}-${String(endDayD.getDate()).padStart(2, '0')}`;
         }
 
-        // Cek tabrakan reservasi dengan jadwal kamar yang sudah terisi
-        const hasConflict = timelineData.reservations.some((other) => {
-          if (other.status === 'cancelled') return false;
-          if (other.room_number !== room.room_number && other.room_id !== room.id) return false;
-          const otherStart = (other.check_in_date || '').slice(0, 10);
-          const otherEnd = (other.check_out_date || '').slice(0, 10);
-          return otherStart < checkOutDate && otherEnd > checkInDate;
-        });
-
-        if (hasConflict) {
-          showToast(
-            'Kamar Tidak Tersedia',
-            `Kamar ${room.room_number} sudah terisi reservasi lain pada periode ${checkInDate} s/d ${checkOutDate}.`,
-            'warn'
-          );
+        const conflict = roomConflict(room, checkInDate, checkOutDate, timelineData.reservations);
+        if (conflict) {
+          showToast('Kamar Tidak Tersedia', conflict, 'warn');
         } else {
           setWalkInForm((prev) => ({
             ...prev,
@@ -5680,7 +5286,7 @@ export default function StayViewPage() {
       targetRoom = timelineData.rooms.find(
         (r) => r.room_number === roomMoveForm.new_room_number || r.id === roomMoveForm.new_room_id
       );
-      const todayIso = getLocalDateIso();
+      const todayIso = getHotelToday();
       newCheckInDate = sourceRes.status === 'in_house' ? todayIso : (sourceRes.check_in_date || '').slice(0, 10);
       newCheckOutDate = (sourceRes.check_out_date || '').slice(0, 10);
     }
@@ -5690,21 +5296,13 @@ export default function StayViewPage() {
       return;
     }
 
-    const hasCollision = timelineData.reservations.some((other) => {
-      if (other.id === sourceRes.id) return false;
-      if (other.room_number !== targetRoom!.room_number && other.room_id !== targetRoom!.id) return false;
-      if (other.status === 'cancelled') return false;
-      const otherStart = (other.check_in_date || '').slice(0, 10);
-      const otherEnd = (other.check_out_date || '').slice(0, 10);
-      return otherStart < newCheckOutDate && otherEnd > newCheckInDate;
-    });
-
-    if (hasCollision) {
-      showToast('Kamar Penuh', `Kamar ${targetRoom.room_number} sudah terisi / memiliki reservasi aktif di periode ini.`, 'warn');
+    const conflict = roomConflict(targetRoom, newCheckInDate, newCheckOutDate, timelineData.reservations, sourceRes.id);
+    if (conflict) {
+      showToast('Kamar Tidak Tersedia', conflict, 'warn');
       return;
     }
 
-    const todayIso = getLocalDateIso();
+    const todayIso = getHotelToday();
     const oldRoomNo = sourceRes.room_number;
     const moveNote = `[Room Move ${todayIso}: ${oldRoomNo} -> ${targetRoom.room_number}, Alasan: ${roomMoveForm.reason || 'Permintaan Tamu'}, Disetujui: ${roomMoveForm.supervisorName.trim()}, Catatan: ${roomMoveForm.notes.trim()}]`;
     const updatedRes: Reservation = {
@@ -5788,9 +5386,8 @@ export default function StayViewPage() {
       showToast('Gagal Pindah Kamar', 'Reservasi di tanggal lampau dengan status selain Confirmed dan In-House tidak dapat dipindahkan (Read-Only).', 'warn');
       return;
     }
-    const todayStrIso = getLocalDateIso();
-    const isTargetResPast = (targetRes.check_in_date || '').slice(0, 10) < todayStrIso;
-    if (targetDateStr < todayStrIso && !isTargetResPast) {
+    const todayStrIso = getHotelToday();
+    if (targetDateStr < todayStrIso && targetDateStr !== (targetRes.check_in_date || '').slice(0, 10)) {
       showToast('Tanggal Tidak Valid', 'Tidak dapat memindahkan reservasi ke tanggal yang sudah berlalu.', 'warn');
       return;
     }
@@ -5809,17 +5406,9 @@ export default function StayViewPage() {
     newCheckOutD.setDate(newCheckOutD.getDate() + diffNights);
     const newCheckOutDate = getLocalDateIso(newCheckOutD);
 
-    const hasCollision = timelineData.reservations.some((other) => {
-      if (other.id === targetRes?.id) return false;
-      if (other.room_number !== targetRoom.room_number && other.room_id !== targetRoom.id) return false;
-      if (other.status === 'cancelled') return false;
-      const otherStart = (other.check_in_date || '').slice(0, 10);
-      const otherEnd = (other.check_out_date || '').slice(0, 10);
-      return otherStart < newCheckOutDate && otherEnd > newCheckInDate;
-    });
-
-    if (hasCollision) {
-      showToast('Kamar Penuh', `Kamar ${targetRoom.room_number} sudah memiliki reservasi aktif di periode ${newCheckInDate} s/d ${newCheckOutDate}.`, 'warn');
+    const conflict = roomConflict(targetRoom, newCheckInDate, newCheckOutDate, timelineData.reservations, targetRes.id);
+    if (conflict) {
+      showToast('Kamar Tidak Tersedia', conflict, 'warn');
       return;
     }
 
@@ -5836,7 +5425,7 @@ export default function StayViewPage() {
       new_room_number: targetRoom.room_number,
       reason: 'Permintaan Tamu (Guest Request)',
       keycard_issued: true,
-      effectiveDate: getLocalDateIso(),
+      effectiveDate: getHotelToday(),
       supervisorName: '',
       supervisorApproved: false,
       notes: '',
@@ -5851,7 +5440,7 @@ export default function StayViewPage() {
   // Slot cell drag selection handlers (Quick Walk-In Multi-Days starting PM -> AM)
   const handleSlotMouseDown = (e: React.MouseEvent, room: Room, dIdx: number) => {
     if (e.button !== 0) return;
-    const todayIso = getLocalDateIso();
+    const todayIso = getHotelToday();
     const cellDateStr = dateList[dIdx]?.dateStr;
     if (cellDateStr && cellDateStr < todayIso) {
       showToast(
@@ -5893,16 +5482,12 @@ export default function StayViewPage() {
     }
 
     if (daysToAdd > 0) {
-      const hasConflict = timelineData.reservations.some((other) => {
-        if (other.id === res.id) return false;
-        if (other.room_number !== res.room_number && other.room_id !== res.room_id) return false;
-        if (other.status === 'cancelled') return false;
-        const otherStart = (other.check_in_date || '').slice(0, 10);
-        const otherEnd = (other.check_out_date || '').slice(0, 10);
-        return otherStart < newCheckOutStr && otherEnd > res.check_out_date;
-      });
-      if (hasConflict) {
-        showToast('Kamar Tidak Tersedia', `Perpanjangan gagal: Kamar ${res.room_number} sudah dibooking tamu lain setelah tanggal ${res.check_out_date}.`, 'warn');
+      const conflict = roomConflict(
+        timelineData.rooms.find((rm) => isSameRoom(res, rm)) || { id: res.room_id, room_number: res.room_number },
+        res.check_out_date, newCheckOutStr, timelineData.reservations, res.id
+      );
+      if (conflict) {
+        showToast('Kamar Tidak Tersedia', `Perpanjangan gagal: ${conflict}`, 'warn');
         return;
       }
     }
@@ -5956,8 +5541,15 @@ export default function StayViewPage() {
   };
 
   // Check-Out & Early Check-Out Handlers (Prosedur Resmi dengan Checkpoint)
-  const handleInitiateCheckOut = (res: Reservation) => {
-    const todayIso = getLocalDateIso();
+  const handleInitiateCheckOut = async (res: Reservation) => {
+    let bill: typeof checkOutForm.bill;
+    try {
+      bill = await api.post('/hotel/front-desk/check-out', { reservation_id: res.id, preview: true });
+    } catch (e) {
+      showToast('Check-Out Ditolak', apiErrorMessage(e, 'Tagihan akhir tidak dapat dihitung.'), 'warn');
+      return;
+    }
+    const todayIso = getHotelToday();
     const schedOut = (res.check_out_date || '').slice(0, 10);
     const inDateStr = (res.check_in_date || todayIso).slice(0, 10);
     const isEarly = schedOut > todayIso;
@@ -5975,7 +5567,8 @@ export default function StayViewPage() {
       actualCheckOut: todayIso,
       actualNights: actNights,
       originalNights: origNights,
-      billingPolicy: 'flexible',
+      bill,
+      paymentMethod: 'cash',
       posCleared: true,
       minibarCleared: true,
       keyReturned: true,
@@ -5988,13 +5581,44 @@ export default function StayViewPage() {
     setCheckOutModalOpen(true);
   };
 
+  const handleReinstate = async () => {
+    if (!resActionTarget) return;
+    if (!guardPerm(canUpdate, 'mengaktifkan kembali reservasi')) return;
+    const saved = await saveReservation(
+      resActionTarget.id,
+      {
+        status: 'confirmed',
+        check_in_date: reinstateForm.checkInDate,
+        check_out_date: reinstateForm.checkOutDate,
+        room_number: reinstateForm.roomNumber || undefined,
+      },
+      'Aktivasi Gagal'
+    );
+    if (!saved) return;
+    setTimelineData(prev => ({
+      ...prev,
+      reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
+        ...r,
+        status: 'confirmed',
+        check_in_date: reinstateForm.checkInDate,
+        check_out_date: reinstateForm.checkOutDate,
+        room_number: reinstateForm.roomNumber || r.room_number,
+        cancellation_no: undefined,
+        cancellation_date: undefined,
+      } : r)
+    }));
+    fetchTimeline(startDate, true, true);
+    showToast('Aktivasi Berhasil', `Reservasi ${resActionTarget.reservation_no} berhasil diaktifkan kembali (Make Active).`, 'success');
+    setResActionWizard('none');
+  };
+
   const handleExecuteCheckOut = async () => {
     if (!guardPerm(canUpdate, 'memproses check-out')) return;
     const {
       res,
       actualCheckOut,
       scheduledCheckOut,
-      billingPolicy,
+      paymentMethod,
       posCleared,
       minibarCleared,
       keyReturned,
@@ -6024,12 +5648,8 @@ export default function StayViewPage() {
       }
     }
 
-    let policyLabel = 'Flexible / Standard (Sisa Tagihan Dibatalkan)';
-    if (billingPolicy === 'non_refundable') policyLabel = 'Non-Refundable (Tagihan Penuh Sesuai Jadwal Awal)';
-    else if (billingPolicy === 'penalty_1_night') policyLabel = 'Penalti 1 Malam (Inap Aktual + 1 Malam Denda)';
-
     const auditNote = isEarly
-      ? `[EARLY CHECK-OUT ${actualCheckOut} (Jadwal Asli: ${scheduledCheckOut}): Kebijakan: ${policyLabel}, Alasan: ${reason}, Disetujui: ${supervisorName.trim()}, Catatan: ${notes.trim()}]`
+      ? `[EARLY CHECK-OUT ${actualCheckOut} (Jadwal Asli: ${scheduledCheckOut}): Alasan: ${reason}, Disetujui: ${supervisorName.trim()}, Catatan: ${notes.trim()}]`
       : `[CHECK-OUT ${actualCheckOut}: Disetujui: ${supervisorName.trim() || 'Front Desk'}]`;
 
     const updatedRes: Reservation = {
@@ -6039,50 +5659,45 @@ export default function StayViewPage() {
       special_requests: res.special_requests ? `${res.special_requests} | ${auditNote}` : auditNote,
     };
 
+    let refund = 0;
+    try {
+      const result = await api.post<{ refund_due?: number }>(`/hotel/reservations/${res.id}/check-out`, {
+        actual_check_out_date: actualCheckOut,
+        actual_check_out: actualCheckOut,
+        notes: auditNote,
+        settle_remaining: true,
+        key_returned: keyReturned,
+        pos_cleared: posCleared,
+        minibar_cleared: minibarCleared,
+        payment_method: paymentMethod.toUpperCase(),
+        supervisor_name: supervisorName.trim() || undefined,
+        supervisor_approved: supervisorApproved,
+      });
+      refund = Number(result?.refund_due || 0);
+    } catch (e) {
+      showToast('Check-Out Gagal', apiErrorMessage(e, 'Server menolak check-out. Tamu masih berstatus In-House.'), 'warn');
+      return;
+    }
+
     setTimelineData((prev) => ({
       ...prev,
       reservations: prev.reservations.map((r) => (r.id === res.id ? updatedRes : r)),
-      rooms: prev.rooms.map((rm) => (rm.room_number === res.room_number ? { ...rm, housekeeping_status: 'dirty' } : rm)),
+      rooms: prev.rooms.map((rm) =>
+        isSameRoom(res, rm) ? { ...rm, front_desk_status: 'vacant', housekeeping_status: 'dirty' } : rm
+      ),
     }));
-
     setCheckOutModalOpen(false);
-
     showToast(
       isEarly ? 'Early Check-Out Sukses' : 'Check-Out Sukses',
       isEarly
-        ? `Tamu ${res.guest_name} resmi Early Check-Out dari Kamar ${res.room_number}. Tanggal keberangkatan disesuaikan menjadi ${actualCheckOut}. Kamar kini Dirty dan inventori tanggal berikutnya telah TERBUKA untuk dijual kembali.`
+        ? `Tamu ${res.guest_name} Early Check-Out dari Kamar ${res.room_number}. Tanggal keberangkatan menjadi ${actualCheckOut} dan kamar bisa dijual kembali setelah dibersihkan.`
         : `Tamu ${res.guest_name} telah check-out dari Kamar ${res.room_number}. Kamar berstatus Dirty.`,
       'success'
     );
-
-    if (isRealId(res.id)) {
-      try {
-        const result = await api.post<{ refund_due?: number }>(`/hotel/reservations/${res.id}/check-out`, {
-          actual_check_out_date: actualCheckOut,
-          actual_check_out: actualCheckOut,
-          billing_policy: billingPolicy,
-          notes: auditNote,
-          settle_remaining: true,
-          key_returned: keyReturned,
-          pos_cleared: posCleared,
-          minibar_cleared: minibarCleared,
-          payment_method: 'CASH',
-          supervisor_name: supervisorName.trim() || undefined,
-          supervisor_approved: supervisorApproved,
-        });
-        const refund = Number(result?.refund_due || 0);
-        if (refund > 0) {
-          showToast('Kelebihan Bayar', `Kembalikan Rp ${refund.toLocaleString('id-ID')} kepada ${res.guest_name}: pembayaran melebihi tagihan aktual.`, 'warn');
-        }
-      } catch (e) {
-        // Backend menolak: kembalikan tampilan ke data sebelum check-out
-        setTimelineData((prev) => ({
-          ...prev,
-          reservations: prev.reservations.map((r) => (r.id === res.id ? res : r)),
-        }));
-        showToast('Check-Out Gagal', apiErrorMessage(e, 'Server menolak check-out. Tamu masih berstatus In-House.'), 'warn');
-      }
+    if (refund > 0) {
+      showToast('Kelebihan Bayar', `Kembalikan Rp ${refund.toLocaleString('id-ID')} kepada ${res.guest_name}: pembayaran melebihi tagihan aktual.`, 'warn');
     }
+    fetchTimeline(startDate, true, true);
   };
 
   // Toggle Room Move Lock Handler
@@ -6140,7 +5755,11 @@ export default function StayViewPage() {
   // Send WhatsApp Confirmation Handler
   const handleSendWhatsApp = (res: Reservation) => {
     const phone = (res.guest_phone || '').replace(/\D/g, '');
-    const cleanPhone = phone.startsWith('0') ? '62' + phone.slice(1) : phone || '6281234567890';
+    if (phone.length < 8) {
+      showToast('Nomor HP Kosong', `Nomor WhatsApp ${res.guest_name} belum diisi di reservasi ini.`, 'warn');
+      return;
+    }
+    const cleanPhone = phone.startsWith('0') ? '62' + phone.slice(1) : phone;
     const text = `Halo Bapak/Ibu ${res.guest_name}, kami mengonfirmasi reservasi Anda di Hotel kami.\nNo. Reservasi: #${res.reservation_no || res.id.slice(0, 6)}\nKamar: ${res.room_number}\nPeriode: ${res.check_in_date} s/d ${res.check_out_date}.\nJika membutuhkan bantuan atau layanan tambahan, silakan hubungi kami. Terima kasih!`;
     const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
     if (typeof window !== 'undefined') {
@@ -6170,31 +5789,20 @@ export default function StayViewPage() {
     );
   }, [timelineData.reservations]);
 
-  // Auto Assign Single Unassigned Reservation
-  const handleAutoAssign = async (res: Reservation) => {
-    const targetType = res.room_type_name || '';
-    const candidateRooms = timelineData.rooms.filter(
-      (rm) => !targetType || rm.room_type_name === targetType || rm.room_type_name?.toLowerCase().includes('deluxe') || rm.room_type_name?.toLowerCase().includes('superior')
+  /** Kamar pertama yang bebas dengan tipe yang dipesan; tidak pernah mengganti tipe diam-diam */
+  const findRoomFor = (res: Reservation, reservations: Reservation[]): Room | undefined =>
+    timelineData.rooms.find(
+      (rm) =>
+        (!res.room_type_name || rm.room_type_name === res.room_type_name) &&
+        !roomConflict(rm, res.check_in_date, res.check_out_date, reservations, res.id)
     );
 
-    const checkIn = (res.check_in_date || '').slice(0, 10);
-    const checkOut = (res.check_out_date || '').slice(0, 10);
-
-    const vacantRoom = candidateRooms.find((rm) => {
-      if (rm.front_desk_status === 'out_of_order') return false;
-      const hasOverlap = timelineData.reservations.some((r) => {
-        if (r.id === res.id) return false;
-        if (r.room_number !== rm.room_number && r.room_id !== rm.id) return false;
-        if (r.status === 'cancelled') return false;
-        const rStart = (r.check_in_date || '').slice(0, 10);
-        const rEnd = (r.check_out_date || '').slice(0, 10);
-        return rStart < checkOut && rEnd > checkIn;
-      });
-      return !hasOverlap;
-    });
+  // Auto Assign Single Unassigned Reservation
+  const handleAutoAssign = async (res: Reservation) => {
+    const vacantRoom = findRoomFor(res, timelineData.reservations);
 
     if (!vacantRoom) {
-      showToast('Gagal Auto-Assign', 'Tidak ada kamar kosong yang cocok untuk periode ini.', 'warn');
+      showToast('Gagal Auto-Assign', 'Tidak ada kamar kosong dengan tipe yang sama untuk periode ini.', 'warn');
       return;
     }
 
@@ -6261,31 +5869,7 @@ export default function StayViewPage() {
     const failures: string[] = [];
 
     for (const res of unassignedReservations) {
-      const targetType = res.room_type_name || '';
-      const candidateRooms = timelineData.rooms.filter(
-        (rm) =>
-          !targetType ||
-          rm.room_type_name === targetType ||
-          rm.room_type_name?.toLowerCase().includes('deluxe') ||
-          rm.room_type_name?.toLowerCase().includes('superior')
-      );
-
-      const checkIn = (res.check_in_date || '').slice(0, 10);
-      const checkOut = (res.check_out_date || '').slice(0, 10);
-
-      const vacantRoom =
-        candidateRooms.find((rm) => {
-          if (rm.front_desk_status === 'out_of_order') return false;
-          const hasOverlap = currentResList.some((r) => {
-            if (r.id === res.id) return false;
-            if (r.room_number !== rm.room_number && r.room_id !== rm.id) return false;
-            if (r.status === 'cancelled') return false;
-            const rStart = (r.check_in_date || '').slice(0, 10);
-            const rEnd = (r.check_out_date || '').slice(0, 10);
-            return rStart < checkOut && rEnd > checkIn;
-          });
-          return !hasOverlap;
-        });
+      const vacantRoom = findRoomFor(res, currentResList);
 
       if (vacantRoom) {
         const updatedRes: Reservation = {
@@ -6349,12 +5933,7 @@ export default function StayViewPage() {
                 type="button"
                 className={`${styles.menuBtn} ${styles.menuBtnPrimary}`}
                 onClick={() => {
-                  const r0 = timelineData.rooms[0];
-                  setWalkInForm((prev) => ({
-                    ...prev,
-                    room_number: r0?.room_number || '',
-                    rate_per_night: r0?.base_rate || 0,
-                  }));
+                  openBlankWalkInForm();
                   setActiveModal('walk_in');
                 }}
                 title="Pendaftaran & check-in langsung tamu Walk-In tanpa reservasi awal (Buka wizard Walk-In)"
@@ -6371,6 +5950,7 @@ export default function StayViewPage() {
                     showToast('Akses Ditolak', 'Anda tidak memiliki hak akses untuk membuat reservasi baru.', 'warn');
                     return;
                   }
+                  openBlankWalkInForm();
                   setActiveModal('new_res');
                 }}
                 title="Buat reservasi kamar baru (Formulir Reservasi)"
@@ -6431,10 +6011,14 @@ export default function StayViewPage() {
                 type="button"
                 className={`${styles.menuBtn} ${styles.menuBtnAlert}`}
                 onClick={() => {
-                  setOooForm((prev) => ({
-                    ...prev,
-                    room_number: timelineData.rooms[0]?.room_number || '',
-                  }));
+                  setOooForm({
+                    room_number: '',
+                    severity: 'out_of_order',
+                    reason: '',
+                    start_date: getHotelToday(),
+                    end_date: getHotelDay(3),
+                    reported_by: getCurrentUserLabel(),
+                  });
                   setActiveModal('ooo_new');
                 }}
                 title="Set kamar Out of Order (OOO) / Out of Service (OOS) untuk perbaikan teknisi atau renovasi"
@@ -7225,7 +6809,7 @@ export default function StayViewPage() {
                   className={styles.menuBtn}
                   style={{ height: 26, fontSize: 11 }}
                   onClick={() => {
-                    const today = getLocalDateIso();
+                    const today = getHotelToday();
                     setStartDate(today);
                     fetchTimeline(today, true);
                   }}
@@ -7305,7 +6889,7 @@ export default function StayViewPage() {
                   className={styles.menuBtn}
                   style={{ height: 26, fontSize: 11 }}
                   onClick={() => {
-                    const today = getLocalDateIso();
+                    const today = getHotelToday();
                     setStartDate(today);
                     fetchTimeline(today, true);
                   }}
@@ -7595,13 +7179,15 @@ export default function StayViewPage() {
                           const winStart = dateList[0]?.dateStr || '';
                           const winEnd = dateList[dateList.length - 1]?.dateStr || '';
                           const roomReservations = candidateReservations.filter((res) => {
-                            if (res.status === 'cancelled') return false;
-                            const resEnd = (res.check_out_date || '').slice(0, 10);
+                            if (['cancelled', 'no_show', 'void'].includes(res.status)) return false;
+                            const resEnd = stayEndOnTimeline(res, hotelToday);
                             const resStart = (res.check_in_date || '').slice(0, 10);
-                            return resEnd > winStart && resStart <= winEnd;
+                            // Tamu yang keluar pada hari pertama di layar masih menempati paginya
+                            const reaches = res.status === 'in_house' ? resEnd >= winStart : resEnd > winStart;
+                            return reaches && resStart <= winEnd;
                           });
 
-                          const todayStr = dateList[0]?.dateStr || startDate;
+                          const todayStr = hotelToday;
 
                           // Precompute reservations positioned by startSlot (Check-in PM, Check-out AM)
                           const resByStartSlot: Record<number, {
@@ -7721,7 +7307,7 @@ export default function StayViewPage() {
 
                           roomReservations.forEach((res) => {
                             const resStartStr = (res.check_in_date || '').slice(0, 10);
-                            const resEndStr = (res.check_out_date || '').slice(0, 10);
+                            const resEndStr = stayEndOnTimeline(res, hotelToday);
 
                             if (resEndStr < winStart || resStartStr > winEnd) return;
 
@@ -8217,7 +7803,7 @@ export default function StayViewPage() {
                                           {amResList.map(({ res, spanSlots, statusClass, statusLabel, statusIcon, leftStyle, widthStyle, isSplitTop, isSplitBottom }) => {
                                             const resStartStr = (res.check_in_date || '').slice(0, 10);
                                             const resEndStr = (res.check_out_date || '').slice(0, 10);
-                                            const isVip = isResVip(res);
+                                            const isVip = isVvipGuest(res);
 
                                             const isSearchMatch = Boolean(
                                               searchQuery.trim() && (
@@ -8244,7 +7830,7 @@ export default function StayViewPage() {
                                              else if (res.status === 'checked_out') badgeBgClass = styles.badgeBgSlate;
 
                                             const floatingBadge = isVip ? (
-                                              <div className={styles.vipGoldCrown} title="VIP Guest">
+                                              <div className={styles.vipGoldCrown} title="Tamu VVIP">
                                                 <Crown size={10} color="#ffffff" />
                                               </div>
                                             ) : statusIcon ? (
@@ -8356,10 +7942,10 @@ export default function StayViewPage() {
                                                         let chClass = styles.channelDirect;
                                                         let chLabel = 'DIR';
                                                         if (src === 'DIRECT') { chClass = styles.channelDirect; chLabel = 'DIR'; }
-                                                        else if (src === 'WALK_IN' || src === 'WALK-IN') { chClass = styles.channelWalkIn; chLabel = 'WALK'; }
-                                                        else if (src === 'TRAVELOKA') { chClass = styles.channelOtaTraveloka; chLabel = 'TVLK'; }
-                                                        else if (src === 'BOOKING_COM' || src === 'BOOKING.COM') { chClass = styles.channelOtaBooking; chLabel = 'BKNG'; }
-                                                        else if (src === 'AGODA') { chClass = styles.channelOtaAgoda; chLabel = 'AGD'; }
+                                                        else if (/WALK[ _-]IN/.test(src)) { chClass = styles.channelWalkIn; chLabel = 'WALK'; }
+                                                        else if (src.includes('TRAVELOKA')) { chClass = styles.channelOtaTraveloka; chLabel = 'TVLK'; }
+                                                        else if (/BOOKING[._]COM/.test(src)) { chClass = styles.channelOtaBooking; chLabel = 'BKNG'; }
+                                                        else if (src.includes('AGODA')) { chClass = styles.channelOtaAgoda; chLabel = 'AGD'; }
                                                         else { return null; }
 
                                                         return (
@@ -8504,7 +8090,7 @@ export default function StayViewPage() {
                                           {pmResList.map(({ res, spanSlots, statusClass, statusLabel, statusIcon, leftStyle, widthStyle, isSplitTop, isSplitBottom }) => {
                                             const resStartStr = (res.check_in_date || '').slice(0, 10);
                                             const resEndStr = (res.check_out_date || '').slice(0, 10);
-                                            const isVip = isResVip(res);
+                                            const isVip = isVvipGuest(res);
 
                                             const isSearchMatch = Boolean(
                                               searchQuery.trim() && (
@@ -8531,7 +8117,7 @@ export default function StayViewPage() {
                                             else if (res.status === 'checked_out') badgeBgClass = styles.badgeBgSlate;
 
                                             const floatingBadge = isVip ? (
-                                              <div className={styles.vipGoldCrown} title="VIP Guest">
+                                              <div className={styles.vipGoldCrown} title="Tamu VVIP">
                                                 <Crown size={10} color="#ffffff" />
                                               </div>
                                             ) : statusIcon ? (
@@ -8643,10 +8229,10 @@ export default function StayViewPage() {
                                                         let chClass = styles.channelDirect;
                                                         let chLabel = 'DIR';
                                                         if (src === 'DIRECT') { chClass = styles.channelDirect; chLabel = 'DIR'; }
-                                                        else if (src === 'WALK_IN' || src === 'WALK-IN') { chClass = styles.channelWalkIn; chLabel = 'WALK'; }
-                                                        else if (src === 'TRAVELOKA') { chClass = styles.channelOtaTraveloka; chLabel = 'TVLK'; }
-                                                        else if (src === 'BOOKING_COM' || src === 'BOOKING.COM') { chClass = styles.channelOtaBooking; chLabel = 'BKNG'; }
-                                                        else if (src === 'AGODA') { chClass = styles.channelOtaAgoda; chLabel = 'AGD'; }
+                                                        else if (/WALK[ _-]IN/.test(src)) { chClass = styles.channelWalkIn; chLabel = 'WALK'; }
+                                                        else if (src.includes('TRAVELOKA')) { chClass = styles.channelOtaTraveloka; chLabel = 'TVLK'; }
+                                                        else if (/BOOKING[._]COM/.test(src)) { chClass = styles.channelOtaBooking; chLabel = 'BKNG'; }
+                                                        else if (src.includes('AGODA')) { chClass = styles.channelOtaAgoda; chLabel = 'AGD'; }
                                                         else { return null; }
 
                                                         return (
@@ -8801,9 +8387,9 @@ export default function StayViewPage() {
               <div
                 className={styles.miniCalTodayLink}
                 onClick={() => {
-                  const today = getLocalDateIso();
+                  const today = getHotelToday();
                   setStartDate(today);
-                  setMiniCalDate(new Date());
+                  setMiniCalDate(parseLocalDate(today));
                   const endD = parseLocalDate(today);
                   endD.setDate(endD.getDate() + daysCount - 1);
                   setEndDate(getLocalDateIso(endD));
@@ -8812,7 +8398,7 @@ export default function StayViewPage() {
                 title="Kembali ke Hari Ini"
               >
                 Today: {(() => {
-                  const t = getLocalDateIso().split('-');
+                  const t = getHotelToday().split('-');
                   return `${t[2]}/${t[1]}/${t[0]}`;
                 })()}
               </div>
@@ -9090,7 +8676,7 @@ export default function StayViewPage() {
                                 room_number: row.room.room_number,
                                 check_in_date: startDate,
                                 check_out_date: nextDay,
-                                rate_per_night: row.room.base_rate || prev.rate_per_night || 500000,
+                                rate_per_night: row.room.base_rate || 0,
                               }));
                               setActiveModal('walk_in');
                             }
@@ -9791,7 +9377,7 @@ export default function StayViewPage() {
                     </div>
                   </th>
                   {inventoryDays.map((col) => {
-                    const isToday = col.dateStr === getLocalDateIso();
+                    const isToday = col.dateStr === getHotelToday();
                     return (
                       <th
                         key={col.dateStr}
@@ -11119,14 +10705,14 @@ export default function StayViewPage() {
                     {/* TIAP GROUP ADA 2 KOLOM GRID UNTUK ITEMNYA */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
                       {/* VIP Crown */}
-                      {checkMatch('Crown Mahkota Emas VIP', 'VIP VVIP Guest', 'Prioritas sambutan amenities') && (
+                      {checkMatch('Crown Mahkota Emas VVIP', 'VVIP Guest', 'Tingkat VVIP di Database Tamu') && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
                           <div style={{ width: 18, height: 18, borderRadius: 9999, background: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 50%, #b45309 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
                             <Crown size={10} fill="currentColor" />
                           </div>
                           <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Crown (VIP Guest)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Prioritas tamu VIP / amenities</div>
+                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Crown (VVIP Guest)</div>
+                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Hanya tamu bertingkat VVIP di Database Tamu</div>
                           </div>
                         </div>
                       )}
@@ -11312,10 +10898,7 @@ export default function StayViewPage() {
         key={activeModal === 'walk_in' ? `walkin-${walkInForm.room_number}-${walkInForm.check_in_date}-${walkInForm.check_out_date}` : 'walkin-closed'}
         isOpen={activeModal === 'walk_in'}
         onClose={() => setActiveModal(null)}
-        onSuccess={() => {
-          setActiveModal(null);
-          fetchTimeline(startDate, true);
-        }}
+        onSuccess={() => fetchTimeline(startDate, true)}
         initialRoomNumber={walkInForm.room_number}
         initialCheckInDate={walkInForm.check_in_date}
         initialCheckOutDate={walkInForm.check_out_date}
@@ -11527,10 +11110,7 @@ export default function StayViewPage() {
         key={activeModal === 'new_res' ? `res-${walkInForm.room_number || 'new'}-${walkInForm.check_in_date}-${walkInForm.check_out_date}` : 'res-closed'}
         isOpen={activeModal === 'new_res'}
         onClose={() => setActiveModal(null)}
-        onSuccess={() => {
-          setActiveModal(null);
-          fetchTimeline(startDate, true);
-        }}
+        onSuccess={() => fetchTimeline(startDate, true)}
         initialRoomNumber={walkInForm.room_number}
         initialCheckInDate={walkInForm.check_in_date}
         initialCheckOutDate={walkInForm.check_out_date}
@@ -11541,13 +11121,10 @@ export default function StayViewPage() {
 
       {/* MODAL 2B: BOOKING WIZARD (GROUP BOOKING & OVERBOOKING INTAKE) */}
       <BookingWizard
-        key={activeModal === 'new_booking' ? `booking-${Date.now()}` : 'booking-closed'}
+        key={activeModal === 'new_booking' ? 'booking-open' : 'booking-closed'}
         isOpen={activeModal === 'new_booking'}
         onClose={() => setActiveModal(null)}
-        onSuccess={() => {
-          setActiveModal(null);
-          fetchTimeline(startDate, true);
-        }}
+        onSuccess={() => fetchTimeline(startDate, true)}
         timelineReservations={timelineData.reservations}
         timelineRooms={timelineData.rooms}
       />
@@ -11555,7 +11132,7 @@ export default function StayViewPage() {
       {/* MODAL 3: RESERVATION / BOOKING LIST - 90% RIGHT SLIDER */}
       {(activeModal === 'res_list' || activeModal === 'booking_list') && (() => {
         // FILTERING ENGINE ACCORDING TO SEARCH CRITERIA
-        let list = timelineData.reservations || [];
+        let list = listedReservations;
 
         // 1. Status Filter (Radio Buttons)
         if (resSearchCriteria.status === 'active') {
@@ -12645,7 +12222,7 @@ export default function StayViewPage() {
                         style={{ background: '#dc2626', borderColor: '#b91c1c' }}
                         onClick={async () => {
                           if (!guardPerm(canVoid, 'membatalkan reservasi')) return;
-                          const cNo = cancelForm.cancelNo.trim() || `CAN-${getLocalDateIso().replace(/-/g, '')}-001`;
+                          const cNo = cancelForm.cancelNo.trim() || `CAN-${getHotelToday().replace(/-/g, '')}-001`;
                           const note = `[BATAL ${cNo}: ${cancelForm.reason}${cancelForm.notes ? ` (${cancelForm.notes})` : ''}, biaya Rp ${cancelForm.fee.toLocaleString('id-ID')}, penyelesaian: ${cancelForm.refundOpt}]`;
                           const saved = await saveReservation(
                             resActionTarget.id,
@@ -12659,7 +12236,7 @@ export default function StayViewPage() {
                               ...r,
                               status: 'cancelled',
                               cancellation_no: cNo,
-                              cancellation_date: getLocalDateIso(),
+                              cancellation_date: getHotelToday(),
                               cancellation_reason: cancelForm.reason + (cancelForm.notes ? ` (${cancelForm.notes})` : '')
                             } : r)
                           }));
@@ -12745,7 +12322,7 @@ export default function StayViewPage() {
                         style={{ background: '#d97706', borderColor: '#b45309' }}
                         onClick={async () => {
                           if (!guardPerm(canVoid, 'menandai no show')) return;
-                          const note = `[NO SHOW ${getLocalDateIso()}: biaya Rp ${noShowFee.toLocaleString('id-ID')}, penyelesaian: ${noShowPaymentOpt}]`;
+                          const note = `[NO SHOW ${getHotelToday()}: biaya Rp ${noShowFee.toLocaleString('id-ID')}, penyelesaian: ${noShowPaymentOpt}]`;
                           const saved = await saveReservation(
                             resActionTarget.id,
                             { status: 'no_show', special_requests: withNote(resActionTarget, note) },
@@ -12806,7 +12383,7 @@ export default function StayViewPage() {
                             type="date"
                             className="erp-input"
                             value={reinstateForm.checkInDate}
-                            min={getLocalDateIso()}
+                            min={getHotelToday()}
                             onChange={(e) => setReinstateForm({ ...reinstateForm, checkInDate: e.target.value })}
                             required
                           />
@@ -12817,7 +12394,7 @@ export default function StayViewPage() {
                             type="date"
                             className="erp-input"
                             value={reinstateForm.checkOutDate}
-                            min={reinstateForm.checkInDate || getLocalDateIso()}
+                            min={reinstateForm.checkInDate || getHotelToday()}
                             onChange={(e) => setReinstateForm({ ...reinstateForm, checkOutDate: e.target.value })}
                             required
                           />
@@ -12847,34 +12424,7 @@ export default function StayViewPage() {
                       <button
                         type="button"
                         className="erp-btn erp-btn-primary"
-                        onClick={async () => {
-                          if (!guardPerm(canUpdate, 'mengaktifkan kembali reservasi')) return;
-                          const saved = await saveReservation(
-                            resActionTarget.id,
-                            {
-                              status: 'confirmed',
-                              check_in_date: reinstateForm.checkInDate,
-                              check_out_date: reinstateForm.checkOutDate,
-                              room_number: reinstateForm.roomNumber || undefined,
-                            },
-                            'Aktivasi Gagal'
-                          );
-                          if (!saved) return;
-                          setTimelineData(prev => ({
-                            ...prev,
-                            reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
-                              ...r,
-                              status: 'confirmed',
-                              check_in_date: reinstateForm.checkInDate,
-                              check_out_date: reinstateForm.checkOutDate,
-                              room_number: reinstateForm.roomNumber || r.room_number,
-                              cancellation_no: undefined,
-                              cancellation_date: undefined,
-                            } : r)
-                          }));
-                          showToast('Aktivasi Berhasil', `Reservasi ${resActionTarget.reservation_no} berhasil diaktifkan kembali (Make Active).`, 'success');
-                          setResActionWizard('none');
-                        }}
+                        onClick={handleReinstate}
                       >
                         Activate / Aktifkan Kembali
                       </button>
@@ -12955,7 +12505,7 @@ export default function StayViewPage() {
                           // Backend tidak mengenal status void: disimpan sebagai batal dengan catatan VOID
                           const saved = await saveReservation(
                             resActionTarget.id,
-                            { status: 'cancelled', special_requests: withNote(resActionTarget, `[VOID ${getLocalDateIso()}: ${reason}]`) },
+                            { status: 'cancelled', special_requests: withNote(resActionTarget, `[VOID ${getHotelToday()}: ${reason}]`) },
                             'Void Gagal'
                           );
                           if (!saved) return;
@@ -13248,7 +12798,7 @@ export default function StayViewPage() {
       {activeModal === 'ooo_list' && (() => {
         const totalOoo = oooRecords.filter((r) => r.severity === 'out_of_order').length;
         const totalOos = oooRecords.filter((r) => r.severity === 'out_of_service').length;
-        const todayStr = getLocalDateIso();
+        const todayStr = getHotelToday();
         const totalEndingTodayOrPast = oooRecords.filter((r) => r.end_date <= todayStr).length;
 
         const filteredList = oooRecords.filter((rec) => {
@@ -13378,9 +12928,9 @@ export default function StayViewPage() {
                         room_number: '',
                         severity: 'out_of_order',
                         reason: '',
-                        start_date: getLocalDateIso(),
+                        start_date: getHotelToday(),
                         end_date: (() => {
-                          const d = parseLocalDate(getLocalDateIso());
+                          const d = parseLocalDate(getHotelToday());
                           d.setDate(d.getDate() + 3);
                           return getLocalDateIso(d);
                         })(),
@@ -15951,8 +15501,8 @@ export default function StayViewPage() {
               ) : filteredRegisteredGuests.length > 0 ? (
                 filteredRegisteredGuests.map((g, idx) => {
                   const fullName = g.full_name || `${g.salutation || ''} ${g.first_name || ''} ${g.last_name || ''}`.trim() || 'Tamu Tanpa Nama';
-                  const isVvip = g.vip_tier === 'VVIP';
-                  const isVip = g.vip_tier && g.vip_tier !== 'REGULAR';
+                  const isVvip = isVvipGuest(g);
+                  const vipLabel = vipTierLabel(g);
                   const isDnr = Boolean(g.is_blacklisted || g.is_dnr);
                   const stays = g.lifetime_nights || g.total_stays || 0;
 
@@ -15965,7 +15515,7 @@ export default function StayViewPage() {
                         borderRadius: 8,
                         background: 'var(--surface)',
                         border: isDnr ? '1px solid #fecaca' : isVvip ? '1px solid #fde68a' : '1px solid var(--border)',
-                        borderLeft: isDnr ? '4px solid #ef4444' : isVvip ? '4px solid #f59e0b' : isVip ? '4px solid #3b82f6' : '4px solid var(--border)',
+                        borderLeft: isDnr ? '4px solid #ef4444' : isVvip ? '4px solid #f59e0b' : vipLabel ? '4px solid #3b82f6' : '4px solid var(--border)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 8,
@@ -16040,9 +15590,9 @@ export default function StayViewPage() {
                                 <span className="chip" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: 9.5, fontWeight: 800, padding: '1px 5px' }}>
                                   👑 VVIP
                                 </span>
-                              ) : isVip ? (
+                              ) : vipLabel ? (
                                 <span className="chip chip-info" style={{ fontSize: 9.5, fontWeight: 700, padding: '1px 5px' }}>
-                                  ⭐ {g.vip_tier}
+                                  {vipLabel}
                                 </span>
                               ) : (
                                 <span className="chip chip-neutral" style={{ fontSize: 9.5, padding: '1px 5px' }}>
@@ -16575,6 +16125,9 @@ export default function StayViewPage() {
                           value={guestFormData.vip_tier}
                           onChange={(e) => setGuestFormData({ ...guestFormData, vip_tier: e.target.value })}
                         >
+                          {!['REGULAR', 'VIP1', 'VIP2', 'VVIP'].includes(guestFormData.vip_tier) && (
+                            <option value={guestFormData.vip_tier}>{guestFormData.vip_tier}</option>
+                          )}
                           <option value="REGULAR">REGULAR (Standar)</option>
                           <option value="VIP1">VIP 1 (Priority)</option>
                           <option value="VIP2">VIP 2 (Executive)</option>
@@ -17911,12 +17464,7 @@ export default function StayViewPage() {
                     className="erp-btn erp-btn-primary"
                     style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
                     onClick={() => {
-                      const r0 = timelineData.rooms[0];
-                      setWalkInForm((prev) => ({
-                        ...prev,
-                        room_number: r0?.room_number || '',
-                        rate_per_night: r0?.base_rate || 0,
-                      }));
+                      openBlankWalkInForm();
                       setActiveModal('walk_in');
                     }}
                   >
@@ -18278,32 +17826,18 @@ export default function StayViewPage() {
               </button>
             </div>
             <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="erp-field">
-                <label className="erp-label">Shift Saat Ini</label>
-                <input type="text" className="erp-input" value={cashierShift.shift_name} disabled />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label">Petugas Baru *</label>
-                <input type="text" className="erp-input" placeholder="Masukkan nama petugas shift berikutnya..." />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label">PIN Otorisasi Kasir *</label>
-                <input type="password" className="erp-input" placeholder="••••••" />
-              </div>
+              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
+                Setiap transaksi dicatat atas nama akun yang sedang login. Untuk pergantian petugas,
+                periksa Cashier Report, lalu keluar dari akun ini dan minta petugas berikutnya login
+                dengan akunnya sendiri.
+              </p>
             </div>
             <div className="erp-modal-footer">
               <button type="button" className="erp-btn" onClick={() => setActiveModal(null)}>
-                Batal
+                Tutup
               </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  showToast('Shift Dialihkan', 'Shift kasir berhasil dialihkan.', 'success');
-                  setActiveModal(null);
-                }}
-              >
-                Ganti Pengguna
+              <button type="button" className="erp-btn erp-btn-primary" onClick={() => setActiveModal('cashier_report')}>
+                Buka Cashier Report
               </button>
             </div>
           </div>
@@ -18327,37 +17861,26 @@ export default function StayViewPage() {
               <table className="erp-table">
                 <thead>
                   <tr>
+                    <th>Nama</th>
                     <th>Departemen / Unit</th>
-                    <th>Ekstensi</th>
-                    <th>Nomor Luar / HP</th>
+                    <th>Telepon</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>Front Desk / Resepsionis</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>Ext. 100</td>
-                    <td>0811-2345-6789</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>Housekeeping Supervisor</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>Ext. 102</td>
-                    <td>0812-3456-7890</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>Engineering / Teknisi</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>Ext. 104</td>
-                    <td>0813-4567-8901</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>Room Service & Resto</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>Ext. 200</td>
-                    <td>0814-5678-9012</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>Duty Manager / Security</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>Ext. 110</td>
-                    <td>0815-6789-0123</td>
-                  </tr>
+                  {(phoneContacts || []).map((c) => (
+                    <tr key={c.id}>
+                      <td style={{ fontWeight: 600 }}>{c.name}</td>
+                      <td>{c.department || c.company || '-'}</td>
+                      <td style={{ fontFamily: 'monospace' }}>{[c.phone, c.mobile].filter(Boolean).join(' / ') || '-'}</td>
+                    </tr>
+                  ))}
+                  {!phoneContacts?.length && (
+                    <tr>
+                      <td colSpan={3} style={{ textAlign: 'center', color: 'var(--text-sub)' }}>
+                        {phoneContacts ? 'Belum ada kontak. Tambahkan di menu Phone Directory.' : 'Memuat kontak...'}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -18385,35 +17908,25 @@ export default function StayViewPage() {
             </div>
             <div className="erp-modal-body" id="cashier-shift-report-modal" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ padding: 12, background: 'var(--surface-hover)', borderRadius: 6 }}>
-                <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>SHIFT OPERASIONAL</div>
-                <div style={{ fontSize: 14, fontWeight: 700 }}>{cashierShift.shift_name}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>Kasir: {cashierShift.cashier_name}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>TANGGAL BISNIS HOTEL</div>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>{formatFullDateIndo(hotelToday)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
+                  {cashierSummary ? `${cashierSummary.transaction_count} pembayaran, semua petugas` : 'Memuat penerimaan...'}
+                </div>
               </div>
 
               <table className="erp-table">
                 <tbody>
-                  <tr>
-                    <td>Penerimaan Kas / Tunai</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                      Rp {cashierShift.cash_balance.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>Penerimaan EDC / Kartu Kredit</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                      Rp {cashierShift.edc_balance.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>Penerimaan QRIS & Digital</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                      Rp {cashierShift.qris_balance.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
+                  {cashierRows(cashierSummary).map(([label, amount]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>Rp {amount.toLocaleString('id-ID')}</td>
+                    </tr>
+                  ))}
                   <tr style={{ background: 'var(--surface-hover)' }}>
-                    <td style={{ fontWeight: 800 }}>TOTAL PENDAPATAN SHIFT</td>
+                    <td style={{ fontWeight: 800 }}>TOTAL PENERIMAAN</td>
                     <td style={{ textAlign: 'right', fontWeight: 800, fontSize: 14, color: 'var(--brand)' }}>
-                      Rp {cashierShift.total_revenue.toLocaleString('id-ID')}
+                      Rp {(cashierSummary?.total ?? 0).toLocaleString('id-ID')}
                     </td>
                   </tr>
                 </tbody>
@@ -18429,8 +17942,7 @@ export default function StayViewPage() {
                 onClick={async () => {
                   const el = document.getElementById('cashier-shift-report-modal');
                   if (el) {
-                    const todayIso = getLocalDateIso();
-                    await exportElementToPdf(el, `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}`, 'portrait');
+                    await exportElementToPdf(el, `Laporan_Kasir_${hotelToday}`, 'portrait');
                     showToast('PDF Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format PDF.', 'success');
                   }
                 }}
@@ -18443,18 +17955,13 @@ export default function StayViewPage() {
                 type="button"
                 className="erp-btn"
                 onClick={() => {
-                  const todayIso = getLocalDateIso();
                   exportGenericTableToWord({
-                    title: 'Laporan Kasir (Cashier Shift Summary Report)',
-                    subtitle: `Shift: ${cashierShift.shift_name} | Kasir: ${cashierShift.cashier_name} | Tanggal: ${todayIso}`,
+                    title: 'Laporan Kasir (Cashier Report)',
+                    subtitle: `Tanggal bisnis: ${hotelToday}`,
                     headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
-                    rows: [
-                      ['Penerimaan Kas / Tunai', `Rp ${cashierShift.cash_balance.toLocaleString('id-ID')}`],
-                      ['Penerimaan EDC / Kartu Kredit', `Rp ${cashierShift.edc_balance.toLocaleString('id-ID')}`],
-                      ['Penerimaan QRIS & Digital', `Rp ${cashierShift.qris_balance.toLocaleString('id-ID')}`],
-                    ],
-                    totals: ['TOTAL PENDAPATAN SHIFT', `Rp ${cashierShift.total_revenue.toLocaleString('id-ID')}`],
-                    filename: `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}.doc`
+                    rows: cashierRows(cashierSummary).map(([label, amount]) => [label, `Rp ${amount.toLocaleString('id-ID')}`]),
+                    totals: ['TOTAL PENERIMAAN', `Rp ${(cashierSummary?.total ?? 0).toLocaleString('id-ID')}`],
+                    filename: `Laporan_Kasir_${hotelToday}.doc`
                   });
                   showToast('Word Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Word (.doc).', 'success');
                 }}
@@ -18467,18 +17974,13 @@ export default function StayViewPage() {
                 type="button"
                 className="erp-btn"
                 onClick={() => {
-                  const todayIso = getLocalDateIso();
                   exportGenericTableToExcel({
-                    title: 'Laporan Kasir (Cashier Shift Summary Report)',
-                    subtitle: `Shift: ${cashierShift.shift_name} | Kasir: ${cashierShift.cashier_name} | Tanggal: ${todayIso}`,
+                    title: 'Laporan Kasir (Cashier Report)',
+                    subtitle: `Tanggal bisnis: ${hotelToday}`,
                     headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
-                    rows: [
-                      ['Penerimaan Kas / Tunai', cashierShift.cash_balance],
-                      ['Penerimaan EDC / Kartu Kredit', cashierShift.edc_balance],
-                      ['Penerimaan QRIS & Digital', cashierShift.qris_balance],
-                    ],
-                    totals: ['TOTAL PENDAPATAN SHIFT', cashierShift.total_revenue],
-                    filename: `Laporan_Kasir_${cashierShift.shift_name.replace(/\s+/g, '_')}_${todayIso}.xlsx`
+                    rows: cashierRows(cashierSummary),
+                    totals: ['TOTAL PENERIMAAN', cashierSummary?.total ?? 0],
+                    filename: `Laporan_Kasir_${hotelToday}.xlsx`
                   });
                   showToast('Excel Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Excel (.xlsx).', 'success');
                 }}
@@ -18917,15 +18419,16 @@ export default function StayViewPage() {
         key={selectedRes ? `res-detail-${selectedRes.id}` : 'res-detail-closed'}
         isOpen={activeModal === 'res_detail' && !!selectedRes}
         onClose={() => setActiveModal(null)}
-        onSuccess={() => {
+        onSuccess={(result) => {
           setActiveModal(null);
           fetchTimeline(startDate, true);
+          // Formulirnya sudah tertutup, jadi pesannya ditampilkan di Stay View
+          if (result?.message) showToast(result.title || 'Tersimpan', result.message, result.warn ? 'warn' : 'success');
         }}
         initialReservation={
           selectedRes
             ? {
                 ...selectedRes,
-                is_vip: isResVip(selectedRes),
                 guest_messages: guestMessagesList
                   .filter(
                     (m) =>
@@ -19115,14 +18618,14 @@ export default function StayViewPage() {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                      {isResVip(hoveredTooltip.res) && (
+                      {isVvipGuest(hoveredTooltip.res) && (
                         <span
                           className={styles.vipGoldCrownInline}
                           style={{ fontSize: 9, padding: '1px 5px', fontWeight: 800 }}
-                          title="Tamu Spesial / VIP"
+                          title="Tamu VVIP"
                         >
                           <Crown size={10} color="#ffffff" fill="#ffffff" />
-                          <span>VIP</span>
+                          <span>VVIP</span>
                         </span>
                       )}
                       <span
@@ -19356,7 +18859,7 @@ export default function StayViewPage() {
               >
                 <LogOut size={13} color="#dc2626" />
                 <span style={{ fontWeight: 600 }}>
-                  {(contextMenu.res.check_out_date || '').slice(0, 10) > getLocalDateIso()
+                  {(contextMenu.res.check_out_date || '').slice(0, 10) > getHotelToday()
                     ? 'Prosedur Early Check-Out'
                     : 'Proses Check-Out (Clearance)'}
                 </span>
@@ -19381,7 +18884,7 @@ export default function StayViewPage() {
                     new_room_number: '',
                     reason: 'Permintaan Tamu (Guest Request)',
                     keycard_issued: true,
-                    effectiveDate: getLocalDateIso(),
+                    effectiveDate: getHotelToday(),
                     supervisorName: '',
                     supervisorApproved: false,
                     notes: '',
@@ -19531,7 +19034,7 @@ export default function StayViewPage() {
                     }));
                   }}
                   options={timelineData.rooms
-                    .filter((r: Room) => r.id !== roomMoveForm.currentRoomId && r.housekeeping_status !== 'dirty' && r.front_desk_status !== 'out_of_order')
+                    .filter((r: Room) => r.id !== roomMoveForm.currentRoomId && r.housekeeping_status !== 'dirty' && !roomBlockOn(r, getHotelToday()))
                     .map((r: Room) => ({
                       value: r.id,
                       label: `Kamar ${r.room_number} • ${r.room_type_name || 'Tipe Kamar'}`,
@@ -19772,109 +19275,38 @@ export default function StayViewPage() {
                   </div>
                 )}
 
-                {/* Pilihan Kebijakan Tagihan (Billing Policy) jika Early Check-Out */}
-                {isEarly && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <label style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-main)' }}>
-                      Pilih Kebijakan Penagihan (Cancellation / Billing Policy) <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {/* Opsi 1: Flexible / Standard */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 10,
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          background: checkOutForm.billingPolicy === 'flexible' ? 'rgba(37, 99, 235, 0.08)' : 'var(--surface-hover)',
-                          border: `1.5px solid ${checkOutForm.billingPolicy === 'flexible' ? 'var(--brand, #2563eb)' : 'var(--border)'}`,
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="billingPolicy"
-                          value="flexible"
-                          checked={checkOutForm.billingPolicy === 'flexible'}
-                          onChange={() => setCheckOutForm((prev) => ({ ...prev, billingPolicy: 'flexible' }))}
-                          style={{ marginTop: 2, cursor: 'pointer' }}
-                        />
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                            Flexible / Standard (Disarankan)
-                          </span>
-                          <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            Sisa tagihan kamar ({checkOutForm.actualCheckOut} malam s.d. {checkOutForm.scheduledCheckOut}) dibatalkan (void/reverse). Tamu hanya membayar masa inap aktual ({checkOutForm.actualNights} malam). Sisa dana/deposit dikembalikan seperlunya.
-                          </span>
-                        </div>
-                      </label>
-
-                      {/* Opsi 2: Non-Refundable */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 10,
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          background: checkOutForm.billingPolicy === 'non_refundable' ? 'rgba(225, 29, 72, 0.08)' : 'var(--surface-hover)',
-                          border: `1.5px solid ${checkOutForm.billingPolicy === 'non_refundable' ? '#e11d48' : 'var(--border)'}`,
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="billingPolicy"
-                          value="non_refundable"
-                          checked={checkOutForm.billingPolicy === 'non_refundable'}
-                          onChange={() => setCheckOutForm((prev) => ({ ...prev, billingPolicy: 'non_refundable' }))}
-                          style={{ marginTop: 2, cursor: 'pointer' }}
-                        />
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                            Non-Refundable (Tagihan Penuh Sesuai Jadwal Awal)
-                          </span>
-                          <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            Tagihan tetap dihitung penuh sampai tanggal {checkOutForm.scheduledCheckOut} ({checkOutForm.originalNights} malam) atau sisa malam dialihkan ke Early Departure Fee. Tidak ada pengembalian uang.
-                          </span>
-                        </div>
-                      </label>
-
-                      {/* Opsi 3: Penalti 1 Malam */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 10,
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          background: checkOutForm.billingPolicy === 'penalty_1_night' ? 'rgba(217, 119, 6, 0.08)' : 'var(--surface-hover)',
-                          border: `1.5px solid ${checkOutForm.billingPolicy === 'penalty_1_night' ? '#d97706' : 'var(--border)'}`,
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="billingPolicy"
-                          value="penalty_1_night"
-                          checked={checkOutForm.billingPolicy === 'penalty_1_night'}
-                          onChange={() => setCheckOutForm((prev) => ({ ...prev, billingPolicy: 'penalty_1_night' }))}
-                          style={{ marginTop: 2, cursor: 'pointer' }}
-                        />
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                            Early Departure Penalty (1 Malam Denda Tambahan)
-                          </span>
-                          <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            Tamu membayar masa inap aktual ({checkOutForm.actualNights} malam) + 1 malam denda penalti kamar. Sisa {Math.max(0, checkOutForm.originalNights - checkOutForm.actualNights - 1)} malam berikutnya dihapus.
-                          </span>
-                        </div>
-                      </label>
-                    </div>
+                {/* Tagihan akhir hasil hitungan server */}
+                {checkOutForm.bill && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                    {[
+                      ['Malam dihuni', `${checkOutForm.bill.total_nights} malam`],
+                      ['Total tagihan', `Rp ${checkOutForm.bill.total_charges.toLocaleString('id-ID')}`],
+                      ['Sudah dibayar', `Rp ${checkOutForm.bill.already_paid.toLocaleString('id-ID')}`],
+                      checkOutForm.bill.refund_due > 0
+                        ? ['Dikembalikan ke tamu', `Rp ${checkOutForm.bill.refund_due.toLocaleString('id-ID')}`]
+                        : ['Harus dibayar sekarang', `Rp ${checkOutForm.bill.settled_amount.toLocaleString('id-ID')}`],
+                    ].map(([label, value], i) => (
+                      <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontWeight: i === 3 ? 800 : 400 }}>
+                        <span>{label}</span>
+                        <span>{value}</span>
+                      </div>
+                    ))}
+                    {checkOutForm.bill.settled_amount > 0 && (
+                      <div className="erp-field">
+                        <label className="erp-label">Dibayar dengan</label>
+                        <select
+                          className="erp-select"
+                          value={checkOutForm.paymentMethod}
+                          onChange={(e) => setCheckOutForm((prev) => ({ ...prev, paymentMethod: e.target.value }))}
+                        >
+                          <option value="cash">Tunai</option>
+                          <option value="card">Kartu Debit / Kredit</option>
+                          <option value="qris">QRIS</option>
+                          <option value="transfer">Transfer Bank</option>
+                          <option value="city_ledger">City Ledger</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -19931,7 +19363,7 @@ export default function StayViewPage() {
                         onChange={(e) => setCheckOutForm((prev) => ({ ...prev, zeroBalanceConfirmed: e.target.checked }))}
                         style={{ cursor: 'pointer', accentColor: 'var(--brand)' }}
                       />
-                      <span>Zero-Balance: Tagihan folio telah diselesaikan / saldo terverifikasi Rp 0</span>
+                      <span>Zero-Balance: Sisa tagihan di atas sudah diterima atau dikembalikan ke tamu</span>
                     </label>
                   </div>
                 </div>

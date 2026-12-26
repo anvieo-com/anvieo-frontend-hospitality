@@ -11,6 +11,7 @@ import {
 import { PaymentItem } from './PaymentDetailsTab';
 import { ExtraChargeItem } from './ExtraChargesTab';
 import { FolioEntry } from './FolioSummaryTab';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 
 export type FolioPrintMode = 'folio_summary' | 'folio_details' | 'master_summary' | 'master_details';
 
@@ -170,7 +171,7 @@ export default function FolioPrintPreviewDrawer({
 
   const guestFullName = `${data.guestFirstName || ''} ${data.guestLastName || ''}`.trim() || 'Tamu Walk-In';
   const cashierName = data.cashierName || 'Front Office Cashier';
-  const todayStr = data.businessDate || new Date().toISOString().slice(0, 10);
+  const todayStr = data.businessDate || getHotelToday();
   const printTimestamp = new Date().toLocaleString('id-ID', {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit'

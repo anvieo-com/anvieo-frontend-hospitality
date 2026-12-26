@@ -5,6 +5,7 @@ import {
   Plus, Printer, Trash2, Edit3,
   AlertCircle, X, Tag, Gift, FileX
 } from 'lucide-react';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -64,7 +65,6 @@ export interface ExtraChargesTabProps {
 // Helpers
 // ─────────────────────────────────────────────────────────────────
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
 
 const calcNet = (
   amount: number,
@@ -109,7 +109,7 @@ export default function ExtraChargesTab({
   businessDate,
   notify
 }: ExtraChargesTabProps) {
-  const bizDate = businessDate || todayStr();
+  const bizDate = businessDate || getHotelToday();
 
   const [showCloseFolio, setShowCloseFolio] = useState(false);
   const [selectedId, setSelectedId]         = useState<string | null>(null);

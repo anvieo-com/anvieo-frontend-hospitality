@@ -606,6 +606,7 @@ export default function HotelExpensesPage() {
         settlement_category: formInsertTx.payment_type,
         deposit_amount: formInsertTx.deposit_amount,
         market_place: formInsertTx.market_place,
+        insert_transaction: true,
       });
 
       showToast(`Insert Transaction berhasil! Check-in backdate kamar ${formInsertTx.room_number} telah dibukukan.`);

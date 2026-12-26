@@ -79,19 +79,12 @@ export default function Footer({
     formattedDate: string;
     isOverdue: boolean;
     isLoaded: boolean;
-  }>(() => {
-    const today = new Date();
-    const formatted = today.toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-    return {
-      dateStr: today.toISOString().split('T')[0],
-      formattedDate: formatted,
-      isOverdue: false,
-      isLoaded: false,
-    };
+  }>({
+    // Kosong sampai server menjawab: tanggal komputer bukan tanggal audit
+    dateStr: '',
+    formattedDate: '…',
+    isOverdue: false,
+    isLoaded: false,
   });
 
   useEffect(() => {
@@ -315,7 +308,9 @@ export default function Footer({
           href="/hotel/night-audit"
           className={`${styles.auditBadge} ${auditInfo.isOverdue ? styles.auditBadgeOverdue : styles.auditBadgeCurrent}`}
           title={
-            auditInfo.isOverdue
+            !auditInfo.isLoaded
+              ? 'Memuat tanggal audit…'
+              : auditInfo.isOverdue
               ? `Tanggal Audit Terakhir: ${auditInfo.formattedDate} (Melewati Hari H - Segera lakukan Night Audit)`
               : `Tanggal Audit Terakhir: ${auditInfo.formattedDate} (Hari H - Sesuai Jadwal / Up to Date)`
           }

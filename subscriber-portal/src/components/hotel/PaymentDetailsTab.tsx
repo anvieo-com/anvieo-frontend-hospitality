@@ -5,6 +5,7 @@ import {
   Plus, Printer, RefreshCw, AlertCircle, X,
   ArrowLeftRight, CreditCard, Building2, FileX, RotateCcw
 } from 'lucide-react';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -59,7 +60,6 @@ export interface PaymentDetailsTabProps {
 const fmtMoney = (n: number) =>
   n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const uid = () => Math.random().toString(36).slice(2, 10);
-const todayStr = () => new Date().toISOString().slice(0, 10);
 const VOID_REASONS = ['Kesalahan input', 'Permintaan tamu', 'Duplikat', 'Koreksi manajer', 'Lainnya'];
 
 // ─────────────────────────────────────────────────────────────────
@@ -80,7 +80,7 @@ export default function PaymentDetailsTab({
   businessDate,
   notify
 }: PaymentDetailsTabProps) {
-  const bizDate = businessDate || todayStr();
+  const bizDate = businessDate || getHotelToday();
 
   const [selectedId, setSelectedId]     = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen]   = useState(false);

@@ -11,7 +11,12 @@ import {
   BookmarkPlus, Info, CheckSquare, RefreshCw, Calculator, Copy, CheckCheck,
   MessageCircle, CalendarClock, PlusCircle, Shuffle, Send, Trash2
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
+import { useStayOccupancy } from '@/lib/useStayOccupancy';
+import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
+import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
@@ -219,6 +224,9 @@ export const DEFAULT_REMARK_TEMPLATES: Record<string, { id: string; label: strin
   ]
 };
 
+// Tetap satu objek agar hook tidak menganggap datanya berubah di setiap render
+const NO_RESERVATIONS: any[] = [];
+
 export default function ReservationWizard({
   isOpen,
   onClose,
@@ -230,7 +238,7 @@ export default function ReservationWizard({
   initialReservation,
   initialDrawerOpen,
   readOnly = false,
-  timelineReservations = [],
+  timelineReservations: onScreenReservations = NO_RESERVATIONS,
   timelineRooms = []
 }: ReservationWizardProps) {
   // Permission gate — standar Anvieo ERP
@@ -252,6 +260,11 @@ export default function ReservationWizard({
   const [businessSources, setBusinessSources] = useState<BusinessSourceItem[]>([]);
   const [marketPlaces, setMarketPlaces] = useState<string[]>(DEFAULT_MARKET_PLACES);
   const [settlementTypes, setSettlementTypes] = useState<SettlementTypeItem[]>([]);
+  const [taxRates, setTaxRates] = useState(DEFAULT_TAX_RATES);
+  const [extraChargeTypes, setExtraChargeTypes] = useState<ExtraChargeType[]>([]);
+  const [extraPackages, setExtraPackages] = useState<ExtraChargePackage[]>([]);
+  const [cityLedgerAccounts, setCityLedgerAccounts] = useState<CityLedgerAccount[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([{ code: 'IDR', name: 'Rupiah', rate: 1 }]);
   const [guestDatabaseList, setGuestDatabaseList] = useState<any[]>([]);
   const [amenityList, setAmenityList] = useState<string[]>([]);
 
@@ -275,19 +288,15 @@ export default function ReservationWizard({
   }, [notify]);
 
   // Dates state
-  const todayStr = useMemo(() => {
-    const d = new Date();
-    return formatYmd(d.getFullYear(), d.getMonth() + 1, d.getDate());
-  }, []);
-
-  const tomorrowStr = useMemo(() => {
-    return addDaysToYmd(todayStr, 1);
-  }, [todayStr]);
+  const todayStr = useHotelToday();
+  const tomorrowStr = addDaysToYmd(todayStr, 1);
 
   // Step 1: Select Reservation Info State
   // Sesuai gambar: Arrival Date bisa dipilih bebas (default hari ini / initialCheckInDate)
   const [checkInDate, setCheckInDate] = useState<string>(initialCheckInDate || todayStr);
   const [checkOutDate, setCheckOutDate] = useState<string>(initialCheckOutDate || tomorrowStr);
+  const { reservations: timelineReservations, conflictOf } = useStayOccupancy(isOpen, checkInDate, checkOutDate, onScreenReservations);
+
   const [nights, setNights] = useState<number>(() => diffDaysYmd(initialCheckInDate || todayStr, initialCheckOutDate || tomorrowStr));
   const [rateTypeId, setRateTypeId] = useState<string>('');
   const [rateTypeDuration, setRateTypeDuration] = useState<number>(1);
@@ -308,8 +317,8 @@ export default function ReservationWizard({
   // Inclusive / Exclusive Tax & Comp Rate state
   const [rateMode, setRateMode] = useState<'inclusive' | 'exclusive'>('inclusive');
   const [isCompRate, setIsCompRate] = useState<boolean>(false);
-  const [nightlyRate, setNightlyRate] = useState<number>(initialNightlyRate || 500000);
-  const [savedNonCompRate, setSavedNonCompRate] = useState<number>(initialNightlyRate || 500000);
+  const [nightlyRate, setNightlyRate] = useState<number>(initialNightlyRate || 0);
+  const [savedNonCompRate, setSavedNonCompRate] = useState<number>(initialNightlyRate || 0);
 
   // Step 2: Select Room State
   const [selectedRoom, setSelectedRoom] = useState<RoomItem | null>(null);
@@ -339,8 +348,6 @@ export default function ReservationWizard({
   const [guestCity, setGuestCity] = useState<string>('');
   const [guestCountry, setGuestCountry] = useState<string>('Indonesia');
   const [guestBirthDate, setGuestBirthDate] = useState<string>('');
-  const [isVip, setIsVip] = useState<boolean>(false);
-  const [vipTier, setVipTier] = useState<string>('REGULAR');
 
   // Settlement & Billing
   const [selectedSettlementTypeId, setSelectedSettlementTypeId] = useState<string>('');
@@ -459,13 +466,13 @@ export default function ReservationWizard({
     type: 'Wake-Up Call',
     note: '',
     event: 'Check In',
-    user: 'Duty Receptionist',
+    user: getStaffName(),
     showToAll: true,
     date: todayStr,
     time: '04:00'
   });
   const [deletionFollowUpTarget, setDeletionFollowUpTarget] = useState<FollowUpItem | null>(null);
-  const [deletionUserName, setDeletionUserName] = useState('Duty Receptionist');
+  const [deletionUserName, setDeletionUserName] = useState(getStaffName());
   const [deletionReason, setDeletionReason] = useState('');
 
   // Wake-Up Call Modal State
@@ -495,10 +502,10 @@ export default function ReservationWizard({
   const [isGroupBooking, setIsGroupBooking] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupData, setGroupData] = useState({
-    groupCode: 'GRP-RES-2026',
-    groupName: 'Rombongan Tamu',
+    groupCode: '',
+    groupName: '',
     totalRooms: 1,
-    masterFolio: 'FOL-GRP-001',
+    masterFolio: '',
     contactPerson: ''
   });
 
@@ -536,7 +543,7 @@ export default function ReservationWizard({
     {
       id: 'log-1',
       timestamp: `${todayStr} 10:00:00`,
-      user: 'Duty Receptionist',
+      user: getStaffName(),
       action: 'INIT_RESERVATION',
       details: 'Formulir reservasi dibuka'
     }
@@ -549,7 +556,7 @@ export default function ReservationWizard({
       {
         id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         timestamp: ts,
-        user: 'Duty Receptionist',
+        user: getStaffName(),
         action,
         details
       },
@@ -567,7 +574,6 @@ export default function ReservationWizard({
 
   // 12. Void Reservation Modal State
   const [showVoidModal, setShowVoidModal] = useState(false);
-  const [voidReason, setVoidReason] = useState('Duplicate reservations');
 
   // Operation Handlers
   const handleChangeStay = () => {
@@ -681,7 +687,7 @@ export default function ReservationWizard({
       type: newFollowUp.type,
       note: newFollowUp.note.trim() || 'Follow up operasional',
       event: newFollowUp.event,
-      user: 'Duty Receptionist',
+      user: getStaffName(),
       showToAll: newFollowUp.showToAll,
       status: 'PENDING',
       time: newFollowUp.time || '08:00',
@@ -694,7 +700,7 @@ export default function ReservationWizard({
       type: 'Wake-Up Call',
       note: '',
       event: 'Check In',
-      user: 'Duty Receptionist',
+      user: getStaffName(),
       showToAll: true,
       date: todayStr,
       time: '04:00'
@@ -712,7 +718,7 @@ export default function ReservationWizard({
       type: 'Wake-Up Call',
       note: wakeUpTitle || 'Bangunkan tamu',
       event: 'Check In',
-      user: 'Duty Receptionist',
+      user: getStaffName(),
       showToAll: true,
       status: 'PENDING',
       time: tStr,
@@ -739,7 +745,7 @@ export default function ReservationWizard({
       {
         id: `del-${Date.now()}`,
         targetName: `${deletionFollowUpTarget.type} - ${deletionFollowUpTarget.note}`,
-        deletedBy: deletionUserName || 'Duty Receptionist',
+        deletedBy: deletionUserName || getStaffName(),
         reason: deletionReason.trim(),
         deletedAt: ts
       },
@@ -759,18 +765,29 @@ export default function ReservationWizard({
       notify('Alamat email penerima wajib diisi.', false);
       return;
     }
-    addAuditLog('EMAIL_VOUCHER', `Voucher reservasi dikirimkan ke email: ${emailTarget}`);
+    if (!docReservationNo) {
+      notify('Simpan reservasi terlebih dahulu; voucher membutuhkan nomor reservasi.', false, 'Belum Disimpan');
+      return;
+    }
+    // Server belum memiliki pengiriman email, jadi isinya dibuka di aplikasi email staf
+    const body = [
+      `Nomor reservasi: ${docReservationNo}`,
+      `Tamu: ${guestFirstName} ${guestLastName}`.trim(),
+      `Kamar: ${selectedRoom?.room_number || '-'} (${selectedRoom?.room_type_name || '-'})`,
+      `Menginap: ${checkInDate} s/d ${checkOutDate} (${nights} malam)`,
+      `Total: Rp ${fmtMoney(calculations.grandTotal)}`,
+      `Deposit: Rp ${fmtMoney(calculations.depositTotal)}`
+    ].join('\n');
+    window.location.href = `mailto:${encodeURIComponent(emailTarget.trim())}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(body)}`;
     setShowEmailVoucherModal(false);
-    notify(`Voucher reservasi berhasil dikirimkan ke ${emailTarget}!`, true, 'Email Terkirim');
+    notify('Aplikasi email dibuka. Periksa isinya lalu tekan kirim di sana.', true, 'Email Disiapkan');
   };
 
+  // Formulir ini hanya untuk reservasi baru: membatalkan berarti menutup draf yang belum tersimpan.
+  // Reservasi yang sudah tersimpan dibatalkan dari Stay View.
   const handleVoidReservation = () => {
-    if (!guardPerm(canVoid, 'membatalkan (void) reservasi')) return;
-    addAuditLog('VOID_RESERVATION', `Reservasi dibatalkan. Alasan: ${voidReason}`);
     setShowVoidModal(false);
     setIsDrawerOpen(false);
-    notify('Reservasi telah berhasil dibatalkan (VOID).', true, 'Reservasi Void');
-    if (onSuccess) onSuccess({ voided: true });
     onClose();
   };
 
@@ -778,27 +795,60 @@ export default function ReservationWizard({
   const fetchAllMasterData = useCallback(async () => {
     setLoadingMasters(true);
     try {
-      const [rtRes, rtypesRes, roomsRes, bsRes, settlementRes, guestsRes, amenitiesRes] = await Promise.all([
+      const [rtRes, rtypesRes, roomsRes, bsRes, settlementRes, guestsRes, amenitiesRes, taxRes, extraRes, packagesRes, ledgerRes, ratesRes] = await Promise.all([
         api.get('/hotel/rate-types').catch(() => []),
         api.get('/hotel/room-types').catch(() => []),
         api.get('/hotel/rooms').catch(() => []),
         api.get('/hotel/configuration/business-sources').catch(() => []),
         api.get('/hotel/configuration/settlement-types').catch(() => []),
         api.get('/hotel/guests').catch(() => []),
-        api.get('/hotel/configuration/amenities').catch(() => [])
+        api.get('/hotel/configuration/amenities').catch(() => []),
+        api.get('/hotel/configuration/rental-tax').catch(() => null),
+        api.get('/hotel/configuration/extra-charges').catch(() => null),
+        api.get('/hotel/configuration/packages').catch(() => null),
+        api.get('/hotel/configuration/city-ledger/accounts?page=1&limit=200&status=active').catch(() => null),
+        api.get('/hotel/configuration/exchange-rates').catch(() => null)
       ]);
+
+      setTaxRates(taxRatesFromConfig(taxRes?.active_config?.taxes_json));
+      setExtraChargeTypes(
+        (Array.isArray(extraRes?.data) ? extraRes.data : [])
+          .filter((c: any) => c.is_active !== false)
+          .map((c: any) => ({
+            id: String(c.id),
+            code: c.code || c.alias || c.name,
+            name: c.name,
+            category: c.category || 'Other Charges',
+            defaultAmount: Number(c.rate ?? c.price ?? 0),
+            taxPercent: Number(c.taxes_json?.[0]?.rate_percent ?? 0) || 0
+          }))
+      );
+      setExtraPackages(
+        (Array.isArray(packagesRes) ? packagesRes : [])
+          .filter((p: any) => p.is_active !== false)
+          .map((p: any) => ({
+            id: String(p.id),
+            name: p.name,
+            chargeIds: (Array.isArray(p.items) ? p.items : [])
+              .map((it: any) => it.charge_id || it.extra_charge_id || it.id)
+              .filter(Boolean)
+              .map(String)
+          }))
+      );
+      setCityLedgerAccounts(
+        (Array.isArray(ledgerRes?.data) ? ledgerRes.data : []).map((a: any) => ({
+          id: String(a.id),
+          name: a.account_name || a.name,
+          creditLimit: Number(a.credit_limit ?? 0)
+        }))
+      );
+      const kurs = (Array.isArray(ratesRes) ? ratesRes : [])
+        .filter((c: any) => c.is_active !== false && Number(c.rate_to_base) > 0)
+        .map((c: any) => ({ code: c.currency_code, name: c.currency_name || c.currency_code, rate: Number(c.rate_to_base) }));
+      if (kurs.length > 0) setCurrencies(kurs);
 
       // Normalize Rate Types
       const rts: RateTypeItem[] = Array.isArray(rtRes) ? rtRes : [];
-      if (rts.length === 0) {
-        rts.push(
-          { id: 'rt-standard', name: 'Regular Daily Rate (Room Only)', duration: 1 },
-          { id: 'rt-bb', name: 'Bed & Breakfast (CP)', duration: 1 },
-          { id: 'rt-ap', name: 'American Plan (AP - Full Board)', duration: 1 },
-          { id: 'rt-weekly', name: 'Weekly Package (7 Hari)', duration: 7 },
-          { id: 'rt-monthly', name: 'Monthly Package (30 Hari)', duration: 30 }
-        );
-      }
       setRateTypes(rts);
       if (rts[0]) {
         setRateTypeId(rts[0].id);
@@ -817,34 +867,20 @@ export default function ReservationWizard({
 
       // Normalize Business Sources
       const bsList: BusinessSourceItem[] = Array.isArray(bsRes) ? bsRes : [];
-      if (bsList.length === 0) {
-        bsList.push(
-          { id: 'bs-direct', code: 'WALKIN', name: 'Direct Front Desk / Web', market_place: 'Direct Walk-In', commission_plan: '% of all Nights', commission_value: 0 },
-          { id: 'bs-trv', code: 'TRV', name: 'Traveloka Indonesia', market_place: 'OTA (Online Travel Agent)', commission_plan: '% of all Nights', commission_value: 15 },
-          { id: 'bs-bkg', code: 'BKG', name: 'Booking.com Global', market_place: 'OTA (Online Travel Agent)', commission_plan: '% of all Nights', commission_value: 18 },
-          { id: 'bs-corp', code: 'CORP', name: 'PT Bank Mandiri (Corporate)', market_place: 'Corporate', commission_plan: '% of all Nights', commission_value: 10 }
-        );
-      }
       setBusinessSources(bsList);
-      if (bsList[0]) setSelectedBusinessSourceId(bsList[0].id);
 
       // Market Place — unik dari business sources, fallback ke DEFAULT_MARKET_PLACES
       const mpFromSources = Array.from(
         new Set(bsList.map((b) => (b.market_place || '').trim()).filter(Boolean))
       );
-      setMarketPlaces(mpFromSources.length > 0 ? mpFromSources : DEFAULT_MARKET_PLACES);
+      const mpList = mpFromSources.length > 0 ? mpFromSources : DEFAULT_MARKET_PLACES;
+      setMarketPlaces(mpList);
+      const firstSource = defaultBusinessSource(bsList);
+      setSelectedBusinessSourceId(firstSource?.id || '');
+      setSelectedMarketPlace(firstSource?.market_place?.trim() || mpList[0]);
 
       // Normalize Settlement Types
-      const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
-      if (stList.length === 0) {
-        stList.push(
-          { id: 'st-cash', alias: 'CASH', name: 'Cash / Uang Tunai IDR' },
-          { id: 'st-bca', alias: 'BCA_EDC', name: 'BCA EDC Debit / Kredit', is_credit_card: true },
-          { id: 'st-mdr', alias: 'MDR_EDC', name: 'Mandiri EDC Debit / Kredit', is_credit_card: true },
-          { id: 'st-qris', alias: 'QRIS', name: 'QRIS Dinamis / E-Wallet' },
-          { id: 'st-cl', alias: 'CITY_LEDGER', name: 'City Ledger / Corporate Billing' }
-        );
-      }
+      const stList: SettlementTypeItem[] = uniqueByName(Array.isArray(settlementRes) ? settlementRes : []);
       setSettlementTypes(stList);
       if (stList[0]) setSelectedSettlementTypeId(stList[0].id);
 
@@ -855,7 +891,7 @@ export default function ReservationWizard({
       if (Array.isArray(amenitiesRes) && amenitiesRes.length > 0) {
         setAmenityList(amenitiesRes.map((a: any) => a.name || a.amenity_name));
       } else {
-        setAmenityList(['Balcony', 'City View', 'Bathtub', 'Kitchenette', 'High Floor', 'Pool View']);
+        setAmenityList([]);
       }
 
       // Pre-select Room if initialRoomNumber passed
@@ -1015,13 +1051,15 @@ export default function ReservationWizard({
       if (nightlyRate > 0) setSavedNonCompRate(nightlyRate);
       setNightlyRate(0);
     } else {
-      setNightlyRate(savedNonCompRate > 0 ? savedNonCompRate : 500000);
+      setNightlyRate(savedNonCompRate);
     }
   };
 
   // Filter available rooms in Step 2
   const availableRooms = useMemo(() => {
     return allRooms.filter(room => {
+      // Hanya kamar yang kosong dan tidak diblokir sepanjang tanggal menginap
+      if (conflictOf(room, checkInDate, checkOutDate, initialReservation?.id)) return false;
       // Room Type filter
       if (stayRoomTypeFilter !== 'all' && room.room_type_name !== stayRoomTypeFilter && room.room_type_id !== stayRoomTypeFilter) {
         return false;
@@ -1039,7 +1077,7 @@ export default function ReservationWizard({
       }
       return true;
     });
-  }, [allRooms, stayRoomTypeFilter, roomSearchQuery, roomAmenityFilter]);
+  }, [allRooms, stayRoomTypeFilter, roomSearchQuery, roomAmenityFilter, checkInDate, checkOutDate, conflictOf, initialReservation?.id]);
 
   // Next Reservation check on selected room
   const nextReservationNotice = useMemo(() => {
@@ -1057,22 +1095,22 @@ export default function ReservationWizard({
 
   // Financial Calculations
   const calculations = useMemo(() => {
-    const subtotal = nightlyRate * nights;
-    let serviceAmount = 0;
-    let vatAmount = 0;
-    let luxuryAmount = 0;
-
-    if (!isCompRate) {
-      if (!taxExemptService) serviceAmount = subtotal * 0.05;
-      if (!taxExemptVat) vatAmount = (subtotal + serviceAmount) * 0.10;
-      if (!taxExemptLuxury) luxuryAmount = subtotal * 0.02;
-    }
-
+    const price = priceStay({
+      rate: isCompRate ? 0 : nightlyRate,
+      nights,
+      rates: taxRates,
+      inclusive: rateMode === 'inclusive',
+      exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury }
+    });
+    const subtotal = price.roomCharge;
+    const serviceAmount = price.service;
+    const vatAmount = price.vat;
+    const luxuryAmount = price.luxury;
     const totalTaxes = serviceAmount + vatAmount + luxuryAmount;
-    const roomGrandTotal = subtotal + totalTaxes;
+    const roomGrandTotal = price.grandTotal;
 
-    const extraTotal = extraChargeItems.reduce((acc, cur) => acc + (Number(cur.netAmount) || 0), 0);
-    const depositTotal = paymentItems.reduce((acc, cur) => acc + (Number(cur.amount) || 0), 0);
+    const extraTotal = extraChargeItems.filter(i => !i.isVoided).reduce((acc, cur) => acc + (Number(cur.netAmount) || 0), 0);
+    const depositTotal = paymentItems.filter(p => !p.isVoided).reduce((acc, cur) => acc + (cur.isRefund ? -cur.amountIDR : cur.amountIDR), 0);
     const grandTotal = roomGrandTotal + extraTotal;
     const balanceDue = grandTotal - depositTotal;
 
@@ -1088,7 +1126,7 @@ export default function ReservationWizard({
       grandTotal,
       balanceDue
     };
-  }, [nightlyRate, nights, isCompRate, taxExemptService, taxExemptVat, taxExemptLuxury, extraChargeItems, paymentItems]);
+  }, [nightlyRate, nights, isCompRate, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury, extraChargeItems, paymentItems]);
 
   // Susun payload Registration Card dari state wizard (untuk pratinjau cetak)
   const buildPrintData = useCallback((): ReservationPrintData => ({
@@ -1139,7 +1177,24 @@ export default function ReservationWizard({
       return;
     }
 
+    if (nightlyRate <= 0 && !isCompRate) {
+      notify('Tarif masih Rp 0. Isi tarif, atau centang Comp. Rate bila kamarnya gratis.', false, 'Tarif Belum Diisi');
+      return;
+    }
+    if (paymentItems.some(p => !p.isVoided && (p.isRefund || p.paymentTypeId === 'XFER'))) {
+      notify('Refund dan transfer antar folio belum bisa disimpan bersama reservasi baru.', false, 'Belum Didukung');
+      return;
+    }
+    if (extraChargeItems.some(i => !i.isVoided && i.isAllowance)) {
+      notify('Allowance baru bisa dicatat setelah tamu Check-In.', false, 'Belum Didukung');
+      return;
+    }
+
     const fullName = `${guestFirstName.trim()} ${guestLastName.trim()}`.trim();
+    const deposits = paymentItems.filter(p => !p.isVoided);
+    const depositMethod = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
+    // Deposit pertama ikut reservasi; cara bayar lainnya dicatat sebagai transaksi tersendiri
+    const [firstDeposit, ...otherDeposits] = deposits;
     setSubmitting(true);
 
     try {
@@ -1150,14 +1205,22 @@ export default function ReservationWizard({
         guest_id_number: guestIdNumber || undefined,
         check_in_date: checkInDate,
         check_out_date: checkOutDate,
-        room_type_id: selectedRoom?.room_type_id || roomTypes[0]?.id,
+        room_type_id: selectedRoom?.room_type_id || roomTypes.find(t => t.name === selectedRoom?.room_type_name)?.id,
         room_id: selectedRoom?.id || selectedRoomId || null,
         num_adults: adults,
         num_children: children,
         meal_plan: rateTypeId.includes('bb') ? 'CP' : rateTypeId.includes('ap') ? 'AP' : 'EP',
-        booking_source: selectedMarketPlace,
-        nightly_rate: nightlyRate,
-        deposit_amount: calculations.depositTotal,
+        booking_source: businessSources.find(s => s.id === selectedBusinessSourceId)?.name || selectedMarketPlace,
+        nightly_rate: isCompRate ? 0 : nightlyRate,
+        rate_mode: rateMode,
+        tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
+        deposit_amount: firstDeposit?.amountIDR || 0,
+        deposit_method: firstDeposit ? depositMethod(firstDeposit) : 'cash',
+        extra_charge_items: extraChargeItems.filter(i => !i.isVoided).map(i => ({
+          description: `${i.chargeName} x${i.quantity}`,
+          category: 'other',
+          amount: i.netAmount
+        })),
         special_requests: remarks.res || remarks.guest || undefined,
         shared_guests: sharedGuests,
         other_information: {
@@ -1172,18 +1235,74 @@ export default function ReservationWizard({
             vat: taxExemptVat,
             service: taxExemptService
           },
-          rate_mode: rateMode,
+          rate_offer: {
+            rate: isCompRate ? 0 : nightlyRate,
+            mode: rateMode,
+            tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
+            room_discount: 0,
+            flat_discount: 0
+          },
+          ...(isGroupBooking && {
+            is_group_booking: true,
+            group_booking_no: groupData.groupCode || undefined,
+            group_name: groupData.groupName || undefined,
+            group_total_rooms: groupData.totalRooms,
+            group_master_folio: groupData.masterFolio || undefined,
+            group_contact: groupData.contactPerson || undefined
+          }),
           is_comp_rate: isCompRate,
-          remarks: remarks,
-          calculations: calculations
+          market_place: selectedMarketPlace,
+          remarks: remarks
         }
       };
 
       const res: any = await api.post('/hotel/reservations', payload);
-      const generatedNo = res?.reservation_no || `RSV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const generatedNo: string = res.reservation_no;
       setDocReservationNo(generatedNo);
 
+      // Reservasinya sudah tersimpan; yang gagal di bawah ini disebutkan satu per satu
+      const failed: string[] = [];
+      if (otherDeposits.length > 0) {
+        try {
+          const folios: any[] = await api.get(`/hotel/folios?reservation_id=${res.id}`);
+          for (const p of otherDeposits) {
+            await api.post(`/hotel/folios/${folios[0].id}/transactions`, {
+              transaction_type: 'payment',
+              category: `payment_${depositMethod(p)}`,
+              description: `Deposit ${p.paymentTypeName}`,
+              amount: p.amountIDR,
+              reference_no: p.referenceNo || undefined
+            });
+          }
+        } catch (e) {
+          failed.push(`deposit tambahan (${apiErrorMessage(e, 'ditolak server')})`);
+        }
+      }
+      const notes = [
+        ...followUpList.map(f => ({ type: f.type, text: `${f.note} - ${f.date || todayStr} ${f.time}`, date: f.date, event: f.event })),
+        ...guestMessages.map(m => ({ type: 'Guest Message', text: m.text, date: undefined as string | undefined, event: 'Check In' }))
+      ];
+      for (const n of notes) {
+        try {
+          await api.post('/hotel/follow-ups', {
+            reservation_id: res.id,
+            guest_name: fullName,
+            room_number: selectedRoom?.room_number || '-',
+            type_name: n.type,
+            instruction: n.text,
+            priority: 'NORMAL',
+            trigger_events: [n.event === 'Check Out' ? 'CHECK_OUT' : 'CHECK_IN'],
+            due_date: n.date || checkInDate,
+            target_shift: 'MORNING',
+            is_blocking: false
+          });
+        } catch (e) {
+          failed.push(`${n.type} (${apiErrorMessage(e, 'ditolak server')})`);
+        }
+      }
+
       setSuccessResult({
+        warning: failed.length > 0 ? `Belum tercatat: ${failed.join(', ')}. Lengkapi dari Stay View.` : '',
         reservation_no: generatedNo,
         guest_name: fullName,
         room_number: selectedRoom?.room_number || initialRoomNumber || '101',
@@ -1198,11 +1317,9 @@ export default function ReservationWizard({
         release_amount_percent: releaseAmountPercent
       });
 
-      notify(`Reservasi berhasil disimpan dengan Nomor: ${generatedNo}`, true, 'Reservasi Berhasil');
       if (onSuccess) onSuccess(res);
-    } catch (err: any) {
-      console.error('Error saving reservation:', err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menyimpan reservasi ke server.', false, 'Kesalahan Penyimpanan');
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyimpan reservasi ke server.'), false, 'Kesalahan Penyimpanan');
     } finally {
       setSubmitting(false);
     }
@@ -1937,11 +2054,14 @@ export default function ReservationWizard({
                                   <td>{rm.room_type_name}</td>
                                   <td>Lantai {rm.floor_number || 1}</td>
                                   <td>
-                                    <span className="chip chip-success" style={{ fontSize: 10 }}>
-                                      {rm.housekeeping_status || 'Clean'}
+                                    <span
+                                      className={`chip ${rm.housekeeping_status === 'dirty' ? 'chip-warning' : 'chip-success'}`}
+                                      style={{ fontSize: 10 }}
+                                    >
+                                      {rm.housekeeping_status === 'cr4g' ? 'siap huni' : rm.housekeeping_status || '-'}
                                     </span>
                                   </td>
-                                  <td style={{ fontWeight: 600 }}>Rp {fmtMoney(rm.base_rate || 500000)}</td>
+                                  <td style={{ fontWeight: 600 }}>Rp {fmtMoney(rm.base_rate)}</td>
                                 </tr>
                               );
                             })
@@ -1987,7 +2107,11 @@ export default function ReservationWizard({
                         <select
                           className="erp-select"
                           value={selectedBusinessSourceId}
-                          onChange={e => setSelectedBusinessSourceId(e.target.value)}
+                          onChange={e => {
+                            const source = businessSources.find(s => s.id === e.target.value);
+                            setSelectedBusinessSourceId(e.target.value);
+                            if (source?.market_place) setSelectedMarketPlace(source.market_place.trim());
+                          }}
                         >
                           {businessSources.map(bs => (
                             <option key={bs.id} value={bs.id}>{bs.name}</option>
@@ -2927,6 +3051,9 @@ export default function ReservationWizard({
                   taxExemptLuxury={taxExemptLuxury}
                   taxExemptVat={taxExemptVat}
                   taxExemptService={taxExemptService}
+                  luxuryRatePercent={taxRates.luxury}
+                  vatRatePercent={taxRates.vat}
+                  serviceRatePercent={taxRates.service}
                   rateMode={rateMode}
                   readOnly={readOnly}
                   sharedGuests={sharedGuests}
@@ -2956,8 +3083,8 @@ export default function ReservationWizard({
                     checkOutDate={checkOutDate}
                     nights={nights}
                     folioList={[{ id: 'FN1', label: 'Master Folio' }]}
-                    extraChargeTypes={[]}
-                    packages={[]}
+                    extraChargeTypes={extraChargeTypes}
+                    packages={extraPackages}
                     items={extraChargeItems}
                     onChange={setExtraChargeItems}
                     businessDate={todayStr}
@@ -2974,26 +3101,12 @@ export default function ReservationWizard({
                   </div>
                   <PaymentDetailsTab
                     guestName={`${guestFirstName} ${guestLastName}`.trim() || 'Guest'}
-                    balanceDue={calculations.balanceDue}
+                    balanceDue={calculations.grandTotal}
                     folioList={[{ id: 'FN1', label: 'Master Folio' }]}
-                    paymentTypes={[
-                      { id: 'st-cash', name: 'Cash / Tunai' },
-                      { id: 'st-bca', name: 'BCA EDC / Transfer' },
-                      { id: 'st-mdr', name: 'Mandiri EDC / Transfer' },
-                      { id: 'st-qris', name: 'QRIS' }
-                    ]}
-                    depositTypes={[
-                      { id: 'dep-room', name: 'Room Guarantee Deposit' },
-                      { id: 'dep-sec', name: 'Security Key Deposit' }
-                    ]}
-                    cityLedgerAccounts={[
-                      { id: 'cl-mdr', name: 'PT Bank Mandiri', creditLimit: 50000000 },
-                      { id: 'cl-tlk', name: 'PT Telkom Indonesia', creditLimit: 75000000 }
-                    ]}
-                    currencies={[
-                      { code: 'IDR', name: 'Rupiah', rate: 1 },
-                      { code: 'USD', name: 'US Dollar', rate: 16000 }
-                    ]}
+                    paymentTypes={settlementTypes.map(s => ({ id: String(s.id), name: s.name }))}
+                    depositTypes={settlementTypes.map(s => ({ id: String(s.id), name: `${s.name} (Deposit)` }))}
+                    cityLedgerAccounts={cityLedgerAccounts}
+                    currencies={currencies}
                     payments={paymentItems}
                     onChange={setPaymentItems}
                     businessDate={todayStr}
@@ -3449,7 +3562,7 @@ export default function ReservationWizard({
           4. SUCCESS CONFIRMATION MODAL
           ──────────────────────────────────────────────────────── */}
       {successResult && (
-        <div className="erp-overlay" style={{ zIndex: 125000 }} onClick={() => setSuccessResult(null)}>
+        <div className="erp-overlay" style={{ zIndex: 125000 }}>
           <div
             className="erp-modal"
             style={{ maxWidth: 480, textAlign: 'center', padding: 24 }}
@@ -3469,6 +3582,9 @@ export default function ReservationWizard({
               <div>Kamar: <strong>{successResult.room_number}</strong> ({successResult.room_type_name})</div>
               <div>Periode: {successResult.check_in_date} s/d {successResult.check_out_date} ({successResult.nights} Malam)</div>
               <div>Total: <strong>Rp {fmtMoney(successResult.grand_total)}</strong></div>
+              {successResult.warning && (
+                <div style={{ color: 'var(--danger)', fontWeight: 600, marginTop: 8 }}>{successResult.warning}</div>
+              )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
               <button
@@ -4458,7 +4574,7 @@ export default function ReservationWizard({
                 />
               </div>
               <div style={{ padding: '10px 12px', background: 'var(--surface-hover)', borderRadius: 6, fontSize: 11.5, color: 'var(--text-sub)' }}>
-                Voucher PDF konfirmasi reservasi akan dikirimkan otomatis melalui Mail Server hotel (SMTP) ke alamat email di atas.
+                Rincian reservasi akan dibuka di aplikasi email komputer ini. Anda yang menekan tombol kirim.
               </div>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
@@ -4466,7 +4582,7 @@ export default function ReservationWizard({
                 Batal
               </button>
               <button type="button" className="erp-btn erp-btn-primary" onClick={handleSendEmailVoucher}>
-                <Send size={13} /> Kirim Sekarang
+                <Send size={13} /> Buka di Email
               </button>
             </div>
           </div>
@@ -4501,18 +4617,12 @@ export default function ReservationWizard({
                     </tr>
                   </thead>
                   <tbody>
-                    {[
-                      { code: 'USD', name: 'US Dollar', rate: 16000, symbol: '$' },
-                      { code: 'EUR', name: 'Euro', rate: 17200, symbol: '€' },
-                      { code: 'SGD', name: 'Singapore Dollar', rate: 12100, symbol: 'S$' },
-                      { code: 'JPY', name: 'Japanese Yen', rate: 108, symbol: '¥' },
-                      { code: 'AUD', name: 'Australian Dollar', rate: 10500, symbol: 'A$' }
-                    ].map(c => (
+                    {currencies.filter(c => c.code !== 'IDR').map(c => (
                       <tr key={c.code} style={{ borderBottom: '1px solid var(--border)' }}>
                         <td style={{ padding: '8px 12px', fontWeight: 600 }}>{c.code} - {c.name}</td>
                         <td style={{ padding: '8px 12px', color: 'var(--text-sub)' }}>Rp {c.rate.toLocaleString('id-ID')}</td>
                         <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}>
-                          {c.symbol} {(calculations.grandTotal / c.rate).toFixed(2)}
+                          {c.code} {(calculations.grandTotal / c.rate).toFixed(2)}
                         </td>
                       </tr>
                     ))}
@@ -4547,7 +4657,7 @@ export default function ReservationWizard({
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <ShieldAlert size={18} color="#ef4444" />
-                <span style={{ fontSize: 15, fontWeight: 700, color: '#ef4444' }}>Void / Batalkan Reservasi</span>
+                <span style={{ fontSize: 15, fontWeight: 700, color: '#ef4444' }}>Batalkan Draf Reservasi</span>
               </div>
               <button type="button" className="erp-modal-close" onClick={() => setShowVoidModal(false)}>
                 <X size={16} />
@@ -4555,22 +4665,7 @@ export default function ReservationWizard({
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Apakah Anda yakin ingin membatalkan/void reservasi ini? Tindakan ini akan dicatat dalam Audit Trail PMS.
-              </div>
-
-              <div className="erp-field">
-                <label className="erp-label">Alasan Pembatalan / Void *</label>
-                <select
-                  className="erp-select"
-                  value={voidReason}
-                  onChange={e => setVoidReason(e.target.value)}
-                >
-                  <option value="Duplicate reservations">Duplicate reservations</option>
-                  <option value="Guest flight cancelled">Penerbangan tamu dibatalkan / reschedule</option>
-                  <option value="Personal reasons">Alasan pribadi tamu</option>
-                  <option value="No show policy void">Batas rilis deposit terlewati</option>
-                  <option value="Salah input kamar">Salah input tipe kamar / tanggal</option>
-                </select>
+                Reservasi ini belum disimpan. Menutup draf akan menghapus semua isian di formulir.
               </div>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
@@ -4583,7 +4678,7 @@ export default function ReservationWizard({
                 style={{ background: '#ef4444', color: '#fff' }}
                 onClick={handleVoidReservation}
               >
-                Konfirmasi Void
+                Tutup Draf
               </button>
             </div>
           </div>
