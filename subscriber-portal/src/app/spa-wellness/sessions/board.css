@@ -3,7 +3,7 @@
 .spa-board-sum .late, .spa-board-sum .late strong { color:var(--danger) }
 .spa-board { display:grid; grid-template-columns:repeat(auto-fill,minmax(265px,1fr)); gap:14px }
 .spa-person { --tone:var(--text-faint); display:flex; flex-direction:column; overflow:hidden; border-top:3px solid var(--tone) }
-.spa-person.RUNNING { --tone:var(--success) } .spa-person.PAUSED,.spa-person.READY { --tone:var(--warning) } .spa-person.FREE { --tone:var(--brand) }
+.spa-person.RUNNING { --tone:var(--success) } .spa-person.PAUSED,.spa-person.READY { --tone:var(--warning) } .spa-person.FREE { --tone:var(--brand) } .spa-person.BREAK { --tone:#8b5cf6 }
 .spa-person.late { --tone:var(--danger) }
 .spa-person header { display:flex; align-items:flex-start; gap:12px; padding:13px 16px 12px }
 .spa-person header > div { flex:1; min-width:0 }
@@ -21,6 +21,8 @@
 .spa-progress i { display:block; height:100%; background:var(--tone) }
 .spa-next { flex:1; padding:11px 16px; min-height:88px; font-size:13px }
 .spa-next small { display:block; margin-bottom:4px; font-size:11px; font-weight:600; color:var(--text-sub) }
-.spa-person footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; min-height:50px; padding:9px 16px; border-top:1px solid var(--border); font-size:12px; color:var(--text-sub) }
-.spa-person footer strong { font-size:16px }
-.spa-person footer > div { display:flex; gap:6px }
+.spa-stats { display:grid; grid-template-columns:repeat(3,1fr); padding:9px 16px; border-top:1px solid var(--border) }
+.spa-stats dt { font-size:10.5px; color:var(--text-sub) }
+.spa-stats dd { margin-top:2px; font-size:15px; font-weight:700; color:var(--text-main); font-variant-numeric:tabular-nums }
+.spa-x { display:inline-flex; padding:2px; border:0; background:transparent; color:var(--danger); cursor:pointer }
+.spa-person footer { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:50px; padding:9px 16px; border-top:1px solid var(--border); font-size:12px; color:var(--text-sub) }
