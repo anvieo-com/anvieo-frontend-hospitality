@@ -1,26 +1,25 @@
-.spa-schedule { overflow: hidden; font-size: 12px; color: var(--text-main); }
-.spa-daybar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; flex-wrap: wrap; }
-.spa-daybar > span { color: var(--text-sub); margin-left: auto; font-size: 12px; }
+.spa-schedule { flex: 1 1 0; min-height: 420px; display: flex; flex-direction: column; overflow: hidden; font-size: 12px; color: var(--text-main); }
+.spa-daybar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; flex-wrap: wrap; flex-shrink: 0; }
 .spa-daybar .erp-input, .spa-daybar .erp-select { width: auto; max-width: 100%; }
-.spa-grid-scroll { max-height: calc(100dvh - 260px); min-height: 300px; overflow: auto; border-block: 1px solid var(--border); }
+.spa-grid-scroll { flex: 1 1 0; min-height: 0; overflow: auto; border-top: 1px solid var(--border); }
 .spa-grid { display: grid; }
-.spa-day-head { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; align-items: center; gap: 10px; padding: 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.spa-day-head { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 54px; padding: 0 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .spa-day-head small { display: block; color: var(--text-sub); font-size: 11px; margin-top: 3px; }
-.spa-hours { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: center; color: var(--text-sub); font-variant-numeric: tabular-nums; line-height: 23px; }
+.spa-hours { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: center; color: var(--text-sub); font-variant-numeric: tabular-nums; line-height: 16px; }
 .spa-day-head.spa-hours { z-index: 3; justify-content: center; }
 .spa-day-column { position: relative; border-left: 1px solid var(--border); background: repeating-linear-gradient(135deg,var(--bg-main),var(--bg-main) 5px,var(--bg-secondary) 6px,var(--bg-secondary) 7px); }
-.spa-tick { display: block; box-sizing: border-box; width: 100%; background: transparent; color: transparent; border: 0; border-bottom: 1px dotted var(--border); font-size: 11px; }
+.spa-tick { display: block; box-sizing: border-box; width: 100%; background: transparent; color: transparent; border: 0; border-bottom: 1px dotted var(--border); font-size: 10px; line-height: 1; padding: 0; overflow: hidden; }
 .spa-tick:nth-child(4n) { border-bottom: 1px solid var(--border-strong); }
 .spa-tick.available { background: var(--surface); }
 .spa-tick:enabled:is(:hover,:focus-visible) { color: var(--brand); background: var(--brand-light); cursor: pointer; }
 .spa-visit,.spa-gap { position: absolute; inset-inline: 3px; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; text-align: left; font-size: 11px; padding-inline: 9px; box-sizing: border-box; border-radius: 6px; }
-.spa-visit { cursor: pointer; border: 0; padding-block: 4px; border-left: 3px solid var(--brand); background: var(--brand-light); color: var(--text-main); line-height: 17px; }
+.spa-visit { cursor: pointer; border: 0; padding-block: 2px; border-left: 3px solid var(--brand); background: var(--brand-light); color: var(--text-main); line-height: 16px; }
 .spa-visit:is(:hover,:focus-visible) { outline: 2px solid var(--brand); z-index: 1; }
 .spa-visit strong, .spa-visit span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .spa-visit.IN_TREATMENT,.spa-visit.CHECKED_IN { border-color: var(--success); background: var(--success-light); }
 .spa-visit.PENDING { border-color: var(--warning); background: var(--warning-light); }
 .spa-visit.COMPLETED { border-color: var(--text-faint); background: var(--bg-secondary); }
-.spa-gap { justify-content: center; background: var(--bg-secondary); color: var(--text-sub); font-size: 10px; }
+.spa-gap { justify-content: center; line-height: 1; white-space: nowrap; background: var(--bg-secondary); color: var(--text-sub); font-size: 10px; }
 .spa-detail { display: grid; gap: 10px; font-size: 13px; }
 .spa-detail .spa-daybar { padding: 8px 0 0; }
 .spa-month-title {font-size:17px; letter-spacing:-.4px}
@@ -30,10 +29,10 @@
 .spa-date-picker {position:relative; display:flex; color:var(--brand); padding:6px}
 .spa-date-picker input {position:absolute; inset:0; width:100%; opacity:0}
 .spa-date-picker input::-webkit-calendar-picker-indicator {position:absolute; inset:0; width:100%; height:100%; cursor:pointer}
-.spa-month-scroll {overflow:auto; max-height:calc(100dvh - 270px); min-height:340px}
-.spa-month {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); min-width:735px; border-top:1px solid var(--border)}
-.spa-weekday {text-align:center; color:var(--text-sub); background:var(--surface-hover); padding:10px; position:sticky; top:0; z-index:1; border-bottom:1px solid var(--border)}
-.spa-date-cell {position:relative; min-height:clamp(96px,12.5vh,154px); border:solid var(--border); border-width:0 1px 1px 0; padding:5px; min-width:0}
+.spa-month-scroll {flex:1 1 0; min-height:0; overflow:auto}
+.spa-month {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); min-width:735px; height:100%; box-sizing:border-box; border-top:1px solid var(--border)}
+.spa-weekday {text-align:center; color:var(--text-sub); background:var(--surface-hover); padding:9px; box-sizing:border-box; height:34px; line-height:15px; position:sticky; top:0; z-index:1; border-bottom:1px solid var(--border)}
+.spa-date-cell {position:relative; overflow:hidden; border:solid var(--border); border-width:0 1px 1px 0; padding:5px; min-width:0}
 .spa-date-cell.outside {background:var(--bg-secondary); color:var(--text-faint)}
 .spa-date-cell.today {background:color-mix(in srgb,var(--brand-light) 55%,var(--surface))}
 .spa-date-cell:hover {background:var(--surface-hover)}
@@ -43,10 +42,15 @@
 .today .spa-day-link span,.spa-day-link:hover span {background:var(--brand); color:white}
 .spa-day-events {margin-top:30px; display:grid; grid-template-columns:minmax(0,1fr); gap:3px}
 .spa-event,.spa-more {position:relative; text-align:left; padding:5px 6px; cursor:pointer; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--text-main); border:none; border-radius:5px; font-size:11px}
-.spa-event small {display:block; overflow:hidden; text-overflow:ellipsis; margin-top:3px; color:var(--text-sub); font-size:10px}
+.spa-event,.spa-more {box-sizing:border-box; height:38px; line-height:13px}
+.spa-day-events.short {gap:2px}
+.spa-day-events.short .spa-event,.spa-day-events .spa-more {height:17px; padding-block:0; line-height:17px}
+.spa-day-events.short small {display:none}
+.spa-event small {display:block; overflow:hidden; text-overflow:ellipsis; margin-top:2px; color:var(--text-sub); font-size:10px}
 .spa-event:hover {outline:1px solid var(--brand)}
 .spa-more {color:var(--brand)}
-.spa-key {display:flex; gap:15px; flex-wrap:wrap; font-size:11px; color:var(--text-sub); padding:13px 16px}
+.spa-foot {display:flex; align-items:center; justify-content:space-between; gap:6px 24px; flex-wrap:wrap; flex-shrink:0; padding:9px 16px; font-size:11px; color:var(--text-sub); border-top:1px solid var(--border)}
+.spa-key,.spa-rooms {display:flex; align-items:center; gap:4px 15px; flex-wrap:wrap}
 .spa-key span:before {content:""; display:inline-block; margin-right:6px; height:8px; width:8px; border-radius:50%; background:var(--brand)}
 .spa-event,.spa-visit {border-left:3px solid var(--brand); background:var(--brand-light)}
 .spa-key .IN_TREATMENT:before {background:var(--success)}
@@ -57,5 +61,5 @@
 .spa-event.COMPLETED {border-color:var(--text-faint); background:var(--bg-secondary)}
 .spa-event.IN_TREATMENT {border-color:var(--success); background:var(--success-light)}
 .spa-event.CHECKED_IN,.spa-visit.CHECKED_IN {border-color:#0d9488; background:color-mix(in srgb,#0d9488 12%,var(--surface))}
-@media(max-width:720px) { .spa-view-toggle {margin-left:0} .spa-month {min-width:0} .spa-date-cell {min-height:65px;padding:2px} .spa-day-link small,.spa-event small {display:none} .spa-day-link {padding:3px} .spa-event {padding:4px 1px; font-size:10px} }
+@media(max-width:720px) { .spa-view-toggle {margin-left:0} .spa-month {min-width:0} .spa-date-cell {padding:2px} .spa-day-link small,.spa-event small {display:none} .spa-day-link {padding:3px} .spa-event {padding:4px 1px; font-size:10px} }
 [data-theme="dark"] .spa-view-toggle [aria-pressed=true],.dark .spa-view-toggle [aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--brand); }
