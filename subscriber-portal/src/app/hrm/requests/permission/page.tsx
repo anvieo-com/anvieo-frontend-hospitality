@@ -118,7 +118,7 @@ function getValidImage(img?: string | null): string | null {
 }
 
 export default function PermissionRequestPage() {
-  const { canCreate, canUpdate } = usePerm('/hrm/requests/permission');
+  const { canCreate, canApprove } = usePerm('/hrm/requests/permission');
   const { refreshBadges } = useBadge();
   const [loading, setLoading] = useState(true);
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
@@ -523,7 +523,7 @@ export default function PermissionRequestPage() {
                         </div>
 
                         <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                          {canUpdate && perm.status?.toUpperCase() === 'PENDING' && (
+                          {canApprove && perm.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button
                                 onClick={() => handleStatusChange(perm.id, 'APPROVED')}
@@ -692,7 +692,7 @@ export default function PermissionRequestPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && selectedPerm.status?.toUpperCase() === 'PENDING' && (
+            {canApprove && selectedPerm.status?.toUpperCase() === 'PENDING' && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleStatusChange(selectedPerm.id, 'REJECTED')}

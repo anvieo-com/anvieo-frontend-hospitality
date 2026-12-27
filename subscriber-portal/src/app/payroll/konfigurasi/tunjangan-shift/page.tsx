@@ -13,6 +13,7 @@ export default function TunjanganShiftPage() {
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState({ shift_code: '', shift_name: '', allowance_amount: '', allowance_percent: '', is_active: true });
   const [saving, setSaving] = useState(false);
+  const [shifts, setShifts] = useState<{ code: string; name: string }[]>([]);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const { canCreate, canUpdate, canDelete } = usePerm('/payroll/konfigurasi/tunjangan-shift');
 
@@ -21,8 +22,9 @@ export default function TunjanganShiftPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const [data, codes] = await Promise.all([apiRequest(endpoint), apiRequest(`${endpoint}/shift-codes`)]);
       setItems(data || []);
+      setShifts(codes || []);
     } catch (err: any) {
       setToast({ message: err.message || 'Gagal memuat data', type: 'error' });
     } finally {
@@ -45,7 +47,7 @@ export default function TunjanganShiftPage() {
       shift_code: item.shift_code || '',
       shift_name: item.shift_name || '',
       allowance_amount: item.allowance_amount != null ? item.allowance_amount.toString() : '',
-      allowance_percent: item.allowance_percent != null ? item.allowance_percent.toString() : '',
+      allowance_percent: item.allowance_percent != null ? String(+(item.allowance_percent * 100).toFixed(2)) : '',
       is_active: item.is_active ?? true,
     });
     setShowDrawer(true);
@@ -60,7 +62,7 @@ export default function TunjanganShiftPage() {
         shift_code: form.shift_code,
         shift_name: form.shift_name,
         allowance_amount: form.allowance_amount ? parseFloat(form.allowance_amount) : null,
-        allowance_percent: form.allowance_percent ? parseFloat(form.allowance_percent) : null,
+        allowance_percent: form.allowance_percent ? parseFloat(form.allowance_percent) / 100 : null,
         is_active: form.is_active,
       };
       if (editId) {
@@ -86,6 +88,8 @@ export default function TunjanganShiftPage() {
       setToast({ message: err.message || 'Gagal menghapus data', type: 'error' });
     }
   };
+
+  const isKnown = (code: string) => shifts.some(s => s.code.toUpperCase() === (code || '').toUpperCase());
 
   const filtered = items.filter((item: any) =>
     !search ||
@@ -133,10 +137,13 @@ export default function TunjanganShiftPage() {
                 {filtered.map((item: any, idx: number) => (
                   <tr key={item.id}>
                     <td>{idx + 1}</td>
-                    <td style={{ fontWeight: 600 }}>{item.shift_code || '—'}</td>
+                    <td style={{ fontWeight: 600 }}>
+                      {item.shift_code || '—'}
+                      {!isKnown(item.shift_code) && <div style={{ fontSize: 11, fontWeight: 500, color: '#b45309' }}>Tidak dihitung: kode ini tidak ada di shift HRM</div>}
+                    </td>
                     <td>{item.shift_name || '—'}</td>
                     <td style={{ textAlign: 'right' }}>{item.allowance_amount != null ? `Rp ${new Intl.NumberFormat('id-ID').format(item.allowance_amount)}` : '—'}</td>
-                    <td style={{ textAlign: 'right' }}>{item.allowance_percent != null ? `${(item.allowance_percent * 100).toFixed(0)}%` : '—'}</td>
+                    <td style={{ textAlign: 'right' }}>{item.allowance_percent != null ? `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(item.allowance_percent * 100)}%` : '—'}</td>
                     <td>
                       <span style={{
                         display: 'inline-block', padding: '2px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600,
@@ -171,19 +178,26 @@ export default function TunjanganShiftPage() {
             <div className="erp-modal-body" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="erp-field" style={{ marginTop: 16 }}>
                 <label className="erp-label">Kode Shift <span style={{ color: '#ef4444' }}>*</span></label>
-                <input className="erp-input" value={form.shift_code} onChange={e => setForm({ ...form, shift_code: e.target.value })} placeholder="Contoh: PAGI" />
+                <select className="erp-select" value={form.shift_code} onChange={e => {
+                  const shift = shifts.find(s => s.code === e.target.value);
+                  setForm({ ...form, shift_code: e.target.value, shift_name: shift?.name || form.shift_name });
+                }}>
+                  <option value="">Pilih shift HRM...</option>
+                  {form.shift_code && !shifts.some(s => s.code === form.shift_code) && <option value={form.shift_code}>{form.shift_code} (tidak ada di HRM)</option>}
+                  {shifts.map(s => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
+                </select>
               </div>
               <div className="erp-field">
                 <label className="erp-label">Nama Shift <span style={{ color: '#ef4444' }}>*</span></label>
                 <input className="erp-input" value={form.shift_name} onChange={e => setForm({ ...form, shift_name: e.target.value })} placeholder="Contoh: Shift Pagi" />
               </div>
               <div className="erp-field">
-                <label className="erp-label">Tunjangan Amount</label>
+                <label className="erp-label">Tunjangan (Rp) per hari masuk</label>
                 <input className="erp-input" type="number" value={form.allowance_amount} onChange={e => setForm({ ...form, allowance_amount: e.target.value })} placeholder="Contoh: 50000" />
               </div>
               <div className="erp-field">
-                <label className="erp-label">Tunjangan Percent</label>
-                <input className="erp-input" type="number" step="0.01" value={form.allowance_percent} onChange={e => setForm({ ...form, allowance_percent: e.target.value })} placeholder="Contoh: 0.1 untuk 10%" />
+                <label className="erp-label">Tunjangan (% upah sehari) per hari masuk</label>
+                <input className="erp-input" type="number" step="0.01" value={form.allowance_percent} onChange={e => setForm({ ...form, allowance_percent: e.target.value })} placeholder="Contoh: 10 untuk 10%" />
               </div>
               <div className="erp-field" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <input type="checkbox" checked={form.is_active} onChange={e => setForm({ ...form, is_active: e.target.checked })} id="is_active" />

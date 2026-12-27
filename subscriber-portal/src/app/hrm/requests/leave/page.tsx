@@ -120,7 +120,7 @@ function getValidImage(img?: string | null): string | null {
 }
 
 export default function LeaveRequestPage() {
-  const { canCreate, canUpdate } = usePerm('/hrm/requests/leave');
+  const { canCreate, canApprove } = usePerm('/hrm/requests/leave');
   const { refreshBadges } = useBadge();
   const [loading, setLoading] = useState(true);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
@@ -502,7 +502,7 @@ export default function LeaveRequestPage() {
                         </div>
 
                         <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                          {canUpdate && leave.status?.toUpperCase() === 'PENDING' && (
+                          {canApprove && leave.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button
                                 onClick={() => handleStatusChange(leave.req_id || leave.id || '', 'APPROVED')}
@@ -649,7 +649,7 @@ export default function LeaveRequestPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && selectedLeave.status?.toUpperCase() === 'PENDING' && (
+            {canApprove && selectedLeave.status?.toUpperCase() === 'PENDING' && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleStatusChange(selectedLeave.req_id || selectedLeave.id || '', 'REJECTED')}

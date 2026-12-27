@@ -1,8 +1,17 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import { Users, Briefcase, Target, GraduationCap, UserPlus, GitBranch, RefreshCw, CheckCircle, AlertCircle, BarChart3, Check } from 'lucide-react';
+import { Users, Briefcase, Target, GraduationCap, UserPlus, GitBranch, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+
+const STAGES: Record<string, string> = { applied: 'Melamar', screening: 'Seleksi', interview: 'Wawancara', offering: 'Penawaran', hired: 'Diterima' };
+const ACTIVITY_GROUPS = [
+  { type: 'appraisal', label: 'Penilaian', color: '#7c3aed' },
+  { type: 'applicant', label: 'Pelamar', color: '#2563eb' },
+  { type: 'training', label: 'Pelatihan Selesai', color: '#059669' },
+  { type: 'onboarding', label: 'Onboarding', color: '#d97706' },
+];
+type Activity = { type: string; title: string; status?: string; employee_name?: string; date?: string };
 
 export default function HCMDashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -13,10 +22,7 @@ export default function HCMDashboardPage() {
   const [trainTrend, setTrainTrend] = useState<any[]>([]);
   const [deptHead, setDeptHead] = useState<any[]>([]);
   const [skillGap, setSkillGap] = useState<any[]>([]);
-  const [activities, setActivities] = useState<any>(null);
-  const [timeFilter, setTimeFilter] = useState<'today' | 'mtd' | 'ytd' | 'custom'>('today');
-  const [customStartDate, setCustomStartDate] = useState('2026-11-01');
-  const [customEndDate, setCustomEndDate] = useState('2026-11-23');
+  const [activities, setActivities] = useState<Activity[]>([]);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
   const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); };
 
@@ -34,29 +40,25 @@ export default function HCMDashboardPage() {
         api.get('/hcm/dashboard/charts/training-trend'),
       ]);
       setSummary(sRes.data);
-      setActivities(aRes.data);
-      setFunnel(fRes.data || []);
-      setKpiDist(kRes.data || []);
+      setActivities(aRes.data || []);
+      setFunnel(Object.entries(fRes.data || {}).map(([stage, count]) => ({ stage, count })));
+      setKpiDist(Object.entries(kRes.data || {}).map(([grade, count]) => ({ grade, count })));
       setCompRadar(crRes.data || []);
       setDeptHead(dRes.data || []);
       setSkillGap(sgRes.data || []);
       setTrainTrend(ttRes.data || []);
-    } catch { } finally { setLoading(false); }
+    } catch (e) { notify(apiErrorMessage(e, 'Gagal memuat dashboard HCM'), false); } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleRefresh = async () => {
-    try { await api.post('/hcm/dashboard/refresh-views'); await fetchData(); notify('Dashboard refreshed'); } catch { notify('Gagal refresh', false); }
-  };
-
   const cards = summary ? [
     { label: 'Karyawan Aktif', value: summary.total_employees ?? 0, icon: Users, color: '#2563eb' },
-    { label: 'Vacancy Aktif', value: summary.active_vacancies ?? 0, icon: Briefcase, color: '#7c3aed' },
-    { label: 'Avg KPI Achievement', value: `${summary.avg_kpi_achievement ?? 0}%`, icon: Target, color: '#059669' },
-    { label: 'Training Completion', value: `${summary.training_completion_rate ?? 0}%`, icon: GraduationCap, color: '#d97706' },
-    { label: 'Pending Onboarding', value: summary.pending_onboarding ?? 0, icon: UserPlus, color: '#dc2626' },
-    { label: 'Open Pipeline', value: summary.open_pipeline_candidates ?? 0, icon: GitBranch, color: '#0891b2' },
+    { label: 'Lowongan Aktif', value: summary.active_vacancies ?? 0, icon: Briefcase, color: '#7c3aed' },
+    { label: 'Rata-rata Skor KPI', value: summary.avg_kpi_score ?? 0, icon: Target, color: '#059669' },
+    { label: 'Pelatihan Selesai', value: `${summary.training_completion_rate ?? 0}%`, icon: GraduationCap, color: '#d97706' },
+    { label: 'Onboarding Berjalan', value: summary.pending_onboarding ?? 0, icon: UserPlus, color: '#dc2626' },
+    { label: 'Kandidat Diproses', value: summary.open_pipeline ?? 0, icon: GitBranch, color: '#0891b2' },
   ] : [];
 
   const funnelMax = funnel.length > 0 ? Math.max(...funnel.map(f => f.count), 1) : 1;
@@ -75,66 +77,8 @@ export default function HCMDashboardPage() {
           <div className="erp-topbar-sub">Ringkasan Human Capital & Kinerja SDM</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div className="erp-time-filter-group">
-            <button
-              type="button"
-              className={`erp-time-filter-btn ${timeFilter === 'today' ? 'active' : ''}`}
-              onClick={() => { setTimeFilter('today'); notify('Filter waktu: Hari Ini'); fetchData(); }}
-            >
-              Hari Ini
-            </button>
-            <button
-              type="button"
-              className={`erp-time-filter-btn ${timeFilter === 'mtd' ? 'active' : ''}`}
-              onClick={() => { setTimeFilter('mtd'); notify('Filter waktu: Bulan Ini'); fetchData(); }}
-            >
-              Bulan Ini
-            </button>
-            <button
-              type="button"
-              className={`erp-time-filter-btn ${timeFilter === 'ytd' ? 'active' : ''}`}
-              onClick={() => { setTimeFilter('ytd'); notify('Filter waktu: Tahun Ini'); fetchData(); }}
-            >
-              Tahun Ini
-            </button>
-          </div>
-
-          <div className="erp-filter-separator" />
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input
-              className="erp-input"
-              type="date"
-              value={customStartDate}
-              onChange={e => setCustomStartDate(e.target.value)}
-              style={{ height: 28, fontSize: 11 }}
-              title="Tanggal Mulai"
-            />
-            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>–</span>
-            <input
-              className="erp-input"
-              type="date"
-              value={customEndDate}
-              onChange={e => setCustomEndDate(e.target.value)}
-              style={{ height: 28, fontSize: 11 }}
-              title="Tanggal Akhir"
-            />
-            <button
-              type="button"
-              className="erp-btn-icon-apply"
-              style={{ height: 28, width: 28 }}
-              onClick={() => {
-                setTimeFilter('custom');
-                fetchData();
-                notify(`Filter rentang diterapkan: ${customStartDate} s/d ${customEndDate}`);
-              }}
-              title="Terapkan Rentang Tanggal"
-            >
-              <Check size={14} />
-            </button>
-          </div>
-          <button type="button" className="erp-btn" onClick={handleRefresh}>
-            Refresh
+          <button type="button" className="erp-btn" onClick={fetchData}>
+            <RefreshCw size={13} /> Muat Ulang
           </button>
         </div>
       </div>
@@ -157,10 +101,10 @@ export default function HCMDashboardPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Recruitment Funnel</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Tahap Rekrutmen</div>
             {funnel.map((f, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                <span style={{ width: 80, fontSize: 11, textTransform: 'capitalize' }}>{f.stage}</span>
+                <span style={{ width: 80, fontSize: 11, textTransform: 'capitalize' }}>{STAGES[f.stage] || f.stage}</span>
                 <div style={{ flex: 1, background: 'var(--border)', borderRadius: 3, height: 16 }}><div style={{ width: `${(f.count / funnelMax) * 100}%`, background: '#2563eb', borderRadius: 3, height: 16, minWidth: 2 }} /></div>
                 <span style={{ width: 36, textAlign: 'right', fontSize: 11, fontWeight: 700 }}>{f.count}</span>
               </div>
@@ -168,7 +112,7 @@ export default function HCMDashboardPage() {
           </div>
 
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>KPI Grade Distribution</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Sebaran Nilai Kinerja</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {kpiDist.map((k, i) => {
                 const total = kpiDist.reduce((s, x) => s + x.count, 0);
@@ -186,7 +130,7 @@ export default function HCMDashboardPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Department Headcount</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Karyawan per Departemen</div>
             {deptHead.length === 0 ? <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-faint)', fontSize: 11 }}>Belum ada data</div> : deptHead.slice(0, 8).map((d, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <span style={{ width: 90, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.department}</span>
@@ -197,7 +141,7 @@ export default function HCMDashboardPage() {
           </div>
 
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Skill Gap Top 10</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>10 Kesenjangan Keahlian Terbesar</div>
             {skillGap.length === 0 ? <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-faint)', fontSize: 11 }}>Belum ada data</div> : skillGap.map((s, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <span style={{ width: 90, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.skill_name}</span>
@@ -210,7 +154,7 @@ export default function HCMDashboardPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Competency Radar</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Skor Kompetensi</div>
             {compRadar.length === 0 ? <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-faint)', fontSize: 11 }}>Belum ada data</div> : compRadar.map((c, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <span style={{ width: 90, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.category}</span>
@@ -221,14 +165,14 @@ export default function HCMDashboardPage() {
           </div>
 
           <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Training Trend</div>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Tren Penyelesaian Pelatihan</div>
             {trainTrend.length === 0 ? <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-faint)', fontSize: 11 }}>Belum ada data</div> : (
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 100 }}>
                 {trainTrend.map((t, i) => (
                   <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                    <span style={{ fontSize: 8, color: 'var(--text-faint)' }}>{t.completion_rate}%</span>
-                    <div style={{ width: '100%', background: '#2563eb', borderRadius: 2, height: `${Math.max(t.completion_rate, 2)}%`, minHeight: 2 }} />
-                    <span style={{ fontSize: 7, color: 'var(--text-faint)' }}>{t.month?.split(' ')[0]}</span>
+                    <span style={{ fontSize: 8, color: 'var(--text-faint)' }}>{t.rate}%</span>
+                    <div style={{ width: '100%', background: '#2563eb', borderRadius: 2, height: `${Math.max(t.rate, 2)}%`, minHeight: 2 }} />
+                    <span style={{ fontSize: 7, color: 'var(--text-faint)' }}>{t.month?.slice(2)}</span>
                   </div>
                 ))}
               </div>
@@ -236,45 +180,25 @@ export default function HCMDashboardPage() {
           </div>
         </div>
 
-        {activities && (
-          <div className="erp-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Recent Activities</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10 }}>
-              <div>
-                <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 6, color: '#7c3aed' }}>Appraisals</div>
-                {(activities.recent_appraisals || []).slice(0, 5).map((a: any, i: number) => (
-                  <div key={i} style={{ fontSize: 10, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
-                    <span style={{ fontWeight: 700 }}>{a.overall_grade || '-'}</span> <span style={{ color: 'var(--text-faint)' }}>{a.status}</span>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 6, color: '#2563eb' }}>Applicants</div>
-                {(activities.recent_applicants || []).slice(0, 5).map((a: any, i: number) => (
-                  <div key={i} style={{ fontSize: 10, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
-                    <span style={{ fontWeight: 600 }}>{a.full_name}</span> <span style={{ color: 'var(--text-faint)' }}>{a.current_stage}</span>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 6, color: '#059669' }}>Training Done</div>
-                {(activities.recent_training_completions || []).slice(0, 5).map((t: any, i: number) => (
-                  <div key={i} style={{ fontSize: 10, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
-                    <span style={{ fontWeight: 600 }}>{t.training_title || '-'}</span>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 6, color: '#d97706' }}>Onboarding</div>
-                {(activities.recent_onboarding || []).slice(0, 5).map((o: any, i: number) => (
-                  <div key={i} style={{ fontSize: 10, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
-                    <span style={{ fontWeight: 600 }}>{o.status}</span> <span style={{ color: 'var(--text-faint)' }}>{o.completion_pct}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+        <div className="erp-card" style={{ padding: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>Aktivitas Terbaru</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+            {ACTIVITY_GROUPS.map(g => {
+              const list = activities.filter(a => a.type === g.type).slice(0, 5);
+              return (
+                <div key={g.type}>
+                  <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 6, color: g.color }}>{g.label}</div>
+                  {list.length === 0 && <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>Belum ada data</div>}
+                  {list.map((a, i) => (
+                    <div key={i} style={{ fontSize: 10, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
+                      <span style={{ fontWeight: 600 }}>{a.employee_name || a.title.replace('New applicant: ', '')}</span> <span style={{ color: 'var(--text-faint)' }}>{a.status}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

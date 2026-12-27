@@ -23,6 +23,7 @@ interface PendingApproval {
   description: string;
   total_steps: number;
   chain_name: string;
+  can_decide: boolean;
 }
 
 interface ApprovalHistoryItem {
@@ -32,6 +33,8 @@ interface ApprovalHistoryItem {
   entity_id: string;
   action: string;
   actor: string;
+  requester?: string;
+  description?: string;
   notes: string;
   step_order: number;
   created_at: string;
@@ -80,7 +83,8 @@ const ACTION_CONFIG: Record<string, { color: string; bg: string; label: string }
   pending: { color: '#ca8a04', bg: '#fef9c3', label: 'Menunggu' },
 };
 
-const MODULES = ['leave', 'permission', 'overtime', 'dinas', 'claim', 'attendance_correction'];
+// Baru pengajuan cuti yang melewati alur berjenjang; jenis lain diputuskan di halamannya masing-masing.
+const MODULES = ['leave'];
 
 type TabKey = 'pending' | 'history' | 'chains';
 
@@ -146,12 +150,11 @@ function getValidImage(img?: string | null): string | null {
 }
 
 export default function ApprovalPage() {
-  const { canCreate, canUpdate } = usePerm('/hrm/requests/approval');
+  const { canCreate, canApprove, canDelete } = usePerm('/hrm/requests/approval');
   const { refreshBadges } = useBadge();
   const [activeTab, setActiveTab] = useState<TabKey>('pending');
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-  const [pendingCount, setPendingCount] = useState(0);
 
   // Selected for Right Drawer Detail
   const [selectedPending, setSelectedPending] = useState<PendingApproval | null>(null);
@@ -180,6 +183,7 @@ export default function ApprovalPage() {
   const [showStepModal, setShowStepModal] = useState<string | null>(null);
   const [stepForm, setStepForm] = useState({ step_order: 1, approver_id: '', approver_role: '' });
   const [stepSaving, setStepSaving] = useState(false);
+  const [approverOptions, setApproverOptions] = useState<{ value: string; label: string }[]>([]);
 
   useEffect(() => {
     if (toast) {
@@ -187,13 +191,6 @@ export default function ApprovalPage() {
       return () => clearTimeout(t);
     }
   }, [toast]);
-
-  const fetchPendingCount = useCallback(async () => {
-    try {
-      const data: any = await apiRequest('/hrm/approvals/pending-count');
-      setPendingCount(data.count ?? (typeof data === 'number' ? data : 0));
-    } catch {}
-  }, []);
 
   const fetchPending = useCallback(async () => {
     setLoading(true);
@@ -222,7 +219,8 @@ export default function ApprovalPage() {
   const fetchChains = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest('/hrm/approval/chains');
+      const [data, options] = await Promise.all([apiRequest('/hrm/approval/chains'), apiRequest('/hrm/approval/approver-options')]);
+      setApproverOptions(options);
       setChainsList(Array.isArray(data) ? data : data.items || []);
     } catch (err: any) {
       setToast({ msg: err.message || 'Gagal memuat rantai persetujuan', ok: false });
@@ -231,9 +229,7 @@ export default function ApprovalPage() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchPendingCount();
-  }, [fetchPendingCount]);
+  const pendingCount = pendingList.length;
 
   useEffect(() => {
     if (activeTab === 'pending') fetchPending();
@@ -256,7 +252,6 @@ export default function ApprovalPage() {
       setActionNotes(prev => { const n = { ...prev }; delete n[instanceId]; return n; });
       setSelectedPending(null);
       await fetchPending();
-      await fetchPendingCount();
       refreshBadges();
     } catch (err: any) {
       setToast({ msg: err.message || 'Gagal memproses aksi', ok: false });
@@ -308,16 +303,30 @@ export default function ApprovalPage() {
     }
   };
 
+  const handleRemoveStep = async (chainId: string, step: ChainStep) => {
+    if (!window.confirm(`Hapus langkah ${step.step_order} dari alur ini?`)) return;
+    try {
+      await apiRequest(`/hrm/approval/chains/${chainId}/steps/${step.id}`, { method: 'DELETE' });
+      setToast({ msg: 'Langkah dihapus', ok: true });
+      fetchChainSteps(chainId);
+    } catch (err: any) {
+      setToast({ msg: err.message || 'Gagal menghapus langkah', ok: false });
+    }
+  };
+
+  const approverLabel = (role?: string) =>
+    approverOptions.find(o => o.value === (role || '').toLowerCase().trim().replace(/\s+/g, '-'))?.label;
+
   const handleAddStep = async (chainId: string) => {
-    if (!stepForm.approver_id && !stepForm.approver_role) {
-      setToast({ msg: 'Approver ID atau role wajib diisi', ok: false });
+    if (!stepForm.approver_role) {
+      setToast({ msg: 'Pilih approver untuk langkah ini', ok: false });
       return;
     }
     setStepSaving(true);
     try {
       await apiRequest(`/hrm/approval/chains/${chainId}/steps`, {
         method: 'POST',
-        body: JSON.stringify(stepForm),
+        body: JSON.stringify({ ...stepForm, approver_id: stepForm.approver_id.trim() || null, approver_role: stepForm.approver_role.trim() || null }),
       });
       setToast({ msg: 'Langkah berhasil ditambahkan', ok: true });
       setShowStepModal(null);
@@ -340,7 +349,7 @@ export default function ApprovalPage() {
   });
 
   const filteredHistory = historyList.filter(item => {
-    const matchesSearch = !historySearch || item.actor?.toLowerCase().includes(historySearch.toLowerCase()) || item.notes?.toLowerCase().includes(historySearch.toLowerCase());
+    const matchesSearch = !historySearch || item.actor?.toLowerCase().includes(historySearch.toLowerCase()) || item.requester?.toLowerCase().includes(historySearch.toLowerCase()) || item.notes?.toLowerCase().includes(historySearch.toLowerCase());
     const matchesFilter = !historyFilter || item.entity_type === historyFilter;
     return matchesSearch && matchesFilter;
   });
@@ -366,7 +375,7 @@ export default function ApprovalPage() {
           <p className={styles.headerSubtitle}>Kelola antrean persetujuan dan alur approval pengajuan</p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button onClick={() => { fetchPending(); fetchHistory(); fetchPendingCount(); refreshBadges(); }} className={styles.refreshBtn}>
+          <button onClick={() => { fetchPending(); fetchHistory(); refreshBadges(); }} className={styles.refreshBtn}>
             <Clock size={12} />Refresh
           </button>
           <div style={{ background: pendingCount > 0 ? '#fef9c3' : '#f0fdf4', border: `1px solid ${pendingCount > 0 ? '#fde68a' : '#bbf7d0'}`, borderRadius: 8, padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -560,7 +569,10 @@ export default function ApprovalPage() {
                             </div>
 
                             <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                              {canUpdate && (
+                              {canApprove && !item.can_decide && (
+                                <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>Menunggu {item.current_approver || 'approver'}</span>
+                              )}
+                              {canApprove && item.can_decide && (
                                 <>
                                   <button
                                     onClick={() => handleAction(item.id, 'approve')}
@@ -648,6 +660,11 @@ export default function ApprovalPage() {
                                 <Clock size={12} style={{ color: 'var(--text-sub)' }} />
                                 <strong>Waktu:</strong> {formatDate(item.created_at)}
                               </span>
+                              {item.requester && (
+                                <span className={styles.metaItem}>
+                                  <strong>Pengajuan:</strong> {item.requester}. {item.description}
+                                </span>
+                              )}
                               {item.notes && (
                                 <span className={styles.metaItem}>
                                   <strong>Catatan:</strong> {item.notes}
@@ -696,12 +713,20 @@ export default function ApprovalPage() {
                               {(chainSteps[chain.id] || []).map((step, sIdx) => (
                                 <div key={step.id || sIdx} style={{ fontSize: 11, color: 'var(--text-main)', display: 'flex', gap: 8, alignItems: 'center', background: 'var(--surface-hover)', padding: '6px 10px', borderRadius: 6 }}>
                                   <span style={{ fontWeight: 800 }}>Langkah {step.step_order}:</span>
-                                  <span>{step.approver_name || step.approver_role || step.approver_id}</span>
+                                  <span>{approverLabel(step.approver_role) || step.approver_role || step.approver_id}</span>
+                                  {step.approver_role && !approverLabel(step.approver_role) && (
+                                    <span style={{ color: '#b45309' }}>bukan group; diputuskan oleh siapa pun yang punya hak Setujui</span>
+                                  )}
+                                  {canDelete && (
+                                    <button className="erp-btn-icon" style={{ marginLeft: 'auto' }} title="Hapus langkah" onClick={() => handleRemoveStep(chain.id, step)}>
+                                      <X size={12} color="#ef4444" />
+                                    </button>
+                                  )}
                                 </div>
                               ))}
                               {canCreate && (
                                 <button
-                                  onClick={() => { setShowStepModal(chain.id); setStepForm({ step_order: (chainSteps[chain.id]?.length || 0) + 1, approver_id: '', approver_role: '' }); }}
+                                  onClick={() => { setShowStepModal(chain.id); setStepForm({ step_order: Math.max(0, ...(chainSteps[chain.id] || []).map(s => s.step_order)) + 1, approver_id: '', approver_role: '' }); }}
                                   style={{ alignSelf: 'flex-start', marginTop: 6, fontSize: 11, color: 'var(--brand)', fontWeight: 700, background: 'none', border: 'none', cursor: 'pointer' }}
                                 >
                                   + Tambah Langkah
@@ -849,7 +874,7 @@ export default function ApprovalPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && (
+            {canApprove && selectedPending.can_decide && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleAction(selectedPending.id, 'reject')}
@@ -941,14 +966,16 @@ export default function ApprovalPage() {
                 />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Role / Posisi Approver</label>
-                <input
-                  type="text"
-                  placeholder="Contoh: Manager, HRD, Direktur"
+                <label className={styles.formLabel}>Yang menyetujui *</label>
+                <select
                   value={stepForm.approver_role}
                   onChange={e => setStepForm(p => ({ ...p, approver_role: e.target.value }))}
-                  className={styles.formInput}
-                />
+                  className={styles.formSelect}
+                >
+                  <option value="">Pilih approver...</option>
+                  {approverOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>Hanya group dengan hak Setujui pada menu ini yang tampil.</span>
               </div>
             </div>
             <div className={styles.modalFooter}>

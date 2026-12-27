@@ -7,7 +7,7 @@ import {
   ArrowLeftRight, History, ChevronDown, ChevronUp, AlertCircle, CheckCircle2,
   XCircle, Loader2, FileText, Trash2, Edit3, Eye
 } from 'lucide-react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
 
@@ -133,20 +133,20 @@ export default function TukarShiftPage() {
       setFormRequestor(''); setFormTarget(''); setFormDate(''); setFormReason('');
       fetchSwaps();
     } catch (err: any) {
-      alert(`Gagal: ${err.message || err}`);
+      alert(apiErrorMessage(err, 'Permintaan gagal diproses'));
     } finally { setSaving(false); }
   };
 
   const handleStatusChange = async (id: string, newStatus: string) => {
-    if (!confirm(`Ubah status menjadi ${STATUS_CONFIG[newStatus]?.label || newStatus}?`)) return;
+    if (!confirm(newStatus === 'APPROVED' ? 'Setujui tukar shift ini? Jadwal kedua karyawan pada tanggal itu langsung bertukar.' : `Ubah status menjadi ${STATUS_CONFIG[newStatus]?.label || newStatus}?`)) return;
     try {
       await apiRequest(`/hrm/tukar-shift/${id}`, {
         method: 'PUT',
-        body: JSON.stringify({ status: newStatus, approved_at: new Date().toISOString() }),
+        body: JSON.stringify({ status: newStatus }),
       });
       fetchSwaps();
     } catch (err: any) {
-      alert(`Gagal: ${err.message || err}`);
+      alert(apiErrorMessage(err, 'Permintaan gagal diproses'));
     }
   };
 
@@ -156,7 +156,7 @@ export default function TukarShiftPage() {
       await apiRequest(`/hrm/tukar-shift/${id}`, { method: 'DELETE' });
       fetchSwaps();
     } catch (err: any) {
-      alert(`Gagal: ${err.message || err}`);
+      alert(apiErrorMessage(err, 'Permintaan gagal diproses'));
     }
   };
 

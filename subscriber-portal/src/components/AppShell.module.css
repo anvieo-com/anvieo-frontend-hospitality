@@ -406,3 +406,21 @@
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1);
 }
 
+@media (max-width: 700px) {
+  .talentShell .header { padding-inline: 6px 12px; }
+  .talentShell .headerLeft { gap: 8px; min-width: 0; }
+  .talentShell .headerRight { gap: 6px; }
+  .talentShell .headerRight a[data-header-icon],
+  .talentShell .headerRight button[title="Fullscreen"],
+  .talentShell .headerSep,
+  .talentShell .userMeta,
+  .talentShell .tenantBranding > div { display: none !important; }
+  .talentShell .tenantBranding { min-width: 0; }
+  .talentShell .tenantName { font-size: 14px; }
+  .talentShell .sidebarContainer {
+    position: absolute;
+    inset: 0 auto 0 0;
+    box-shadow: 0 0 0 100vmax rgb(15 23 42 / 28%);
+  }
+  .talentShell.collapsedSidebar .sidebarContainer { display: none; }
+}

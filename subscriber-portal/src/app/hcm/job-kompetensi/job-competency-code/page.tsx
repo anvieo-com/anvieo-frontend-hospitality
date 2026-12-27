@@ -28,7 +28,7 @@ export default function JobCompetencyCodePage() {
   const fetchDropdowns = useCallback(async () => {
     try {
       const [jobs, comps] = await Promise.all([
-        api.get('/hcm/job-titles?limit=100').catch(() => ({ data: [] })),
+        api.get('/hcm/job-kompetensi/master-job-title?limit=100').catch(() => ({ data: [] })),
         api.get('/hcm/job-kompetensi/competency-data?limit=100').catch(() => ({ data: [] })),
       ]);
       setJobOptions(jobs.data || []);
@@ -43,7 +43,7 @@ export default function JobCompetencyCodePage() {
       params.set('page', String(page));
       params.set('limit', '20');
       if (search) params.set('search', search);
-      const res = await api.get(`/hcm/job-kompetensi/job-competency-code?${params}`);
+      const res = await api.get(`/hcm/job-kompetensi/job-competency-mapping?${params}`);
       setItems(res.data || []);
       setTotal(res.total || 0);
       setTotalPages(res.total_pages || 1);
@@ -84,9 +84,9 @@ export default function JobCompetencyCodePage() {
         weight: Number(form.weight),
       };
       if (editId) {
-        await api.put(`/hcm/job-kompetensi/job-competency-code/${editId}`, payload);
+        await api.put(`/hcm/job-kompetensi/job-competency-mapping/${editId}`, payload);
       } else {
-        await api.post('/hcm/job-kompetensi/job-competency-code', payload);
+        await api.post('/hcm/job-kompetensi/job-competency-mapping', payload);
       }
       notify(editId ? 'Berhasil diupdate' : 'Berhasil ditambahkan');
       setShowModal(false);
@@ -97,7 +97,7 @@ export default function JobCompetencyCodePage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Hapus data kompetensi jabatan ini?')) return;
     try {
-      await api.delete(`/hcm/job-kompetensi/job-competency-code/${id}`);
+      await api.delete(`/hcm/job-kompetensi/job-competency-mapping/${id}`);
       notify('Berhasil dihapus');
       fetchData();
     } catch (e: any) { notify(e?.message || 'Gagal menghapus', false); }

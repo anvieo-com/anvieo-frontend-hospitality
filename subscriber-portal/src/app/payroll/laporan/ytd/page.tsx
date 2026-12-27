@@ -11,6 +11,7 @@ export default function YTDPage() {
   const [runs, setRuns] = useState<any[]>([]);
   const [ytdData, setYtdData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [year, setYear] = useState(String(new Date().getFullYear()));
   const [search, setSearch] = useState('');
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
@@ -26,7 +27,9 @@ export default function YTDPage() {
       const employeeMap: Record<string, { name: string; bruto: number; pph21: number; bpjs: number; net: number; months: number }> = {};
 
       for (const run of runsList) {
-        if (run.status !== 'approved' && run.status !== 'disbursed') continue;
+        if (String(run.period_year) !== year || !['approved', 'disbursed'].includes(run.status)) continue;
+        const month = String(run.period_month).padStart(2, '0');
+        if ((filterFrom && month < filterFrom) || (filterTo && month > filterTo)) continue;
         try {
           const details = await apiRequest(`/payroll/run/${run.id}/details`).catch(() => []);
           const detailList = Array.isArray(details) ? details : details?.items || [];
@@ -51,18 +54,16 @@ export default function YTDPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [year, filterFrom, filterTo]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
 
-  const periodes = [...new Set(runs.map((r: any) => r.periode || r.period_name).filter(Boolean))].sort();
-
-  const filteredRuns = runs.filter((r: any) => {
-    const p = r.periode || r.period_name || '';
-    if (filterFrom && p < filterFrom) return false;
-    if (filterTo && p > filterTo) return false;
-    return true;
+  const periodes = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'));
+  const filteredRuns = runs.filter(run => {
+    const month = String(run.period_month).padStart(2, '0');
+    return String(run.period_year) === year && ['approved', 'disbursed'].includes(run.status) &&
+      (!filterFrom || month >= filterFrom) && (!filterTo || month <= filterTo);
   });
 
   const filtered = ytdData.filter((item: any) => {
@@ -98,6 +99,7 @@ export default function YTDPage() {
           <div className="erp-topbar-sub">Akumulasi penghasilan & potongan karyawan per tahun</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <input className="erp-input" type="number" min={2000} max={2100} aria-label="Tahun payroll" value={year} onChange={e => setYear(e.target.value)} style={{ width: 110 }} />
           <div style={{ position: 'relative' }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input className="erp-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari karyawan..." style={{ paddingLeft: 32, width: 180 }} />
