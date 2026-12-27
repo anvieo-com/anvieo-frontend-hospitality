@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, CheckCircle2, Pause, Play, ShieldAlert, Square } from 'lucide-react';
+import { Activity, CheckCircle2, LayoutGrid, List, Pause, Play, ShieldAlert, Square } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { usePerm } from '@/components/PermissionGate';
@@ -13,6 +13,7 @@ import {
 import { SpaSession, SpaTherapist, formatIdr } from '../components/spaTypes';
 import { localTime } from '../components/outletTime';
 import { nameOf, useSpaLists } from '../components/useSpaLists';
+import TherapistBoard, { SessionRef } from './TherapistBoard';
 
 type Kind = 'start' | 'pause' | 'resume' | 'finish' | 'abort' | 'decide-abort';
 const reasonField: Field = { name: 'reason', label: 'Alasan', type: 'textarea', required: true, wide: true };
@@ -33,7 +34,8 @@ export default function SpaSessionsPage() {
   const { canCreate, canUpdate } = usePerm('/spa-wellness/sessions');
   const [rows, setRows] = useState<SpaSession[] | null>(null);
   const [version, setVersion] = useState(0);
-  const [dialog, setDialog] = useState<{ kind: Kind; row: SpaSession } | null>(null);
+  const [board, setBoard] = useState(true);
+  const [dialog, setDialog] = useState<{ kind: Kind; row: SessionRef } | null>(null);
   const [form, setForm] = useState<Form>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,14 +43,14 @@ export default function SpaSessionsPage() {
   const { lists } = useSpaLists<{ therapists: SpaTherapist[] }>({ therapists: selectedOutletId && 'therapists?outlet_id=' + selectedOutletId });
 
   useEffect(() => {
-    if (!selectedOutletId) return;
+    if (!selectedOutletId || board) return;
     let active = true;
     api.get<SpaSession[]>('/spa-wellness/sessions?outlet_id=' + selectedOutletId).then(r => { if (active) setRows(r); })
       .catch(e => { if (active) { setRows([]); setError(apiErrorMessage(e, 'Sesi tidak dapat dimuat.')); } });
     return () => { active = false; };
-  }, [selectedOutletId, version]);
+  }, [selectedOutletId, version, board]);
 
-  async function run(kind: Kind, row: SpaSession, body: object = {}) {
+  async function run(kind: Kind, row: SessionRef, body: object = {}) {
     if (busy) return;
     setBusy(true);
     try {
@@ -57,7 +59,7 @@ export default function SpaSessionsPage() {
     } catch (e) { setError(apiErrorMessage(e, 'Tidak dapat disimpan.')); }
     setBusy(false);
   }
-  const ask = (kind: Kind, row: SpaSession) => { setError(''); setMessage(''); setForm(kind === 'decide-abort' ? { fault: 'CUSTOMER', amount: '0' } : {}); setDialog({ kind, row }); };
+  const ask = (kind: Kind, row: SessionRef) => { setError(''); setMessage(''); setForm(kind === 'decide-abort' ? { fault: 'CUSTOMER', amount: '0' } : {}); setDialog({ kind, row }); };
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!dialog) return;
@@ -69,11 +71,14 @@ export default function SpaSessionsPage() {
   }
 
   const view = dialog && dialogs[dialog.kind];
-  return <SpaShell title="Sesi treatment" subtitle="Dimulai setelah tamu check-in. Sesi tidak bisa diubah atau dihapus" outlets={outlets} selectedOutletId={selectedOutletId}
+  return <SpaShell title="Status terapis & sesi" subtitle={board ? 'Diperbarui otomatis. Waktu terus dihitung sampai sesi diselesaikan' : 'Dimulai setelah tamu check-in. Sesi tidak bisa diubah atau dihapus'}
+    actions={<button type="button" className={btnSecondaryCls} onClick={() => { setRows(null); setBoard(b => !b); }}>{board ? <><List size={14}/> Daftar sesi</> : <><LayoutGrid size={14}/> Papan terapis</>}</button>} outlets={outlets} selectedOutletId={selectedOutletId}
     onSelectOutlet={id => { setRows(null); setDialog(null); selectOutlet(id); }} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
-    <LoadingOverlay loading={!!selectedOutletId && !rows}/>
+    <LoadingOverlay loading={!!selectedOutletId && !board && !rows}/>
     <FeedbackBanner error={dialog ? '' : error} success={message} onClear={() => { setError(''); setMessage(''); }}/>
-    {rows && <SectionCard title={'Sesi (' + rows.length + ')'} icon={<Activity size={14}/>} flushTable>
+    {board && selectedOutletId && <TherapistBoard key={selectedOutletId} outletId={selectedOutletId} version={version} busy={busy} canOperate={canCreate || canUpdate}
+      onAction={(kind, row) => kind === 'start' || kind === 'resume' ? run(kind, row) : ask(kind, row)}/>}
+    {!board && rows && <SectionCard title={'Sesi (' + rows.length + ')'} icon={<Activity size={14}/>} flushTable>
       {!rows.length ? <EmptyState message="Belum ada sesi. Sesi muncul setelah tamu check-in."/> : <table className="erp-table">
         <thead><tr><th>Tamu</th><th>Terapis</th><th>Waktu</th><th style={{ textAlign: 'center' }}>Status</th><th style={{ textAlign: 'right' }}>Aksi</th></tr></thead>
         <tbody>{rows.map(s => { const name = nameOf(lists.therapists, s.therapist_id); return <tr key={s.id}>

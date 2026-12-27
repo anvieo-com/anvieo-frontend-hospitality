@@ -53,7 +53,9 @@ interface DailySchedule {
 }
 
 const minutes = 60000;
-const rowHeight = 23;
+/** Ukuran dalam piksel; harus sama dengan calendar.css. */
+const headHeight = 54, weekdayHeight = 34, minCell = 72, minRow = 6.5;
+const fullEvent = 39, shortEvent = 17, eventGap = 2;
 const displayStatus: Record<string, string> = {
   PENDING: 'Menunggu', CONFIRMED: 'Dikonfirmasi', CHECKED_IN: 'Check-in',
   IN_TREATMENT: 'Perawatan', COMPLETED: 'Selesai',
@@ -86,6 +88,15 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState('');
   const [message, setMessage] = useState('');
+  // Tinggi yang tersedia untuk kalender, supaya satu bulan atau satu hari muat tanpa menggulir halaman.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    if (!box) return;
+    const watcher = new ResizeObserver(() => setRoom(box.clientHeight));
+    watcher.observe(box);
+    return () => watcher.disconnect();
+  }, [box]);
   const zone = selectedOutlet?.timezone || 'Asia/Jakarta';
   const today = localTime(new Date(), zone).slice(0, 10);
   const day = date || today;
@@ -128,6 +139,15 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
   const start = Math.max(0, Math.floor(Math.min(540, ...shifts.map(s => offset(s.start_at)), ...visits.map(b => offset(b.scheduled_start))) / 60) * 60);
   const end = Math.min(dayLength, Math.ceil(Math.max(1080, ...shifts.map(s => offset(s.end_at)), ...visits.map(b => offset(b.buffer_end))) / 60) * 60);
   const ticks = month ? [] : Array.from({length: (end - start) / 15}, (_, i) => start + 15 * i);
+  const rowHeight = Math.max(minRow, Math.floor((room - headHeight) / (ticks.length || 1) * 100) / 100);
+  const weeks = dayCount / 7;
+  const eventSpace = Math.max(minCell, (room - weekdayHeight) / weeks) - 41;
+  const capacity = (height: number) => Math.floor((eventSpace + eventGap) / (height + eventGap));
+  /** Dua baris per booking bila muat; kalau tidak satu baris, dan sisanya diringkas. */
+  const fitEvents = (count: number) => {
+    if (count <= capacity(fullEvent)) return { shown: count, short: false };
+    return { shown: count <= capacity(shortEvent) ? count : Math.max(0, capacity(shortEvent) - 1), short: true };
+  };
   const timestamp = (m: number) => new Date(midnight + m * minutes).toISOString();
   const roomName = (b: Visit) => data?.rooms.find(r => r.id === b.room_id)?.name || 'Tanpa ruangan';
   const position = (from: string, to: string) => ({
@@ -139,7 +159,7 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
   const canBook = bookingRights.canCreate && !!data && !alert;
   const canMove = selected && bookingRights.canUpdate && ['PENDING','CONFIRMED'].includes(selected.service_status)
     && ['UNPAID','DEPOSIT_PAID','PARTIALLY_PAID'].includes(selected.payment_status);
-  return <SpaShell title="Kalender booking" subtitle={zone + ' · Jam kerja dan booking per outlet'}
+  return <SpaShell fit title="Kalender booking" subtitle={zone + ' · Jam kerja dan booking per outlet'}
     outlets={outlets} selectedOutletId={selectedOutletId} loading={loading}
     onSelectOutlet={id => { setTherapist(''); setSlot(null); setSelected(null); setMessage(''); selectOutlet(id); }}
     onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}
@@ -167,30 +187,31 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
           {data?.therapists.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
         </select>
       </div>
-      {month && data && <div className="spa-month-scroll"><div className="spa-month">
+      {month && data && <div className="spa-month-scroll" ref={setBox}><div className="spa-month" style={{gridTemplateRows:weekdayHeight+'px repeat('+weeks+',minmax('+minCell+'px,1fr))'}}>
         {weekdays.map(d => <strong className="spa-weekday" key={d}>{d}</strong>)}
         {Array.from({length:dayCount}, (_,i) => {
           const key = shiftDate(gridStart,i);
           const entries = calendarDays.get(key) || [];
           const other = monthStart(key) !== first;
+          const { shown, short } = fitEvents(entries.length);
           return <div key={key} className={'spa-date-cell'+(other?' outside':'')+(key===today?' today':'')}>
             <button className="spa-day-link" title={formatDate(key,false)} aria-label={formatDate(key,false)} onClick={() => openDay(key)}>
               <span>{Number(key.slice(-2))}</span>{entries.length > 0 && <small>{entries.length} booking</small>}
             </button>
-            <div className="spa-day-events">
-              {entries.slice(0,3).map(v => <button key={v.id} className={'spa-event '+v.service_status} onClick={() => setSelected(v)}
+            <div className={'spa-day-events'+(short?' short':'')}>
+              {entries.slice(0,shown).map(v => <button key={v.id} className={'spa-event '+v.service_status} onClick={() => setSelected(v)}
                 title={[v.customer_name,v.service_name,roomName(v),displayStatus[v.service_status]].join(' · ')}>
                 <b>{clock(v.scheduled_start)}</b> {v.customer_name}
                 <small>{data.therapists.find(t=>t.id===v.therapist_id)?.full_name} · {v.service_name}</small>
               </button>)}
-              {entries.length>3 && <button className="spa-more" onClick={() => openDay(key)}>+{entries.length-3} lainnya</button>}
+              {entries.length>shown && <button className="spa-more" onClick={() => openDay(key)}>{shown ? '+' + (entries.length-shown) + ' lainnya' : 'Lihat booking'}</button>}
             </div>
           </div>;
         })}
       </div></div>}
       {!month && <>
       {data && staff.length === 0 && <EmptyState message="Belum ada terapis di outlet ini."/>}
-      {data && staff.length > 0 && <div className="spa-grid-scroll">
+      {data && staff.length > 0 && <div className="spa-grid-scroll" ref={setBox}>
         <div className="spa-grid" style={{gridTemplateColumns:'68px repeat(' + staff.length + ',minmax(188px,1fr))'}}>
           <div className="spa-day-head spa-hours">Jam</div>
           {staff.map(t => {
@@ -202,7 +223,7 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
               </div>
             </div>;
           })}
-          <div className="spa-hours">{ticks.map(m => <div key={m} style={{height:rowHeight}}>{m % 30 === 0 && clock(timestamp(m))}</div>)}</div>
+          <div className="spa-hours">{ticks.map(m => <div key={m} style={{height:rowHeight}}>{m % (rowHeight < 9 ? 60 : 30) === 0 && clock(timestamp(m))}</div>)}</div>
           {staff.map(t => {
             const roster = shifts.find(s => s.therapist_id === t.id);
             const events = visits.filter(b => b.therapist_id === t.id || b.companion_therapist_id === t.id);
@@ -219,25 +240,31 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
                   onClick={() => setSlot({start:timestamp(m), therapist:t.id})}>{available && canBook ? '+ ' + clock(timestamp(m)) : ''}</button>;
               })}
               {pause && <div className="spa-gap" style={position(pause.from, pause.to)}>Istirahat</div>}
-              {events.map(b => <div key={b.id}>
-                <button className={'spa-visit ' + b.service_status} style={position(b.scheduled_start, b.scheduled_end)}
+              {events.map(b => {
+                const place = position(b.scheduled_start, b.scheduled_end);
+                const lines = Math.max(1, Math.floor((place.height - 4) / 16));
+                return <div key={b.id}>
+                <button className={'spa-visit ' + b.service_status} style={{...place, ...(place.height < 20 && {paddingBlock:0, lineHeight:place.height + 'px'})}}
                   title={b.customer_name + ' · ' + b.service_name} onClick={() => setSelected(b)}>
                   <strong>{clock(b.scheduled_start)} – {clock(b.scheduled_end)} · {b.customer_name}</strong>
-                  <span>{b.service_name} · {roomName(b)} · {b.is_couple ? "Couple" : "Bed "+b.bed_number}</span>
-                  <span>{displayStatus[b.service_status]}{b.companion_therapist_id === t.id && ' · Pendamping'}</span>
+                  {lines > 1 && <span>{b.service_name} · {roomName(b)} · {b.is_couple ? "Couple" : "Bed "+b.bed_number}</span>}
+                  {lines > 2 && <span>{displayStatus[b.service_status]}{b.companion_therapist_id === t.id && ' · Pendamping'}</span>}
                 </button>
                 {offset(b.buffer_end) > offset(b.scheduled_end) && <div className="spa-gap" style={position(b.scheduled_end,b.buffer_end)}>Jeda hingga {clock(b.buffer_end)}</div>}
-              </div>)}
+              </div>;
+              })}
             </div>;
           })}
         </div>
       </div>}
-      {data && <div className="spa-daybar">
-        {data.rooms.map(r => <span key={r.id}>{r.name} · {r.bed_count} bed · {visits.filter(b => b.room_id === r.id).length} booking · {r.status}</span>)}
-        {otherVisits.map(b => <button key={b.id} className={btnSecondaryCls} onClick={() => setSelected(b)}>Belum ditugaskan · {b.customer_name}</button>)}
-      </div>}
       </>}
-      <div className="spa-key">{Object.entries(displayStatus).map(([k,v]) => <span className={k} key={k}>{v}</span>)}</div>
+      <div className="spa-foot">
+        <div className="spa-key">{Object.entries(displayStatus).map(([k,v]) => <span className={k} key={k}>{v}</span>)}</div>
+        {!month && data && <div className="spa-rooms">
+          {data.rooms.map(r => <span key={r.id} title={r.status}>{r.name} · {r.bed_count} bed · {visits.filter(b => b.room_id === r.id).length} booking</span>)}
+          {otherVisits.map(b => <button key={b.id} className="spa-more" onClick={() => setSelected(b)}>Belum ditugaskan · {b.customer_name}</button>)}
+        </div>}
+      </div>
     </div>
     {selected && <SimpleModal title={selected.booking_number} open onClose={() => setSelected(null)}>
       <div className="spa-detail">

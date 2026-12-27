@@ -84,6 +84,7 @@ export function SpaShell({
   onRefreshOutlets,
   onRefreshPage,
   actions,
+  fit = false,
   children,
 }: {
   title: string;
@@ -95,6 +96,8 @@ export function SpaShell({
   onRefreshOutlets?: () => Promise<void> | void;
   onRefreshPage?: () => void;
   actions?: React.ReactNode;
+  /** Isi halaman mengikuti tinggi layar; bagian yang panjang menggulir di dalamnya sendiri. */
+  fit?: boolean;
   children: React.ReactNode;
 }) {
   const { canCreate: canAddOutlet } = usePerm('/spa-wellness/settings');
@@ -198,7 +201,7 @@ export function SpaShell({
       </div>
 
       {/* Scrollable Main Area */}
-      <div className="erp-scroll">
+      <div className="erp-scroll" style={fit ? { display: 'flex', flexDirection: 'column', minHeight: 0, padding: 16 } : undefined}>
         {outlets && outlets.length === 0 && outlets !== WAITING && (
           <div
             className="erp-card"
