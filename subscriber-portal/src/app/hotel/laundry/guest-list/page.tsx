@@ -9,6 +9,7 @@ import {
   Send, User, BedDouble, ArrowRight, DollarSign, Clock, Layers
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { journalNotice } from '@/lib/journalNotice';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { supplyNotice } from '@/components/hotel/LaundrySupplies';
@@ -76,6 +77,7 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
 
   // Modals & Drawers
   const [detailOrder, setDetailOrder] = useState<GuestOrder | null>(null);
+  const hotel = useHotelIdentity();
   const [billModalOrder, setBillModalOrder] = useState<GuestOrder | null>(null);
   const [paymentModalOrder, setPaymentModalOrder] = useState<GuestOrder | null>(null);
   const [voidModalOrder, setVoidModalOrder] = useState<GuestOrder | null>(null);
@@ -535,7 +537,8 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
             <div className="erp-drawer-body" style={{ background: '#fff', color: '#0f172a', padding: 24, overflowY: 'auto' }}>
               {/* Hotel Header */}
               <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
-                <div style={{ fontSize: 16, fontWeight: 900, textTransform: 'uppercase' }}>ANVIEO HOSPITALITY RESORT</div>
+                <div style={{ fontSize: 16, fontWeight: 900, textTransform: 'uppercase' }}>{hotelTitle(hotel)}</div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
                 <div style={{ fontSize: 11, color: '#64748b' }}>GUEST LAUNDRY SERVICE &amp; DRY CLEANING RECEIPT</div>
                 <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4, letterSpacing: 1 }}>{billModalOrder.order_number}</div>
               </div>
