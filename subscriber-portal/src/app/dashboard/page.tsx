@@ -7,13 +7,9 @@ import { cookieHelper } from '@/lib/cookieHelper';
 import { dataApi as api } from '@/lib/dataApi';
 import { usePermission } from '@/components/PermissionProvider';
 import {
-  Briefcase, Clock, Users, Wallet, FileText, Package, LayoutGrid, ArrowRight,
-  Megaphone, Cake, RefreshCw, Building2, Calendar, Handshake, TrendingUp, Warehouse, Award,
-  DollarSign, Box, CheckSquare, Search, Sparkles, Filter, Layers, CheckCircle, AlertCircle,
-  Settings, Flame, Check, Plus, Trash2, ArrowUpRight, BedDouble, LogIn, LogOut, Wrench,
-  Moon, Shirt, HelpCircle, ShieldCheck, Ticket, CreditCard, ShoppingCart, ShoppingBag,
-  PieChart, Monitor, Map, Database, Globe, Heart, Star, Zap, UserPlus, BarChart2, X, Shield
+  FileText, LayoutGrid, Megaphone, Cake, RefreshCw, Warehouse, Search, Filter, Settings, Flame, Check, Star, X
 } from 'lucide-react';
+import { MenuIcon } from '@/lib/menuIcons';
 import scStyles from './dashboard-shortcuts.module.css';
 import { ALL_HOTEL_REPORTS, ReportDefinition } from '@/lib/hotelReportCatalog';
 
@@ -130,58 +126,6 @@ const getItemVibrantColor = (title: string, iconName: string, moduleName: string
   let hash = 0;
   for (let i = 0; i < title.length; i++) hash = (hash << 5) - hash + title.charCodeAt(i);
   return PALETTE[Math.abs(hash) % PALETTE.length];
-};
-
-// Icon renderer
-const renderMenuIcon = (iconName: string, color: string, size = 22) => {
-  const s = size;
-  const c = color;
-  switch (iconName) {
-    case 'Building2': return <Building2 size={s} color={c} />;
-    case 'Calendar': return <Calendar size={s} color={c} />;
-    case 'BedDouble': return <BedDouble size={s} color={c} />;
-    case 'Handshake': return <Handshake size={s} color={c} />;
-    case 'TrendingUp': return <TrendingUp size={s} color={c} />;
-    case 'Users': return <Users size={s} color={c} />;
-    case 'Wallet': return <Wallet size={s} color={c} />;
-    case 'Briefcase': return <Briefcase size={s} color={c} />;
-    case 'Clock': return <Clock size={s} color={c} />;
-    case 'FileText': return <FileText size={s} color={c} />;
-    case 'Package': return <Package size={s} color={c} />;
-    case 'Warehouse': return <Warehouse size={s} color={c} />;
-    case 'Box': return <Box size={s} color={c} />;
-    case 'ShoppingBag': return <ShoppingBag size={s} color={c} />;
-    case 'ShoppingCart': return <ShoppingCart size={s} color={c} />;
-    case 'Shield': return <Shield size={s} color={c} />;
-    case 'Award': return <Award size={s} color={c} />;
-    case 'Sparkles': return <Sparkles size={s} color={c} />;
-    case 'Settings': return <Settings size={s} color={c} />;
-    case 'CheckSquare': return <CheckSquare size={s} color={c} />;
-    case 'Layers': return <Layers size={s} color={c} />;
-    case 'Map': return <Map size={s} color={c} />;
-    case 'Monitor': return <Monitor size={s} color={c} />;
-    case 'Database': return <Database size={s} color={c} />;
-    case 'Globe': return <Globe size={s} color={c} />;
-    case 'Heart': return <Heart size={s} color={c} />;
-    case 'Star': return <Star size={s} color={c} />;
-    case 'Zap': return <Zap size={s} color={c} />;
-    case 'Ticket': return <Ticket size={s} color={c} />;
-    case 'CreditCard': return <CreditCard size={s} color={c} />;
-    case 'HelpCircle': return <HelpCircle size={s} color={c} />;
-    case 'UserPlus': return <UserPlus size={s} color={c} />;
-    case 'LogIn': return <LogIn size={s} color={c} />;
-    case 'LogOut': return <LogOut size={s} color={c} />;
-    case 'Moon': return <Moon size={s} color={c} />;
-    case 'Shirt': return <Shirt size={s} color={c} />;
-    case 'Flame': return <Flame size={s} color={c} />;
-    case 'DollarSign': return <DollarSign size={s} color={c} />;
-    case 'BarChart2': return <BarChart2 size={s} color={c} />;
-    case 'Wrench': return <Wrench size={s} color={c} />;
-    case 'Search': return <Search size={s} color={c} />;
-    case 'LayoutGrid':
-    default:
-      return <LayoutGrid size={s} color={c} />;
-  }
 };
 
 export default function DashboardPage() {
@@ -327,18 +271,19 @@ export default function DashboardPage() {
 
       const groupItems: ShortcutItem[] = [];
 
-      const collectLeaves = (items: any[]) => {
+      // Halaman tanpa ikon sendiri memakai ikon kelompok menu terdekat.
+      const collectLeaves = (items: any[], parentIcon: string) => {
         for (const item of items) {
           if (item.href && item.href !== '/dashboard' && !seenHrefs.has(item.href)) {
             const hasAccess = adminActive || menuRoutes.has(item.href) || hasPermission(item.href, 'read');
             if (hasAccess) {
               seenHrefs.add(item.href);
-              const vibrant = getItemVibrantColor(item.title || item.name || '', item.icon || moduleIcon, moduleName);
+              const vibrant = getItemVibrantColor(item.title || item.name || '', item.icon || parentIcon, moduleName);
               const scItem: ShortcutItem = {
                 id: `${rawModuleId}-${item.href}`,
                 title: item.title || item.name || 'Menu',
                 href: item.href,
-                iconName: item.icon || moduleIcon || 'LayoutGrid',
+                iconName: item.icon || parentIcon,
                 moduleId: rawModuleId,
                 moduleName: moduleName,
                 color: vibrant.color,
@@ -349,13 +294,13 @@ export default function DashboardPage() {
             }
           }
           if (item.subItems && Array.isArray(item.subItems)) {
-            collectLeaves(item.subItems);
+            collectLeaves(item.subItems, item.icon || parentIcon);
           }
         }
       };
 
       if (rootItem.subItems && Array.isArray(rootItem.subItems)) {
-        collectLeaves(rootItem.subItems);
+        collectLeaves(rootItem.subItems, moduleIcon);
       } else if (rootItem.href && rootItem.href !== '/dashboard') {
         const hasAccess = adminActive || menuRoutes.has(rootItem.href) || hasPermission(rootItem.href, 'read');
         if (hasAccess && !seenHrefs.has(rootItem.href)) {
@@ -636,7 +581,7 @@ export default function DashboardPage() {
                         className={scStyles.frequentIconBox}
                         style={{ background: item.bg, color: item.color }}
                       >
-                        {renderMenuIcon(item.iconName, item.color, 22)}
+                        <MenuIcon name={item.iconName} size={22} color={item.color} />
                       </div>
                       <div className={scStyles.frequentName}>
                         {item.title}
@@ -721,7 +666,7 @@ export default function DashboardPage() {
                             className={scStyles.shortcutIconBox}
                             style={{ background: item.bg, color: item.color }}
                           >
-                            {renderMenuIcon(item.iconName, item.color, 22)}
+                            <MenuIcon name={item.iconName} size={22} color={item.color} />
                           </div>
 
                           <div className={scStyles.shortcutTitle}>
@@ -980,7 +925,7 @@ export default function DashboardPage() {
                             className={scStyles.moduleIconBox}
                             style={{ background: `${group.color}20`, color: group.color }}
                           >
-                            {renderMenuIcon(group.iconName, group.color, 14)}
+                            <MenuIcon name={group.iconName} size={14} color={group.color} />
                           </div>
                           <span>{group.moduleName}</span>
                           <span className="chip" style={{ fontSize: 10 }}>
@@ -1024,7 +969,7 @@ export default function DashboardPage() {
                                   flexShrink: 0
                                 }}
                               >
-                                {renderMenuIcon(item.iconName, item.color, 16)}
+                                <MenuIcon name={item.iconName} size={16} color={item.color} />
                               </div>
 
                               <div className={scStyles.menuItemInfo}>

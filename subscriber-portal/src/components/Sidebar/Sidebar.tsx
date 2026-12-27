@@ -3,12 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { 
-  Home, Clock, Search, User, UserPlus, Award, BarChart2, Briefcase, ShieldCheck, ShoppingBag, Package, Truck, FileText, LayoutGrid, Video, Activity, FolderClosed, FolderOpen, Warehouse,
-  Users, Wallet, Settings, ChevronDown, ChevronRight, MessageSquare, Wrench, Bell, X, Box, Building2, Calendar, Database, Globe, Heart, Layers, Map, Monitor, PieChart, Shield, Star, Zap,
-  ShoppingCart, Target, Handshake, Megaphone, Ticket, RotateCcw, CreditCard, PiggyBank, FileQuestion, HelpCircle, History,
-  LogIn, LogOut, BedDouble, AlertTriangle, Moon, Shirt, Sparkles, Building, GlassWater, Utensils, Flame
-} from 'lucide-react';
+import { Search, ChevronDown, ChevronRight, HelpCircle, X } from 'lucide-react';
 import styles from './Sidebar.module.css';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper } from '@/lib/cookieHelper';
@@ -16,89 +11,10 @@ import { useLayout } from '@/components/LayoutProvider';
 import { usePermission } from '@/components/PermissionProvider';
 import { useBadge, BadgeMeta } from '@/components/BadgeProvider';
 import { useTheme } from '@/components/ThemeProvider';
+import { MenuIcon, menuIconDarkColor } from '@/lib/menuIcons';
 
 // Badge counts cache
 const badgeCounts: Record<string, number> = {};
-
-// Icon colors for dark mode — each icon gets a distinct color
-const darkIconColors: Record<string, string> = {
-  Home: '#60a5fa', Package: '#fb923c', Truck: '#22d3ee', Users: '#34d399',
-  Wallet: '#a78bfa', BarChart2: '#f472b6', Settings: '#94a3b8', LayoutGrid: '#60a5fa',
-  FileText: '#2dd4bf', Video: '#f87171', Activity: '#a3e635', Clock: '#fb7185',
-  FolderClosed: '#fbbf24', FolderOpen: '#fbbf24', MessageSquare: '#a78bfa',
-  Tool: '#fb923c', ShoppingBag: '#f472b6', Warehouse: '#fb923c', Box: '#818cf8',
-  Building2: '#38bdf8', Calendar: '#a78bfa', Database: '#2dd4bf', Globe: '#60a5fa',
-  Heart: '#f87171', Layers: '#a78bfa', Map: '#4ade80', Monitor: '#94a3b8',
-  PieChart: '#fbbf24', Shield: '#34d399', Star: '#facc15', Zap: '#fbbf24',
-  Award: '#fbbf24', Briefcase: '#818cf8', ShieldCheck: '#34d399', UserPlus: '#60a5fa',
-  Bell: '#fbbf24', Wrench: '#fb923c', ShoppingCart: '#4ade80', Target: '#f87171',
-  Handshake: '#a78bfa', Megaphone: '#f472b6', Ticket: '#fbbf24', CreditCard: '#34d399',
-  HelpCircle: '#38bdf8', User: '#a78bfa', History: '#fb7185', Receipt: '#2dd4bf',
-  Lock: '#94a3b8', ClipboardCheck: '#2dd4bf',
-  LogIn: '#10b981', LogOut: '#f43f5e', BedDouble: '#6366f1', AlertTriangle: '#f59e0b', Moon: '#818cf8',
-  Shirt: '#38bdf8', Laundry: '#38bdf8', Utensils: '#f97316', Flame: '#ef4444'
-};
-
-const IconMap: Record<string, React.ReactNode> = {
-  Home:        <Home size={15} />,
-  Package:     <Package size={15} />,
-  Truck:       <Truck size={15} />,
-  Users:       <Users size={15} />,
-  Wallet:      <Wallet size={15} />,
-  BarChart2:   <BarChart2 size={15} />,
-  Settings:    <Settings size={15} />,
-  LayoutGrid:  <LayoutGrid size={15} />,
-  FileText:    <FileText size={15} />,
-  Video:       <Video size={15} />,
-  Activity:    <Activity size={15} />,
-  Clock:       <Clock size={15} />,
-  FolderClosed:<FolderClosed size={15} />,
-  FolderOpen:  <FolderOpen size={15} />,
-  MessageSquare: <MessageSquare size={15} />,
-  Tool:        <Wrench size={15} />,
-  ShoppingBag: <ShoppingBag size={15} />,
-  Warehouse:   <Warehouse size={15} />,
-  Box:         <Box size={15} />,
-  Building2:   <Building2 size={15} />,
-  Calendar:    <Calendar size={15} />,
-  Database:    <Database size={15} />,
-  Globe:       <Globe size={15} />,
-  Heart:       <Heart size={15} />,
-  Layers:      <Layers size={15} />,
-  Map:         <Map size={15} />,
-  Monitor:     <Monitor size={15} />,
-  PieChart:    <PieChart size={15} />,
-  Shield:      <Shield size={15} />,
-  Star:        <Star size={15} />,
-  Zap:         <Zap size={15} />,
-  Award:       <Award size={15} />,
-  Briefcase:   <Briefcase size={15} />,
-  ShieldCheck: <ShieldCheck size={15} />,
-  UserPlus:    <UserPlus size={15} />,
-  Bell:        <Bell size={15} />,
-  Wrench:      <Wrench size={15} />,
-  ShoppingCart: <ShoppingCart size={15} />,
-  Target:      <Target size={15} />,
-  Handshake:   <Handshake size={15} />,
-  Megaphone:   <Megaphone size={15} />,
-  Ticket:      <Ticket size={15} />,
-  CreditCard:  <CreditCard size={15} />,
-  HelpCircle:  <HelpCircle size={15} />,
-  User:        <User size={15} />,
-  History:     <History size={15} />,
-  Receipt:     <FileText size={15} />,
-  Lock:        <Settings size={15} />,
-  ClipboardCheck: <FileText size={15} />,
-  LogIn:       <LogIn size={15} />,
-  LogOut:      <LogOut size={15} />,
-  BedDouble:   <BedDouble size={15} />,
-  Utensils:    <Utensils size={15} />,
-  Flame:       <Flame size={15} />,
-  AlertTriangle: <AlertTriangle size={15} />,
-  Moon:        <Moon size={15} />,
-  Shirt:       <Shirt size={15} />,
-  Laundry:     <Shirt size={15} />,
-};
 
 const isUrlActive = (itemUrl?: string, currentFullUrl?: string, currentPathname?: string) => {
   if (!itemUrl || !currentFullUrl) return false;
@@ -297,129 +213,6 @@ const NavItem = ({
     'Front Office', 'Back Office', 'Tools & Utility', 'Tools & Utilities', 'Guest Relationship Management (GRM)', 'Guest Relationship Management', 'GRM', 'Laundry', 'Maintenance', 'Housekeeping', 'Banquet & Events', 'Banquet', 'Minibar'
   ].includes(item.title);
 
-  const groupIcons: Record<string, React.ReactNode> = {
-    'Dashboard': <LayoutGrid size={13} />,
-    'Transaksi': <Activity size={13} />,
-    'Master Data': <Database size={13} />,
-    'Laporan': <BarChart2 size={13} />,
-    'Front Office': <BedDouble size={13} />,
-    'Back Office': <Wallet size={13} />,
-    'Tools & Utility': <Wrench size={13} />,
-    'Tools & Utilities': <Wrench size={13} />,
-    'Tools': <Wrench size={13} />,
-    'Utilities': <Layers size={13} />,
-    'Transport': <Truck size={13} />,
-    'Guest Relationship Management (GRM)': <Heart size={13} />,
-    'Guest Relationship Management': <Heart size={13} />,
-    'GRM': <Heart size={13} />,
-    'Laundry': <Shirt size={13} />,
-    'Banquet & Events': <Building size={13} />,
-    'Banquet': <Building size={13} />,
-    'Minibar': <GlassWater size={13} />,
-    'Housekeeping': <Sparkles size={13} />,
-    'Maintenance': <ShieldCheck size={13} />,
-  };
-
-  // Sub-group icons by title — each gets a unique icon
-  const subGroupIcons: Record<string, React.ReactNode> = {
-    'Front Office':        <BedDouble size={14} />,
-    'Back Office':         <Wallet size={14} />,
-    'Tools & Utility':     <Wrench size={14} />,
-    'Tools & Utilities':   <Wrench size={14} />,
-    'Tools':               <Wrench size={14} />,
-    'Utilities':           <Layers size={14} />,
-    'Transport':           <Truck size={14} />,
-    'Guest Relationship Management (GRM)': <Heart size={14} />,
-    'Guest Relationship Management': <Heart size={14} />,
-    'GRM':                 <Heart size={14} />,
-    'Laundry':             <Shirt size={14} />,
-    'Banquet & Events':    <Building size={14} />,
-    'Banquet':             <Building size={14} />,
-    'Minibar':             <GlassWater size={14} />,
-    'Housekeeping':        <Sparkles size={14} />,
-    'Maintenance':         <ShieldCheck size={14} />,
-    'Jurnal & Kas':        <Wallet size={14} />,
-    'Piutang & Hutang':    <CreditCard size={14} />,
-    'Saldo Awal':          <Layers size={14} />,
-    'Akuntansi':           <FileText size={14} />,
-    'Bank':                <Building2 size={14} />,
-    'Periode':             <Calendar size={14} />,
-    'Persetujuan':         <ShieldCheck size={14} />,
-    'Nomor Dokumen':       <FileText size={14} />,
-    'Keuangan':            <PieChart size={14} />,
-    'Analisis':            <BarChart2 size={14} />,
-    'Receivable & Payable':<CreditCard size={14} />,
-    'Pajak':               <FileText size={14} />,
-    'Audit':               <Shield size={14} />,
-    'PPN':                 <FileText size={14} />,
-    'PPh':                 <FileText size={14} />,
-    'Pelaporan':           <BarChart2 size={14} />,
-    'Karyawan':            <Users size={14} />,
-    'Kehadiran':           <Clock size={14} />,
-    'Pengajuan':           <FileText size={14} />,
-    'Pelengkap':           <Box size={14} />,
-    'Cuti & Absensi':      <Calendar size={14} />,
-    'Keuangan Karyawan':   <Wallet size={14} />,
-    'Cuti & Lembur':       <Clock size={14} />,
-    'Proses Payroll':      <Activity size={14} />,
-    'THR & Pesangon':      <Award size={14} />,
-    'Variable Pay':        <Zap size={14} />,
-    'Slip Gaji':           <FileText size={14} />,
-    'Pencairan':           <CreditCard size={14} />,
-    'Approval':            <ShieldCheck size={14} />,
-    'Komponen & Grade':    <Layers size={14} />,
-    'Struktur Gaji':       <Wallet size={14} />,
-    'Pajak & BPJS':        <FileText size={14} />,
-    'Tunjangan & Potongan':<Award size={14} />,
-    'Bank & Format':       <Building2 size={14} />,
-    'Payroll':             <CreditCard size={14} />,
-    'THR & Transfer':      <Activity size={14} />,
-    'Persediaan':          <Package size={14} />,
-    'Proyek':              <Briefcase size={14} />,
-    'Timesheet':           <Clock size={14} />,
-    'Billing':             <CreditCard size={14} />,
-    'Profitabilitas':      <PieChart size={14} />,
-    // CRM Sub-groups
-    'Leads':               <Users size={14} />,
-    'Kontak & Perusahaan': <Building2 size={14} />,
-    'Opportunities':       <Target size={14} />,
-    'Aktivitas Sales':     <Clock size={14} />,
-    'Quotations':          <FileText size={14} />,
-    'Campaigns':           <Megaphone size={14} />,
-    'Customer Support':    <Ticket size={14} />,
-    'Budget Sales':        <Wallet size={14} />,
-    'Organisasi Sales':    <Users size={14} />,
-    'Konfigurasi CRM':     <Wrench size={14} />,
-    'Pengaturan & Akses':  <ShieldCheck size={14} />,
-    'Analisis Penjualan':  <BarChart2 size={14} />,
-    'Laporan Pelanggan & Lead': <PieChart size={14} />,
-    'Laporan Aktivitas & Quotation': <FileText size={14} />,
-    'Laporan Marketing & Kampanye': <Megaphone size={14} />,
-    'Laporan Target & Budget': <Wallet size={14} />,
-    'Laporan Support Desk':<Ticket size={14} />,
-    // Laundry Sub-groups
-    'Transaksi Tamu':      <Sparkles size={14} />,
-    'Transaksi Hotel':     <Building2 size={14} />,
-    'Daily Linen':         <Layers size={14} />,
-    'Master & Konfigurasi':<Settings size={14} />,
-    // Inventory & Warehouse Sub-groups
-    'Stok Barang':         <Package size={14} />,
-    'Permintaan & Pembelian': <ShoppingCart size={14} />,
-    'Pemakaian, Transfer & Opname': <RotateCcw size={14} />,
-    'Gudang & Rak':        <Warehouse size={14} />,
-    'Data Barang':         <Box size={14} />,
-  };
-
-  // Resolve icon for any sub-group item
-  const getSubGroupIcon = (title: string): React.ReactNode => {
-    if (subGroupIcons[title]) return subGroupIcons[title];
-    // Fallback: pick a unique icon based on title hash
-    const fallbacks = [<FolderClosed key="f1" size={14} />, <Box key="f2" size={14} />, <Layers key="f3" size={14} />, <FileText key="f4" size={14} />];
-    let hash = 0;
-    for (let i = 0; i < title.length; i++) hash = ((hash << 5) - hash + title.charCodeAt(i)) | 0;
-    return fallbacks[Math.abs(hash) % fallbacks.length];
-  };
-
   const navItemClass = `${styles.navItem} ${isActive ? styles.active : ''} ${level > 0 ? styles.subItem : ''} ${isModuleHeader ? styles.moduleHeader : ''} ${isGroupHeader ? styles.groupHeader : ''}`;
   const navItemStyle: React.CSSProperties = { paddingLeft: `${16 + (level * 12)}px` };
 
@@ -442,17 +235,16 @@ const NavItem = ({
   // Resolve icon color based on theme
   const iconColor = (iconName?: string) => {
     if (isActive) return isDark ? '#60a5fa' : '#2563eb';
-    if (isDark && iconName && darkIconColors[iconName]) return darkIconColors[iconName];
-    return '#94a3b8';
+    return (isDark && menuIconDarkColor(iconName)) || '#94a3b8';
   };
 
   const content = (
     <>
       <div className={styles.navItemLeft} style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '0' : '' }}>
-        {/* Module header: icon from manifest. Group: unique icon. Sub-group: unique icon. Leaf: bullet dot */}
-        {isModuleHeader ? (
+        {/* Modul, menu utama, dan kelompok memakai ikon dari manifest; hanya halaman di dalamnya yang memakai titik. */}
+        {level === 0 ? (
           <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: iconColor(item.icon), position: 'relative' }}>
-            {item.icon ? (IconMap[item.icon] || <Box size={15} />) : <Box size={15} />}
+            <MenuIcon name={item.icon} />
             {sidebarCollapsed && effectiveBadge && effectiveBadge > 0 && (
               <span 
                 className={`${styles.badge} ${styles.parentBadge}`}
@@ -479,13 +271,11 @@ const NavItem = ({
               </span>
             )}
           </span>
-        ) : isGroupHeader ? (
-          <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: isActive ? (isDark ? '#60a5fa' : '#2563eb') : (isDark ? '#94a3b8' : '#94a3b8') }}>{groupIcons[item.title]}</span>
-        ) : !isModuleHeader && hasSubItems ? (
-          <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: isActive ? (isDark ? '#60a5fa' : '#2563eb') : (isDark ? '#94a3b8' : '#94a3b8') }}>
-            {getSubGroupIcon(item.title)}
+        ) : level === 1 || hasSubItems ? (
+          <span className={styles.icon} style={{ color: iconColor(item.icon) }}>
+            <MenuIcon name={item.icon} size={14} />
           </span>
-        ) : !isModuleHeader && !hasSubItems && level > 0 && !sidebarCollapsed ? (
+        ) : !sidebarCollapsed ? (
           <span className={styles.bullet} />
         ) : null}
         {!sidebarCollapsed && (
