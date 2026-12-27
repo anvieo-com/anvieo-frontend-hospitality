@@ -57,6 +57,11 @@ export interface SpaService {
   deposit_amount: number;
   noshow_forfeit_percent: number;
   recipe_version: number;
+  description?: string | null;
+  extension_price_30min?: number | null;
+  repeat_interval_days?: number | null;
+  required_skill_ids?: string[];
+  is_active?: boolean;
 }
 
 export interface SpaTherapist {
@@ -100,6 +105,8 @@ export interface SpaCustomer {
 }
 
 export interface SpaBooking {
+  bed_number: number;
+  companion_therapist_id?: string | null;
   id: string;
   outlet_id: string;
   booking_number: string;
@@ -141,6 +148,9 @@ export interface InHouseHotelFolio {
 }
 
 export interface SpaSession {
+  booking_number?: string | null;
+  customer_name?: string | null;
+  service_name?: string | null;
   id: string;
   outlet_id: string;
   booking_id: string;
@@ -163,6 +173,7 @@ export interface SpaCashShift {
   id: string;
   outlet_id: string;
   cashier_user_id: string;
+  is_mine?: boolean;
   opened_at?: string | null;
   closed_at?: string | null;
   opening_cash: number;
@@ -171,6 +182,15 @@ export interface SpaCashShift {
   actual_cash_counted?: number | null;
   cash_variance: number;
   status: string;
+}
+
+/** Perkiraan sebelum pajak dan promo; harus sama dengan treatment_price di booking_service.py. Yang ditagih selalu hitungan server. */
+export function treatmentPrice(service: Pick<SpaService, 'base_price' | 'duration_minutes' | 'extension_price_30min'>, minutes: number): number {
+  const extra = Math.max(0, minutes - service.duration_minutes);
+  const added = service.extension_price_30min != null
+    ? service.extension_price_30min * extra / 30
+    : service.base_price * extra / service.duration_minutes;
+  return service.base_price + Math.round(added);
 }
 
 export function formatIdr(amount: number | string | null | undefined): string {

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Award, CheckCircle2, Plus, Save } from 'lucide-react';
+import { usePerm } from '@/components/PermissionGate';
+import { apiErrorMessage } from '@/lib/api';
 import { dataApi as api } from '@/lib/dataApi';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
@@ -18,15 +20,32 @@ import {
   inputCls,
   selectCls,
 } from '../components/SpaPrimitives';
-import { SpaTherapist, extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
+import { SpaTherapist, formatIdr, shortId } from '../components/spaTypes';
 
-interface PayoutRow { id: string; payout_number: string; therapist_id: string; employment_status_snapshot: string; service_commission_total: number; tip_total: number; kasbon_deduction: number; net_payout_amount: number; status: string; }
+interface PayoutRow {
+  id: string;
+  payout_number: string;
+  therapist_id: string;
+  employment_status_snapshot: string;
+  service_commission_total: number;
+  product_commission_total: number;
+  package_sale_commission_total: number;
+  bonus_total: number;
+  tip_total: number;
+  kasbon_deduction: number;
+  net_payout_amount: number;
+  status: string;
+  journal_status: string | null;
+  journal_pending: string | null;
+}
 
 export default function SpaPayoutsPage() {
+  const { canApprove, canCreate, canUpdate } = usePerm('/spa-wellness/payouts');
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [therapists, setTherapists] = useState<SpaTherapist[]>([]);
   const [loading, setLoading] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [openGen, setOpenGen] = useState(false);
   const [form, setForm] = useState({ therapist_id: '', period_start: new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), period_end: new Date().toISOString().slice(0, 10) });
   const [error, setError] = useState<string | null>(null);
@@ -43,19 +62,33 @@ export default function SpaPayoutsPage() {
       ]);
       setPayouts(p || []);
       setTherapists(t || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
+    } catch (e) { setError(apiErrorMessage(e, 'Gagal memuat daftar payout.')); }
     finally { setLoading(false); }
   }, [selectedOutletId]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  const approveStage = async (id: string, stage: 1 | 2) => {
+  const approveStage = async (payout: PayoutRow, stage: 1 | 2) => {
+    if (stage === 2 && !window.confirm(`Konfirmasi transfer ${formatIdr(payout.net_payout_amount)} untuk ${payout.payout_number}?`)) return;
     setError(null);
+    setSuccess(null);
+    setApproving(true);
     try {
-      await api.post(`/spa-wellness/payouts/${id}/approve-stage/${stage}`, {});
-      setSuccess(`Approval Tahap ${stage} payout berhasil.`);
+      const expectedAmount = stage === 2 ? `?expected_net_amount=${payout.net_payout_amount}` : '';
+      const result = await api.post<{ journal_pending?: string | null }>(
+        `/spa-wellness/payouts/${payout.id}/approve-stage/${stage}${expectedAmount}`, {},
+      );
       await loadData();
-    } catch (e) { setError(extractErrorMessage(e)); }
+      if (result.journal_pending) {
+        setError(`Pencairan tersimpan. Jurnal tertunda: ${result.journal_pending}`);
+      } else {
+        setSuccess(stage === 2 ? 'Transfer payout tercatat.' : 'Persetujuan tahap pertama tersimpan.');
+      }
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Gagal menyetujui payout.'));
+    } finally {
+      setApproving(false);
+    }
   };
 
   return (
@@ -68,7 +101,7 @@ export default function SpaPayoutsPage() {
       onSelectOutlet={selectOutlet}
       onRefreshOutlets={refreshOutlets}
       onRefreshPage={loadData}
-      actions={<button type="button" onClick={() => setOpenGen(true)} className={btnPrimaryCls}><Plus size={14} /> Generate Payout</button>}
+      actions={(canCreate || canUpdate) && <button type="button" onClick={() => setOpenGen(true)} className={btnPrimaryCls}><Plus size={14} /> Generate Payout</button>}
     >
       <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
 
@@ -94,16 +127,23 @@ export default function SpaPayoutsPage() {
                       <div style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>{p.payout_number}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{th?.full_name || shortId(p.therapist_id)} ({p.employment_status_snapshot})</div>
                     </td>
-                    <td style={{ textAlign: 'right' }}>{formatIdr(p.service_commission_total)} + {formatIdr(p.tip_total)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {formatIdr(p.service_commission_total + p.product_commission_total + p.package_sale_commission_total + p.bonus_total)} + {formatIdr(p.tip_total)}
+                    </td>
                     <td style={{ textAlign: 'right', color: 'var(--danger)' }}>-{formatIdr(p.kasbon_deduction)}</td>
                     <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}>{formatIdr(p.net_payout_amount)}</td>
-                    <td style={{ textAlign: 'center' }}><StatusBadge status={p.status} /></td>
+                    <td style={{ textAlign: 'center' }}>
+                      <StatusBadge status={p.status} />
+                      {p.journal_status === 'posted' && <div>Jurnal terposting</div>}
+                      {p.journal_status === 'pending' && <div title={p.journal_pending ?? undefined}>Jurnal tertunda</div>}
+                      {p.status === 'PAID' && !p.journal_status && p.net_payout_amount > 0 && <div>Jurnal belum tersedia</div>}
+                    </td>
                     <td style={{ textAlign: 'right' }}>
-                      {p.status === 'DRAFT' && (
-                        <button type="button" onClick={() => approveStage(p.id, 1)} className={btnSmSecondaryCls}><CheckCircle2 size={12} /> Stage 1</button>
+                      {canApprove && p.status === 'DRAFT' && (
+                        <button type="button" disabled={approving} onClick={() => approveStage(p, 1)} className={btnSmSecondaryCls}><CheckCircle2 size={12} /> Stage 1</button>
                       )}
-                      {p.status === 'STAGE1_APPROVED' && (
-                        <button type="button" onClick={() => approveStage(p.id, 2)} className={btnSmPrimaryCls}><CheckCircle2 size={12} /> Stage 2 (Cair)</button>
+                      {canApprove && p.status === 'STAGE1_APPROVED' && (
+                        <button type="button" disabled={approving} onClick={() => approveStage(p, 2)} className={btnSmPrimaryCls}><CheckCircle2 size={12} /> Konfirmasi transfer</button>
                       )}
                     </td>
                   </tr>
@@ -120,7 +160,7 @@ export default function SpaPayoutsPage() {
           try {
             await api.post('/spa-wellness/payouts/generate', { outlet_id: selectedOutletId, therapist_id: form.therapist_id, period_start: form.period_start, period_end: form.period_end, cutoff_at: new Date().toISOString() });
             setOpenGen(false); setSuccess('Draft payout berhasil digenerate.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
+          } catch (err) { setError(apiErrorMessage(err, 'Gagal membuat draft payout.')); }
         }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <ErpField label="Terapis *">
             <select required value={form.therapist_id} onChange={(e) => setForm({ ...form, therapist_id: e.target.value })} className={selectCls}>

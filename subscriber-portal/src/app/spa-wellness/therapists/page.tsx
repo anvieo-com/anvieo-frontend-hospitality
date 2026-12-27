@@ -1,570 +1,148 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { DoorOpen, Edit, Plus, Save, Upload, UserCheck, Users } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useState } from 'react';
+import { Award, BadgePercent, DoorOpen, GraduationCap, Upload, UserCheck, Users } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { Code, CrudPanel, Field, Form, Sub, Tabs } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
-import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SearchFilterBar,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  TherapistAvatar,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  btnSmSecondaryCls,
-  fileToAvatarDataUrl,
-  inputCls,
-  selectCls,
-} from '../components/SpaPrimitives';
-import { HrmEmployeeOption, SpaCategory, SpaRoom, SpaTherapist, SpaTherapistLevel, extractErrorMessage } from '../components/spaTypes';
+import { EmptyState, FeedbackBanner, SectionCard, StatusBadge, TherapistAvatar, btnSmSecondaryCls, fileToAvatarDataUrl, selectCls } from '../components/SpaPrimitives';
+import { HrmEmployeeOption, SpaCategory, SpaRoom, SpaSkill, SpaTherapist, SpaTherapistLevel } from '../components/spaTypes';
+import { localTime } from '../components/outletTime';
+import { asOptions, nameOf, useSpaLists } from '../components/useSpaLists';
 
-interface CommissionRateRow {
-  id: string;
-  level_id: string;
-  category_id: string;
-  rate_percent: number;
+type Therapist = SpaTherapist & { skill_ids: string[] };
+interface Rate { id: string; outlet_id: string | null; level_id: string; category_id: string; rate_percent: number; effective_from: string; effective_to: string | null }
+type Named<T> = T & { is_active: boolean };
+
+const menu = '/spa-wellness/therapists';
+const roomTypes = [{ value: 'single', label: 'Single' }, { value: 'couple', label: 'Couple' }, { value: 'vip', label: 'VIP' }, { value: 'hair_station', label: 'Kursi rambut' }];
+const tabs = [
+  { value: 'people', label: 'Terapis' }, { value: 'skills', label: 'Keahlian' }, { value: 'levels', label: 'Level' },
+  { value: 'rates', label: 'Tarif komisi' }, { value: 'rooms', label: 'Ruangan dan bed' }, { value: 'hr', label: 'Karyawan HR' },
+];
+
+function Photo({ form, patch }: { form: Form; patch: (next: Form) => void }) {
+  const [error, setError] = useState('');
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+    <TherapistAvatar name={String(form.full_name || 'Terapis')} avatarUrl={String(form.avatar_url || '')} size={56}/>
+    <label className={btnSmSecondaryCls} style={{ cursor: 'pointer' }}><Upload size={12}/> Unggah foto
+      <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async e => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try { patch({ avatar_url: await fileToAvatarDataUrl(file, 192) }); setError(''); } catch (err) { setError(apiErrorMessage(err, 'Foto tidak dapat dibaca.')); }
+      }}/></label>
+    {form.avatar_url && <button type="button" className={btnSmSecondaryCls} onClick={() => patch({ avatar_url: '' })}>Hapus foto</button>}
+    {error && <span className="erp-hint">{error}</span>}
+  </div>;
 }
 
 export default function SpaTherapistsPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [therapists, setTherapists] = useState<SpaTherapist[]>([]);
-  const [hrmEmployees, setHrmEmployees] = useState<HrmEmployeeOption[]>([]);
-  const [levels, setLevels] = useState<SpaTherapistLevel[]>([]);
-  const [categories, setCategories] = useState<SpaCategory[]>([]);
-  const [rates, setRates] = useState<CommissionRateRow[]>([]);
-  const [rooms, setRooms] = useState<SpaRoom[]>([]);
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [modal, setModal] = useState<'therapist' | 'edit_therapist' | 'level' | 'rate' | 'room' | null>(null);
-  const [editId, setEditId] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const [tab, setTab] = useState('people');
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion(v => v + 1);
+  const { lists, error } = useSpaLists<{ levels: SpaTherapistLevel[]; categories: SpaCategory[]; skills: SpaSkill[]; staff: HrmEmployeeOption[] }>(
+    { levels: 'therapist-levels', categories: 'categories', skills: 'skills', staff: 'hrm-employees' }, version);
+  const today = localTime(new Date(), selectedOutlet?.timezone || 'Asia/Jakarta').slice(0, 10);
 
-  const [tForm, setTForm] = useState({
-    hrm_employee_id: '',
-    employee_code: '',
-    full_name: '',
-    phone: '',
-    email: '',
-    avatar_url: '',
-    employment_status: 'karyawan',
-    level_id: '',
-    base_salary: '0',
-    sync_to_hrm: true,
-    status: 'ACTIVE',
-  });
-  const [lvlForm, setLvlForm] = useState({ code: '', name: '', rank_order: 1 });
-  const [rateForm, setRateForm] = useState({ level_id: '', category_id: '', rate_percent: '25', effective_from: new Date().toISOString().slice(0, 10) });
-  const [roomForm, setRoomForm] = useState({ code: '', name: '', room_type: 'single', bed_count: 1 });
+  const people: Field[] = [
+    { name: 'avatar_url', label: 'Foto', wide: true, render: (form, patch) => <Photo form={form} patch={patch}/> },
+    { name: 'hrm_employee_id', label: 'Ambil dari karyawan HR', only: 'new', wide: true, hint: 'Biarkan kosong untuk membuat karyawan baru di HR.', render: (form, patch) =>
+      <select className={selectCls} aria-label="Ambil dari karyawan HR" value={String(form.hrm_employee_id || '')} onChange={e => {
+        const person = lists.staff.find(s => s.id === e.target.value);
+        patch(person ? { hrm_employee_id: person.id, employee_code: person.emp_number, full_name: person.name, phone: person.mobile || '', email: person.email || '', avatar_url: person.foto || '' } : { hrm_employee_id: '' });
+      }}>
+        <option value="">Karyawan baru</option>
+        {lists.staff.filter(s => s.active).map(s => <option key={s.id} value={s.id}>{s.emp_number} · {s.name} ({s.work})</option>)}
+      </select> },
+    { name: 'employee_code', label: 'Kode terapis', required: true, fixed: true, placeholder: 'TH-005' },
+    { name: 'full_name', label: 'Nama lengkap', required: true },
+    { name: 'phone', label: 'Nomor HP', type: 'tel' },
+    { name: 'email', label: 'Email', type: 'email' },
+    { name: 'level_id', label: 'Level', type: 'select', required: true, options: asOptions(lists.levels) },
+    { name: 'status', label: 'Status', type: 'select', only: 'edit', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] },
+    { name: 'skill_ids', label: 'Keahlian', type: 'multi', options: asOptions(lists.skills), hint: 'Treatment hanya bisa dipesan ke terapis yang menguasai keahliannya.' },
+    { name: 'employment_status', label: 'Hubungan kerja', type: 'select', required: true, options: [{ value: 'karyawan', label: 'Karyawan (gaji dan komisi)' }, { value: 'mitra', label: 'Mitra (komisi saja)' }] },
+    { name: 'join_date', label: 'Tanggal bergabung', type: 'date' },
+    { name: 'base_salary', label: 'Gaji pokok (Rp)', type: 'number', when: f => f.employment_status === 'karyawan' },
+    { name: 'payout_bank_name', label: 'Bank pencairan komisi' },
+    { name: 'payout_account_number', label: 'Nomor rekening' },
+    { name: 'payout_account_holder', label: 'Atas nama' },
+  ];
 
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [t, hrm, lv, cat, cr, rm] = await Promise.all([
-        api.get<SpaTherapist[]>(`/spa-wellness/therapists?outlet_id=${selectedOutletId}`),
-        api.get<HrmEmployeeOption[]>(`/spa-wellness/hrm-employees`).catch(() => []),
-        api.get<SpaTherapistLevel[]>(`/spa-wellness/therapist-levels`),
-        api.get<SpaCategory[]>(`/spa-wellness/categories`),
-        api.get<CommissionRateRow[]>(`/spa-wellness/commission-rates?outlet_id=${selectedOutletId}`),
-        api.get<SpaRoom[]>(`/spa-wellness/rooms?outlet_id=${selectedOutletId}`),
-      ]);
-      setTherapists(t || []);
-      setHrmEmployees(hrm || []);
-      setLevels(lv || []);
-      setCategories(cat || []);
-      setRates(cr || []);
-      setRooms(rm || []);
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedOutletId]);
+  return <SpaShell title="Terapis dan ruangan" subtitle="Terapis, keahlian, komisi, dan bed" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={selectOutlet} onRefreshOutlets={refreshOutlets} onRefreshPage={reload}>
+    <FeedbackBanner error={error}/>
+    <Tabs tabs={tabs} value={tab} onChange={setTab}/>
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+    {selectedOutletId && tab === 'people' && <CrudPanel<Therapist> key={'p' + selectedOutletId} resource="therapists" menu={menu} noun="Terapis" title="Daftar terapis" icon={<UserCheck size={14}/>}
+      version={version} query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId, sync_to_hrm: true }} fields={people}
+      defaults={{ employment_status: 'karyawan', join_date: today, base_salary: '0', level_id: lists.levels[0]?.id || '' }}
+      update={(id, values) => api.put('/spa-wellness/therapists/' + id, values)}
+      removeNote="Terapis yang sudah punya booking atau komisi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
+      search={t => [t.full_name, t.employee_code, t.phone].join(' ')}
+      columns={[
+        { label: 'Terapis', render: t => <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><TherapistAvatar name={t.full_name} avatarUrl={t.avatar_url} size={36}/>
+          <div><strong>{t.full_name}</strong><Sub><Code>{t.employee_code}</Code>{t.phone && ' · ' + t.phone}</Sub></div></div> },
+        { label: 'Level', render: t => <>{nameOf(lists.levels, t.level_id)}<Sub>{t.employment_status === 'mitra' ? 'Mitra' : 'Karyawan'}</Sub></> },
+        { label: 'Keahlian', render: t => t.skill_ids?.map(id => nameOf(lists.skills, id)).join(', ') || <Sub>Belum diisi</Sub> },
+        { label: 'Data HR', align: 'center', render: t => <span className={'chip ' + (t.is_hrm_synced ? 'chip-success' : 'chip-warning')}>{t.is_hrm_synced ? 'Tertaut' : 'Belum tertaut'}</span> },
+        { label: 'Status', align: 'center', render: t => <StatusBadge status={t.status}/> },
+      ]}/>}
 
-  const filteredTherapists = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return therapists;
-    return therapists.filter((t) => t.full_name.toLowerCase().includes(q) || t.employee_code.toLowerCase().includes(q));
-  }, [therapists, search]);
+    {tab === 'skills' && <CrudPanel<Named<SpaSkill>> resource="skills" menu={menu} noun="Keahlian" title="Keahlian" icon={<GraduationCap size={14}/>} version={version} onChanged={reload}
+      fields={[{ name: 'code', label: 'Kode', required: true }, { name: 'name', label: 'Nama', required: true }, { name: 'description', label: 'Keterangan', type: 'textarea', wide: true }]}
+      columns={[{ label: 'Keahlian', render: s => <><strong>{s.name}</strong><Sub><Code>{s.code}</Code></Sub></> }, { label: 'Keterangan', render: s => s.description || '-' }]}/>}
 
-  const postAndReload = async (url: string, payload: unknown, msg: string, method: 'post' | 'put' = 'post') => {
-    setError(null);
-    try {
-      if (method === 'put') {
-        await api.put(url, payload);
-      } else {
-        await api.post(url, payload);
-      }
-      setModal(null);
-      setSuccess(msg);
-      await loadData();
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    }
-  };
+    {tab === 'levels' && <CrudPanel<Named<SpaTherapistLevel>> resource="therapist-levels" menu={menu} noun="Level" title="Level terapis" icon={<Award size={14}/>} version={version} onChanged={reload}
+      defaults={{ rank_order: String(lists.levels.length + 1) }}
+      fields={[{ name: 'code', label: 'Kode', required: true, placeholder: 'SENIOR' }, { name: 'name', label: 'Nama', required: true }, { name: 'rank_order', label: 'Urutan', type: 'number', step: 1, min: 1, required: true }]}
+      columns={[{ label: 'Level', render: l => <><strong>{l.name}</strong><Sub><Code>{l.code}</Code></Sub></> }, { label: 'Urutan', align: 'center', render: l => l.rank_order }]}/>}
 
-  const handleLinkHrmEmployee = (empId: string) => {
-    const found = hrmEmployees.find((e) => e.id === empId);
-    if (!found) {
-      setTForm((prev) => ({ ...prev, hrm_employee_id: '' }));
-      return;
-    }
-    setTForm((prev) => ({
-      ...prev,
-      hrm_employee_id: found.id,
-      employee_code: prev.employee_code || found.emp_number,
-      full_name: found.name,
-      phone: found.mobile || prev.phone,
-      email: found.email || prev.email,
-      avatar_url: found.foto || prev.avatar_url,
-    }));
-  };
+    {selectedOutletId && tab === 'rates' && <CrudPanel<Rate> key={'c' + selectedOutletId} resource="commission-rates" menu={menu} noun="Tarif" title="Tarif komisi" icon={<BadgePercent size={14}/>}
+      subtitle="Sesi memakai tarif yang berlaku saat perawatan dimulai" version={version} query={{ outlet_id: selectedOutletId }}
+      defaults={{ effective_from: today, outlet_id: selectedOutletId }} removeNote="Komisi yang sudah tercatat tidak berubah. Untuk mengganti tarif mulai tanggal tertentu, isi tanggal akhirnya lalu buat tarif baru."
+      search={r => nameOf(lists.levels, r.level_id) + ' ' + nameOf(lists.categories, r.category_id)}
+      fields={[
+        { name: 'level_id', label: 'Level', type: 'select', required: true, options: asOptions(lists.levels) },
+        { name: 'category_id', label: 'Kategori treatment', type: 'select', required: true, options: asOptions(lists.categories) },
+        { name: 'rate_percent', label: 'Komisi (%)', type: 'percent', required: true },
+        { name: 'outlet_id', label: 'Berlaku di', type: 'select', placeholder: 'Semua outlet', options: outlets.map(o => ({ value: o.id, label: o.name })) },
+        { name: 'effective_from', label: 'Mulai berlaku', type: 'date', required: true },
+        { name: 'effective_to', label: 'Berakhir', type: 'date', hint: 'Kosongkan bila masih berlaku.' },
+      ]}
+      columns={[
+        { label: 'Level dan kategori', render: r => <><strong>{nameOf(lists.levels, r.level_id)}</strong><Sub>{nameOf(lists.categories, r.category_id)}{!r.outlet_id && ' · semua outlet'}</Sub></> },
+        { label: 'Komisi', align: 'right', render: r => <strong>{r.rate_percent}%</strong> },
+        { label: 'Masa berlaku', render: r => r.effective_from + (r.effective_to ? ' s/d ' + r.effective_to : ' dan seterusnya') },
+      ]}/>}
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    try {
-      const dataUrl = await fileToAvatarDataUrl(f, 192);
-      setTForm((prev) => ({ ...prev, avatar_url: dataUrl }));
-    } catch (err) {
-      setError(extractErrorMessage(err));
-    }
-  };
+    {selectedOutletId && tab === 'rooms' && <CrudPanel<Named<SpaRoom> & { floor?: string; amenities?: string[] }> key={'m' + selectedOutletId} resource="rooms" menu={menu} noun="Ruangan" title="Ruangan dan bed" icon={<DoorOpen size={14}/>}
+      version={version} query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId }} defaults={{ room_type: 'single', bed_count: '1' }}
+      fields={[
+        { name: 'code', label: 'Kode', required: true, placeholder: 'RM-01' },
+        { name: 'name', label: 'Nama ruangan', required: true },
+        { name: 'room_type', label: 'Jenis', type: 'select', required: true, options: roomTypes },
+        { name: 'bed_count', label: 'Jumlah bed', type: 'number', min: 1, step: 1, required: true },
+        { name: 'floor', label: 'Lantai' },
+        { name: 'status', label: 'Status', type: 'select', only: 'edit', required: true, options: [{ value: 'available', label: 'Tersedia' }, { value: 'maintenance', label: 'Perbaikan' }, { value: 'inactive', label: 'Tidak dipakai' }] },
+        { name: 'amenities', label: 'Fasilitas', type: 'tags', wide: true, hint: 'Pisahkan dengan koma.' },
+      ]}
+      columns={[
+        { label: 'Ruangan', render: r => <><strong>{r.name}</strong><Sub><Code>{r.code}</Code>{r.floor && ' · ' + r.floor}</Sub></> },
+        { label: 'Jenis', render: r => roomTypes.find(t => t.value === r.room_type)?.label || r.room_type },
+        { label: 'Bed', align: 'center', render: r => r.bed_count },
+        { label: 'Fasilitas', render: r => r.amenities?.join(', ') || '-' },
+        { label: 'Status', align: 'center', render: r => <StatusBadge status={r.status}/> },
+      ]}/>}
 
-  const openCreateTherapist = () => {
-    setEditId('');
-    setTForm({
-      hrm_employee_id: '',
-      employee_code: '',
-      full_name: '',
-      phone: '',
-      email: '',
-      avatar_url: '',
-      employment_status: 'karyawan',
-      level_id: levels[0]?.id || '',
-      base_salary: '0',
-      sync_to_hrm: true,
-      status: 'ACTIVE',
-    });
-    setModal('therapist');
-  };
-
-  const openEditTherapist = (t: SpaTherapist) => {
-    setEditId(t.id);
-    setTForm({
-      hrm_employee_id: t.hrm_employee_id || '',
-      employee_code: t.employee_code,
-      full_name: t.full_name,
-      phone: t.phone || '',
-      email: '',
-      avatar_url: t.avatar_url || '',
-      employment_status: t.employment_status,
-      level_id: t.level_id,
-      base_salary: '0',
-      sync_to_hrm: true,
-      status: t.status,
-    });
-    setModal('edit_therapist');
-  };
-
-  return (
-    <SpaShell
-      title="Terapis, Avatar & Sinkronisasi HR"
-      subtitle="Avatar foto terapis · Tersimpan otomatis di HR Karyawan bersama Kasir, Resto & Sales"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setModal('level')} className={btnSecondaryCls}><Plus size={14} /> Tambah Level</button>
-          <button type="button" onClick={() => setModal('rate')} className={btnSecondaryCls}><Plus size={14} /> Tambah Tarif</button>
-          <button type="button" onClick={() => setModal('room')} className={btnSecondaryCls}><DoorOpen size={14} /> Tambah Room</button>
-          <button type="button" onClick={openCreateTherapist} className={btnPrimaryCls}><Plus size={14} /> Tambah Terapis Baru</button>
-        </div>
-      }
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      <SearchFilterBar search={search} onSearchChange={setSearch} placeholder="Cari kode atau nama terapis..." />
-
-      <SectionCard
-        title={`Daftar Terapis Outlet (${filteredTherapists.length})`}
-        subtitle="Setiap terapis memiliki avatar foto dan tersinkron ke tabel Karyawan HR (hrm_employees)"
-        icon={<UserCheck size={14} />}
-        flushTable
-        footer={<span style={{ fontSize: 11 }}>Total: {filteredTherapists.length} terapis</span>}
-      >
-        {filteredTherapists.length === 0 ? (
-          <EmptyState message="Belum ada terapis terdaftar." />
-        ) : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 250 }}>Terapis, Foto & Kode</th>
-                <th style={{ width: 140 }}>Status Hubungan (K3)</th>
-                <th style={{ width: 130 }}>Level</th>
-                <th style={{ width: 130, textAlign: 'center' }}>Sinkron HR</th>
-                <th style={{ width: 100, textAlign: 'center' }}>Status</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTherapists.map((t) => {
-                const lv = levels.find((l) => l.id === t.level_id);
-                return (
-                  <tr key={t.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <TherapistAvatar name={t.full_name} avatarUrl={t.avatar_url} size={36} />
-                        <div>
-                          <div style={{ fontWeight: 700 }}>{t.full_name}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            <span style={{ fontFamily: 'monospace', color: 'var(--brand)', fontWeight: 600 }}>{t.employee_code}</span>
-                            {t.phone ? ` · ${t.phone}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ textTransform: 'uppercase', fontWeight: 600 }}>{t.employment_status}</td>
-                    <td>{lv?.name || t.level_id.slice(0, 8)}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span className={`chip ${t.is_hrm_synced ? 'chip-success' : 'chip-warning'}`}>
-                        {t.is_hrm_synced ? 'Synced HR' : 'Belum Link'}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'center' }}><StatusBadge status={t.status} /></td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button type="button" onClick={() => openEditTherapist(t)} className={btnSmSecondaryCls}>
-                        <Edit size={12} /> Ubah
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
-
-      {/* Direktori Terintegrasi HR Lintas Divisi (Spa, Kasir, Resto, Sales, Hotel) */}
-      <div style={{ marginTop: 16 }}>
-        <SectionCard
-          title={`Direktori Karyawan HR Terhubung (${hrmEmployees.length})`}
-          subtitle="Data terpadu HR (hrm_employees) lintas divisi: Spa & Wellnes, Kasir Outlet, Restoran & F&B, Sales & Marketing, Front Desk"
-          icon={<Users size={14} />}
-          flushTable
-          footer={<span style={{ fontSize: 11 }}>Total terdaftar di HR: {hrmEmployees.length} karyawan</span>}
-        >
-          {hrmEmployees.length === 0 ? (
-            <EmptyState message="Belum ada karyawan tercatat di HR." />
-          ) : (
-            <table className="erp-table erp-table-compact">
-              <thead>
-                <tr>
-                  <th style={{ minWidth: 240 }}>Karyawan & Foto</th>
-                  <th style={{ width: 170 }}>Unit / Departemen</th>
-                  <th style={{ width: 170 }}>Kontak</th>
-                  <th style={{ width: 100, textAlign: 'center' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hrmEmployees.map((emp) => (
-                  <tr key={emp.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <TherapistAvatar name={emp.name} avatarUrl={emp.foto} size={30} />
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{emp.name}</div>
-                          <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--brand)' }}>{emp.emp_number}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td><span className="chip chip-info">{emp.work}</span></td>
-                    <td style={{ fontSize: 11.5 }}>{emp.mobile || emp.email || '-'}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span className={`chip ${emp.active ? 'chip-success' : 'chip-danger'}`}>
-                        {emp.active ? 'AKTIF' : 'NONAKTIF'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-      </div>
-
-      <div className="erp-two-col-grid" style={{ marginTop: 16 }}>
-        <SectionCard title="Matriks Tarif Komisi (Level × Kategori)" subtitle="Dibekukan saat START sesi" flushTable>
-          {rates.length === 0 ? <EmptyState message="Belum ada tarif komisi." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead>
-                <tr>
-                  <th>Level & Kategori</th>
-                  <th style={{ width: 110, textAlign: 'right' }}>Tarif (%)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rates.map((r) => {
-                  const lv = levels.find((l) => l.id === r.level_id);
-                  const cat = categories.find((c) => c.id === r.category_id);
-                  return (
-                    <tr key={r.id}>
-                      <td>{lv?.name || r.level_id.slice(0, 8)} × {cat?.name || r.category_id.slice(0, 8)}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}>{r.rate_percent}%</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Ruangan & Bed Outlet" subtitle="Kapasitas ruang treatment" flushTable>
-          {rooms.length === 0 ? <EmptyState message="Belum ada ruangan." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead>
-                <tr>
-                  <th>Ruangan</th>
-                  <th style={{ width: 130 }}>Tipe / Bed</th>
-                  <th style={{ width: 90, textAlign: 'center' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rooms.map((rm) => (
-                  <tr key={rm.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{rm.name}</div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--brand)' }}>{rm.code}</div>
-                    </td>
-                    <td>{rm.room_type} ({rm.bed_count} bed)</td>
-                    <td style={{ textAlign: 'center' }}><StatusBadge status={rm.status} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-      </div>
-
-      {/* Drawer Tambah / Edit Terapis dengan Upload Avatar Foto & Sync HR */}
-      <SimpleModal
-        open={modal === 'therapist' || modal === 'edit_therapist'}
-        title={modal === 'edit_therapist' ? 'Ubah Data Terapis & Avatar' : 'Tambah Terapis Baru (Sinkron ke HR)'}
-        onClose={() => setModal(null)}
-        variant="drawer"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (modal === 'edit_therapist' && editId) {
-              postAndReload(
-                `/spa-wellness/therapists/${editId}`,
-                {
-                  full_name: tForm.full_name,
-                  phone: tForm.phone || null,
-                  email: tForm.email || null,
-                  avatar_url: tForm.avatar_url || null,
-                  employment_status: tForm.employment_status,
-                  level_id: tForm.level_id,
-                  status: tForm.status,
-                  hrm_employee_id: tForm.hrm_employee_id || null,
-                  sync_to_hrm: tForm.sync_to_hrm,
-                },
-                'Data terapis & HR Karyawan berhasil diperbarui.',
-                'put'
-              );
-            } else {
-              postAndReload(
-                '/spa-wellness/therapists',
-                {
-                  outlet_id: selectedOutletId,
-                  hrm_employee_id: tForm.hrm_employee_id || null,
-                  employee_code: tForm.employee_code,
-                  full_name: tForm.full_name,
-                  phone: tForm.phone || null,
-                  email: tForm.email || null,
-                  avatar_url: tForm.avatar_url || null,
-                  employment_status: tForm.employment_status,
-                  level_id: tForm.level_id,
-                  base_salary: Number(tForm.base_salary || 0),
-                  sync_to_hrm: tForm.sync_to_hrm,
-                },
-                'Terapis berhasil dibuat & tersimpan di Data Karyawan HR.'
-              );
-            }
-          }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-        >
-          {/* Preview & Upload Foto Avatar */}
-          <div className="erp-card" style={{ padding: 12, display: 'flex', alignItems: 'center', gap: 14 }}>
-            <TherapistAvatar name={tForm.full_name || 'Terapis'} avatarUrl={tForm.avatar_url} size={56} />
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label className="erp-label" style={{ margin: 0 }}>Foto Avatar Terapis</label>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <label className={btnSmSecondaryCls} style={{ cursor: 'pointer' }}>
-                  <Upload size={12} /> Upload Foto
-                  <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
-                </label>
-                {tForm.avatar_url && (
-                  <button type="button" onClick={() => setTForm({ ...tForm, avatar_url: '' })} className={btnSmSecondaryCls}>
-                    Reset Avatar
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {modal === 'therapist' && hrmEmployees.length > 0 && (
-            <ErpField
-              label="Ambil / Tautkan dari Karyawan HR (Opsional)"
-              hint="Bisa memilih karyawan HR yang sudah ada (Spa, Kasir, Resto, Sales, dll) atau isi baru di bawah."
-            >
-              <select
-                value={tForm.hrm_employee_id}
-                onChange={(e) => handleLinkHrmEmployee(e.target.value)}
-                className={selectCls}
-              >
-                <option value="">-- Buat Karyawan Baru di HR --</option>
-                {hrmEmployees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.emp_number} — {emp.name} ({emp.work})
-                  </option>
-                ))}
-              </select>
-            </ErpField>
-          )}
-
-          <div className="erp-form-row">
-            <ErpField label="Kode NIP / Terapis *">
-              <input
-                required
-                disabled={modal === 'edit_therapist'}
-                placeholder="TH-005"
-                value={tForm.employee_code}
-                onChange={(e) => setTForm({ ...tForm, employee_code: e.target.value })}
-                className={inputCls}
-              />
-            </ErpField>
-            <ErpField label="Nama Lengkap *">
-              <input
-                required
-                placeholder="Rina Wijaya"
-                value={tForm.full_name}
-                onChange={(e) => setTForm({ ...tForm, full_name: e.target.value })}
-                className={inputCls}
-              />
-            </ErpField>
-          </div>
-
-          <div className="erp-form-row">
-            <ErpField label="No. HP">
-              <input placeholder="0812..." value={tForm.phone} onChange={(e) => setTForm({ ...tForm, phone: e.target.value })} className={inputCls} />
-            </ErpField>
-            <ErpField label="URL Foto (Opsional)">
-              <input placeholder="https://... atau hasil upload" value={tForm.avatar_url} onChange={(e) => setTForm({ ...tForm, avatar_url: e.target.value })} className={inputCls} />
-            </ErpField>
-          </div>
-
-          <div className="erp-form-row">
-            <ErpField label="Status Kepegawaian (K3) *">
-              <select value={tForm.employment_status} onChange={(e) => setTForm({ ...tForm, employment_status: e.target.value })} className={selectCls}>
-                <option value="karyawan">Karyawan (Gaji + Komisi)</option>
-                <option value="mitra">Mitra (Komisi Murni)</option>
-              </select>
-            </ErpField>
-            <ErpField label="Level Terapis *">
-              <select required value={tForm.level_id} onChange={(e) => setTForm({ ...tForm, level_id: e.target.value })} className={selectCls}>
-                <option value="">-- Pilih Level --</option>
-                {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>
-            </ErpField>
-          </div>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-            <input type="checkbox" checked={tForm.sync_to_hrm} onChange={(e) => setTForm({ ...tForm, sync_to_hrm: e.target.checked })} />
-            <span>Simpan &amp; sinkronkan otomatis ke Data Karyawan HR (`hrm_employees`)</span>
-          </label>
-
-          <div className="erp-drawer-footer" style={{ margin: '12px -24px -24px', padding: '16px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}>
-              <Save size={14} /> {modal === 'edit_therapist' ? 'Perbarui Terapis' : 'Simpan Terapis Baru'}
-            </button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'level'} title="Tambah Level Terapis" onClose={() => setModal(null)}>
-        <form onSubmit={(e) => { e.preventDefault(); postAndReload('/spa-wellness/therapist-levels', lvlForm, 'Level terapis dibuat.'); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Kode Level *"><input required placeholder="JUNIOR / SENIOR / MASTER" value={lvlForm.code} onChange={(e) => setLvlForm({ ...lvlForm, code: e.target.value })} className={inputCls} /></ErpField>
-          <ErpField label="Nama Level *"><input required placeholder="Senior Therapist" value={lvlForm.name} onChange={(e) => setLvlForm({ ...lvlForm, name: e.target.value })} className={inputCls} /></ErpField>
-          <ErpField label="Urutan Rank"><input type="number" min="1" value={lvlForm.rank_order} onChange={(e) => setLvlForm({ ...lvlForm, rank_order: Number(e.target.value) })} className={inputCls} /></ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Level Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'rate'} title="Tambah Tarif Komisi Level × Kategori" onClose={() => setModal(null)}>
-        <form onSubmit={(e) => { e.preventDefault(); postAndReload('/spa-wellness/commission-rates', { ...rateForm, outlet_id: selectedOutletId, rate_percent: Number(rateForm.rate_percent) }, 'Tarif komisi disimpan.'); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Level *">
-            <select required value={rateForm.level_id} onChange={(e) => setRateForm({ ...rateForm, level_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Level --</option>
-              {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
-          </ErpField>
-          <ErpField label="Kategori Layanan *">
-            <select required value={rateForm.category_id} onChange={(e) => setRateForm({ ...rateForm, category_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Kategori --</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </ErpField>
-          <div className="erp-form-row">
-            <ErpField label="Persen Komisi (%) *"><input type="number" step="0.5" value={rateForm.rate_percent} onChange={(e) => setRateForm({ ...rateForm, rate_percent: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Efektif Mulai *"><input type="date" value={rateForm.effective_from} onChange={(e) => setRateForm({ ...rateForm, effective_from: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Tarif Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'room'} title="Tambah Ruangan Treatment" onClose={() => setModal(null)}>
-        <form onSubmit={(e) => { e.preventDefault(); postAndReload('/spa-wellness/rooms', { ...roomForm, outlet_id: selectedOutletId }, 'Ruangan dibuat.'); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="erp-form-row">
-            <ErpField label="Kode Room *"><input required placeholder="RM-01" value={roomForm.code} onChange={(e) => setRoomForm({ ...roomForm, code: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Nama Room *"><input required placeholder="Lotus VIP 1" value={roomForm.name} onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-form-row">
-            <ErpField label="Tipe Ruangan">
-              <select value={roomForm.room_type} onChange={(e) => setRoomForm({ ...roomForm, room_type: e.target.value })} className={selectCls}>
-                <option value="single">Single</option><option value="couple">Couple</option><option value="vip">VIP</option><option value="hair_station">Hair Station</option>
-              </select>
-            </ErpField>
-            <ErpField label="Jumlah Bed"><input type="number" min="1" value={roomForm.bed_count} onChange={(e) => setRoomForm({ ...roomForm, bed_count: Number(e.target.value) })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Ruangan Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+    {tab === 'hr' && <SectionCard title={'Karyawan HR (' + lists.staff.length + ')'} subtitle="Hanya untuk dilihat. Ubah datanya di menu Human Resource." icon={<Users size={14}/>} flushTable>
+      {lists.staff.length === 0 ? <EmptyState message="Belum ada karyawan di HR."/> : <table className="erp-table erp-table-compact">
+        <thead><tr><th>Karyawan</th><th>Bagian</th><th>Kontak</th><th style={{ textAlign: 'center' }}>Status</th></tr></thead>
+        <tbody>{lists.staff.map(s => <tr key={s.id}>
+          <td><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><TherapistAvatar name={s.name} avatarUrl={s.foto} size={30}/><div><strong>{s.name}</strong><Sub><Code>{s.emp_number}</Code></Sub></div></div></td>
+          <td>{s.work}</td><td>{s.mobile || s.email || '-'}</td><td style={{ textAlign: 'center' }}><StatusBadge status={s.active ? 'ACTIVE' : 'INACTIVE'}/></td>
+        </tr>)}</tbody></table>}
+    </SectionCard>}
+  </SpaShell>;
 }

@@ -1,163 +1,106 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Gift, Plus, Save } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useEffect, useState } from 'react';
+import { Gift, UserPlus, Users, X } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { Code, CrudPanel, Sub } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
-import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  btnSmSecondaryCls,
-  inputCls,
-  selectCls,
-} from '../components/SpaPrimitives';
-import { SpaCustomer, extractErrorMessage, formatDateTime, formatIdr } from '../components/spaTypes';
+import { EmptyState, ErpField, FeedbackBanner, SimpleModal, StatusBadge, btnPrimaryCls, btnSmSecondaryCls, selectCls } from '../components/SpaPrimitives';
+import { SpaCustomer, formatIdr } from '../components/spaTypes';
+import { localTime, shiftDate } from '../components/outletTime';
+import { useSpaLists } from '../components/useSpaLists';
 
-interface EventRow { id: string; code: string; name: string; start_at: string; quota: number; registered_count: number; event_price: number; commission_scheme: string; status: string; }
+interface SpaEvent {
+  id: string; code: string; name: string; start_at: string; end_at: string; quota: number; registered_count: number; event_price: number;
+  commission_scheme: string; fixed_commission_amount: number; status: string; is_active: boolean;
+}
+interface Guest { id: string; customer_id: string; customer_name: string; phone: string; status: string }
 
 export default function SpaEventsPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [events, setEvents] = useState<EventRow[]>([]);
-  const [customers, setCustomers] = useState<SpaCustomer[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [openAdd, setOpenAdd] = useState(false);
-  const [regTarget, setRegTarget] = useState<EventRow | null>(null);
-  const [regCustId, setRegCustId] = useState('');
-  const [form, setForm] = useState({ code: '', name: '', quota: 15, event_price: '150000', commission_scheme: 'normal' });
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const zone = selectedOutlet?.timezone || 'Asia/Jakarta';
+  const [version, setVersion] = useState(0);
+  const [open, setOpen] = useState<SpaEvent | null>(null);
+  const { lists } = useSpaLists<{ customers: SpaCustomer[] }>({ customers: selectedOutletId && 'customers?outlet_id=' + selectedOutletId });
+  const tomorrow = shiftDate(localTime(new Date(), zone).slice(0, 10), 1);
+  const when = (e: SpaEvent) => localTime(e.start_at, zone).replace('T', ' ') + ' – ' + localTime(e.end_at, zone).slice(11);
 
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [ev, cu] = await Promise.all([
-        api.get<EventRow[]>(`/spa-wellness/events?outlet_id=${selectedOutletId}`),
-        api.get<SpaCustomer[]>(`/spa-wellness/customers?outlet_id=${selectedOutletId}`),
-      ]);
-      setEvents(ev || []);
-      setCustomers(cu || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
-    finally { setLoading(false); }
-  }, [selectedOutletId]);
+  return <SpaShell title="Event dan kelas" subtitle="Jadwal, kuota, dan peserta" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={id => { setOpen(null); selectOutlet(id); }} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
+    {selectedOutletId && <CrudPanel<SpaEvent> key={selectedOutletId} resource="events" menu="/spa-wellness/events" noun="Event" title="Daftar event" icon={<Gift size={14}/>}
+      version={version} zone={zone} query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId }}
+      defaults={{ quota: '15', event_price: '0', commission_scheme: 'normal', fixed_commission_amount: '0', start_at: tomorrow + 'T10:00', end_at: tomorrow + 'T12:00' }}
+      search={e => e.code + ' ' + e.name}
+      fields={[
+        { name: 'code', label: 'Kode event', required: true, placeholder: 'EVT-01' },
+        { name: 'name', label: 'Nama event', required: true },
+        { name: 'start_at', label: 'Mulai', type: 'datetime', required: true },
+        { name: 'end_at', label: 'Selesai', type: 'datetime', required: true },
+        { name: 'quota', label: 'Kuota peserta', type: 'number', min: 1, step: 1, required: true },
+        { name: 'event_price', label: 'Harga per peserta (Rp)', type: 'number', required: true },
+        { name: 'commission_scheme', label: 'Komisi terapis', type: 'select', required: true, options: [{ value: 'normal', label: 'Mengikuti tarif biasa' }, { value: 'fixed_min', label: 'Nominal tetap' }] },
+        { name: 'fixed_commission_amount', label: 'Komisi tetap (Rp)', type: 'number', required: true, when: f => f.commission_scheme === 'fixed_min' },
+        { name: 'status', label: 'Status', type: 'select', only: 'edit', placeholder: 'Aktif', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'CLOSED', label: 'Pendaftaran ditutup' }, { value: 'CANCELLED', label: 'Dibatalkan' }] },
+      ]}
+      rowActions={e => <button type="button" className={btnSmSecondaryCls} onClick={() => setOpen(e)}><Users size={12}/> Peserta</button>}
+      columns={[
+        { label: 'Event', render: e => <><strong>{e.name}</strong><Sub><Code>{e.code}</Code></Sub></> },
+        { label: 'Waktu', render: when },
+        { label: 'Peserta', align: 'center', render: e => e.registered_count + ' / ' + e.quota },
+        { label: 'Harga', align: 'right', render: e => formatIdr(e.event_price) },
+        { label: 'Status', align: 'center', render: e => <StatusBadge status={e.status}/> },
+      ]}/>}
+    {open && <Guests event={open} customers={lists.customers} onClose={() => setOpen(null)} onChanged={() => setVersion(v => v + 1)}/>}
+  </SpaShell>;
+}
 
-  useEffect(() => { loadData(); }, [loadData]);
+function Guests({ event, customers, onClose, onChanged }: { event: SpaEvent; customers: SpaCustomer[]; onClose: () => void; onChanged: () => void }) {
+  const { canCreate, canUpdate, canDelete } = usePerm('/spa-wellness/events');
+  const [guests, setGuests] = useState<Guest[] | null>(null);
+  const [customer, setCustomer] = useState('');
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const path = '/spa-wellness/events/' + event.id;
 
-  return (
-    <SpaShell
-      title="Event & Layanan Grup"
-      subtitle="Kuota peserta · Rencana bahan stok · Skema komisi normal atau fixed minimum (K12)"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={<button type="button" onClick={() => setOpenAdd(true)} className={btnPrimaryCls}><Plus size={14} /> Tambah Event Baru</button>}
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
+  useEffect(() => {
+    let active = true;
+    api.get<Guest[]>(path + '/registrations').then(list => { if (active) setGuests(list); })
+      .catch(e => { if (active) { setGuests([]); setError(apiErrorMessage(e, 'Peserta tidak dapat dimuat.')); } });
+    return () => { active = false; };
+  }, [path, round]);
 
-      <SectionCard title={`Daftar Event (${events.length})`} icon={<Gift size={14} />} flushTable footer={<span style={{ fontSize: 11 }}>Total: {events.length} event</span>}>
-        {events.length === 0 ? <EmptyState message="Belum ada event terdaftar." /> : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th>Event & Waktu</th>
-                <th style={{ width: 110, textAlign: 'center' }}>Kuota</th>
-                <th style={{ width: 150, textAlign: 'right' }}>Harga & Komisi</th>
-                <th style={{ width: 110, textAlign: 'center' }}>Status</th>
-                <th style={{ width: 150, textAlign: 'right' }}>Peserta</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((ev) => (
-                <tr key={ev.id}>
-                  <td>
-                    <div style={{ fontWeight: 700 }}><span style={{ fontFamily: 'monospace', color: 'var(--brand)' }}>{ev.code}</span> — {ev.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{formatDateTime(ev.start_at)}</div>
-                  </td>
-                  <td style={{ textAlign: 'center', fontWeight: 600 }}>{ev.registered_count}/{ev.quota}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 700, color: 'var(--brand)' }}>{formatIdr(ev.event_price)}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{ev.commission_scheme}</div>
-                  </td>
-                  <td style={{ textAlign: 'center' }}><StatusBadge status={ev.status} /></td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button type="button" onClick={() => setRegTarget(ev)} className={btnSmSecondaryCls}><Gift size={12} /> Daftar Peserta</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    try { await action(); setCustomer(''); setError(''); setRound(n => n + 1); onChanged(); }
+    catch (e) { setError(apiErrorMessage(e, 'Peserta tidak dapat disimpan.')); }
+    setBusy(false);
+  }
 
-      <SimpleModal open={openAdd} title="Tambah Event Baru" onClose={() => setOpenAdd(false)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            const now = Date.now();
-            await api.post('/spa-wellness/events', {
-              outlet_id: selectedOutletId,
-              code: form.code,
-              name: form.name,
-              quota: form.quota,
-              event_price: Number(form.event_price),
-              commission_scheme: form.commission_scheme,
-              start_at: new Date(now + 24 * 3600 * 1000).toISOString(),
-              end_at: new Date(now + 28 * 3600 * 1000).toISOString(),
-            });
-            setOpenAdd(false); setSuccess('Event dibuat.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="erp-form-row">
-            <ErpField label="Kode Event *"><input required placeholder="EVT-01" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Nama Event *"><input required placeholder="Wellness Workshop" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-form-row">
-            <ErpField label="Kuota"><input type="number" value={form.quota} onChange={(e) => setForm({ ...form, quota: Number(e.target.value) })} className={inputCls} /></ErpField>
-            <ErpField label="Harga (Rp)"><input type="number" value={form.event_price} onChange={(e) => setForm({ ...form, event_price: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <ErpField label="Skema Komisi (K12)">
-            <select value={form.commission_scheme} onChange={(e) => setForm({ ...form, commission_scheme: e.target.value })} className={selectCls}>
-              <option value="normal">Normal per Sesi</option><option value="fixed_min">Tarif Tetap Minimum</option>
-            </select>
-          </ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setOpenAdd(false)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Event Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={Boolean(regTarget)} title={`Daftarkan Peserta: ${regTarget?.name || ''}`} onClose={() => setRegTarget(null)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          if (!regTarget) return;
-          try {
-            await api.post(`/spa-wellness/events/${regTarget.id}/register/${regCustId}`, {});
-            setRegTarget(null); setSuccess('Peserta terdaftar.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Customer *">
-            <select required value={regCustId} onChange={(e) => setRegCustId(e.target.value)} className={selectCls}>
-              <option value="">-- Pilih Customer --</option>
-              {customers.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.phone})</option>)}
-            </select>
-          </ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setRegTarget(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Daftarkan Peserta</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+  const coming = guests?.filter(g => g.status !== 'CANCELLED') || [];
+  const free = customers.filter(c => !coming.some(g => g.customer_id === c.id));
+  const accepts = ['ACTIVE', 'PUBLISHED'].includes(event.status) && coming.length < event.quota;
+  return <SimpleModal open title={'Peserta · ' + event.name} onClose={onClose}>
+    <div style={{ display: 'grid', gap: 14 }}>
+      <FeedbackBanner error={error} onClear={() => setError('')}/>
+      {(canCreate || canUpdate) && accepts && <form style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }} onSubmit={e => { e.preventDefault(); run(() => api.post(path + '/register/' + customer, {})); }}>
+        <div style={{ flex: 1 }}><ErpField label="Tambah peserta">
+          <select required aria-label="Tambah peserta" className={selectCls} value={customer} onChange={e => setCustomer(e.target.value)}>
+            <option value="">Pilih pelanggan</option>
+            {free.map(c => <option key={c.id} value={c.id}>{c.full_name} · {c.phone}</option>)}
+          </select>
+        </ErpField></div>
+        <button disabled={busy} className={btnPrimaryCls}><UserPlus size={14}/> Daftarkan</button>
+      </form>}
+      {!accepts && <p className="erp-hint">{coming.length >= event.quota ? 'Kuota sudah penuh.' : 'Pendaftaran event ini sudah ditutup.'}</p>}
+      {guests?.length === 0 && <EmptyState message="Belum ada peserta."/>}
+      {guests && guests.length > 0 && <table className="erp-table erp-table-compact"><tbody>{guests.map(g => <tr key={g.id}>
+        <td><strong>{g.customer_name}</strong><Sub>{g.phone}</Sub></td>
+        <td style={{ textAlign: 'center' }}><StatusBadge status={g.status}/></td>
+        <td style={{ textAlign: 'right' }}>{canDelete && g.status !== 'CANCELLED' && <button type="button" disabled={busy} className="erp-btn-icon erp-btn-icon-danger" title="Batalkan pendaftaran"
+          aria-label={'Batalkan pendaftaran ' + g.customer_name} onClick={() => run(() => api.delete(path + '/registrations/' + g.id))}><X size={14}/></button>}</td>
+      </tr>)}</tbody></table>}
+    </div>
+  </SimpleModal>;
 }
