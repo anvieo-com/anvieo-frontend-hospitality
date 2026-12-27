@@ -8,6 +8,10 @@ import { useCrmPerm } from '@/components/CrmPermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { ArrowLeft, Building2, MapPin, Globe, Users, Briefcase, Plus } from 'lucide-react';
 
+/** Server mengirim alamat sebagai objek bebas, misalnya { city, country } */
+const formatAddress = (address?: Record<string, unknown> | null): string =>
+  Object.values(address || {}).filter((part) => typeof part === 'string' && part.trim()).join(', ');
+
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const unwrappedParams = React.use(params);
   const orgId = unwrappedParams.id;
@@ -66,7 +70,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <div>
             <div className="erp-topbar-title">{org?.name}</div>
             <div className="erp-topbar-sub">
-              Sektor: {org?.industry || 'Umum'} &bull; Kota: {org?.city || '-'}
+              Sektor: {org?.industry || 'Umum'} &bull; Kota: {org?.address?.city || '-'}
             </div>
           </div>
         </div>
@@ -86,7 +90,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
               </div>
               <div>
                 <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Alamat Kantor:</span>
-                <div>{org?.address || '-'}</div>
+                <div>{formatAddress(org?.address) || '-'}</div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Website:</span>
