@@ -8,46 +8,29 @@ import {
   History, HelpCircle, Star, Mail, FileText, Settings, Sparkles
 } from 'lucide-react';
 
-interface GrmNavTabsProps {
-  counts?: {
-    vip?: number;
-    incidents?: number;
-    followups?: number;
-    inquiries?: number;
-    feedbacks?: number;
-    unreadMails?: number;
-  };
-}
-
-export default function GrmNavTabs({ counts }: GrmNavTabsProps) {
+export default function GrmNavTabs() {
   const pathname = usePathname();
 
   const tabs = [
     {
-      href: '/hotel/grm-dashboard',
+      href: '/hotel/grm/dashboard',
       label: 'GRM Hub',
       icon: Heart,
-      badge: counts?.vip,
-      badgeColor: '#ec4899',
     },
     {
-      href: '/hotel/guests',
+      href: '/hotel/grm/guests',
       label: 'Guest Database',
       icon: Users,
     },
     {
-      href: '/hotel/incidents',
+      href: '/hotel/grm/incidents',
       label: 'Incident List',
       icon: AlertTriangle,
-      badge: counts?.incidents,
-      badgeColor: '#ef4444',
     },
     {
-      href: '/hotel/follow-up',
+      href: '/hotel/grm/follow-up',
       label: 'Follow-Up',
       icon: Clock,
-      badge: counts?.followups,
-      badgeColor: '#f59e0b',
     },
     {
       href: '/hotel/grm/responses',
@@ -63,25 +46,19 @@ export default function GrmNavTabs({ counts }: GrmNavTabsProps) {
       href: '/hotel/grm/inquiries',
       label: 'Inquiry & Leads',
       icon: HelpCircle,
-      badge: counts?.inquiries,
-      badgeColor: '#3b82f6',
     },
     {
-      href: '/hotel/feedbacks',
+      href: '/hotel/grm/feedbacks',
       label: 'Feedback',
       icon: Star,
-      badge: counts?.feedbacks,
-      badgeColor: '#10b981',
     },
     {
       href: '/hotel/grm/mailbox',
       label: 'Mailbox',
       icon: Mail,
-      badge: counts?.unreadMails,
-      badgeColor: '#8b5cf6',
     },
     {
-      href: '/hotel/letters',
+      href: '/hotel/grm/letters',
       label: 'Letter Template',
       icon: FileText,
     },
@@ -140,7 +117,7 @@ export default function GrmNavTabs({ counts }: GrmNavTabsProps) {
         </div>
 
         {tabs.map((tab) => {
-          const isActive = pathname === tab.href;
+          const isActive = pathname === tab.href || pathname === tab.href.replace('/grm/', '/').replace('/hotel/dashboard', '/hotel/grm-dashboard');
           const Icon = tab.icon;
 
           return (
@@ -179,23 +156,6 @@ export default function GrmNavTabs({ counts }: GrmNavTabsProps) {
             >
               <Icon size={14} style={{ opacity: isActive ? 1 : 0.8 }} />
               <span>{tab.label}</span>
-              {typeof tab.badge === 'number' && tab.badge > 0 && (
-                <span
-                  style={{
-                    display: 'inline-block',
-                    padding: '1px 6px',
-                    borderRadius: 10,
-                    fontSize: 10,
-                    fontWeight: 700,
-                    lineHeight: '14px',
-                    background: isActive ? '#ffffff' : (tab.badgeColor || '#ef4444'),
-                    color: isActive ? 'var(--brand, #6366f1)' : '#ffffff',
-                    marginLeft: 2,
-                  }}
-                >
-                  {tab.badge}
-                </span>
-              )}
             </Link>
           );
         })}

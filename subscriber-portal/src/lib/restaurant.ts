@@ -95,7 +95,7 @@ export function previewTotals(subtotal: number, discountPercent: number) {
   return { subtotal, discount, service, tax, total: Math.round(net + service + tax + 1e-6) };
 }
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
   value.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
 /** Cetak tagihan (belum lunas) atau struk (lunas) lewat dialog cetak browser. */

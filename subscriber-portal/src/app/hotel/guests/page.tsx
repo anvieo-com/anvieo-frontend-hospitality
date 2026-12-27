@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Users, User, Search, RefreshCw, Plus, Heart, Sparkles, Star,
   Phone, Mail, Calendar, MapPin, ShieldAlert, ArrowRight, X, Save,
   Coffee, BedDouble, Gift, Award, GitMerge, FileText, CheckCircle2,
   Crown, Check, ArrowLeftRight, AlertTriangle, Layers, UserCheck, Eye, Trash2
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import GrmNavTabs from '@/components/hotel/GrmNavTabs';
+import { useAsk } from '@/components/hotel/grm/kit';
 import { Select2, Select2Option } from '@/components/Select2';
 
 interface GuestProfile {
@@ -20,7 +24,7 @@ interface GuestProfile {
   identity_number: string;
   phone: string;
   email: string;
-  vip_tier: 'VVIP' | 'VIP' | 'VIP1' | 'VIP2' | 'REGULAR';
+  vip_tier: string;
   is_vip: boolean;
   is_blacklisted: boolean;
   pillow_preference: string;
@@ -33,7 +37,11 @@ interface GuestProfile {
   notes?: string;
 }
 
+const BASE_TIERS = ['VIP', 'VIP1', 'VIP2', 'VVIP'];
+
 export default function GuestProfilesPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/grm/guests');
+  const [dialog, ask] = useAsk();
   const [guests, setGuests] = useState<GuestProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -72,166 +80,66 @@ export default function GuestProfilesPage() {
       });
       notify(nextIsVip ? `${guest.full_name} ditandai sebagai Tamu Spesial / VIP!` : `Status VIP ${guest.full_name} dinonaktifkan.`);
     } catch (err: any) {
-      console.error(err);
-      notify('Gagal memperbarui status VIP tamu', false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui status VIP tamu'), false);
       fetchGuests();
     }
   };
 
-  const fetchGuests = async () => {
+  const fetchGuests = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/hotel/guests');
-      if (res && Array.isArray(res) && res.length > 0) {
-        const mapped = res.map((g: any) => ({
-          id: g.id,
-          salutation: g.salutation || 'Bpk/Ibu',
-          first_name: g.first_name || '',
-          last_name: g.last_name || '',
-          full_name: `${g.salutation ? g.salutation + ' ' : ''}${g.first_name || ''} ${g.last_name || ''}`.trim() || g.guest_code,
-          identity_type: g.identity_type || 'KTP',
-          identity_number: g.identity_number || '-',
-          phone: g.phone || '-',
-          email: g.email || '-',
-          vip_tier: g.vip_tier || 'REGULAR',
-          is_vip: Boolean(g.is_vip || (g.vip_tier && g.vip_tier !== 'REGULAR')),
-          is_blacklisted: Boolean(g.is_dnr || g.is_blacklisted),
-          pillow_preference: g.preferences?.pillow || 'Standard Dacron',
-          bed_preference: g.preferences?.bed || 'Standard King',
-          festivals: g.preferences?.festivals || [],
-          interests: g.preferences?.interests || [],
-          lifetime_nights: g.total_stays || 0,
-          lifetime_revenue: Number(g.total_revenue) || 0,
-          last_stay_date: g.last_stay_date || '—',
-          notes: g.notes || ''
-        }));
-        setGuests(mapped);
-      } else {
-        // Fallback default demo profiles with a deliberate duplicate pair for deduplication testing
-        setGuests([
-          {
-            id: 'g-001',
-            salutation: 'Bapak',
-            first_name: 'Budi',
-            last_name: 'Raharjo',
-            full_name: 'Bapak Budi Raharjo',
-            identity_type: 'KTP',
-            identity_number: '3171012345670002',
-            phone: '081299887766',
-            email: 'budi.raharjo@investama.co.id',
-            vip_tier: 'VVIP',
-            is_vip: true,
-            is_blacklisted: false,
-            pillow_preference: 'Goose Feather (Bulu Angsa)',
-            bed_preference: 'Orthopedic Firm',
-            festivals: ['Idul Fitri'],
-            interests: ['Golf', 'Wellness & Spa'],
-            lifetime_nights: 18,
-            lifetime_revenue: 34500000,
-            last_stay_date: '19 Sep 2026',
-            notes: 'Direktur Utama PT Investama. Selalu sediakan koran Kompas & buah segar lokal.'
-          },
-          {
-            id: 'g-002',
-            salutation: 'Ibu',
-            first_name: 'Jessica',
-            last_name: 'Tanujaya',
-            full_name: 'Ibu Jessica Tanujaya',
-            identity_type: 'KTP',
-            identity_number: '3171012345670003',
-            phone: '081122334455',
-            email: 'jessica.tan@gmail.com',
-            vip_tier: 'VIP1',
-            is_vip: true,
-            is_blacklisted: false,
-            pillow_preference: 'Memory Foam',
-            bed_preference: 'Plush Soft',
-            festivals: ['Natal', 'Imlek'],
-            interests: ['Wisata Kuliner', 'Shopping'],
-            lifetime_nights: 9,
-            lifetime_revenue: 18200000,
-            last_stay_date: '15 Agu 2026',
-            notes: 'Influencer lifestyle. Suka kamar lantai tinggi sudut (Corner Room).'
-          },
-          {
-            id: 'g-003',
-            salutation: 'Prof.',
-            first_name: 'Irwan',
-            last_name: 'Hidayat',
-            full_name: 'Prof. Dr. Irwan Hidayat',
-            identity_type: 'KTP',
-            identity_number: '3171012345670004',
-            phone: '081800112233',
-            email: 'irwan.h@univ.ac.id',
-            vip_tier: 'VIP2',
-            is_vip: true,
-            is_blacklisted: false,
-            pillow_preference: 'Bolster Dacron',
-            bed_preference: 'Standard King',
-            festivals: ['Idul Fitri'],
-            interests: ['Sejarah', 'Membaca'],
-            lifetime_nights: 6,
-            lifetime_revenue: 11400000,
-            last_stay_date: '02 Sep 2026',
-            notes: 'Kamar harus sunyi dan jauh dari lift.'
-          },
-          {
-            id: 'g-004',
-            salutation: 'Mr.',
-            first_name: 'John',
-            last_name: 'Doe',
-            full_name: 'Mr. John Doe',
-            identity_type: 'PASSPORT',
-            identity_number: 'A99887766',
-            phone: '081999999999',
-            email: 'johndoe@skipper.com',
-            vip_tier: 'REGULAR',
-            is_vip: false,
-            is_blacklisted: true,
-            pillow_preference: 'Standard',
-            bed_preference: 'Standard',
-            festivals: [],
-            interests: [],
-            lifetime_nights: 1,
-            lifetime_revenue: 600000,
-            last_stay_date: '10 Jan 2026',
-            notes: 'DNR STRICT_BLOCK: Riwayat skipper / tidak membayar tagihan minibar & merusak lampu.'
-          },
-          {
-            id: 'g-005',
-            salutation: 'Bpk.',
-            first_name: 'Budi',
-            last_name: 'R.',
-            full_name: 'Bpk. Budi R. (Redundan)',
-            identity_type: 'KTP',
-            identity_number: '3171012345670002', // Identik dengan g-001
-            phone: '081299887766', // Identik dengan g-001
-            email: 'budi_raharjo99@gmail.com',
-            vip_tier: 'REGULAR',
-            is_vip: false,
-            is_blacklisted: false,
-            pillow_preference: 'Standard Dacron',
-            bed_preference: 'Orthopedic Firm',
-            festivals: ['Tahun Baru'],
-            interests: ['Golf'],
-            lifetime_nights: 4,
-            lifetime_revenue: 6500000,
-            last_stay_date: '05 Okt 2026',
-            notes: 'Terbuat otomatis saat booking OTA tanpa sinkronisasi membership.'
-          }
-        ]);
-      }
+      const res = (await api.get<any[]>('/hotel/guests')) || [];
+      setGuests(res.map((g: any) => ({
+        id: g.id,
+        salutation: g.salutation || '',
+        first_name: g.first_name || '',
+        last_name: g.last_name || '',
+        full_name: g.full_name || g.guest_code,
+        identity_type: g.identity_type || 'KTP',
+        identity_number: g.identity_number || '',
+        phone: g.phone || '',
+        email: g.email || '',
+        vip_tier: g.vip_tier || 'REGULAR',
+        is_vip: Boolean(g.is_vip),
+        is_blacklisted: Boolean(g.is_blacklisted),
+        pillow_preference: g.preferences?.pillow || '',
+        bed_preference: g.preferences?.bed || '',
+        festivals: g.preferences?.festivals || [],
+        interests: g.preferences?.interests || [],
+        lifetime_nights: g.lifetime_nights || 0,
+        lifetime_revenue: Number(g.lifetime_revenue) || 0,
+        last_stay_date: g.last_stay_date || '',
+        notes: g.notes || ''
+      })));
     } catch (e) {
-      console.error(e);
-      notify('Gagal memuat profil tamu, memuat data lokal', false);
+      notify(apiErrorMessage(e, 'Database tamu belum bisa dimuat'), false);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchGuests();
-  }, []);
+    void fetchGuests();
+  }, [fetchGuests]);
+
+  // Tautan dari halaman lain: ?search=nama, atau ?id=profil
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('search')) setSearch(query.get('search') || '');
+    const id = query.get('id');
+    const linked = id && guests.find(g => g.id === id);
+    if (linked) {
+      setSelectedGuest(linked);
+      setIsEditModalOpen(true);
+    }
+    if (id && !linked) return;
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [guests]);
+
+  const vipTiers = useMemo(
+    () => [...new Set([...BASE_TIERS, ...guests.map(g => g.vip_tier)])].filter(t => t !== 'REGULAR'),
+    [guests]
+  );
 
   // Automated duplicate detection
   const duplicateCandidates = useMemo(() => {
@@ -241,9 +149,9 @@ export default function GuestProfilesPage() {
         const g1 = guests[i];
         const g2 = guests[j];
         let reason = '';
-        if (g1.phone && g1.phone !== '-' && g1.phone === g2.phone) {
+        if (g1.phone && g1.phone === g2.phone) {
           reason = `Nomor Telepon Identik (${g1.phone})`;
-        } else if (g1.identity_number && g1.identity_number !== '-' && g1.identity_number === g2.identity_number) {
+        } else if (g1.identity_number && g1.identity_number === g2.identity_number) {
           reason = `No. Identitas Identik (${g1.identity_number})`;
         } else if (
           g1.first_name.trim().toLowerCase() === g2.first_name.trim().toLowerCase() &&
@@ -301,10 +209,11 @@ export default function GuestProfilesPage() {
   const handleSaveProfile = async () => {
     if (!selectedGuest) return;
     try {
-      const isNew = selectedGuest.id.startsWith('new-') || selectedGuest.id.startsWith('g-');
+      const isNew = !selectedGuest.id;
+      if (!selectedGuest.first_name.trim()) return notify('Nama depan tamu wajib diisi.', false);
       const payload = {
         salutation: selectedGuest.salutation,
-        first_name: selectedGuest.first_name || 'Tamu',
+        first_name: selectedGuest.first_name,
         last_name: selectedGuest.last_name || '',
         identity_type: selectedGuest.identity_type,
         identity_number: selectedGuest.identity_number || '',
@@ -332,20 +241,18 @@ export default function GuestProfilesPage() {
       setIsEditModalOpen(false);
       fetchGuests();
     } catch (e: any) {
-      console.error(e);
-      notify(e.message || 'Gagal menyimpan profil tamu', false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan profil tamu'), false);
     }
   };
 
   const handleDeleteGuest = async (id: string) => {
-    if (!confirm('Apakah Anda yakin ingin menghapus profil tamu ini?')) return;
+    if (!(await ask('Hapus profil tamu?', 'Profil akan dihapus permanen. Profil yang punya reservasi atau riwayat tidak bisa dihapus.'))) return;
     try {
       await api.delete(`/hotel/guests/${id}`);
       notify('Profil tamu berhasil dihapus!');
       fetchGuests();
     } catch (e: any) {
-      console.error(e);
-      notify(e.message || 'Gagal menghapus profil tamu', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus profil tamu'), false);
     }
   };
 
@@ -373,36 +280,13 @@ export default function GuestProfilesPage() {
         reason: mergeReason
       });
       notify(`Deduplikasi Berhasil! Profil ${duplicate.full_name} telah digabungkan ke Golden Record ${primary.full_name}.`);
-    } catch (err: any) {
-      console.warn('Backend merge request fallback to optimistic client-side merge:', err);
-      // Graceful client-side consolidation
-      setGuests(prev => {
-        return prev
-          .filter(g => g.id !== mergeDuplicateId)
-          .map(g => {
-            if (g.id === mergePrimaryId) {
-              return {
-                ...g,
-                lifetime_nights: (g.lifetime_nights || 0) + (duplicate.lifetime_nights || 0),
-                lifetime_revenue: (g.lifetime_revenue || 0) + (duplicate.lifetime_revenue || 0),
-                phone: (!g.phone || g.phone === '-') ? duplicate.phone : g.phone,
-                email: (!g.email || g.email === '-') ? duplicate.email : g.email,
-                identity_number: (!g.identity_number || g.identity_number === '-') ? duplicate.identity_number : g.identity_number,
-                is_vip: g.is_vip || duplicate.is_vip,
-                vip_tier: g.is_vip ? g.vip_tier : (duplicate.is_vip ? duplicate.vip_tier : g.vip_tier),
-                notes: g.notes
-                  ? `${g.notes}\n[Merged dari ${duplicate.full_name} (${duplicate.id})]: ${duplicate.notes || ''}`
-                  : duplicate.notes
-              };
-            }
-            return g;
-          });
-      });
-      notify(`Deduplikasi Sukses! ${duplicate.full_name} telah digabungkan ke Master Record ${primary.full_name}. Total malam & LTV belanja terkonsolidasi.`);
-    } finally {
-      setIsMerging(false);
       setIsMergeModalOpen(false);
       setSelectedGuestIds([]);
+      await fetchGuests();
+    } catch (err: any) {
+      notify(apiErrorMessage(err, 'Profil belum tergabung'), false);
+    } finally {
+      setIsMerging(false);
     }
   };
 
@@ -414,9 +298,7 @@ export default function GuestProfilesPage() {
         g.identity_number.includes(search);
       const matchVip =
         vipFilter === 'all' ||
-        (vipFilter === 'VIP'
-          ? (g.vip_tier === 'VIP' || g.vip_tier === 'VIP1' || g.vip_tier === 'VIP2')
-          : g.vip_tier === vipFilter);
+        (vipFilter === 'ANY_VIP' ? g.is_vip : g.vip_tier === vipFilter);
       return matchSearch && matchVip;
     });
   }, [guests, search, vipFilter]);
@@ -428,7 +310,7 @@ export default function GuestProfilesPage() {
     return guests.map(g => ({
       value: g.id,
       label: g.full_name || `${g.salutation ? g.salutation + ' ' : ''}${g.first_name} ${g.last_name}`.trim() || 'Tamu Tanpa Nama',
-      subLabel: `${g.phone && g.phone !== '-' ? g.phone : 'No HP: -'} • ${g.identity_type || 'ID'}: ${g.identity_number || '-'} • ${g.lifetime_nights} Malam`,
+      subLabel: `${g.phone ? g.phone : 'No HP: -'} • ${g.identity_type || 'ID'}: ${g.identity_number || '-'} • ${g.lifetime_nights} Malam`,
       badge: g.is_vip ? g.vip_tier : (g.is_blacklisted ? 'DNR' : undefined),
       badgeClass: g.is_vip ? 'chip chip-amber' : (g.is_blacklisted ? 'chip chip-rose' : undefined),
       disabled: g.id === mergeDuplicateId
@@ -439,7 +321,7 @@ export default function GuestProfilesPage() {
     return guests.map(g => ({
       value: g.id,
       label: g.full_name || `${g.salutation ? g.salutation + ' ' : ''}${g.first_name} ${g.last_name}`.trim() || 'Tamu Tanpa Nama',
-      subLabel: `${g.phone && g.phone !== '-' ? g.phone : 'No HP: -'} • ${g.identity_type || 'ID'}: ${g.identity_number || '-'} • ${g.lifetime_nights} Malam`,
+      subLabel: `${g.phone ? g.phone : 'No HP: -'} • ${g.identity_type || 'ID'}: ${g.identity_number || '-'} • ${g.lifetime_nights} Malam`,
       badge: g.is_vip ? g.vip_tier : (g.is_blacklisted ? 'DNR' : undefined),
       badgeClass: g.is_vip ? 'chip chip-amber' : (g.is_blacklisted ? 'chip chip-rose' : undefined),
       disabled: g.id === mergePrimaryId
@@ -456,6 +338,8 @@ export default function GuestProfilesPage() {
           {toast.msg}
         </div>
       )}
+      {dialog}
+      <LoadingOverlay loading={loading} />
 
       {/* Topbar */}
       <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 24px', borderBottom: '1px solid var(--border)' }}>
@@ -498,28 +382,26 @@ export default function GuestProfilesPage() {
             </button>
           )}
 
-          <button
+          {canUpdate && <button
             className="erp-btn"
             style={{ height: 30, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => {
               if (selectedGuestIds.length === 2) {
                 openMergeStudio(selectedGuestIds[0], selectedGuestIds[1]);
-              } else if (guests.length >= 2) {
-                openMergeStudio(guests[0].id, guests[1].id);
               } else {
-                notify('Minimal butuh 2 profil tamu untuk digabungkan', false);
+                openMergeStudio(selectedGuestIds[0] || '', '');
               }
             }}
           >
             <GitMerge size={13} /> Gabung Profil
-          </button>
+          </button>}
 
-          <button
+          {canCreate && <button
             className="erp-btn erp-btn-primary"
             style={{ height: 30, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => {
               setSelectedGuest({
-                id: `g-${Date.now()}`,
+                id: '',
                 salutation: 'Bapak',
                 first_name: '',
                 last_name: '',
@@ -531,23 +413,24 @@ export default function GuestProfilesPage() {
                 vip_tier: 'REGULAR',
                 is_vip: false,
                 is_blacklisted: false,
-                pillow_preference: 'Standard Dacron',
-                bed_preference: 'Standard King',
+                pillow_preference: '',
+                bed_preference: '',
                 festivals: [],
                 interests: [],
                 lifetime_nights: 0,
                 lifetime_revenue: 0,
-                last_stay_date: '—'
+                last_stay_date: ''
               });
               setIsEditModalOpen(true);
             }}
           >
             <Plus size={13} /> Tambah Tamu
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="erp-scroll" style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <GrmNavTabs />
         {/* STANDAR COMPACT KPI CARD GRID (Hemat Ruang 50%) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
           {/* Card 1: Total Tamu */}
@@ -724,11 +607,9 @@ export default function GuestProfilesPage() {
                 onChange={e => setVipFilter(e.target.value)}
               >
                 <option value="all">Semua VIP Tier</option>
-                <option value="VVIP">👑 VVIP (Gold)</option>
-                <option value="VIP">🥈 VIP (Silver)</option>
-                <option value="VIP1">VIP 1 (Silver)</option>
-                <option value="VIP2">VIP 2 (Silver)</option>
-                <option value="REGULAR">Regular (Biasa)</option>
+                <option value="ANY_VIP">Semua tamu VIP</option>
+                {vipTiers.map(t => <option key={t} value={t}>{t}</option>)}
+                <option value="REGULAR">Regular</option>
               </select>
             </div>
 
@@ -907,19 +788,19 @@ export default function GuestProfilesPage() {
                       </td>
                       <td>
                         <div style={{ fontSize: 11.5, fontWeight: 500 }}>{g.identity_type}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{g.identity_number}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{g.identity_number || '-'}</div>
                       </td>
                       <td>
                         <div style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Phone size={11} color="var(--brand)" /> {g.phone}
+                          <Phone size={11} color="var(--brand)" /> {g.phone || '-'}
                         </div>
                       </td>
                       <td>
                         <div style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Coffee size={11} color="var(--brand)" /> {g.pillow_preference}
+                          <Coffee size={11} color="var(--brand)" /> {g.pillow_preference || '-'}
                         </div>
                         <div style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)' }}>
-                          <BedDouble size={11} /> {g.bed_preference}
+                          <BedDouble size={11} /> {g.bed_preference || '-'}
                         </div>
                       </td>
                       <td style={{ fontWeight: 700, color: 'var(--brand)', fontSize: 12 }}>
@@ -938,12 +819,7 @@ export default function GuestProfilesPage() {
                                 const otherId = candidate.a.id === g.id ? candidate.b.id : candidate.a.id;
                                 openMergeStudio(g.id, otherId);
                               } else {
-                                const other = guests.find(otherG => otherG.id !== g.id);
-                                if (other) {
-                                  openMergeStudio(g.id, other.id);
-                                } else {
-                                  notify('Tidak ada profil lain untuk digabungkan', false);
-                                }
+                                openMergeStudio(g.id, '');
                               }
                             }}
                           >
@@ -960,14 +836,14 @@ export default function GuestProfilesPage() {
                           >
                             <Eye size={12} />
                           </button>
-                          <button
+                          {canDelete && <button
                             className="erp-btn erp-btn-danger"
                             style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                             title="Hapus Profil Tamu"
                             onClick={() => handleDeleteGuest(g.id)}
                           >
                             <Trash2 size={12} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -1153,10 +1029,7 @@ export default function GuestProfilesPage() {
                             value={selectedGuest.vip_tier === 'REGULAR' ? 'VIP' : selectedGuest.vip_tier}
                             onChange={e => setSelectedGuest({ ...selectedGuest, vip_tier: e.target.value as any })}
                           >
-                            <option value="VIP">🥈 VIP (Silver)</option>
-                            <option value="VIP1">🥈 VIP 1 (Silver)</option>
-                            <option value="VIP2">🥈 VIP 2 (Silver)</option>
-                            <option value="VVIP">👑 VVIP (Gold)</option>
+                            {vipTiers.map(t => <option key={t} value={t}>{t}</option>)}
                           </select>
                         </div>
                       )}
@@ -1215,13 +1088,13 @@ export default function GuestProfilesPage() {
                 <button type="button" className="erp-btn" onClick={() => setIsEditModalOpen(false)}>
                   Batal
                 </button>
-                <button
+                {(selectedGuest?.id ? canUpdate : canCreate) && <button
                   type="button"
                   className="erp-btn erp-btn-primary"
                   onClick={handleSaveProfile}
                 >
                   <Save size={13} /> Simpan Profil
-                </button>
+                </button>}
               </div>
             </div>
           </div>

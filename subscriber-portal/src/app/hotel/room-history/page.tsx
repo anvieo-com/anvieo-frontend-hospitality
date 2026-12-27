@@ -27,7 +27,9 @@ import {
   Sparkles,
   Database
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { loadHotelToday } from '@/lib/hotelBusinessDate';
+import { addDays, getLocalDateIso } from '@/lib/hotelDateUtils';
 
 interface StayHistoryRecord {
   id: string;
@@ -88,6 +90,8 @@ interface SummaryStats {
 }
 
 export default function RoomScheduleHistoryPage() {
+  // Tanggal bisnis hotel
+  const [today, setToday] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_house' | 'checked_out' | 'scheduled'>('all');
@@ -121,34 +125,15 @@ export default function RoomScheduleHistoryPage() {
 
   // Fetch business date and set default date range
   useEffect(() => {
-    const initDates = async () => {
-      try {
-        const bdData: any = await api.get('/hotel/business-date');
-        if (bdData?.current_business_date) {
-          const bdate = bdData.current_business_date;
-          const baseDate = new Date(bdate + 'T00:00:00');
-          const sDate = new Date(baseDate);
-          sDate.setDate(sDate.getDate() - 7);
-          const eDate = new Date(baseDate);
-          eDate.setDate(eDate.getDate() + 14);
-          setStartDate(sDate.toISOString().split('T')[0]);
-          setEndDate(eDate.toISOString().split('T')[0]);
-        } else {
-          throw new Error('No bdate');
-        }
-      } catch {
-        const now = new Date();
-        const sDate = new Date(now);
-        sDate.setDate(sDate.getDate() - 7);
-        const eDate = new Date(now);
-        eDate.setDate(eDate.getDate() + 14);
-        setStartDate(sDate.toISOString().split('T')[0]);
-        setEndDate(eDate.toISOString().split('T')[0]);
-      } finally {
-        setDatesReady(true);
-      }
-    };
-    initDates();
+    loadHotelToday().catch(err => {
+      showToast(apiErrorMessage(err, 'Tanggal bisnis gagal dimuat; memakai tanggal komputer.'), false);
+      return getLocalDateIso();
+    }).then(businessDate => {
+      setToday(businessDate);
+      setStartDate(addDays(businessDate, -7));
+      setEndDate(addDays(businessDate, 14));
+      setDatesReady(true);
+    });
   }, []);
 
   const fetchData = async () => {
@@ -169,7 +154,7 @@ export default function RoomScheduleHistoryPage() {
         setSchedule(data.schedule || []);
       }
     } catch (err: any) {
-      showToast(err.message || 'Terjadi kesalahan sistem', false);
+      showToast(apiErrorMessage(err, 'Riwayat kamar gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -190,7 +175,7 @@ export default function RoomScheduleHistoryPage() {
         showToast(data?.detail || 'Gagal sinkronisasi', false);
       }
     } catch (err: any) {
-      showToast(err.message || 'Gagal sinkronisasi data', false);
+      showToast(apiErrorMessage(err, 'Sinkronisasi gagal.'), false);
     } finally {
       setSyncing(false);
     }
@@ -198,27 +183,14 @@ export default function RoomScheduleHistoryPage() {
 
   // Quick Date Presets
   const applyDatePreset = (preset: 'today' | '7days' | 'this_month' | 'next_14days') => {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    if (preset === 'today') {
-      setStartDate(todayStr);
-      setEndDate(todayStr);
-    } else if (preset === '7days') {
-      const past = new Date();
-      past.setDate(today.getDate() - 7);
-      setStartDate(past.toISOString().split('T')[0]);
-      setEndDate(todayStr);
-    } else if (preset === 'this_month') {
-      const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
-      const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().split('T')[0];
-      setStartDate(firstDay);
-      setEndDate(lastDay);
-    } else if (preset === 'next_14days') {
-      const future = new Date();
-      future.setDate(today.getDate() + 14);
-      setStartDate(todayStr);
-      setEndDate(future.toISOString().split('T')[0]);
-    }
+    const [from, to] = {
+      today: [today, today],
+      '7days': [addDays(today, -7), today],
+      this_month: [`${today.slice(0, 7)}-01`, getLocalDateIso(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0))],
+      next_14days: [today, addDays(today, 14)],
+    }[preset];
+    setStartDate(from);
+    setEndDate(to);
   };
 
   // Unique room types list for dropdown filter

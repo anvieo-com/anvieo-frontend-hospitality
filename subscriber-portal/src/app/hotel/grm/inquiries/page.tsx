@@ -1,675 +1,158 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import {
-  HelpCircle, Search, Plus, Filter, RefreshCw, Calendar,
-  User, Phone, Mail, ArrowRight, CheckCircle2, Clock, X, Save,
-  Building2, BedDouble, MessageSquare, ExternalLink, Eye, Edit2, Trash2
-} from 'lucide-react';
-import Link from 'next/link';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Edit2, HelpCircle, Plus, Search, Trash2 } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { fmtDate } from '@/lib/styles';
+import { Badge, EmptyRow, Field, GrmPage, Modal, Stats, useAsk, useToast } from '@/components/hotel/grm/kit';
+import { INQUIRY_MODES, INQUIRY_STATUS, INQUIRY_TYPES, entries, type Inquiry } from '@/components/hotel/grm/types';
 
-interface GuestInquiry {
-  id: string;
-  inquiry_no: string;
-  guest_name: string;
-  phone: string;
-  email: string;
-  inquiry_date: string;
-  mode: 'PHONE' | 'WHATSAPP' | 'EMAIL' | 'WALK_IN' | 'WEBSITE';
-  inquiry_type: 'ROOM_STAY' | 'BANQUET_EVENT' | 'WEDDING' | 'LONG_STAY' | 'GENERAL';
-  requested_dates?: string;
-  estimated_pax?: number;
-  notes: string;
-  status: 'NEW' | 'FOLLOWING_UP' | 'CONVERTED' | 'CANCELLED';
-  assigned_to: string;
-}
+const BLANK = {
+  id: '', guest_name: '', phone: '', email: '', mode: 'WHATSAPP', inquiry_type: 'ROOM_STAY', requested_dates: '',
+  estimated_pax: '', notes: '', status: 'NEW', assigned_to: '',
+};
 
-export default function GuestInquiriesPage() {
+export default function InquiriesPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/grm/inquiries');
+  const [rows, setRows] = useState<Inquiry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
-  const [modeFilter, setModeFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const [status, setStatus] = useState('');
+  const [type, setType] = useState('');
+  const [form, setForm] = useState<typeof BLANK | null>(null);
+  const [toast, notify] = useToast();
+  const [dialog, ask] = useAsk();
 
-  // Modals state
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [viewInquiry, setViewInquiry] = useState<GuestInquiry | null>(null);
-  const [editInquiry, setEditInquiry] = useState<GuestInquiry | null>(null);
-
-  const [inquiries, setInquiries] = useState<GuestInquiry[]>([
-    {
-      id: 'inq-1',
-      inquiry_no: 'INQ-202610-0042',
-      guest_name: 'Dr. Firman Utomo',
-      phone: '+6281311223344',
-      email: 'firman.utomo@idionline.org',
-      inquiry_date: '2026-10-16',
-      mode: 'WHATSAPP',
-      inquiry_type: 'BANQUET_EVENT',
-      requested_dates: '12 - 14 Nov 2026',
-      estimated_pax: 80,
-      notes: 'Tanya ketersediaan Semanggi Ballroom untuk Simposium Kedokteran 80 dokter, butuh pro forma quote.',
-      status: 'NEW',
-      assigned_to: 'Rani (Sales Executive)'
-    },
-    {
-      id: 'inq-2',
-      inquiry_no: 'INQ-202610-0038',
-      guest_name: 'PT Unilever Indonesia',
-      phone: '+62818908070',
-      email: 'events@unilever.co.id',
-      inquiry_date: '2026-10-15',
-      mode: 'EMAIL',
-      inquiry_type: 'ROOM_STAY',
-      requested_dates: '20 - 24 Okt 2026',
-      estimated_pax: 15,
-      notes: 'Block booking 10 Deluxe Rooms untuk kunjungan tim regional audit.',
-      status: 'FOLLOWING_UP',
-      assigned_to: 'Doni (FO Supervisor)'
-    },
-    {
-      id: 'inq-3',
-      inquiry_no: 'INQ-202610-0031',
-      guest_name: 'Jessica Tanuwijaya',
-      phone: '+628123456789',
-      email: 'jessica.tan@gmail.com',
-      inquiry_date: '2026-10-14',
-      mode: 'WALK_IN',
-      inquiry_type: 'WEDDING',
-      requested_dates: '18 Des 2026',
-      estimated_pax: 250,
-      notes: 'Konsultasi paket Royal Wedding Buffet dan testing menu catering.',
-      status: 'CONVERTED',
-      assigned_to: 'Rani (Sales Executive)'
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      setRows((await api.get<Inquiry[]>('/hotel/grm/inquiries')) || []);
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Daftar inquiry belum bisa dimuat'), false);
+    } finally {
+      setLoading(false);
     }
-  ]);
+  }, [notify]);
 
-  const [formData, setFormData] = useState({
-    guest_name: '',
-    phone: '',
-    email: '',
-    mode: 'WHATSAPP' as const,
-    inquiry_type: 'ROOM_STAY' as const,
-    requested_dates: '',
-    estimated_pax: 1,
-    notes: '',
-    assigned_to: 'Duty Manager'
-  });
+  useEffect(() => { void fetchData(); }, [fetchData]);
 
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  const filteredInquiries = useMemo(() => {
-    return inquiries.filter((iq) => {
-      const matchSearch =
-        search === '' ||
-        iq.guest_name.toLowerCase().includes(search.toLowerCase()) ||
-        iq.inquiry_no.toLowerCase().includes(search.toLowerCase()) ||
-        iq.phone.includes(search) ||
-        iq.notes.toLowerCase().includes(search.toLowerCase());
-      const matchMode = modeFilter === 'ALL' || iq.mode === modeFilter;
-      const matchStatus = statusFilter === 'ALL' || iq.status === statusFilter;
-      return matchSearch && matchMode && matchStatus;
-    });
-  }, [inquiries, search, modeFilter, statusFilter]);
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'NEW':
-        return { label: 'Baru Masuk', bg: '#eff6ff', color: '#1d4ed8' };
-      case 'FOLLOWING_UP':
-        return { label: 'Sedang Follow-Up', bg: '#fef3c7', color: '#b45309' };
-      case 'CONVERTED':
-        return { label: 'Terkonversi', bg: '#ecfdf5', color: '#047857' };
-      case 'CANCELLED':
-        return { label: 'Dibatalkan', bg: '#fef2f2', color: '#b91c1c' };
-      default:
-        return { label: status, bg: '#f1f5f9', color: '#475569' };
+  const run = async (work: () => Promise<unknown>, success: string, failure: string) => {
+    setBusy(true);
+    try {
+      await work();
+      notify(success);
+      setForm(null);
+      await fetchData();
+    } catch (e) {
+      notify(apiErrorMessage(e, failure), false);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleCreateInquiry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.guest_name || !formData.phone) {
-      notify('Nama calon tamu dan nomor telepon wajib diisi!', false);
-      return;
-    }
+  const count = (s: string) => rows.filter((q) => q.status === s).length;
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => (!status || r.status === status) && (!type || r.inquiry_type === type) &&
+      (!q || `${r.inquiry_no} ${r.guest_name} ${r.phone} ${r.email} ${r.notes} ${r.assigned_to}`.toLowerCase().includes(q)));
+  }, [rows, search, status, type]);
 
-    const created: GuestInquiry = {
-      id: `inq-${Date.now()}`,
-      inquiry_no: `INQ-202610-${Date.now().toString().slice(-4)}`,
-      guest_name: formData.guest_name,
-      phone: formData.phone,
-      email: formData.email,
-      inquiry_date: new Date().toISOString().split('T')[0],
-      mode: formData.mode,
-      inquiry_type: formData.inquiry_type,
-      requested_dates: formData.requested_dates,
-      estimated_pax: Number(formData.estimated_pax) || 1,
-      notes: formData.notes,
-      status: 'NEW',
-      assigned_to: formData.assigned_to
-    };
-
-    setInquiries([created, ...inquiries]);
-    setIsCreateOpen(false);
-    notify('Inquiry calon tamu berhasil dicatat!');
-    setFormData({
-      guest_name: '',
-      phone: '',
-      email: '',
-      mode: 'WHATSAPP',
-      inquiry_type: 'ROOM_STAY',
-      requested_dates: '',
-      estimated_pax: 1,
-      notes: '',
-      assigned_to: 'Duty Manager'
-    });
-  };
-
-  const handleUpdateInquiry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editInquiry) return;
-    setInquiries(prev => prev.map(item => (item.id === editInquiry.id ? editInquiry : item)));
-    setEditInquiry(null);
-    notify(`Inquiry ${editInquiry.inquiry_no} berhasil diperbarui!`);
-  };
-
-  const handleDeleteInquiry = (id: string, no: string) => {
-    if (!confirm(`Hapus catatan inquiry ${no}?`)) return;
-    setInquiries(prev => prev.filter(item => item.id !== id));
-    if (viewInquiry?.id === id) setViewInquiry(null);
-    notify(`Inquiry ${no} berhasil dihapus.`);
+  const save = () => {
+    if (!form) return;
+    const { id, estimated_pax, ...rest } = form;
+    const body = { ...rest, estimated_pax: estimated_pax ? Number(estimated_pax) : null };
+    void run(() => (id ? api.put(`/hotel/grm/inquiries/${id}`, body) : api.post('/hotel/grm/inquiries', body)), 'Inquiry tersimpan.', 'Inquiry belum tersimpan');
   };
 
   return (
-    <div className="erp-page" style={{ background: 'var(--bg-main)', minHeight: '100vh' }}>
-      {toast && (
-        <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} style={{ position: 'fixed', top: 20, right: 20, zIndex: 10100 }}>
-          {toast.msg}
-        </div>
-      )}
-
-      {/* Topbar Kompak */}
-      <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 24px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-            <HelpCircle size={16} />
+    <GrmPage
+      icon={HelpCircle} title="Inquiry & Calon Tamu" subtitle="Pertanyaan kamar, acara, dan menginap lama yang belum menjadi reservasi"
+      loading={loading} onRefresh={fetchData}
+      actions={canCreate && <button type="button" className="erp-btn erp-btn-primary" onClick={() => setForm(BLANK)}><Plus size={14} /> Inquiry Baru</button>}
+    >
+      {toast}{dialog}
+      <Stats items={[
+        { label: 'Baru', value: count('NEW'), color: '#2563eb' },
+        { label: 'Ditindaklanjuti', value: count('FOLLOWING_UP'), color: '#d97706' },
+        { label: 'Jadi reservasi', value: count('CONVERTED'), color: '#059669' },
+        { label: 'Tingkat konversi', value: rows.length ? `${Math.round((count('CONVERTED') / rows.length) * 100)}%` : '-', note: `Dari ${rows.length} inquiry`, color: '#7c3aed' },
+      ]} />
+      <div className="erp-card" style={{ padding: 0 }}>
+        <div style={{ display: 'flex', gap: 10, padding: 14, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-sub)' }} />
+            <input className="erp-input" style={{ paddingLeft: 32 }} placeholder="Cari nomor, nama, telepon, atau catatan" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <div>
-            <h1 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              Inquiry &amp; Prospek Tamu (Guest Inquiries)
-            </h1>
-            <p style={{ fontSize: 11, margin: 0, color: 'var(--text-muted)' }}>
-              Log Pertanyaan Calon Tamu, Reservasi Kamar, Banquet &amp; Pipeline Konversi PMS
-            </p>
-          </div>
+          <select className="erp-select" style={{ width: 170 }} aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Semua status</option>{entries(INQUIRY_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select className="erp-select" style={{ width: 170 }} aria-label="Jenis" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Semua jenis</option>{entries(INQUIRY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            className="erp-btn"
-            style={{ height: 28, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}
-            onClick={() => notify('Data inquiry telah diperbarui.')}
-          >
-            <RefreshCw size={12} /> Refresh
-          </button>
-          <button
-            className="erp-btn erp-btn-primary"
-            style={{ height: 28, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}
-            onClick={() => setIsCreateOpen(true)}
-          >
-            <Plus size={13} /> Catat Inquiry Baru
-          </button>
-        </div>
-      </div>
-
-      <div className="erp-scroll" style={{ padding: '14px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* Filter Bar */}
-        <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', width: 240 }}>
-              <Search size={12} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input
-                className="erp-input"
-                style={{ height: 28, paddingLeft: 27, fontSize: 11.5 }}
-                placeholder="Cari nama, no. HP, inquiry..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
-
-            <select
-              className="erp-select"
-              style={{ height: 28, fontSize: 11.5, width: 130 }}
-              value={modeFilter}
-              onChange={e => setModeFilter(e.target.value)}
-            >
-              <option value="ALL">Semua Kanal</option>
-              <option value="WHATSAPP">WhatsApp</option>
-              <option value="PHONE">Telepon</option>
-              <option value="EMAIL">Email</option>
-              <option value="WALK_IN">Walk-In</option>
-            </select>
-
-            <select
-              className="erp-select"
-              style={{ height: 28, fontSize: 11.5, width: 140 }}
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="NEW">Baru Masuk</option>
-              <option value="FOLLOWING_UP">Sedang Follow-Up</option>
-              <option value="CONVERTED">Terkonversi</option>
-              <option value="CANCELLED">Dibatalkan</option>
-            </select>
-          </div>
-
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            Total <strong>{filteredInquiries.length}</strong> Inquiry
-          </span>
-        </div>
-
-        {/* Tabel Data Inquiries dengan Penggabungan Kolom yang Rapi */}
-        <div className="erp-card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 140, whiteSpace: 'nowrap' }}>No. Inquiry &amp; Tanggal</th>
-                  <th style={{ minWidth: 180, whiteSpace: 'nowrap' }}>Calon Tamu &amp; Kontak</th>
-                  <th style={{ minWidth: 220 }}>Permintaan &amp; Kebutuhan</th>
-                  <th style={{ width: 140, whiteSpace: 'nowrap' }}>Kanal &amp; Status</th>
-                  <th style={{ width: 130, textAlign: 'right', whiteSpace: 'nowrap' }}>Aksi</th>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="erp-table">
+            <thead><tr><th>Nomor</th><th>Calon Tamu</th><th>Kebutuhan</th><th>Tanggal Diminta</th><th>Catatan</th><th>Status</th><th>Petugas</th><th>Aksi</th></tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.inquiry_no}</b><div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{fmtDate(r.inquiry_date)}</div></td>
+                  <td><b>{r.guest_name}</b><div style={{ fontSize: 12 }}>{r.phone}</div><div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{r.email}</div></td>
+                  <td>{INQUIRY_TYPES[r.inquiry_type] || r.inquiry_type}<div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{INQUIRY_MODES[r.mode] || r.mode}{r.estimated_pax && ` · ${r.estimated_pax} orang`}</div></td>
+                  <td>{r.requested_dates || '-'}</td>
+                  <td style={{ maxWidth: 260, fontSize: 12 }}>{r.notes || '-'}</td>
+                  <td>{INQUIRY_STATUS[r.status] ? <Badge tone={INQUIRY_STATUS[r.status]} /> : r.status}</td>
+                  <td>{r.assigned_to || r.created_by || '-'}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {canUpdate && <button type="button" className="erp-btn erp-btn-icon" title="Ubah" onClick={() => setForm({
+                        id: r.id, guest_name: r.guest_name, phone: r.phone, email: r.email, mode: r.mode, inquiry_type: r.inquiry_type,
+                        requested_dates: r.requested_dates, estimated_pax: r.estimated_pax ? String(r.estimated_pax) : '', notes: r.notes, status: r.status, assigned_to: r.assigned_to,
+                      })}><Edit2 size={14} /></button>}
+                      {canDelete && <button type="button" className="erp-btn erp-btn-icon" title="Hapus" onClick={async () => {
+                        if (await ask('Hapus inquiry?', `${r.inquiry_no} dari ${r.guest_name} akan dihapus permanen.`))
+                          void run(() => api.delete(`/hotel/grm/inquiries/${r.id}`), 'Inquiry dihapus.', 'Inquiry belum terhapus');
+                      }}><Trash2 size={14} color="#dc2626" /></button>}
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filteredInquiries.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} style={{ textAlign: 'center', padding: '35px 20px', color: 'var(--text-muted)', fontSize: 12 }}>
-                      Tidak ada data inquiry yang cocok dengan filter pencarian.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredInquiries.map((iq) => {
-                    const badge = getStatusBadge(iq.status);
-                    return (
-                      <tr key={iq.id}>
-                        {/* Kolom 1: No Inquiry & Tanggal */}
-                        <td>
-                          <div style={{ fontWeight: 700, color: 'var(--brand)', fontSize: 12 }}>{iq.inquiry_no}</div>
-                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                            {iq.inquiry_date}
-                          </div>
-                        </td>
-
-                        {/* Kolom 2: Calon Tamu & Kontak (Merged) */}
-                        <td>
-                          <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: 12.5 }}>{iq.guest_name}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                            <Phone size={10} color="var(--brand)" /> {iq.phone}
-                          </div>
-                          {iq.email && (
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                              <Mail size={10} /> {iq.email}
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Kolom 3: Permintaan & Kebutuhan */}
-                        <td>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 6px', borderRadius: 4, background: 'var(--surface-hover)', fontSize: 10.5, fontWeight: 700 }}>
-                            {iq.inquiry_type.replace('_', ' ')}
-                          </div>
-                          {iq.requested_dates && (
-                            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
-                              Jadwal: <strong>{iq.requested_dates}</strong> ({iq.estimated_pax} pax)
-                            </div>
-                          )}
-                          <div style={{ fontSize: 11, color: 'var(--text-main)', marginTop: 2, lineHeight: 1.4 }}>
-                            {iq.notes}
-                          </div>
-                        </td>
-
-                        {/* Kolom 4: Kanal & Status (Merged) */}
-                        <td>
-                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-main)' }}>{iq.mode}</div>
-                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>PIC: {iq.assigned_to}</div>
-                          <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: badge.bg, color: badge.color }}>
-                            {badge.label}
-                          </span>
-                        </td>
-
-                        {/* Kolom 5: Aksi (View, Update, Delete, Konversi) */}
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <button
-                              className="erp-btn"
-                              style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                              onClick={() => setViewInquiry(iq)}
-                              title="Lihat Detail Inquiry"
-                            >
-                              <Eye size={12} />
-                            </button>
-                            <button
-                              className="erp-btn"
-                              style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                              onClick={() => setEditInquiry(iq)}
-                              title="Ubah Data Inquiry"
-                            >
-                              <Edit2 size={12} />
-                            </button>
-                            <button
-                              className="erp-btn erp-btn-danger"
-                              style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                              onClick={() => handleDeleteInquiry(iq.id, iq.inquiry_no)}
-                              title="Hapus Data Inquiry"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                            <Link
-                              href="/hotel/reservations"
-                              className="erp-btn erp-btn-primary"
-                              style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
-                              title="Konversi ke Reservasi"
-                            >
-                              <ArrowRight size={12} />
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+              ))}
+              {!loading && !shown.length && <EmptyRow span={8} text={rows.length ? 'Tidak ada inquiry yang cocok dengan saringan.' : 'Belum ada inquiry.'} />}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* MODAL 1: CREATE INQUIRY */}
-      {isCreateOpen && (
-        <div className="erp-overlay" onClick={() => setIsCreateOpen(false)} style={{ zIndex: 10050 }}>
-          <div className="erp-modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Plus size={15} color="var(--brand)" />
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>Catat Inquiry Calon Tamu Baru</span>
-              </div>
-              <button className="erp-btn-ghost" onClick={() => setIsCreateOpen(false)} style={{ width: 24, height: 24, padding: 0 }}>
-                <X size={14} />
-              </button>
-            </div>
-            <form onSubmit={handleCreateInquiry}>
-              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Calon Tamu *</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={formData.guest_name}
-                      onChange={e => setFormData({ ...formData, guest_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">No. Telepon / WhatsApp *</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={formData.phone}
-                      onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Alamat Email</label>
-                    <input
-                      type="email"
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={formData.email}
-                      onChange={e => setFormData({ ...formData, email: e.target.value })}
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Kanal Kontak</label>
-                    <select
-                      className="erp-select"
-                      style={{ height: 28, fontSize: 11.5 }}
-                      value={formData.mode}
-                      onChange={e => setFormData({ ...formData, mode: e.target.value as any })}
-                    >
-                      <option value="WHATSAPP">WhatsApp</option>
-                      <option value="PHONE">Telepon</option>
-                      <option value="EMAIL">Email</option>
-                      <option value="WALK_IN">Walk-In</option>
-                      <option value="WEBSITE">Website</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Tipe Kebutuhan</label>
-                    <select
-                      className="erp-select"
-                      style={{ height: 28, fontSize: 11.5 }}
-                      value={formData.inquiry_type}
-                      onChange={e => setFormData({ ...formData, inquiry_type: e.target.value as any })}
-                    >
-                      <option value="ROOM_STAY">Menginap Kamar (Room Stay)</option>
-                      <option value="BANQUET_EVENT">Banquet / Meeting Event</option>
-                      <option value="WEDDING">Pernikahan (Wedding)</option>
-                      <option value="LONG_STAY">Long Stay / Bulanan</option>
-                      <option value="GENERAL">Informasi Umum</option>
-                    </select>
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Estimasi Tanggal &amp; Pax</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      placeholder="Contoh: 14-16 Nov 2026 (50 pax)"
-                      value={formData.requested_dates}
-                      onChange={e => setFormData({ ...formData, requested_dates: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Catatan Kebutuhan Calon Tamu</label>
-                  <textarea
-                    className="erp-input"
-                    rows={3}
-                    style={{ fontSize: 12, lineHeight: 1.4, resize: 'vertical' }}
-                    value={formData.notes}
-                    onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="erp-btn" onClick={() => setIsCreateOpen(false)} style={{ height: 28, fontSize: 11.5, whiteSpace: 'nowrap' }}>
-                  Batal
-                </button>
-                <button type="submit" className="erp-btn erp-btn-primary" style={{ height: 28, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
-                  <Save size={12} /> Simpan Inquiry
-                </button>
-              </div>
-            </form>
+      {form && (
+        <Modal title={form.id ? 'Ubah Inquiry' : 'Inquiry Baru'} busy={busy} onClose={() => setForm(null)} onSubmit={save}>
+          <div className="erp-form-row">
+            <Field label="Nama *"><input className="erp-input" required value={form.guest_name} onChange={(e) => setForm({ ...form, guest_name: e.target.value })} /></Field>
+            <Field label="Telepon *"><input className="erp-input" required minLength={5} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
           </div>
-        </div>
-      )}
-
-      {/* MODAL 2: VIEW INQUIRY DETAIL */}
-      {viewInquiry && (
-        <div className="erp-overlay" onClick={() => setViewInquiry(null)} style={{ zIndex: 10050 }}>
-          <div className="erp-modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Eye size={15} color="var(--brand)" />
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Detail Inquiry: {viewInquiry.inquiry_no}
-                </span>
-              </div>
-              <button className="erp-btn-ghost" onClick={() => setViewInquiry(null)} style={{ width: 24, height: 24, padding: 0 }}>
-                <X size={14} />
-              </button>
-            </div>
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
-              <div style={{ padding: '10px 12px', background: 'var(--surface-hover)', borderRadius: 6, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <div><span style={{ color: 'var(--text-muted)' }}>Nama Tamu:</span> <strong>{viewInquiry.guest_name}</strong></div>
-                <div><span style={{ color: 'var(--text-muted)' }}>Status:</span> <strong>{viewInquiry.status}</strong></div>
-                <div><span style={{ color: 'var(--text-muted)' }}>No. Telepon:</span> <strong>{viewInquiry.phone}</strong></div>
-                <div><span style={{ color: 'var(--text-muted)' }}>Kanal Kontak:</span> <strong>{viewInquiry.mode}</strong></div>
-                <div><span style={{ color: 'var(--text-muted)' }}>Email:</span> <strong>{viewInquiry.email || '-'}</strong></div>
-                <div><span style={{ color: 'var(--text-muted)' }}>PIC Bertugas:</span> <strong>{viewInquiry.assigned_to}</strong></div>
-              </div>
-
-              <div>
-                <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Tipe Permintaan:</span>
-                <div style={{ fontWeight: 600 }}>{viewInquiry.inquiry_type.replace('_', ' ')} &middot; Jadwal: {viewInquiry.requested_dates || '-'} ({viewInquiry.estimated_pax} pax)</div>
-              </div>
-
-              <div>
-                <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Catatan / Detail Kebutuhan:</span>
-                <div style={{ padding: 10, background: 'var(--surface-hover)', borderRadius: 6, lineHeight: 1.5 }}>
-                  {viewInquiry.notes}
-                </div>
-              </div>
-            </div>
-            <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="erp-btn erp-btn-danger"
-                style={{ height: 28, fontSize: 11.5, whiteSpace: 'nowrap' }}
-                onClick={() => handleDeleteInquiry(viewInquiry.id, viewInquiry.inquiry_no)}
-              >
-                <Trash2 size={12} /> Hapus
-              </button>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ height: 28, fontSize: 11.5, whiteSpace: 'nowrap' }}
-                  onClick={() => {
-                    setEditInquiry(viewInquiry);
-                    setViewInquiry(null);
-                  }}
-                >
-                  <Edit2 size={12} /> Edit Data
-                </button>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ height: 28, fontSize: 11.5, whiteSpace: 'nowrap' }}
-                  onClick={() => setViewInquiry(null)}
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
+          <div className="erp-form-row">
+            <Field label="Email"><input className="erp-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label="Masuk lewat">
+              <select className="erp-select" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>{entries(INQUIRY_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </Field>
           </div>
-        </div>
-      )}
-
-      {/* MODAL 3: UPDATE / EDIT INQUIRY */}
-      {editInquiry && (
-        <div className="erp-overlay" onClick={() => setEditInquiry(null)} style={{ zIndex: 10050 }}>
-          <div className="erp-modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Edit2 size={15} color="var(--brand)" />
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Perbarui Inquiry: {editInquiry.inquiry_no}
-                </span>
-              </div>
-              <button className="erp-btn-ghost" onClick={() => setEditInquiry(null)} style={{ width: 24, height: 24, padding: 0 }}>
-                <X size={14} />
-              </button>
-            </div>
-            <form onSubmit={handleUpdateInquiry}>
-              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Calon Tamu *</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={editInquiry.guest_name}
-                      onChange={e => setEditInquiry({ ...editInquiry, guest_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">No. Telepon / WhatsApp *</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={editInquiry.phone}
-                      onChange={e => setEditInquiry({ ...editInquiry, phone: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Status Follow-Up</label>
-                    <select
-                      className="erp-select"
-                      style={{ height: 28, fontSize: 11.5 }}
-                      value={editInquiry.status}
-                      onChange={e => setEditInquiry({ ...editInquiry, status: e.target.value as any })}
-                    >
-                      <option value="NEW">Baru Masuk (New)</option>
-                      <option value="FOLLOWING_UP">Sedang Follow-Up</option>
-                      <option value="CONVERTED">Terkonversi ke Reservasi</option>
-                      <option value="CANCELLED">Dibatalkan</option>
-                    </select>
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">PIC Penanggung Jawab</label>
-                    <input
-                      className="erp-input"
-                      style={{ height: 28, fontSize: 12 }}
-                      value={editInquiry.assigned_to}
-                      onChange={e => setEditInquiry({ ...editInquiry, assigned_to: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Catatan Follow-Up Terkini</label>
-                  <textarea
-                    className="erp-input"
-                    rows={3}
-                    style={{ fontSize: 12, lineHeight: 1.4, resize: 'vertical' }}
-                    value={editInquiry.notes}
-                    onChange={e => setEditInquiry({ ...editInquiry, notes: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="erp-btn" onClick={() => setEditInquiry(null)} style={{ height: 28, fontSize: 11.5, whiteSpace: 'nowrap' }}>
-                  Batal
-                </button>
-                <button type="submit" className="erp-btn erp-btn-primary" style={{ height: 28, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
-                  <Save size={12} /> Simpan Perubahan (Update)
-                </button>
-              </div>
-            </form>
+          <div className="erp-form-row">
+            <Field label="Kebutuhan">
+              <select className="erp-select" value={form.inquiry_type} onChange={(e) => setForm({ ...form, inquiry_type: e.target.value })}>{entries(INQUIRY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </Field>
+            <Field label="Status">
+              <select className="erp-select" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{entries(INQUIRY_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </Field>
           </div>
-        </div>
+          <div className="erp-form-row">
+            <Field label="Tanggal yang diminta"><input className="erp-input" maxLength={100} placeholder="Contoh: 10-12 Januari" value={form.requested_dates} onChange={(e) => setForm({ ...form, requested_dates: e.target.value })} /></Field>
+            <Field label="Perkiraan orang" width={150}><input className="erp-input" type="number" min={1} step={1} value={form.estimated_pax} onChange={(e) => setForm({ ...form, estimated_pax: e.target.value })} /></Field>
+          </div>
+          <Field label="Petugas yang menangani"><input className="erp-input" maxLength={150} value={form.assigned_to} onChange={(e) => setForm({ ...form, assigned_to: e.target.value })} /></Field>
+          <Field label="Catatan"><textarea className="erp-input" style={{ height: 80 }} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+        </Modal>
       )}
-    </div>
+    </GrmPage>
   );
 }

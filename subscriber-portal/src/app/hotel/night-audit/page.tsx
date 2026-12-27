@@ -96,7 +96,6 @@ export default function NightAuditTerminalPage() {
   const [businessDateRaw, setBusinessDateRaw] = useState<string>('');
   const [nextBusinessDate, setNextBusinessDate] = useState<string>('');
   const [nextBusinessDateRaw, setNextBusinessDateRaw] = useState<string>('');
-  const [propertyName, setPropertyName] = useState<string>('');
   
   const [isSystemFrozen, setIsSystemFrozen] = useState<boolean>(false);
   const [freezeReason, setFreezeReason] = useState<string | null>(null);
@@ -126,17 +125,16 @@ export default function NightAuditTerminalPage() {
   const [depositModal, setDepositModal] = useState<{ open: boolean; item?: any; amount: number; type: string } | null>(null);
   const [voidModal, setVoidModal] = useState<{ open: boolean; item?: any; reason: string } | null>(null);
   const [cancelModal, setCancelModal] = useState<{ open: boolean; item?: any; remark: string } | null>(null);
+  const [postingFolio, setPostingFolio] = useState(false);
   const [extraChargeModal, setExtraChargeModal] = useState<{ open: boolean; room?: any; category: string; desc: string; amount: number } | null>(null);
   
   // Terminal Modal (Separated modal view, locked during audit)
   const [terminalModalOpen, setTerminalModalOpen] = useState<boolean>(false);
 
-  // Rollback Modal (Supervisor approval required)
+  // Rollback butuh hak Rollback pada menu ini; server memeriksanya dari akun yang login
   const [rollbackModal, setRollbackModal] = useState<{
     open: boolean;
     log?: any;
-    supervisorUsername: string;
-    supervisorPin: string;
     justification: string;
     submitting: boolean;
   } | null>(null);
@@ -213,7 +211,6 @@ export default function NightAuditTerminalPage() {
         setBusinessDate(formatDateLabel(res.current_business_date));
         setNextBusinessDateRaw(res.next_business_date);
         setNextBusinessDate(formatDateLabel(res.next_business_date));
-        if (res.property_name) setPropertyName(res.property_name);
         setIsSystemFrozen(Boolean(res.is_system_frozen));
         setFreezeReason(res.freeze_reason || null);
         setAlreadyAuditedToday(Boolean(res.already_audited_today));
@@ -305,10 +302,8 @@ export default function NightAuditTerminalPage() {
   };
 
   const toggleSelectRow = (id: string) => {
-    const next = new Set(selectedRowIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedRowIds(next);
+    // Setiap tombol langkah bekerja untuk satu tamu, jadi memilih baris lain menggantikan yang lama
+    setSelectedRowIds(new Set(selectedRowIds.has(id) ? [] : [id]));
   };
 
   // Actions for Wizard
@@ -319,8 +314,60 @@ export default function NightAuditTerminalPage() {
       notify(res?.message || 'Reservasi ditandai No-Show');
       await fetchWizardData();
     } catch (e: any) {
-      notify('Gagal menandai No-Show: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal menandai No-Show'), false);
     }
+  };
+
+  /** Pembayaran atau tagihan tambahan ke folio milik reservasi */
+  const postToFolio = async (reservationId: string, body: { transaction_type: string; category: string; description: string; amount: number }) => {
+    if (!(body.amount > 0)) {
+      notify('Nominal harus lebih dari 0.', false);
+      return false;
+    }
+    try {
+      const folios = await api.get<{ id: string }[]>(`/hotel/folios?reservation_id=${reservationId}`);
+      if (!folios?.[0]) {
+        notify('Folio tamu ini tidak ditemukan.', false);
+        return false;
+      }
+      await api.post(`/hotel/folios/${folios[0].id}/transactions`, body);
+      await fetchWizardData();
+      return true;
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Transaksi gagal disimpan ke folio.'), false);
+      return false;
+    }
+  };
+
+  const handleSaveDeposit = async () => {
+    if (!depositModal?.item || postingFolio) return;
+    setPostingFolio(true);
+    const { item, amount, type } = depositModal;
+    const ok = await postToFolio(item.id, {
+      transaction_type: 'payment',
+      category: `payment_${type}`,
+      description: `Uang muka ${item.booking_no || item.res_no}`,
+      amount,
+    });
+    setPostingFolio(false);
+    if (!ok) return;
+    setDepositModal(null);
+    notify(`Uang muka Rp ${amount.toLocaleString('id-ID')} masuk ke folio ${item.guest_name}.`);
+  };
+
+  const handlePostExtraCharge = async () => {
+    if (!extraChargeModal?.room || postingFolio) return;
+    const { room, category, desc, amount } = extraChargeModal;
+    if (!desc.trim()) {
+      notify('Keterangan biaya wajib diisi.', false);
+      return;
+    }
+    setPostingFolio(true);
+    const ok = await postToFolio(room.id, { transaction_type: 'charge', category, description: desc.trim(), amount });
+    setPostingFolio(false);
+    if (!ok) return;
+    setExtraChargeModal(null);
+    notify(`${desc.trim()} Rp ${amount.toLocaleString('id-ID')} masuk ke folio kamar ${room.room_number}.`);
   };
 
   const handleConfirmVoid = async () => {
@@ -334,7 +381,7 @@ export default function NightAuditTerminalPage() {
       setVoidModal(null);
       await fetchWizardData();
     } catch (e: any) {
-      notify('Gagal memproses VOID: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal memproses VOID'), false);
     }
   };
 
@@ -353,7 +400,7 @@ export default function NightAuditTerminalPage() {
       setCancelModal(null);
       await fetchWizardData();
     } catch (e: any) {
-      notify('Gagal memproses pembatalan: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal memproses pembatalan'), false);
     }
   };
 
@@ -364,7 +411,7 @@ export default function NightAuditTerminalPage() {
       notify(res?.message || 'Masa menginap diperpanjang 1 hari');
       await fetchWizardData();
     } catch (e: any) {
-      notify('Gagal memperpanjang menginap: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal memperpanjang menginap'), false);
     }
   };
 
@@ -375,7 +422,7 @@ export default function NightAuditTerminalPage() {
       notify(res?.message || 'Tamu berhasil di-check out');
       await fetchWizardData();
     } catch (e: any) {
-      notify('Gagal memproses check out: ' + (e.message || ''), false);
+      notify(apiErrorMessage(e, 'Gagal memproses check out'), false);
     }
   };
 
@@ -568,14 +615,6 @@ export default function NightAuditTerminalPage() {
   const handleExecuteRollback = async () => {
     if (!rollbackModal?.log?.audit_date) return;
 
-    if (!rollbackModal.supervisorUsername.trim()) {
-      notify('Username Supervisor wajib diisi!', false);
-      return;
-    }
-    if (!rollbackModal.supervisorPin.trim()) {
-      notify('PIN / Password Supervisor wajib diisi!', false);
-      return;
-    }
     if (!rollbackModal.justification || rollbackModal.justification.trim().length < 15) {
       notify('Justifikasi pembatalan (Rollback) wajib diisi mendalam, minimal 15 karakter!', false);
       return;
@@ -586,8 +625,6 @@ export default function NightAuditTerminalPage() {
     try {
       const res = await api.post('/hotel/night-audit/rollback', {
         target_audit_date: rollbackModal.log.audit_date,
-        supervisor_username: rollbackModal.supervisorUsername.trim(),
-        supervisor_pin: rollbackModal.supervisorPin.trim(),
         justification: rollbackModal.justification.trim()
       });
 
@@ -602,9 +639,7 @@ export default function NightAuditTerminalPage() {
         window.dispatchEvent(new CustomEvent('business-date-changed'));
       }
     } catch (err: any) {
-      const raw = err?.message || 'Gagal melakukan rollback audit.';
-      const clean = raw.replace(/\(POST [^)]+\)/, '').replace(/\d{3}\s+Internal Server Error:\s*/, '').trim();
-      notify(clean, false);
+      notify(apiErrorMessage(err, 'Rollback Night Audit gagal.'), false);
       setRollbackModal(prev => prev ? { ...prev, submitting: false } : null);
     }
   };
@@ -641,12 +676,9 @@ export default function NightAuditTerminalPage() {
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div className="erp-topbar-title" style={{ whiteSpace: 'nowrap' }}>
-                Audit Malam (Night Audit Wizard)
+              <div className="erp-topbar-title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Audit Malam (Night Audit)
               </div>
-              <span className="chip" style={{ fontSize: 10, padding: '1px 6px', whiteSpace: 'nowrap' }}>
-                {propertyName}
-              </span>
             </div>
             <div className="erp-topbar-sub" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               Day Close & Rollover Tanggal Bisnis &bull; 13-Langkah Wizard (eZee PMS Reference) &bull; Mode Kilat Sekali Klik
@@ -668,10 +700,10 @@ export default function NightAuditTerminalPage() {
             fontWeight: 600
           }}>
             <Calendar size={13} color="var(--brand)" />
-            <span style={{ color: 'var(--text-main)' }}>{businessDate || '14 Okt 2026'}</span>
+            <span style={{ color: 'var(--text-main)' }}>{businessDate || '-'}</span>
             <ArrowRight size={11} color="var(--text-muted)" />
             <Clock size={13} color="#a855f7" />
-            <span style={{ color: '#a855f7' }}>{nextBusinessDate || '15 Okt 2026'}</span>
+            <span style={{ color: '#a855f7' }}>{nextBusinessDate || '-'}</span>
           </div>
 
           {isSystemFrozen && (
@@ -748,7 +780,7 @@ export default function NightAuditTerminalPage() {
       <div className="erp-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {/* Tab Navigation */}
-        <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 8, overflowX: 'auto', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 8, flexShrink: 0, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {[
               { id: 'wizard', label: '13-Step Wizard (Panduan Lengkap)', icon: Layers },
@@ -826,7 +858,7 @@ export default function NightAuditTerminalPage() {
                   return (
                     <div
                       key={step.id}
-                      onClick={() => setCurrentStep(step.id)}
+                      onClick={() => { setCurrentStep(step.id); setSelectedRowIds(new Set()); }}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -860,7 +892,7 @@ export default function NightAuditTerminalPage() {
 
               <div style={{ padding: 12, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface)' }}>
                 <div>Status Hari Bisnis:</div>
-                <strong style={{ color: 'var(--brand)' }}>{businessDate || '14 Okt 2026'}</strong>
+                <strong style={{ color: 'var(--brand)' }}>{businessDate || '-'}</strong>
               </div>
             </div>
 
@@ -1006,7 +1038,6 @@ export default function NightAuditTerminalPage() {
                               <th>Booking Date</th>
                               <th>Source</th>
                               <th>Contact No</th>
-                              <th>User</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1027,7 +1058,6 @@ export default function NightAuditTerminalPage() {
                                   <td>{formatDateLabel(b.booking_date)}</td>
                                   <td><span className="chip" style={{ fontSize: 10 }}>{b.source}</span></td>
                                   <td>{b.contact_no}</td>
-                                  <td>{b.user}</td>
                                 </tr>
                               );
                             })}
@@ -1087,7 +1117,7 @@ export default function NightAuditTerminalPage() {
                         {/* Notice & Bottom Context Actions */}
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
                           <div style={{ fontSize: 11.5, color: '#ef4444', fontStyle: 'italic' }}>
-                            * Booking is supposed to be cancelled because no deposit is given.
+                            {!(wizardData.step2_bookings[selectedBookingIndex].payment > 0) && '* Belum ada uang muka. Minta deposit atau putuskan batal/no-show.'}
                           </div>
 
                           <div style={{ display: 'flex', gap: 6 }}>
@@ -1095,7 +1125,7 @@ export default function NightAuditTerminalPage() {
                               className="erp-btn"
                               onClick={() => {
                                 const b = wizardData.step2_bookings[selectedBookingIndex];
-                                setDepositModal({ open: true, item: b, amount: b.tariff_offered, type: 'Cash' });
+                                setDepositModal({ open: true, item: b, amount: 0, type: 'cash' });
                               }}
                               style={{ height: 28, fontSize: 11 }}
                             >
@@ -1149,7 +1179,7 @@ export default function NightAuditTerminalPage() {
                             <th>Rt. Type</th>
                             <th>Tariff Ofrd.</th>
                             <th>Payment</th>
-                            <th>User</th>
+                            <th>Sumber</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1175,7 +1205,7 @@ export default function NightAuditTerminalPage() {
                                 <td style={{ color: r.payment > 0 ? '#10b981' : '#ef4444', fontWeight: 700 }}>
                                   Rp {Number(r.payment).toLocaleString('id-ID')}
                                 </td>
-                                <td>{r.user}</td>
+                                <td>{r.source}</td>
                               </tr>
                             ))
                           )}
@@ -1185,7 +1215,7 @@ export default function NightAuditTerminalPage() {
 
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
                       <div style={{ fontSize: 11.5, color: '#ef4444', fontStyle: 'italic' }}>
-                        * Reservation is supposed to be cancelled because no deposit is given.
+                        {wizardData?.step3_reservations?.some((x: any) => !(x.payment > 0)) && '* Reservasi tanpa uang muka perlu diputuskan: minta deposit, no-show, atau batal.'}
                       </div>
 
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -1195,7 +1225,7 @@ export default function NightAuditTerminalPage() {
                           onClick={() => {
                             const firstId = Array.from(selectedRowIds)[0];
                             const item = wizardData.step3_reservations.find((x: any) => x.id === firstId);
-                            if (item) setDepositModal({ open: true, item, amount: item.tariff_ofrd, type: 'Transfer' });
+                            if (item) setDepositModal({ open: true, item, amount: 0, type: 'cash' });
                           }}
                           style={{ height: 28, fontSize: 11 }}
                         >
@@ -1535,43 +1565,35 @@ export default function NightAuditTerminalPage() {
                 {currentStep === 8 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                      Carry Forwarded Suspense Rooms: Daftar tamu yang tarif sewanya belum diposting lebih dari 1 hari:
+                      Malam sebelum hari ini yang sewanya belum masuk folio. Malam ini ditagih otomatis saat tamu check-out:
                     </div>
 
                     <div style={{ maxHeight: 380, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
                       <table className="erp-table erp-table-compact">
                         <thead>
                           <tr>
-                            <th style={{ width: 36, textAlign: 'center' }}>#</th>
                             <th>Folio No</th>
                             <th>Room</th>
                             <th>Guest Name</th>
-                            <th>Tran. Date</th>
+                            <th>Malam</th>
                             <th>Check In</th>
                             <th>Check Out</th>
-                            <th>Balance</th>
+                            <th>Sewa Malam Itu</th>
                           </tr>
                         </thead>
                         <tbody>
                           {wizardData?.step8_suspense?.length === 0 ? (
-                            <tr><td colSpan={8} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>Tidak ada Suspense Rooms saat ini. Seluruh tarif kamar mutakhir.</td></tr>
+                            <tr><td colSpan={7} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>Tidak ada Suspense Rooms saat ini. Seluruh tarif kamar mutakhir.</td></tr>
                           ) : (
                             wizardData?.step8_suspense?.map((s: any) => (
                               <tr key={s.id}>
-                                <td style={{ textAlign: 'center' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedRowIds.has(s.id)}
-                                    onChange={() => toggleSelectRow(s.id)}
-                                  />
-                                </td>
                                 <td style={{ fontWeight: 700, color: 'var(--brand)' }}>{s.folio_no}</td>
                                 <td style={{ fontWeight: 600 }}>{s.room}</td>
                                 <td>{s.guest_name}</td>
                                 <td>{formatDateLabel(s.tran_date)}</td>
                                 <td>{formatDateLabel(s.check_in)}</td>
                                 <td>{formatDateLabel(s.check_out)}</td>
-                                <td style={{ fontWeight: 700 }}>Rp {Number(s.balance).toLocaleString('id-ID')}</td>
+                                <td style={{ fontWeight: 700 }}>Rp {Number(s.amount).toLocaleString('id-ID')}</td>
                               </tr>
                             ))
                           )}
@@ -1582,17 +1604,6 @@ export default function NightAuditTerminalPage() {
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
                       <button className="erp-btn" onClick={() => handlePrint('Suspense Rooms')} style={{ height: 28, fontSize: 11 }}>
                         <Printer size={12} /> Print
-                      </button>
-                      <button
-                        className="erp-btn"
-                        disabled={selectedRowIds.size === 0}
-                        onClick={() => {
-                          const firstId = Array.from(selectedRowIds)[0];
-                          handleExtendStay(firstId);
-                        }}
-                        style={{ height: 28, fontSize: 11, background: '#3b82f6', color: '#fff', borderColor: '#3b82f6' }}
-                      >
-                        <DollarSign size={12} /> Tariff Post
                       </button>
                     </div>
                   </div>
@@ -1656,7 +1667,7 @@ export default function NightAuditTerminalPage() {
                         onClick={() => {
                           const firstId = Array.from(selectedRowIds)[0];
                           const item = wizardData.step10_stayovers.find((x: any) => x.id === firstId);
-                          setExtraChargeModal({ open: true, room: item, category: 'Food & Beverage', desc: 'Room Service Dinner', amount: 150000 });
+                          setExtraChargeModal({ open: true, room: item, category: 'fb_restaurant', desc: '', amount: 0 });
                         }}
                         style={{ height: 28, fontSize: 11, background: 'var(--brand)', color: '#fff', borderColor: 'var(--brand)' }}
                       >
@@ -2013,8 +2024,6 @@ export default function NightAuditTerminalPage() {
                                 onClick={() => setRollbackModal({
                                   open: true,
                                   log,
-                                  supervisorUsername: '',
-                                  supervisorPin: '',
                                   justification: '',
                                   submitting: false
                                 })}
@@ -2029,7 +2038,7 @@ export default function NightAuditTerminalPage() {
                                   borderColor: '#fca5a5',
                                   background: 'rgba(239, 68, 68, 0.04)'
                                 }}
-                                title="Batalkan tutup buku & kembalikan seluruh transaksi ke tanggal ini"
+                                title="Batalkan tutup buku dan kembalikan tanggal bisnis ke tanggal ini"
                               >
                                 <RotateCcw size={12} /> Rollback / Undo
                               </button>
@@ -2070,10 +2079,10 @@ export default function NightAuditTerminalPage() {
                       value={depositModal.type}
                       onChange={e => setDepositModal({ ...depositModal, type: e.target.value })}
                     >
-                      <option value="Cash">Cash / Tunai</option>
-                      <option value="Transfer">Bank Transfer</option>
-                      <option value="EDC Card">Kartu Debit/Kredit EDC</option>
-                      <option value="QRIS">QRIS Dinamis</option>
+                      <option value="cash">Cash / Tunai</option>
+                      <option value="transfer">Bank Transfer</option>
+                      <option value="card">Kartu Debit/Kredit EDC</option>
+                      <option value="qris">QRIS</option>
                     </select>
                   </div>
                 </div>
@@ -2093,11 +2102,8 @@ export default function NightAuditTerminalPage() {
                 <button className="erp-btn" onClick={() => setDepositModal(null)}>Batal</button>
                 <button
                   className="erp-btn erp-btn-primary"
-                  onClick={() => {
-                    notify(`Deposit Rp ${Number(depositModal.amount).toLocaleString('id-ID')} berhasil dicatat.`);
-                    setDepositModal(null);
-                    fetchWizardData();
-                  }}
+                  disabled={postingFolio}
+                  onClick={() => void handleSaveDeposit()}
                 >
                   Simpan Deposit
                 </button>
@@ -2208,11 +2214,11 @@ export default function NightAuditTerminalPage() {
                     value={extraChargeModal.category}
                     onChange={e => setExtraChargeModal({ ...extraChargeModal, category: e.target.value })}
                   >
-                    <option value="Food & Beverage">Food & Beverage (Room Service / Restoran)</option>
-                    <option value="Laundry">Laundry & Dry Cleaning</option>
-                    <option value="Minibar">Minibar Snack & Beverage</option>
-                    <option value="Spa & Wellness">Spa & Wellness Treatment</option>
-                    <option value="Transportation">Airport Transfer / Taxi</option>
+                    <option value="fb_restaurant">Food & Beverage (Room Service / Restoran)</option>
+                    <option value="laundry">Laundry & Dry Cleaning</option>
+                    <option value="minibar">Minibar Snack & Beverage</option>
+                    <option value="spa">Spa & Wellness Treatment</option>
+                    <option value="transport">Airport Transfer / Taxi</option>
                   </select>
                 </div>
                 <div className="erp-field">
@@ -2238,10 +2244,8 @@ export default function NightAuditTerminalPage() {
                 <button className="erp-btn" onClick={() => setExtraChargeModal(null)}>Batal</button>
                 <button
                   className="erp-btn erp-btn-primary"
-                  onClick={() => {
-                    notify(`Biaya ekstra ${extraChargeModal.desc} (Rp ${Number(extraChargeModal.amount).toLocaleString('id-ID')}) diposting.`);
-                    setExtraChargeModal(null);
-                  }}
+                  disabled={postingFolio}
+                  onClick={() => void handlePostExtraCharge()}
                 >
                   Posting ke Folio
                 </button>
@@ -2565,7 +2569,8 @@ export default function NightAuditTerminalPage() {
                     <span>PERINGATAN OPERASIONAL KRITIS</span>
                   </div>
                   Rollback akan membatalkan tutup buku dan mengembalikan tanggal kerja sistem ke <strong>{formatDateLabel(rollbackModal.log?.audit_date)}</strong>.
-                  Seluruh transaksi, posting folio, dan reservasi yang ditutup dalam periode tersebut akan <strong>dikembalikan ke status transaksi aktif (In-House)</strong> untuk disunting atau dikoreksi ulang.
+                  Tagihan dan pembayaran yang sudah tercatat tetap ada. Tamu yang sudah check-out <strong>tidak dibuka otomatis</strong>;
+                  batalkan satu per satu lewat Undo Check-Out bila perlu. Setelah koreksi, jalankan Night Audit lagi.
                 </div>
 
                 <div className="erp-form-row">
@@ -2588,38 +2593,6 @@ export default function NightAuditTerminalPage() {
                       disabled
                       style={{ background: 'var(--surface-hover)' }}
                     />
-                  </div>
-                </div>
-
-                <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Shield size={14} color="#a855f7" />
-                    <span>Otorisasi Supervisor / Manajer Wajib</span>
-                  </div>
-
-                  <div className="erp-form-row">
-                    <div className="erp-field" style={{ flex: 1 }}>
-                      <label className="erp-label">Username Supervisor *</label>
-                      <input
-                        type="text"
-                        className="erp-input"
-                        placeholder="Contoh: supervisor / manager"
-                        value={rollbackModal.supervisorUsername}
-                        onChange={e => setRollbackModal({ ...rollbackModal, supervisorUsername: e.target.value })}
-                        disabled={rollbackModal.submitting}
-                      />
-                    </div>
-                    <div className="erp-field" style={{ flex: 1 }}>
-                      <label className="erp-label">PIN / Password Supervisor *</label>
-                      <input
-                        type="password"
-                        className="erp-input"
-                        placeholder="••••••••"
-                        value={rollbackModal.supervisorPin}
-                        onChange={e => setRollbackModal({ ...rollbackModal, supervisorPin: e.target.value })}
-                        disabled={rollbackModal.submitting}
-                      />
-                    </div>
                   </div>
                 </div>
 
@@ -2654,14 +2627,14 @@ export default function NightAuditTerminalPage() {
                 <button
                   type="button"
                   className="erp-btn"
-                  disabled={rollbackModal.submitting || rollbackModal.justification.trim().length < 15 || !rollbackModal.supervisorUsername.trim() || !rollbackModal.supervisorPin.trim()}
+                  disabled={rollbackModal.submitting || rollbackModal.justification.trim().length < 15}
                   onClick={handleExecuteRollback}
                   style={{
                     background: '#ef4444',
                     color: '#fff',
                     borderColor: '#ef4444',
                     fontWeight: 700,
-                    opacity: (rollbackModal.submitting || rollbackModal.justification.trim().length < 15 || !rollbackModal.supervisorUsername.trim() || !rollbackModal.supervisorPin.trim()) ? 0.6 : 1
+                    opacity: (rollbackModal.submitting || rollbackModal.justification.trim().length < 15) ? 0.6 : 1
                   }}
                 >
                   {rollbackModal.submitting ? (

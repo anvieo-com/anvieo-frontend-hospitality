@@ -9,7 +9,10 @@ import {
   DollarSign, KeyRound, Truck, Home, Sparkles, Building,
   ShieldAlert, Tag, Box, ArrowRight, Phone, Mail, User
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { addDays } from '@/lib/hotelDateUtils';
+import { usePerm } from '@/components/PermissionGate';
 import { hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
@@ -97,6 +100,8 @@ interface HotelRoomOption {
 
 export default function LostFoundPage() {
   const hotel = useHotelIdentity();
+  const { canCreate, canUpdate } = usePerm('/hotel/utilities/lost-found');
+  const today = useHotelToday();
   const [activeTab, setActiveTab] = useState<'FOUND' | 'LOST'>('FOUND');
   const [items, setItems] = useState<LostFoundItem[]>([]);
   const [rooms, setRooms] = useState<HotelRoomOption[]>([]);
@@ -120,15 +125,15 @@ export default function LostFoundPage() {
     item_name: '',
     category: 'Valuables',
     item_description: '',
-    date_reported: new Date().toISOString().slice(0, 10),
-    time_reported: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+    date_reported: today,
+    time_reported: new Date().toTimeString().slice(0, 5),
     location: '',
     room_number: '',
     room_id: '',
     guest_name: '',
     guest_contact: '',
     reported_by: '',
-    storage_location: 'Brankas Front Office #01',
+    storage_location: '',
     photo_url: '',
 
     // Physical fields
@@ -160,9 +165,9 @@ export default function LostFoundPage() {
 
     // Storage
     storage_type: 'FO_SAFE',
-    storage_bin_rack: 'Rak A-01 / Box 1',
+    storage_bin_rack: '',
     tag_number: '',
-    retention_expiry_date: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+    retention_expiry_date: addDays(today, 90),
     is_valuable: false,
 
     // Finance & Courier
@@ -178,10 +183,10 @@ export default function LostFoundPage() {
     resolved_mode: 'none' as 'none' | 'return' | 'discard',
     returned_by: '',
     returned_to: '',
-    returned_date: new Date().toISOString().slice(0, 10),
+    returned_date: today,
     return_notes: '',
     discarded_by: '',
-    discarded_date: new Date().toISOString().slice(0, 10),
+    discarded_date: today,
     discard_reason: '',
   });
 
@@ -192,12 +197,12 @@ export default function LostFoundPage() {
   const [resolveForm, setResolveForm] = useState({
     returned_by: '',
     returned_to: '',
-    returned_date: new Date().toISOString().slice(0, 10),
+    returned_date: today,
     id_card_verified: '',
     handover_method: 'DIRECT_PICKUP',
     return_notes: '',
     discarded_by: '',
-    discarded_date: new Date().toISOString().slice(0, 10),
+    discarded_date: today,
     discard_reason: '',
     disposition_type: 'DESTROYED',
     courier_fee: 0,
@@ -224,8 +229,8 @@ export default function LostFoundPage() {
       } else if (res?.items) {
         setRooms(res.items);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Daftar kamar gagal dimuat.'), false);
     }
   }, []);
 
@@ -246,8 +251,7 @@ export default function LostFoundPage() {
         setItems([]);
       }
     } catch (err: any) {
-      console.error('Fetch lost found error', err);
-      notify('Gagal memuat data Lost & Found', false);
+      notify(apiErrorMessage(err, 'Data Lost & Found gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -307,15 +311,15 @@ export default function LostFoundPage() {
       item_name: '',
       category: 'Valuables',
       item_description: '',
-      date_reported: new Date().toISOString().slice(0, 10),
-      time_reported: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      date_reported: today,
+      time_reported: new Date().toTimeString().slice(0, 5),
       location: '',
       room_number: '',
       room_id: '',
       guest_name: '',
       guest_contact: '',
       reported_by: '',
-      storage_location: activeTab === 'FOUND' ? 'Brankas Front Office #01' : '-',
+      storage_location: '',
       photo_url: '',
 
       color: '',
@@ -342,9 +346,9 @@ export default function LostFoundPage() {
       handover_method: 'DIRECT_PICKUP',
 
       storage_type: 'FO_SAFE',
-      storage_bin_rack: 'Rak A-01 / Box 1',
+      storage_bin_rack: '',
       tag_number: `TAG-${Date.now().toString().slice(-6)}`,
-      retention_expiry_date: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+      retention_expiry_date: addDays(today, 90),
       is_valuable: false,
 
       courier_fee: 0,
@@ -358,10 +362,10 @@ export default function LostFoundPage() {
       resolved_mode: 'none',
       returned_by: '',
       returned_to: '',
-      returned_date: new Date().toISOString().slice(0, 10),
+      returned_date: today,
       return_notes: '',
       discarded_by: '',
-      discarded_date: new Date().toISOString().slice(0, 10),
+      discarded_date: today,
       discard_reason: '',
     });
     setShowDrawer(true);
@@ -427,10 +431,10 @@ export default function LostFoundPage() {
       resolved_mode: item.status === 'RETURNED' ? 'return' : item.status === 'DISCARDED' ? 'discard' : 'none',
       returned_by: item.returned_by || '',
       returned_to: item.returned_to || item.guest_name || '',
-      returned_date: item.returned_at ? item.returned_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      returned_date: item.returned_at ? item.returned_at.slice(0, 10) : today,
       return_notes: item.return_notes || '',
       discarded_by: item.discarded_by || '',
-      discarded_date: item.discarded_at ? item.discarded_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      discarded_date: item.discarded_at ? item.discarded_at.slice(0, 10) : today,
       discard_reason: item.discard_reason || '',
     });
     setShowDrawer(true);
@@ -537,13 +541,21 @@ export default function LostFoundPage() {
             return_notes: form.return_notes
           });
         }
+        if (form.resolved_mode === 'discard' && created?.id) {
+          await api.post(`/hotel/utilities/lost-found/${created.id}/resolve`, {
+            resolution_type: 'discard',
+            discarded_by: form.discarded_by,
+            discarded_date: form.discarded_date,
+            discard_reason: form.discard_reason,
+            disposition_type: form.disposition_type
+          });
+        }
         notify(`Barang ${form.record_type === 'FOUND' ? 'temuan' : 'laporan kehilangan'} berhasil dicatat`);
       }
       setShowDrawer(false);
       fetchLostFound();
     } catch (err: any) {
-      console.error('Save lost found error', err);
-      notify(err?.message || 'Gagal menyimpan data barang', false);
+      notify(apiErrorMessage(err, 'Data barang gagal disimpan.'), false);
     } finally {
       setIsSaving(false);
     }
@@ -555,12 +567,12 @@ export default function LostFoundPage() {
     setResolveForm({
       returned_by: '',
       returned_to: item.guest_name || '',
-      returned_date: new Date().toISOString().slice(0, 10),
+      returned_date: today,
       id_card_verified: item.id_card_verified || '',
       handover_method: item.handover_method || 'DIRECT_PICKUP',
       return_notes: '',
       discarded_by: '',
-      discarded_date: new Date().toISOString().slice(0, 10),
+      discarded_date: today,
       discard_reason: '',
       disposition_type: 'DESTROYED',
       courier_fee: item.courier_fee || 0,
@@ -586,18 +598,7 @@ export default function LostFoundPage() {
       setResolveModalOpen(false);
       fetchLostFound();
     } catch (err: any) {
-      notify(err?.message || 'Gagal memproses penyelesaian barang', false);
-    }
-  };
-
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Hapus catatan barang "${name}"?`)) return;
-    try {
-      await api.delete(`/hotel/utilities/lost-found/${id}`);
-      notify('Data barang berhasil dihapus');
-      fetchLostFound();
-    } catch (err) {
-      notify('Gagal menghapus data barang', false);
+      notify(apiErrorMessage(err, 'Penyelesaian barang gagal disimpan.'), false);
     }
   };
 
@@ -658,7 +659,7 @@ export default function LostFoundPage() {
             <span>Lost & Found Management</span>
           </div>
           <div className="erp-topbar-sub">
-            Front Desk &middot; Utilities &middot; Pelacakan barang tertinggal & hilang terintegrasi Kamar, Tamu, FO, HK, Gudang & Finance
+            Front Desk &middot; Utilities &middot; Pelacakan barang tertinggal & hilang per kamar dan tamu
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -670,9 +671,9 @@ export default function LostFoundPage() {
           >
             <RefreshCw size={15} className={loading ? 'erp-spin' : ''} />
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
             <Plus size={14} /> Catat Barang {activeTab === 'FOUND' ? 'Temuan (Found)' : 'Hilang (Lost)'}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -940,7 +941,7 @@ export default function LostFoundPage() {
                         )}
                       </td>
                       <td style={{ fontSize: 11 }}>
-                        <div style={{ fontWeight: 500 }}>{item.storage_location || item.storage_type || '-'}</div>
+                        <div style={{ fontWeight: 500 }}>{item.storage_location || { FO_SAFE: 'Brankas Front Office', HK_STORAGE: 'Gudang Housekeeping', SECURITY_VAULT: 'Security Vault' }[item.storage_type || ''] || item.storage_type || '-'}</div>
                         {item.storage_bin_rack && (
                           <div style={{ fontSize: 10, color: 'var(--text-sub)' }}>{item.storage_bin_rack}</div>
                         )}
@@ -987,7 +988,7 @@ export default function LostFoundPage() {
                           </button>
 
                           {/* Resolve Actions: Return / Discard */}
-                          {item.status === 'IN_CUSTODY' && (
+                          {canUpdate && item.status === 'IN_CUSTODY' && (
                             <>
                               <button
                                 type="button"
@@ -1011,14 +1012,14 @@ export default function LostFoundPage() {
                           )}
 
                           {/* Edit Details */}
-                          <button
+                          {canUpdate && <button
                             type="button"
                             className="erp-btn-icon"
                             title="Edit Detail Barang"
                             onClick={() => handleOpenEdit(item)}
                           >
                             <Edit2 size={13} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -1510,7 +1511,6 @@ export default function LostFoundPage() {
                             setForm({
                               ...form,
                               storage_type: val,
-                              storage_location: val === 'FO_SAFE' ? 'Brankas Front Office #01' : val === 'HK_STORAGE' ? 'Gudang Housekeeping B1' : 'Security Safe Vault'
                             });
                           }}
                         >
@@ -1571,7 +1571,7 @@ export default function LostFoundPage() {
                   {/* FINANCE & COURIER BILLING */}
                   <div className="erp-card" style={{ padding: 14, background: 'var(--surface-header)' }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--brand)', marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
-                      Finance & Courier Integration
+                      Uang Temuan & Ongkos Kirim
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
@@ -1593,7 +1593,7 @@ export default function LostFoundPage() {
                             checked={form.finance_deposited}
                             onChange={e => setForm({ ...form, finance_deposited: e.target.checked })}
                           />
-                          Sudah disetor ke Kasir Finance
+                          Sudah disetor ke kasir (catatan saja)
                         </label>
                       </div>
                     </div>
@@ -1618,22 +1618,12 @@ export default function LostFoundPage() {
                           onChange={e => setForm({ ...form, courier_charge_to: e.target.value })}
                         >
                           <option value="GUEST">Dibayar Tamu (Transfer / COD)</option>
-                          <option value="FOLIO">Masuk Billing Folio Kamar</option>
+                          <option value="FOLIO">Lewat folio tamu (posting sendiri di Kasir)</option>
                           <option value="HOTEL">Ditanggung Hotel (Complimentary)</option>
                         </select>
                       </div>
                     </div>
 
-                    <div className="erp-field">
-                      <label className="erp-label">Folio ID Terkait (Jika di-charge ke Folio)</label>
-                      <input
-                        type="text"
-                        className="erp-input"
-                        placeholder="ID Folio Tamu"
-                        value={form.folio_id}
-                        onChange={e => setForm({ ...form, folio_id: e.target.value })}
-                      />
-                    </div>
                   </div>
                 </div>
 
