@@ -112,7 +112,7 @@ function formatCurrency(amount: number): string {
 }
 
 export default function ClaimRequestPage() {
-  const { canCreate, canUpdate, canDelete } = usePerm('/hrm/requests/claim');
+  const { canCreate, canApprove, canDelete } = usePerm('/hrm/requests/claim');
   const { refreshBadges } = useBadge();
   const [loading, setLoading] = useState(true);
   const [claims, setClaims] = useState<ClaimRequest[]>([]);
@@ -502,7 +502,7 @@ export default function ClaimRequestPage() {
                         </div>
 
                         <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                          {canUpdate && claim.status?.toUpperCase() === 'PENDING' && (
+                          {canApprove && claim.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button
                                 onClick={() => handleStatusChange(claim.id, 'APPROVED')}
@@ -665,7 +665,7 @@ export default function ClaimRequestPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && selectedClaim.status?.toUpperCase() === 'PENDING' && (
+            {canApprove && selectedClaim.status?.toUpperCase() === 'PENDING' && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleStatusChange(selectedClaim.id, 'REJECTED')}

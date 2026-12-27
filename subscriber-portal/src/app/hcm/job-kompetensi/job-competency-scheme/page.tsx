@@ -36,7 +36,7 @@ export default function JobCompetencySchemePage() {
     try {
       const [comps, jobs, schemes] = await Promise.all([
         api.get('/hcm/job-kompetensi/competency-data?limit=100').catch(() => ({ data: [] })),
-        api.get('/hcm/job-titles?limit=100').catch(() => ({ data: [] })),
+        api.get('/hcm/job-kompetensi/master-job-title?limit=100').catch(() => ({ data: [] })),
         api.get('/hcm/job-kompetensi/competency-scheme?limit=100').catch(() => ({ data: [] })),
       ]);
       setCompOptions(comps.data || []);

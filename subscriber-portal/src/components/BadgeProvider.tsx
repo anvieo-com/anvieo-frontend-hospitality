@@ -162,11 +162,6 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
           pendingAppr = approvalRes.value;
         }
       }
-      // If approval endpoint is 0 or unconfigured, fallback to sum of all individual pending requests
-      if (pendingAppr === 0) {
-        pendingAppr = pendingLeave + pendingPerm + pendingDinas + pendingOt + pendingClaim;
-      }
-
       let pendingHkDirty = 0;
       let pendingHkSched = 0;
       if (hkCountsRes.status === 'fulfilled' && hkCountsRes.value) {

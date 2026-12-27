@@ -442,7 +442,7 @@ export default function DailyAttendancePage() {
 
   const handleApproveStatus = async (logId: string, newStatus: string) => {
     try {
-      const payload = { status: newStatus, approved_by: 'HR Administrator', approved_at: new Date().toISOString() };
+      const payload = { status: newStatus };
       const updated = await apiRequest(`/hrm/attendance/${logId}`, { method: 'PUT', body: JSON.stringify(payload) });
       setLogs(logs.map(log => log.id === logId ? { ...log, status: updated.status } : log));
     } catch (err: any) {

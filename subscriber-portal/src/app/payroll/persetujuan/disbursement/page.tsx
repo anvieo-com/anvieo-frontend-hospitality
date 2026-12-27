@@ -36,7 +36,7 @@ export default function ApprovalDisbursementPage() {
     setActionLoading(id);
     try {
       const res = await apiRequest(`/payroll/run/${id}/disburse`, { method: 'POST' });
-      setToast({ message: ['Pencairan disetujui dan pembayarannya dijurnal.', ...(res.warnings || [])].join(' '), type: 'success' });
+      setToast({ message: ['Batch siap diekspor. Jurnal pembayaran mengikuti konfirmasi bank.', ...(res.warnings || [])].join(' '), type: 'success' });
       fetchData();
     } catch (err: any) {
       setToast({ message: apiErrorMessage(err, 'Gagal approve'), type: 'error' });

@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, UserMinus, X } from 'lucide-react';
 
+const fmtPct = (n: number | string) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(n));
+
 export default function PotonganAbsensiPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,7 +76,7 @@ export default function PotonganAbsensiPage() {
     if (!form.effective_date) { setToast({ message: 'Tanggal Efektif wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
-      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ id: editId, ...form }) });
+      await apiRequest(editId ? `${endpoint}/${editId}` : endpoint, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(form) });
       setToast({ message: 'Data berhasil disimpan!', type: 'success' });
       setShowDrawer(false);
       fetchData();
@@ -146,14 +148,14 @@ export default function PotonganAbsensiPage() {
                       <td>{idx + 1}</td>
                       <td style={{ fontWeight: 600 }}>{item.rule_name || '—'}</td>
                       <td>{item.late_tolerance_min != null ? `${item.late_tolerance_min} menit` : '—'}</td>
-                      <td>{item.deduction_per_occurrence != null ? `Rp ${new Intl.NumberFormat('id-ID').format(item.deduction_per_occurrence)}` : '—'}</td>
+                      <td>{item.deduction_per_occurrence != null ? (item.deduction_type === 'PERCENTAGE' ? `${fmtPct(item.deduction_per_occurrence)}%` : `Rp ${new Intl.NumberFormat('id-ID').format(item.deduction_per_occurrence)}`) : '—'}</td>
                       <td>
                         <span style={{
                           display: 'inline-block', padding: '2px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600,
                           background: tc.bg, color: tc.text,
                         }}>{item.deduction_type || '—'}</span>
                       </td>
-                      <td>{item.max_deduction_pct != null ? `${(item.max_deduction_pct * 100).toFixed(2)}%` : '—'}</td>
+                      <td>{item.max_deduction_pct != null ? `${fmtPct(item.max_deduction_pct)}%` : '—'}</td>
                       <td>{item.effective_date ? new Date(item.effective_date).toLocaleDateString('id-ID') : '—'}</td>
                       <td>
                         <span style={{
@@ -198,7 +200,7 @@ export default function PotonganAbsensiPage() {
                   <input className="erp-input" type="number" value={form.late_tolerance_min} onChange={e => setForm({ ...form, late_tolerance_min: parseInt(e.target.value) || 0 })} placeholder="0" />
                 </div>
                 <div className="erp-field" style={{ marginTop: 12, flex: 1 }}>
-                  <label className="erp-label">Potongan per Kejadian</label>
+                  <label className="erp-label">Potongan per kejadian ({form.deduction_type === 'PERCENTAGE' ? '% gaji pokok' : 'Rp'})</label>
                   <input className="erp-input" type="number" value={form.deduction_per_occurrence} onChange={e => setForm({ ...form, deduction_per_occurrence: parseFloat(e.target.value) || 0 })} placeholder="0" />
                 </div>
               </div>
@@ -212,8 +214,8 @@ export default function PotonganAbsensiPage() {
                   </select>
                 </div>
                 <div className="erp-field" style={{ marginTop: 12, flex: 1 }}>
-                  <label className="erp-label">Maks Potongan %</label>
-                  <input className="erp-input" type="number" step="0.01" value={form.max_deduction_pct} onChange={e => setForm({ ...form, max_deduction_pct: parseFloat(e.target.value) || 0 })} placeholder="0.25" />
+                  <label className="erp-label">Maks potongan sebulan (% gaji pokok)</label>
+                  <input className="erp-input" type="number" step="0.01" value={form.max_deduction_pct} onChange={e => setForm({ ...form, max_deduction_pct: parseFloat(e.target.value) || 0 })} placeholder="Contoh: 10 untuk 10%" />
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 12 }}>

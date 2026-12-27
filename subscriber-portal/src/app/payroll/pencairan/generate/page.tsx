@@ -12,7 +12,7 @@ const bankFormats = [
   { value: 'mandiri', label: 'Mandiri' },
   { value: 'bni', label: 'BNI' },
   { value: 'bri', label: 'BRI' },
-  { value: 'custom', label: 'Custom' },
+  { value: 'generic', label: 'CSV Semua Bank' },
 ];
 
 export default function GenerateBankFilePage() {

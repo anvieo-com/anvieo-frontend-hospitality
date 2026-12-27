@@ -7,7 +7,7 @@ import { usePerm } from '@/components/PermissionGate';
 import { rupiah, StatusBadge, statusLabel } from '@/components/payroll/shared';
 
 const KATEGORI_LIST = ['TRANSPORT', 'MEAL', 'MEDICAL', 'OTHER'];
-const KATEGORI_LABEL: Record<string, string> = { TRANSPORT: 'Transport', MEAL: 'Makan', MEDICAL: 'Kesehatan', OTHER: 'Lainnya' };
+const KATEGORI_LABEL: Record<string, string> = { HRM: 'Klaim HRM', TRANSPORT: 'Transport', MEAL: 'Makan', MEDICAL: 'Kesehatan', OTHER: 'Lainnya' };
 const STATUS_LIST = ['PENDING', 'APPROVED', 'REJECTED', 'PAID'];
 
 const kategoriBadge: Record<string, string> = {
@@ -31,6 +31,7 @@ export default function ReimbursementPage() {
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [form, setForm] = useState({ employee_id: '', type_code: 'TRANSPORT', amount: '', receipt_url: '', claim_date: '' });
 
+  const [claimRange, setClaimRange] = useState({ start_date: '', end_date: '' });
   const endpoint = '/payroll/reimbursement';
 
   const fetchData = useCallback(async () => {
@@ -47,6 +48,21 @@ export default function ReimbursementPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
+
+  const importClaims = async () => {
+    setSaving(true);
+    try {
+      const result = await apiRequest<{ imported: number; skipped: number }>(`${endpoint}/import-hrm`, {
+        method: 'POST', body: JSON.stringify(claimRange),
+      });
+      setToast({ message: `${result.imported} klaim masuk. ${result.skipped} dilewati.`, type: 'success' });
+      await fetchData();
+    } catch (e) {
+      setToast({ message: apiErrorMessage(e, 'Gagal menarik klaim HRM.'), type: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const openAdd = () => {
     setEditId(null);
@@ -123,6 +139,16 @@ export default function ReimbursementPage() {
 
   return (
     <div className="erp-page">
+      {perm.canCreate && <div className="erp-form-row" style={{ padding: '8px 16px' }}>
+        <label className="erp-field"><span className="erp-label">Klaim HRM dari</span>
+          <input type="date" className="erp-input" value={claimRange.start_date} onChange={e => setClaimRange({ ...claimRange, start_date: e.target.value })} />
+        </label>
+        <label className="erp-field"><span className="erp-label">Sampai</span>
+          <input type="date" className="erp-input" value={claimRange.end_date} onChange={e => setClaimRange({ ...claimRange, end_date: e.target.value })} />
+        </label>
+        <button className="erp-btn" onClick={() => void importClaims()} disabled={saving || !claimRange.start_date || !claimRange.end_date}>Tarik Klaim HRM</button>
+      </div>}
+
       {toast && (
         <div className={`erp-toast erp-toast-${toast.type}`}>
           {toast.message}
@@ -197,12 +223,12 @@ export default function ReimbursementPage() {
                           {(payer.canCreate || payer.canUpdate) && item.status === 'APPROVED' && (
                             <button className="erp-btn erp-btn-sm erp-btn-primary" onClick={() => handlePay(item)}><Wallet size={14} /> Bayar</button>
                           )}
-                          {perm.canUpdate && isOpen(item) && (
+                          {perm.canUpdate && !item.hrm_claim_id && isOpen(item) && (
                             <button className="erp-btn erp-btn-sm erp-btn-ghost" onClick={() => openEdit(item)} title="Edit">
                               <Edit2 size={14} />
                             </button>
                           )}
-                          {perm.canDelete && isOpen(item) && (
+                          {perm.canDelete && !item.hrm_claim_id && isOpen(item) && (
                             <button className="erp-btn erp-btn-sm erp-btn-danger" onClick={() => handleDelete(item.id)} title="Hapus">
                               <Trash2 size={14} />
                             </button>

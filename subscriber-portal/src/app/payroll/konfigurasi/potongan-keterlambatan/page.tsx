@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, TimerOff, X } from 'lucide-react';
 
+const fmtPct = (n: number | string) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(n));
+
 export default function PotonganKeterlambatanPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,7 +60,7 @@ export default function PotonganKeterlambatanPage() {
     if (form.max_minutes <= 0) { setToast({ message: 'Menit Max wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
-      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ id: editId, ...form }) });
+      await apiRequest(editId ? `${endpoint}/${editId}` : endpoint, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(form) });
       setToast({ message: 'Data berhasil disimpan!', type: 'success' });
       setShowDrawer(false);
       fetchData();
@@ -126,7 +128,7 @@ export default function PotonganKeterlambatanPage() {
                     <td style={{ fontWeight: 600 }}>{item.min_minutes ?? '—'}</td>
                     <td style={{ fontWeight: 600 }}>{item.max_minutes ?? '—'}</td>
                     <td>{item.deduction_amount != null ? `Rp ${new Intl.NumberFormat('id-ID').format(item.deduction_amount)}` : '—'}</td>
-                    <td>{item.deduction_percent != null ? `${(item.deduction_percent * 100).toFixed(2)}%` : '—'}</td>
+                    <td>{item.deduction_percent != null ? `${fmtPct(item.deduction_percent)}%` : '—'}</td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
                         <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>
@@ -165,12 +167,12 @@ export default function PotonganKeterlambatanPage() {
               </div>
               <div style={{ display: 'flex', gap: 12 }}>
                 <div className="erp-field" style={{ marginTop: 12, flex: 1 }}>
-                  <label className="erp-label">Potongan Amount</label>
+                  <label className="erp-label">Potongan (Rp) per kejadian</label>
                   <input className="erp-input" type="number" value={form.deduction_amount} onChange={e => setForm({ ...form, deduction_amount: parseFloat(e.target.value) || 0 })} placeholder="0" />
                 </div>
                 <div className="erp-field" style={{ marginTop: 12, flex: 1 }}>
-                  <label className="erp-label">Potongan Percent</label>
-                  <input className="erp-input" type="number" step="0.01" value={form.deduction_percent} onChange={e => setForm({ ...form, deduction_percent: parseFloat(e.target.value) || 0 })} placeholder="0.05" />
+                  <label className="erp-label">Potongan (% gaji pokok sebulan) per kejadian</label>
+                  <input className="erp-input" type="number" step="0.01" value={form.deduction_percent} onChange={e => setForm({ ...form, deduction_percent: parseFloat(e.target.value) || 0 })} placeholder="Contoh: 0.5 untuk 0,5%" />
                 </div>
               </div>
             </div>

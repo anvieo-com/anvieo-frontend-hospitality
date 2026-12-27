@@ -130,7 +130,7 @@ function calcDurationDecimal(startTime: string, endTime: string): number {
 }
 
 export default function OvertimeRequestPage() {
-  const { canCreate, canUpdate } = usePerm('/hrm/requests/overtime');
+  const { canCreate, canApprove } = usePerm('/hrm/requests/overtime');
   const { refreshBadges } = useBadge();
   const [loading, setLoading] = useState(true);
   const [overtimes, setOvertimes] = useState<OvertimeRequest[]>([]);
@@ -514,7 +514,7 @@ export default function OvertimeRequestPage() {
                         </div>
 
                         <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                          {canUpdate && ot.status?.toUpperCase() === 'PENDING' && (
+                          {canApprove && ot.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button
                                 onClick={() => handleStatusChange(ot.req_id || ot.id || '', 'APPROVED')}
@@ -661,7 +661,7 @@ export default function OvertimeRequestPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && selectedOt.status?.toUpperCase() === 'PENDING' && (
+            {canApprove && selectedOt.status?.toUpperCase() === 'PENDING' && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleStatusChange(selectedOt.req_id || selectedOt.id || '', 'REJECTED')}

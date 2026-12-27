@@ -31,6 +31,7 @@ export default function KinerjaReportPage() {
     try {
       const params = new URLSearchParams();
       params.set('format', format);
+      params.set('report_type', tab);
       if (filterGrade) params.set('grade', filterGrade);
       const res = await fetch(`/api/proxy/hcm/reports/kinerja/export?${params}`, {
         headers: { 'Authorization': `Bearer ${document.cookie.split('auth_token=')[1]?.split(';')[0]}` },

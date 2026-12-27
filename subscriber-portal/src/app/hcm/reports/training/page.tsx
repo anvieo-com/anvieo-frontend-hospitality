@@ -43,6 +43,8 @@ export default function LaporanTrainingPage() {
     try {
       const params = new URLSearchParams();
       params.set('format', format);
+      if (tab === 'summary' && filterType) params.set('training_type', filterType);
+      if (tab === 'summary' && filterStatus) params.set('status', filterStatus);
       params.set('report_type', tab === 'summary' ? 'summary' : tab === 'department' ? 'by_department' : tab === 'cost' ? 'cost_analysis' : 'competency_impact');
       const res = await fetch(`/api/proxy/hcm/reports/training/export?${params}`, {
         headers: { 'Authorization': `Bearer ${document.cookie.split('auth_token=')[1]?.split(';')[0]}` },

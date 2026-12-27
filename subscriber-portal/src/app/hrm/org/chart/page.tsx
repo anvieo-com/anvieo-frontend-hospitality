@@ -57,12 +57,6 @@ export default function OrgChartPage() {
   const fetchAllData = async () => {
     try {
       setLoading(true);
-      try {
-        await apiRequest('/hrm/org/migrate-positions', { method: 'GET' });
-      } catch (e) {
-        // ignore errors from migration
-      }
-
       const [deptRes, posRes, empRes] = await Promise.all([
         apiRequest('/hrm/org/departments'),
         apiRequest('/hrm/org/positions'),

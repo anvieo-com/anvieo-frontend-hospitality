@@ -526,7 +526,7 @@ export default function ShiftManagement() {
       }
     }).catch(console.error);
     // Nama karyawan untuk label target alokasi (EMPLOYEE scope)
-    apiRequest('/hrm/karyawan/personal-data?limit=5000').then(res => {
+    apiRequest('/hrm/attendance/employee-options?limit=5000').then(res => {
       if (res && Array.isArray(res.items)) {
         setAllEmployeesForModal(res.items.map((emp: any) => ({
           id: String(emp.id),
@@ -541,7 +541,7 @@ export default function ShiftManagement() {
   // Fetch Employees for Roster Tab (using jenis bisnis/wilayah filters)
   useEffect(() => {
     const skip = (rosterPage - 1) * rosterItemsPerPage;
-    let url = `/hrm/karyawan/personal-data?skip=${skip}&limit=${rosterItemsPerPage}`;
+    let url = `/hrm/attendance/employee-options?skip=${skip}&limit=${rosterItemsPerPage}`;
     if (rosterSearchTerm) url += `&search=${rosterSearchTerm}`;
     if (rosterJenisBisnisFilter) url += `&jenis_bisnis=${encodeURIComponent(rosterJenisBisnisFilter)}`;
     if (rosterWilayahFilter) url += `&id_wilayah=${encodeURIComponent(rosterWilayahFilter)}`;
@@ -588,7 +588,7 @@ export default function ShiftManagement() {
   useEffect(() => {
     if (!isManageMembersOpen) return;
 
-    let url = '/hrm/karyawan/personal-data?limit=5000';
+    let url = '/hrm/attendance/employee-options?limit=5000';
     if (memberJenisBisnis) {
       url += `&jenis_bisnis=${encodeURIComponent(memberJenisBisnis)}`;
     }
@@ -626,7 +626,7 @@ export default function ShiftManagement() {
   // Fetch ALL employees for schedule allocation modal dropdown (not affected by roster search)
   useEffect(() => {
     if (modalType !== 'schedule') return;
-    apiRequest('/hrm/karyawan/personal-data?limit=5000').then(res => {
+    apiRequest('/hrm/attendance/employee-options?limit=5000').then(res => {
       if (res && Array.isArray(res.items)) {
         setAllEmployeesForModal(res.items.map((emp: any) => ({
           id: String(emp.id),
@@ -652,7 +652,7 @@ export default function ShiftManagement() {
       setSchedFilteredEmployees([]);
       return;
     }
-    let url = '/hrm/karyawan/personal-data?limit=50000';
+    let url = '/hrm/attendance/employee-options?limit=50000';
     if (schedJenisBisnisFilter) url += `&jenis_bisnis=${encodeURIComponent(schedJenisBisnisFilter)}`;
     if (schedKanwilFilter) url += `&id_prov=${encodeURIComponent(schedKanwilFilter)}`;
     apiRequest(url).then(res => {

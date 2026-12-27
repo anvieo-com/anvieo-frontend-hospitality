@@ -182,7 +182,7 @@ export default function AttendanceCalendarPage() {
     try {
       const params = new URLSearchParams({ page:'1', limit:'9999', active:'true' });
       params.set('id_wilayah', selWilayah);
-      const d = await apiRequest(`/hrm/karyawan/personal-data?${params}`);
+      const d = await apiRequest(`/hrm/attendance/employee-options?${params}`);
       setEmployees(Array.isArray(d?.items) ? d.items : Array.isArray(d) ? d : []);
     } catch { setEmployees([]); }
   }, [selWilayah]);

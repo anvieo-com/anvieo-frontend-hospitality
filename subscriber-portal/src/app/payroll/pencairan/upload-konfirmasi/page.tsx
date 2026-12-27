@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { apiRequest } from '@/lib/api';
+import { api, apiErrorMessage, apiRequest } from '@/lib/api';
 import { Loader2, Upload, CheckCircle, XCircle, FileText, AlertTriangle } from 'lucide-react';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n || 0);
@@ -11,6 +11,7 @@ export default function UploadKonfirmasiPage() {
   const [selectedDisb, setSelectedDisb] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [transferDate, setTransferDate] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -21,7 +22,7 @@ export default function UploadKonfirmasiPage() {
     try {
       const data = await apiRequest('/payroll/disbursements').catch(() => []);
       const items = Array.isArray(data) ? data : data?.items || [];
-      setDisbursements(items.filter((d: any) => d.status === 'generated' || d.status === 'uploaded'));
+      setDisbursements(items.filter((d: any) => ['generated', 'uploaded', 'partial', 'confirmed'].includes(d.status)));
     } catch {} finally {
       setLoading(false);
     }
@@ -35,6 +36,26 @@ export default function UploadKonfirmasiPage() {
     if (f) setFile(f);
   };
 
+  const downloadTemplate = async () => {
+    try {
+      const batch = await apiRequest<{ details: { id: number; amount: number; status: string }[] }>(`/payroll/disbursements/${selectedDisb}`);
+      const lines = batch.details.filter(row => row.status === 'exported' || row.status === 'failed')
+        .map(row => `${row.id},${row.amount.toFixed(2)},,`);
+      if (!lines.length) {
+        setToast({ message: 'Belum ada transfer yang menunggu konfirmasi.', type: 'error' });
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([['detail_id,amount,status,reference', ...lines].join('\r\n')], { type: 'text/csv' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `konfirmasi-transfer-${selectedDisb}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setToast({ message: apiErrorMessage(e, 'Gagal mengunduh template.'), type: 'error' });
+    }
+  };
+
   const handleUpload = async () => {
     if (!selectedDisb) { setToast({ message: 'Pilih disbursement terlebih dahulu', type: 'error' }); return; }
     if (!file) { setToast({ message: 'Pilih file konfirmasi terlebih dahulu', type: 'error' }); return; }
@@ -44,15 +65,12 @@ export default function UploadKonfirmasiPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await apiRequest(`/payroll/disbursements/${selectedDisb}/upload-confirmation`, {
-        method: 'POST',
-        body: formData,
-        headers: {},
-      });
+      if (transferDate) formData.append('transfer_date', transferDate);
+      const res = await api.upload(`/payroll/disbursements/${selectedDisb}/upload-confirmation`, formData);
       setResults(Array.isArray(res) ? res : res?.items || res?.results || []);
       setToast({ message: 'File berhasil diupload dan di-match!', type: 'success' });
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal upload file', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal memproses file konfirmasi'), type: 'error' });
     } finally {
       setUploading(false);
     }
@@ -66,7 +84,7 @@ export default function UploadKonfirmasiPage() {
       <div className="erp-topbar" style={{ flexShrink: 0 }}>
         <div>
           <div className="erp-topbar-title">Upload Konfirmasi Transfer</div>
-          <div className="erp-topbar-sub">Upload file konfirmasi dari bank untuk auto-match</div>
+          <div className="erp-topbar-sub">Rekonsiliasi hasil transfer dengan batch payroll</div>
         </div>
       </div>
 
@@ -90,7 +108,7 @@ export default function UploadKonfirmasiPage() {
               <div className="erp-field">
                 <label className="erp-label">File Konfirmasi <span style={{ color: '#ef4444' }}>*</span></label>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,.txt" onChange={handleFileChange} style={{ display: 'none' }} />
+                  <input ref={fileRef} type="file" accept=".csv" onChange={handleFileChange} style={{ display: 'none' }} />
                   <button className="erp-btn" onClick={() => fileRef.current?.click()} style={{ flex: 1 }}>
                     <FileText size={14} /> {file ? file.name : 'Pilih File'}
                   </button>
@@ -103,6 +121,12 @@ export default function UploadKonfirmasiPage() {
           </div>
         </div>
 
+        <div className="erp-card" style={{ padding: 16, marginBottom: 12 }}>
+          <label className="erp-label" htmlFor="transfer-date">Tanggal transfer bank</label>
+          <input className="erp-input" id="transfer-date" type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)} />
+          <p>Penerimanya sedikit? Catat langsung di menu Status Transfer tanpa file. Untuk file: isi status dan referensi berdasarkan hasil transfer bank. Pakai <code>SUCCESS</code> atau <code>FAILED</code>, dengan nominal tanpa pemisah ribuan.</p>
+          <button className="erp-btn" type="button" disabled={!selectedDisb} onClick={() => void downloadTemplate()}>Unduh Template CSV</button>
+        </div>
         {results.length > 0 && (
           <>
             <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
@@ -147,7 +171,7 @@ export default function UploadKonfirmasiPage() {
                           background: r.status === 'success' ? '#dcfce7' : '#fef2f2',
                           color: r.status === 'success' ? '#166534' : '#991b1b',
                         }}>
-                          {r.status === 'success' ? 'Success' : 'Failed'}
+                          {({ success: 'Berhasil', failed: 'Gagal', exported: 'Menunggu konfirmasi', pending: 'Siap diekspor' } as Record<string, string>)[r.status] || r.status}
                         </span>
                       </td>
                       <td style={{ fontFamily: 'monospace', fontSize: 12, color: '#64748b' }}>{r.reference || '-'}</td>

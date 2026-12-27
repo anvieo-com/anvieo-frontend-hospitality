@@ -11,6 +11,7 @@ export default function AkumulasiPPh21Page() {
   usePerm('/payroll/laporan/akumulasi-pph21');
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [year, setYear] = useState(String(new Date().getFullYear()));
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -19,7 +20,7 @@ export default function AkumulasiPPh21Page() {
     try {
       const runs = await apiRequest('/payroll/run').catch(() => []);
       const runList = Array.isArray(runs) ? runs : runs?.items || [];
-      const approvedRuns = runList.filter((r: any) => r.status === 'approved' || r.status === 'disbursed');
+      const approvedRuns = runList.filter((r: any) => String(r.period_year) === year && ['approved', 'disbursed'].includes(r.status));
 
       const employeeMap: Record<string, any> = {};
 
@@ -42,7 +43,9 @@ export default function AkumulasiPPh21Page() {
             }
             employeeMap[key].bruto_ytd += Number(d.gross_salary || d.total_gross || 0);
             employeeMap[key].pph21_ytd += Number(d.pph21 || 0);
-            employeeMap[key].pph21_bulan_ini = Number(d.pph21 || 0);
+            if (Number(year) === new Date().getFullYear() && Number(run.period_month) === new Date().getMonth() + 1) {
+              employeeMap[key].pph21_bulan_ini += Number(d.pph21 || 0);
+            }
           }
         } catch { /* skip */ }
       }
@@ -53,7 +56,7 @@ export default function AkumulasiPPh21Page() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [year]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
@@ -88,6 +91,7 @@ export default function AkumulasiPPh21Page() {
           <div className="erp-topbar-sub">Kumulatif PPh 21 per karyawan (Year-to-Date)</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <input className="erp-input" type="number" min={2000} max={2100} aria-label="Tahun payroll" value={year} onChange={e => setYear(e.target.value)} style={{ width: 110 }} />
           <div style={{ position: 'relative' }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input className="erp-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari karyawan..." style={{ paddingLeft: 32, width: 220 }} />

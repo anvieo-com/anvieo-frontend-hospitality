@@ -106,7 +106,7 @@ function getValidImage(img?: string | null): string | null {
 }
 
 export default function DinasRequestPage() {
-  const { canCreate, canUpdate, canDelete } = usePerm('/hrm/requests/dinas');
+  const { canCreate, canApprove, canDelete } = usePerm('/hrm/requests/dinas');
   const { refreshBadges } = useBadge();
   const [loading, setLoading] = useState(true);
   const [dinasList, setDinasList] = useState<DinasRequest[]>([]);
@@ -468,7 +468,7 @@ export default function DinasRequestPage() {
                         </div>
 
                         <div className={styles.actionsRow} onClick={e => e.stopPropagation()}>
-                          {canUpdate && dinas.status?.toUpperCase() === 'PENDING' && (
+                          {canApprove && dinas.status?.toUpperCase() === 'PENDING' && (
                             <>
                               <button
                                 onClick={() => handleStatusChange(dinas.id, 'APPROVED')}
@@ -621,7 +621,7 @@ export default function DinasRequestPage() {
             </div>
 
             {/* Footer Action Buttons */}
-            {canUpdate && selectedDinas.status?.toUpperCase() === 'PENDING' && (
+            {canApprove && selectedDinas.status?.toUpperCase() === 'PENDING' && (
               <div className="erp-drawer-footer" style={{ padding: '14px 20px', display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <button
                   onClick={() => handleStatusChange(selectedDinas.id, 'REJECTED')}
