@@ -36,8 +36,10 @@ interface Roster {
   start_at: string;
   end_at: string;
   availability_status: string;
-  break_start_at: string | null;
-  break_end_at: string | null;
+  /** Istirahat terjadwal dan yang diisi terapis hari itu. */
+  breaks: { start: string; end: string }[];
+  /** Alasan belum menerima booking hari ini, misalnya belum mulai kerja. */
+  blocked: string | null;
 }
 
 interface DailySchedule {
@@ -219,7 +221,7 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
             return <div className="spa-day-head" key={t.id}>
               <TherapistAvatar name={t.full_name} avatarUrl={t.avatar_url} size={30}/>
               <div><strong>{t.full_name}</strong>
-                <small>{roster?.availability_status === 'AVAILABLE' ? clock(roster.start_at) + ' – ' + clock(roster.end_at) : roster?.availability_status || 'Tanpa shift'}</small>
+                <small>{roster?.availability_status === 'AVAILABLE' ? clock(roster.start_at) + ' – ' + clock(roster.end_at) + (roster.blocked ? ' · ' + roster.blocked : '') : roster?.availability_status || 'Tanpa shift'}</small>
               </div>
             </div>;
           })}
@@ -227,19 +229,19 @@ export default function BookingCalendar({initialMonth=false}:{initialMonth?:bool
           {staff.map(t => {
             const roster = shifts.find(s => s.therapist_id === t.id);
             const events = visits.filter(b => b.therapist_id === t.id || b.companion_therapist_id === t.id);
-            const pause = roster?.break_start_at && roster.break_end_at ? {from:roster.break_start_at, to:roster.break_end_at} : null;
+            const pauses = roster?.availability_status === 'AVAILABLE' ? roster.breaks : [];
             return <div className="spa-day-column" key={t.id}>
               {ticks.map(m => {
                 const overlaps = (from:string, to:string) => m < offset(to) && m + 15 > offset(from);
-                const available = Date.parse(timestamp(m)) >= Date.now() && t.status === 'ACTIVE' && roster?.availability_status === 'AVAILABLE'
+                const available = Date.parse(timestamp(m)) >= Date.now() && t.status === 'ACTIVE' && roster?.availability_status === 'AVAILABLE' && !roster.blocked
                   && m >= offset(roster.start_at) && m < offset(roster.end_at)
-                  && !(pause && overlaps(pause.from, pause.to)) && !events.some(b => overlaps(b.scheduled_start, b.buffer_end));
+                  && !pauses.some(p => overlaps(p.start, p.end)) && !events.some(b => overlaps(b.scheduled_start, b.buffer_end));
                 const label = t.full_name + ' · ' + clock(timestamp(m));
                 return <button key={m} className={'spa-tick' + (available ? ' available' : '')} disabled={!available || !canBook}
                   aria-label={label} title={label} style={{height:rowHeight}}
                   onClick={() => setSlot({start:timestamp(m), therapist:t.id})}>{available && canBook ? '+ ' + clock(timestamp(m)) : ''}</button>;
               })}
-              {pause && <div className="spa-gap" style={position(pause.from, pause.to)}>Istirahat</div>}
+              {pauses.map(p => <div key={p.start} className="spa-gap" style={position(p.start, p.end)}>Istirahat</div>)}
               {events.map(b => {
                 const place = position(b.scheduled_start, b.scheduled_end);
                 const lines = Math.max(1, Math.floor((place.height - 4) / 16));
