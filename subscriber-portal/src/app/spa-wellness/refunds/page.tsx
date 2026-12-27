@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Plus, RotateCcw, Save, X } from 'lucide-react';
+import { apiErrorMessage } from '@/lib/api';
 import { dataApi as api } from '@/lib/dataApi';
 import { journalNotice } from '@/lib/journalNotice';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
@@ -19,9 +20,18 @@ import {
   inputCls,
   selectCls,
 } from '../components/SpaPrimitives';
-import { extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
+import { formatIdr, shortId } from '../components/spaTypes';
 
-interface RefundRow { id: string; payment_id: string; refund_type: string; refund_amount: number; reason: string; status: string; }
+interface RefundRow {
+  id: string;
+  payment_id: string;
+  refund_type: string;
+  refund_amount: number;
+  refunded_tip_amount: number | null;
+  paid_tip_refund_amount: number | null;
+  reason: string;
+  status: string;
+}
 
 export default function SpaRefundsPage() {
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
@@ -44,7 +54,7 @@ export default function SpaRefundsPage() {
       ]);
       setRefunds(r || []);
       setPayments(p || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
+    } catch (e) { setError(apiErrorMessage(e, 'Gagal memuat refund.')); }
     finally { setLoading(false); }
   }, [selectedOutletId]);
 
@@ -54,9 +64,9 @@ export default function SpaRefundsPage() {
     setError(null);
     try {
       const res = await api.post<{ journal_pending: string | null }>(`/spa-wellness/refunds/${id}/approve`, { approve });
-      setSuccess((approve ? 'Refund disetujui: Credit Note diterbitkan & komisi terdampak di-REVERSED.' : 'Refund ditolak.') + journalNotice(res));
+      setSuccess((approve ? 'Refund disetujui dan saldo tip disesuaikan.' : 'Refund ditolak.') + journalNotice(res));
       await loadData();
-    } catch (e) { setError(extractErrorMessage(e)); }
+    } catch (e) { setError(apiErrorMessage(e, 'Gagal memproses persetujuan refund.')); }
   };
 
   return (
@@ -92,7 +102,11 @@ export default function SpaRefundsPage() {
                     <div style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>{shortId(r.payment_id)}</div>
                     <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{r.refund_type}</div>
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatIdr(r.refund_amount)}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 700 }}>
+                    {formatIdr(r.refund_amount)}
+                    {(r.refunded_tip_amount ?? 0) > 0 && <div>Tip dikembalikan {formatIdr(r.refunded_tip_amount ?? 0)}</div>}
+                    {(r.paid_tip_refund_amount ?? 0) > 0 && <div>Ditanggung spa {formatIdr(r.paid_tip_refund_amount ?? 0)}</div>}
+                  </td>
                   <td>{r.reason}</td>
                   <td style={{ textAlign: 'center' }}><StatusBadge status={r.status} /></td>
                   <td style={{ textAlign: 'right' }}>
@@ -116,7 +130,7 @@ export default function SpaRefundsPage() {
           try {
             await api.post('/spa-wellness/refunds', { ...form, refund_amount: Number(form.refund_amount) });
             setOpenAdd(false); setSuccess('Pengajuan refund dikirim.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
+          } catch (err) { setError(apiErrorMessage(err, 'Gagal mengajukan refund.')); }
         }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <ErpField label="Transaksi Pembayaran *">
             <select required value={form.payment_id} onChange={(e) => setForm({ ...form, payment_id: e.target.value })} className={selectCls}>

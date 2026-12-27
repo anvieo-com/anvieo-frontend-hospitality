@@ -1,276 +1,171 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ClipboardCheck, Package, Plus, Save } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, ClipboardCheck, Package, PackageOpen, Plus, Scale } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
+import { Code, CrudPanel, Field, FieldGrid, Form, Sub, Tabs, formValues } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
-import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SearchFilterBar,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  inputCls,
-  selectCls,
-} from '../components/SpaPrimitives';
-import { extractErrorMessage, formatIdr, shortId } from '../components/spaTypes';
+import { EmptyState, FeedbackBanner, SectionCard, SimpleModal, StatusBadge, btnPrimaryCls, btnSecondaryCls, btnSmPrimaryCls } from '../components/SpaPrimitives';
+import { SpaTherapist, formatIdr } from '../components/spaTypes';
+import { localTime } from '../components/outletTime';
+import { asOptions, nameOf, useSpaLists } from '../components/useSpaLists';
 
-interface InvItem { id: string; in_warehouse: boolean; sku: string; name: string; item_type: string; is_high_value: boolean; track_batch_expiry: boolean; unit_of_use: string; current_stock: number; weighted_avg_cost: number; tolerance_pct: number; }
-interface BatchRow { id: string; item_id: string; batch_number: string; bottle_status: string; expiry_date?: string | null; remaining_qty: number; }
-interface ShiftIssue { id: string; shift_date: string; item_id: string; issued_qty: number; returned_remaining_qty: number; unexplained_diff_qty: number; status: string; }
+interface Item {
+  id: string; in_warehouse: boolean; sku: string; name: string; item_type: string; is_high_value: boolean; track_batch_expiry: boolean; unit_of_use: string;
+  current_stock: number; min_stock: number; weighted_avg_cost: number; tolerance_pct: number; retail_selling_price: number; retail_commission_pct: number; is_active: boolean;
+}
+interface Batch { id: string; item_id: string; batch_number: string; bottle_status: string; expiry_date: string | null; remaining_qty: number }
+interface Issue { id: string; shift_date: string; station_name: string; therapist_id: string | null; item_id: string; issued_qty: number; recorded_used_qty: number; returned_remaining_qty: number; unexplained_diff_qty: number; status: string }
+interface Alerts { expired?: unknown[]; h_7?: unknown[]; h_30?: unknown[] }
+type Dialog = { kind: 'batch' } | { kind: 'issue' } | { kind: 'reconcile'; issue: Issue };
+
+const menu = '/spa-wellness/inventory';
+const kinds = [{ value: 'TREATMENT_MATERIAL', label: 'Bahan treatment' }, { value: 'RETAIL', label: 'Produk dijual' }, { value: 'CONSUMABLE', label: 'Habis pakai' }];
 
 export default function SpaInventoryPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [items, setItems] = useState<InvItem[]>([]);
-  const [batches, setBatches] = useState<BatchRow[]>([]);
-  const [issues, setIssues] = useState<ShiftIssue[]>([]);
-  const [alerts, setAlerts] = useState<{ h_7?: unknown[]; h_30?: unknown[]; expired?: unknown[] }>({});
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [modal, setModal] = useState<'item' | 'issue' | 'batch' | null>(null);
-  const [form, setForm] = useState({ sku: '', name: '', item_type: 'TREATMENT_MATERIAL', is_high_value: false, track_batch_expiry: true, unit_of_purchase: 'botol', unit_of_use: 'ml', conversion_factor: '100' });
-  const [iForm, setIForm] = useState({ item_id: '', station_name: 'Station A', issued_qty: '50' });
-  const [bForm, setBForm] = useState({ item_id: '', batch_number: '', expiry_date: '', qty: '' });
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const { canCreate } = usePerm(menu);
+  const [tab, setTab] = useState('items');
+  const [version, setVersion] = useState(0);
+  const [data, setData] = useState<{ batches: Batch[]; issues: Issue[]; alerts: Alerts } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const reload = () => setVersion(v => v + 1);
+  const here = selectedOutletId && '?outlet_id=' + selectedOutletId;
+  const { lists, error: listError } = useSpaLists<{ items: Item[]; suppliers: { id: string; name: string }[]; therapists: SpaTherapist[] }>(
+    { items: here && 'inventory/items' + here + '&include_inactive=true', suppliers: 'suppliers', therapists: here && 'therapists' + here }, version);
 
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    if (!here) return;
+    let active = true;
+    Promise.all([api.get<Batch[]>('/spa-wellness/inventory/batches' + here), api.get<Issue[]>('/spa-wellness/inventory/shift-issues' + here), api.get<Alerts>('/spa-wellness/inventory/expiry-alerts/' + selectedOutletId)])
+      .then(([batches, issues, alerts]) => { if (active) { setData({ batches, issues, alerts }); setError(''); } })
+      .catch(e => { if (active) { setData({ batches: [], issues: [], alerts: {} }); setError(apiErrorMessage(e, 'Data stok tidak dapat dimuat.')); } });
+    return () => { active = false; };
+  }, [here, selectedOutletId, version]);
+
+  const unit = (id: string) => lists.items.find(i => i.id === id)?.unit_of_use || '';
+  const alerts = data?.alerts;
+  const expiring = (alerts?.expired?.length || 0) + (alerts?.h_7?.length || 0) + (alerts?.h_30?.length || 0);
+  const forSale = (f: Form) => f.item_type === 'RETAIL';
+
+  return <SpaShell title="Stok dan bahan" subtitle="Barang, batch, dan bahan yang dibawa terapis" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={id => { setDialog(null); setData(null); selectOutlet(id); }} onRefreshOutlets={refreshOutlets} onRefreshPage={reload}>
+    <LoadingOverlay loading={!!selectedOutletId && !data}/>
+    <FeedbackBanner error={error || listError} success={message} onClear={() => { setError(''); setMessage(''); }}/>
+    {expiring > 0 && <div className="chip chip-warning" style={{ display: 'flex', gap: 8, marginBottom: 14, padding: '10px 14px', fontSize: 12.5 }}>
+      <AlertTriangle size={15}/> Batch kedaluwarsa: {alerts?.expired?.length || 0} · dalam 7 hari: {alerts?.h_7?.length || 0} · dalam 30 hari: {alerts?.h_30?.length || 0}</div>}
+    <Tabs value={tab} onChange={setTab} tabs={[{ value: 'items', label: 'Barang' }, { value: 'batches', label: 'Batch' }, { value: 'issues', label: 'Bahan per shift' }]}/>
+
+    {selectedOutletId && tab === 'items' && <CrudPanel<Item> key={selectedOutletId} resource="inventory/items" menu={menu} noun="Barang" title="Daftar barang" icon={<Package size={14}/>} version={version} onChanged={reload}
+      query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId }} search={i => i.sku + ' ' + i.name}
+      defaults={{ item_type: 'TREATMENT_MATERIAL', unit_of_purchase: 'botol', unit_of_use: 'ml', conversion_factor: '100', track_batch_expiry: true, retail_selling_price: '0', retail_commission_pct: '5', min_stock: '0', safety_stock: '0', tolerance_pct: '10' }}
+      removeNote="Barang yang sudah pernah bergerak atau dipakai resep tidak bisa dihapus. Nonaktifkan saja."
+      fields={[
+        { name: 'sku', label: 'SKU', required: true, placeholder: 'OIL-LAV' },
+        { name: 'name', label: 'Nama barang', required: true },
+        { name: 'item_type', label: 'Jenis', type: 'select', required: true, options: kinds },
+        { name: 'preferred_supplier_id', label: 'Supplier utama', type: 'select', placeholder: 'Belum ditentukan', options: asOptions(lists.suppliers) },
+        { name: 'unit_of_purchase', label: 'Satuan beli', required: true },
+        { name: 'unit_of_use', label: 'Satuan pakai', required: true },
+        { name: 'conversion_factor', label: 'Isi per satuan beli', type: 'number', min: 0.0001, required: true, hint: 'Contoh: 1 botol = 100 ml. Satuan terkunci setelah stok bergerak.' },
+        { name: 'retail_selling_price', label: 'Harga jual di POS (Rp)', type: 'number', required: true, when: forSale, hint: 'Per satuan pakai. Isi 0 bila belum dijual.' },
+        { name: 'retail_commission_pct', label: 'Komisi penjual (%)', type: 'percent', required: true, when: forSale },
+        { name: 'min_stock', label: 'Stok minimal', type: 'number', required: true },
+        { name: 'safety_stock', label: 'Stok pengaman', type: 'number', required: true },
+        { name: 'tolerance_pct', label: 'Toleransi pemakaian (%)', type: 'percent' },
+        { name: 'is_high_value', label: 'Barang mahal (dihitung tiap minggu)', type: 'checkbox' },
+        { name: 'track_batch_expiry', label: 'Catat tanggal kedaluwarsa per batch', type: 'checkbox' },
+        { name: 'is_bpom_regulated', label: 'Wajib nomor BPOM', type: 'checkbox' },
+        { name: 'bpom_reg_no', label: 'Nomor BPOM', required: true, when: f => Boolean(f.is_bpom_regulated) },
+      ]}
+      columns={[
+        { label: 'Barang', render: i => <><strong>{i.name}</strong><Sub><Code>{i.sku}</Code> · {kinds.find(k => k.value === i.item_type)?.label || i.item_type}{i.is_high_value && ' · barang mahal'}</Sub></> },
+        { label: 'Stok', align: 'right', render: i => <><strong>{i.current_stock.toLocaleString('id-ID')} {i.unit_of_use}</strong>
+          {i.min_stock > 0 && i.current_stock <= i.min_stock ? <Sub><span className="chip chip-warning">Perlu dibeli</span></Sub> : i.in_warehouse && <Sub>dari gudang pusat</Sub>}</> },
+        { label: 'Biaya rata-rata', align: 'right', render: i => formatIdr(i.weighted_avg_cost) },
+        { label: 'Harga jual', align: 'right', render: i => i.item_type !== 'RETAIL' ? '-' : i.retail_selling_price > 0 ? <>{formatIdr(i.retail_selling_price)}<Sub>komisi {i.retail_commission_pct}%</Sub></> : 'Belum dijual' },
+      ]}/>}
+
+    {tab === 'batches' && data && <SectionCard title={'Batch (' + data.batches.length + ')'} subtitle="Yang paling cepat kedaluwarsa dipakai lebih dulu" icon={<PackageOpen size={14}/>} flushTable
+      action={canCreate && lists.items.some(i => i.in_warehouse) && <button type="button" className={btnSecondaryCls} onClick={() => setDialog({ kind: 'batch' })}><Plus size={14}/> Catat batch dari gudang</button>}>
+      {!data.batches.length ? <EmptyState message="Belum ada batch. Batch dibuat saat barang diterima di menu Pembelian."/> : <table className="erp-table">
+        <thead><tr><th>Barang</th><th>Kedaluwarsa</th><th style={{ textAlign: 'center' }}>Status</th><th style={{ textAlign: 'right' }}>Sisa</th></tr></thead>
+        <tbody>{data.batches.map(b => <tr key={b.id}><td><strong>{nameOf(lists.items, b.item_id)}</strong><Sub><Code>{b.batch_number}</Code></Sub></td><td>{b.expiry_date || 'Tidak ada'}</td>
+          <td style={{ textAlign: 'center' }}><StatusBadge status={b.bottle_status}/></td><td style={{ textAlign: 'right' }}>{b.remaining_qty.toLocaleString('id-ID')} {unit(b.item_id)}</td></tr>)}</tbody>
+      </table>}
+    </SectionCard>}
+
+    {tab === 'issues' && data && <SectionCard title={'Bahan per shift (' + data.issues.length + ')'} subtitle="Bahan yang keluar dicocokkan dengan pemakaian dan sisanya" icon={<ClipboardCheck size={14}/>} flushTable
+      action={canCreate && <button type="button" className={btnPrimaryCls} onClick={() => setDialog({ kind: 'issue' })}><Plus size={14}/> Keluarkan bahan</button>}>
+      {!data.issues.length ? <EmptyState message="Belum ada bahan yang dikeluarkan."/> : <table className="erp-table">
+        <thead><tr><th>Bahan</th><th>Dibawa ke</th><th style={{ textAlign: 'right' }}>Keluar</th><th style={{ textAlign: 'right' }}>Terpakai / sisa</th><th style={{ textAlign: 'right' }}>Selisih</th><th style={{ textAlign: 'center' }}>Status</th><th/></tr></thead>
+        <tbody>{data.issues.map(s => { const waiting = s.status === 'ISSUED'; return <tr key={s.id}>
+          <td><strong>{nameOf(lists.items, s.item_id)}</strong><Sub>{s.shift_date}</Sub></td>
+          <td>{s.station_name}{s.therapist_id && <Sub>{nameOf(lists.therapists, s.therapist_id)}</Sub>}</td>
+          <td style={{ textAlign: 'right' }}>{s.issued_qty} {unit(s.item_id)}</td>
+          <td style={{ textAlign: 'right' }}>{waiting ? '-' : s.recorded_used_qty + ' / ' + s.returned_remaining_qty}</td>
+          <td style={{ textAlign: 'right' }}>{waiting ? '-' : s.unexplained_diff_qty}</td>
+          <td style={{ textAlign: 'center' }}><StatusBadge status={s.status}/></td>
+          <td style={{ textAlign: 'right' }}>{waiting && canCreate && <button type="button" className={btnSmPrimaryCls} onClick={() => setDialog({ kind: 'reconcile', issue: s })}><Scale size={12}/> Cocokkan</button>}</td>
+        </tr>; })}</tbody>
+      </table>}
+    </SectionCard>}
+    {dialog && <StockDialog dialog={dialog} items={lists.items.filter(i => i.is_active)} therapists={lists.therapists} outletId={selectedOutletId} zone={selectedOutlet?.timezone || 'Asia/Jakarta'}
+      onClose={() => setDialog(null)} onDone={text => { setDialog(null); setMessage(text); reload(); }}/>}
+  </SpaShell>;
+}
+
+function StockDialog({ dialog, items, therapists, outletId, zone, onClose, onDone }: {
+  dialog: Dialog; items: Item[]; therapists: SpaTherapist[]; outletId: string; zone: string; onClose: () => void; onDone: (message: string) => void;
+}) {
+  const [form, setForm] = useState<Form>(dialog.kind === 'issue' ? { shift_date: localTime(new Date(), zone).slice(0, 10) } : {});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const item = items.find(i => i.id === (dialog.kind === 'reconcile' ? dialog.issue.item_id : form.item_id));
+  const suffix = item ? ' (' + item.unit_of_use + ')' : '';
+  const left = dialog.kind === 'reconcile' ? dialog.issue.issued_qty - Number(form.recorded_used_qty || 0) - Number(form.returned_remaining_qty || 0) : 0;
+  const pick = (list: Item[]): Field => ({ name: 'item_id', label: 'Barang', type: 'select', required: true, options: list.map(i => ({ value: i.id, label: i.name + ' · stok ' + i.current_stock + ' ' + i.unit_of_use })) });
+  const fields: Field[] = dialog.kind === 'batch' ? [
+    pick(items.filter(i => i.in_warehouse)),
+    { name: 'batch_number', label: 'Nomor batch', required: true },
+    { name: 'expiry_date', label: 'Kedaluwarsa', type: 'date', required: item?.track_batch_expiry },
+    { name: 'qty', label: 'Jumlah' + suffix, type: 'number', min: 0.0001, required: true },
+  ] : dialog.kind === 'issue' ? [
+    pick(items),
+    { name: 'issued_qty', label: 'Jumlah keluar' + suffix, type: 'number', min: 0.0001, required: true },
+    { name: 'station_name', label: 'Ruangan atau stasiun', required: true },
+    { name: 'therapist_id', label: 'Dibawa oleh', type: 'select', placeholder: 'Tidak ditentukan', options: asOptions(therapists) },
+    { name: 'shift_date', label: 'Tanggal shift', type: 'date', required: true },
+  ] : [
+    { name: 'recorded_used_qty', label: 'Terpakai menurut catatan' + suffix, type: 'number', required: true },
+    { name: 'returned_remaining_qty', label: 'Sisa setelah ditimbang' + suffix, type: 'number', required: true },
+  ];
+  const [title, url, note, done] = dialog.kind === 'batch' ? ['Catat batch dari gudang', 'batches', 'Stok tidak berubah karena barangnya sudah diterima di gudang.', 'Batch dicatat.']
+    : dialog.kind === 'issue' ? ['Keluarkan bahan', 'shift-issue', 'Stok baru dikoreksi saat bahannya dicocokkan di akhir shift.', 'Bahan dikeluarkan.']
+    : ['Cocokkan ' + (item?.name || 'bahan'), 'shift-reconcile/' + dialog.issue.id, 'Selisih langsung mengoreksi stok dan tidak bisa diubah lagi.', 'Bahan shift sudah dicocokkan.'];
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     try {
-      const [it, bt, sh, al] = await Promise.all([
-        api.get<InvItem[]>(`/spa-wellness/inventory/items?outlet_id=${selectedOutletId}`),
-        api.get<BatchRow[]>(`/spa-wellness/inventory/batches?outlet_id=${selectedOutletId}`),
-        api.get<ShiftIssue[]>(`/spa-wellness/inventory/shift-issues?outlet_id=${selectedOutletId}`),
-        api.get<{ h_7?: unknown[]; h_30?: unknown[]; expired?: unknown[] }>(`/spa-wellness/inventory/expiry-alerts/${selectedOutletId}`),
-      ]);
-      setItems(it || []);
-      setBatches(bt || []);
-      setIssues(sh || []);
-      setAlerts(al || {});
-    } catch (e) { setError(extractErrorMessage(e)); }
-    finally { setLoading(false); }
-  }, [selectedOutletId]);
+      await api.post('/spa-wellness/inventory/' + url, { ...formValues(fields, form, zone), ...(dialog.kind === 'issue' && { outlet_id: outletId }) });
+      onDone(done);
+    } catch (err) { setError(apiErrorMessage(err, 'Tidak dapat disimpan.')); setBusy(false); }
+  }
 
-  useEffect(() => { loadData(); }, [loadData]);
-
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((i) => i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
-  }, [items, search]);
-
-  const linked = items.filter((i) => i.in_warehouse);
-
-  return (
-    <SpaShell
-      title="Stok, FEFO Batch & Kontrol Bahan"
-      subtitle="Weighted-average costing (K7) · FEFO batch · Peringatan H-30/H-7 · Serah terima per shift"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" onClick={() => setModal('issue')} className={btnSecondaryCls}><Plus size={14} /> Keluarkan ke Shift</button>
-          <button type="button" onClick={() => setModal('item')} className={btnPrimaryCls}><Plus size={14} /> Tambah Item Baru</button>
-        </div>
-      }
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      {((alerts.expired?.length || 0) + (alerts.h_7?.length || 0) + (alerts.h_30?.length || 0)) > 0 && (
-        <div
-          className="erp-card"
-          style={{
-            marginBottom: 16,
-            padding: '10px 14px',
-            borderColor: 'var(--warning)',
-            background: 'var(--warning-light)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 12.5,
-            fontWeight: 600,
-            color: 'var(--warning)',
-          }}
-        >
-          <AlertTriangle size={15} />
-          <span>Peringatan Kedaluwarsa: Expired ({alerts.expired?.length || 0}), H-7 ({alerts.h_7?.length || 0}), H-30 ({alerts.h_30?.length || 0}) batch.</span>
-        </div>
-      )}
-
-      <SearchFilterBar search={search} onSearchChange={setSearch} placeholder="Cari SKU atau nama item..." />
-
-      <SectionCard title={`Katalog Item Persediaan (${filteredItems.length})`} icon={<Package size={14} />} flushTable footer={<span style={{ fontSize: 11 }}>Total: {filteredItems.length} item</span>}>
-        {filteredItems.length === 0 ? <EmptyState message="Belum ada item stok di outlet ini." /> : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 220 }}>SKU & Nama Item</th>
-                <th style={{ width: 160 }}>Kategori</th>
-                <th style={{ width: 130, textAlign: 'right' }}>Stok Aktual</th>
-                <th style={{ width: 150, textAlign: 'right' }}>HPP Weighted Avg</th>
-                <th style={{ width: 110, textAlign: 'center' }}>Toleransi BOM</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.map((i) => (
-                <tr key={i.id}>
-                  <td>
-                    <div style={{ fontWeight: 700 }}>{i.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                      <span style={{ fontFamily: 'monospace', color: 'var(--brand)', fontWeight: 600 }}>{i.sku}</span>
-                      {i.is_high_value && <span className="chip chip-warning" style={{ marginLeft: 6 }}>HIGH VALUE</span>}
-                      {i.in_warehouse && <span className="chip chip-success" style={{ marginLeft: 6 }}>Stok dari gudang</span>}
-                    </div>
-                  </td>
-                  <td>{i.item_type}</td>
-                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{i.current_stock} {i.unit_of_use}</td>
-                  <td style={{ textAlign: 'right' }}>{formatIdr(i.weighted_avg_cost)}</td>
-                  <td style={{ textAlign: 'center' }}><span className="chip chip-info">{i.tolerance_pct}%</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
-
-      <div className="erp-two-col-grid" style={{ marginTop: 16 }}>
-        <SectionCard title={`Antrean Batch FEFO (${batches.length})`} icon={<ClipboardCheck size={14} />} flushTable
-          action={linked.length > 0 && <button type="button" onClick={() => setModal('batch')} className={btnSecondaryCls}><Plus size={14} /> Catat Batch</button>}>
-          {batches.length === 0 ? <EmptyState message="Belum ada batch masuk. Catat via Procurement GRN." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead><tr><th>Item & Batch</th><th>Exp & Status</th><th style={{ textAlign: 'right' }}>Sisa Qty</th></tr></thead>
-              <tbody>
-                {batches.map((b) => {
-                  const it = items.find((x) => x.id === b.item_id);
-                  return (
-                    <tr key={b.id}>
-                      <td><div style={{ fontWeight: 600 }}>{it?.name || shortId(b.item_id)}</div><div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--brand)' }}>{b.batch_number}</div></td>
-                      <td style={{ fontSize: 11.5 }}>{b.expiry_date || 'Non-Expiry'} · {b.bottle_status}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{b.remaining_qty} {it?.unit_of_use || ''}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-
-        <SectionCard title={`Serah Terima Bahan Shift (${issues.length})`} icon={<ClipboardCheck size={14} />} flushTable>
-          {issues.length === 0 ? <EmptyState message="Belum ada serah terima bahan shift." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead><tr><th>Item & Tanggal</th><th>Keluar / Sisa / Diff</th><th style={{ textAlign: 'center' }}>Status</th></tr></thead>
-              <tbody>
-                {issues.map((sh) => {
-                  const it = items.find((x) => x.id === sh.item_id);
-                  return (
-                    <tr key={sh.id}>
-                      <td><div style={{ fontWeight: 600 }}>{it?.name || shortId(sh.item_id)}</div><div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{sh.shift_date}</div></td>
-                      <td style={{ fontSize: 11.5 }}>{sh.issued_qty} / {sh.returned_remaining_qty} / {sh.unexplained_diff_qty}</td>
-                      <td style={{ textAlign: 'center' }}><StatusBadge status={sh.status} /></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-      </div>
-
-      <SimpleModal open={modal === 'item'} title="Tambah Item Persediaan Baru" onClose={() => setModal(null)} variant="drawer">
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.post('/spa-wellness/inventory/items', { ...form, outlet_id: selectedOutletId, conversion_factor: Number(form.conversion_factor) });
-            setModal(null); setSuccess('Item stok ditambahkan.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="erp-form-row">
-            <ErpField label="SKU *"><input required placeholder="OIL-LAV" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Nama Item *"><input required placeholder="Lavender Essential Oil" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <ErpField label="Jenis Item">
-            <select value={form.item_type} onChange={(e) => setForm({ ...form, item_type: e.target.value })} className={selectCls}>
-              <option value="TREATMENT_MATERIAL">TREATMENT_MATERIAL</option><option value="RETAIL">RETAIL</option><option value="CONSUMABLE">CONSUMABLE</option>
-            </select>
-          </ErpField>
-          <div className="erp-form-row">
-            <ErpField label="Satuan Beli"><input value={form.unit_of_purchase} onChange={(e) => setForm({ ...form, unit_of_purchase: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Satuan Pakai"><input value={form.unit_of_use} onChange={(e) => setForm({ ...form, unit_of_use: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Konversi"><input type="number" value={form.conversion_factor} onChange={(e) => setForm({ ...form, conversion_factor: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-            <input type="checkbox" checked={form.is_high_value} onChange={(e) => setForm({ ...form, is_high_value: e.target.checked })} />
-            <span>Serum / Bahan Mahal (Toleransi BOM 5% & opname mingguan)</span>
-          </label>
-          <div className="erp-drawer-footer" style={{ margin: '12px -24px -24px', padding: '16px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Item Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'batch'} title="Catat Batch Barang dari Gudang" onClose={() => setModal(null)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.post('/spa-wellness/inventory/batches', { item_id: bForm.item_id, batch_number: bForm.batch_number, expiry_date: bForm.expiry_date || null, qty: Number(bForm.qty) });
-            setModal(null); setBForm({ item_id: '', batch_number: '', expiry_date: '', qty: '' }); setSuccess('Batch dicatat. Stok tidak berubah karena barangnya sudah diterima di gudang.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <FeedbackBanner error={error} onClear={() => setError(null)} />
-          <div style={{ fontSize: 12.5, color: 'var(--text-sub)' }}>Untuk item yang stoknya dari gudang. Batch dan tanggal kedaluwarsa dipakai untuk urutan pakai dan peringatan.</div>
-          <ErpField label="Item *">
-            <select required value={bForm.item_id} onChange={(e) => setBForm({ ...bForm, item_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Item --</option>
-              {linked.map((i) => <option key={i.id} value={i.id}>{i.name} (stok: {i.current_stock} {i.unit_of_use})</option>)}
-            </select>
-          </ErpField>
-          <div className="erp-form-row">
-            <ErpField label="No. Batch *"><input required value={bForm.batch_number} onChange={(e) => setBForm({ ...bForm, batch_number: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Kedaluwarsa"><input type="date" required={items.find((i) => i.id === bForm.item_id)?.track_batch_expiry} value={bForm.expiry_date} onChange={(e) => setBForm({ ...bForm, expiry_date: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label={`Jumlah${bForm.item_id ? ` (${items.find((i) => i.id === bForm.item_id)?.unit_of_use})` : ''} *`}><input type="number" min={0} step="any" required value={bForm.qty} onChange={(e) => setBForm({ ...bForm, qty: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Catat Batch</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'issue'} title="Keluarkan Bahan ke Shift / Station" onClose={() => setModal(null)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.post('/spa-wellness/inventory/shift-issue', { outlet_id: selectedOutletId, shift_date: new Date().toISOString().slice(0, 10), station_name: iForm.station_name, item_id: iForm.item_id, issued_qty: Number(iForm.issued_qty) });
-            setModal(null); setSuccess('Pengeluaran bahan shift dicatat.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Item Stok *">
-            <select required value={iForm.item_id} onChange={(e) => setIForm({ ...iForm, item_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Item --</option>
-              {items.map((i) => <option key={i.id} value={i.id}>{i.name} (stok: {i.current_stock} {i.unit_of_use})</option>)}
-            </select>
-          </ErpField>
-          <div className="erp-form-row">
-            <ErpField label="Station / Ruangan *"><input required value={iForm.station_name} onChange={(e) => setIForm({ ...iForm, station_name: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Qty Dikeluarkan *"><input type="number" required value={iForm.issued_qty} onChange={(e) => setIForm({ ...iForm, issued_qty: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Catat Pengeluaran</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+  return <SimpleModal open title={title} onClose={onClose}>
+    <form onSubmit={save} style={{ display: 'grid', gap: 14 }}>
+      <FeedbackBanner error={error} onClear={() => setError('')}/>
+      <p className="erp-hint">{note}</p>
+      <FieldGrid fields={fields} form={form} patch={next => setForm(f => ({ ...f, ...next }))}/>
+      {dialog.kind === 'reconcile' && <p style={{ fontSize: 13 }}>Keluar {dialog.issue.issued_qty}. Selisih <strong>{Math.round(left * 10000) / 10000}{suffix}</strong></p>}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button type="button" className={btnSecondaryCls} onClick={onClose}>Batal</button>
+        <button disabled={busy} className={btnPrimaryCls}>{busy ? 'Menyimpan…' : 'Simpan'}</button></div>
+    </form>
+  </SimpleModal>;
 }

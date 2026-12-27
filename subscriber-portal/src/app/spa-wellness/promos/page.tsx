@@ -1,132 +1,67 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Save, Tag } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useState } from 'react';
+import { Tag } from 'lucide-react';
+import { Code, CrudPanel, Field, Sub } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
-import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  inputCls,
-  selectCls,
-} from '../components/SpaPrimitives';
-import { extractErrorMessage } from '../components/spaTypes';
+import { SpaService, formatIdr } from '../components/spaTypes';
+import { localTime, shiftDate } from '../components/outletTime';
+import { asOptions, nameOf, useSpaLists } from '../components/useSpaLists';
 
-interface PromoRow { id: string; code: string; name: string; promo_type: string; discount_value: number; borne_by: string; quota_total?: number | null; quota_used: number; }
+interface Promo {
+  id: string; code: string; name: string; promo_type: string; discount_value: number; borne_by: string; outlet_share_pct: number; min_spend: number;
+  max_discount: number | null; valid_from: string; valid_to: string; quota_total: number | null; quota_used: number; applicable_service_ids: string[]; is_active: boolean;
+}
+const payer: Record<string, string> = { pusat: 'Pusat', outlet: 'Outlet', shared: 'Dibagi' };
 
 export default function SpaPromosPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [promos, setPromos] = useState<PromoRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [openAdd, setOpenAdd] = useState(false);
-  const [form, setForm] = useState({ code: '', name: '', promo_type: 'PERCENT', discount_value: '20', borne_by: 'pusat' });
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const zone = selectedOutlet?.timezone || 'Asia/Jakarta';
+  const [version, setVersion] = useState(0);
+  const { lists } = useSpaLists<{ services: SpaService[] }>({ services: 'services' });
+  const today = localTime(new Date(), zone).slice(0, 10);
 
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.get<PromoRow[]>(`/spa-wellness/promos?outlet_id=${selectedOutletId}`);
-      setPromos(res || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
-    finally { setLoading(false); }
-  }, [selectedOutletId]);
+  const fields: Field[] = [
+    { name: 'code', label: 'Kode promo', required: true, placeholder: 'HEMAT20', hint: 'Diketik kasir di POS.' },
+    { name: 'name', label: 'Nama promo', required: true },
+    { name: 'promo_type', label: 'Jenis diskon', type: 'select', required: true, options: [{ value: 'PERCENT', label: 'Persen' }, { value: 'FIXED', label: 'Nominal rupiah' }] },
+    { name: 'discount_value', label: 'Nilai diskon', type: 'number', required: true },
+    { name: 'min_spend', label: 'Belanja minimal (Rp)', type: 'number', required: true },
+    { name: 'max_discount', label: 'Diskon paling tinggi (Rp)', type: 'number', hint: 'Kosongkan bila tidak dibatasi.', when: f => f.promo_type === 'PERCENT' },
+    { name: 'valid_from', label: 'Mulai berlaku', type: 'datetime', required: true },
+    { name: 'valid_to', label: 'Berakhir', type: 'datetime', required: true },
+    { name: 'quota_total', label: 'Kuota pemakaian', type: 'number', min: 1, step: 1, hint: 'Kosongkan bila tidak dibatasi.' },
+    { name: 'borne_by', label: 'Diskon ditanggung', type: 'select', required: true, hint: 'Bila ditanggung pusat, komisi terapis dihitung dari harga sebelum diskon.',
+      options: [{ value: 'outlet', label: 'Outlet' }, { value: 'pusat', label: 'Pusat' }, { value: 'shared', label: 'Dibagi outlet dan pusat' }] },
+    { name: 'outlet_share_pct', label: 'Bagian outlet (%)', type: 'percent', required: true, when: f => f.borne_by === 'shared' },
+    { name: 'applicable_service_ids', label: 'Hanya untuk treatment', type: 'multi', options: asOptions(lists.services), hint: 'Tidak memilih apa pun berarti berlaku untuk semua treatment.' },
+  ];
 
-  useEffect(() => { loadData(); }, [loadData]);
-
-  return (
-    <SpaShell
-      title="Promo & Voucher (Penanggung Diskon K2)"
-      subtitle="Diskon pusat pakai basis Gross sebelum diskon agar terapis tidak dirugikan"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={<button type="button" onClick={() => setOpenAdd(true)} className={btnPrimaryCls}><Plus size={14} /> Tambah Promo Baru</button>}
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      <SectionCard title={`Daftar Promo & Voucher (${promos.length})`} icon={<Tag size={14} />} flushTable footer={<span style={{ fontSize: 11 }}>Total: {promos.length} promo</span>}>
-        {promos.length === 0 ? <EmptyState message="Belum ada promo atau voucher." /> : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th>Kode & Nama Promo</th>
-                <th style={{ width: 130, textAlign: 'right' }}>Nilai Diskon</th>
-                <th style={{ width: 130, textAlign: 'center' }}>Dibiayai Oleh</th>
-                <th style={{ width: 130, textAlign: 'center' }}>Kuota</th>
-              </tr>
-            </thead>
-            <tbody>
-              {promos.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>{p.code}</span> — {p.name}
-                  </td>
-                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{p.discount_value}{p.promo_type === 'PERCENT' ? '%' : ' Rp'}</td>
-                  <td style={{ textAlign: 'center' }}><StatusBadge status={p.borne_by.toUpperCase()} /></td>
-                  <td style={{ textAlign: 'center' }}>{p.quota_used} / {p.quota_total ?? '∞'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
-
-      <SimpleModal open={openAdd} title="Tambah Promo Baru" onClose={() => setOpenAdd(false)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            const now = Date.now();
-            await api.post('/spa-wellness/promos', {
-              outlet_id: selectedOutletId,
-              code: form.code.toUpperCase(),
-              name: form.name,
-              promo_type: form.promo_type,
-              discount_value: Number(form.discount_value),
-              borne_by: form.borne_by,
-              outlet_share_pct: form.borne_by === 'pusat' ? 0 : 100,
-              pusat_share_pct: form.borne_by === 'pusat' ? 100 : 0,
-              valid_from: new Date(now).toISOString(),
-              valid_to: new Date(now + 30 * 86400 * 1000).toISOString(),
-            });
-            setOpenAdd(false); setSuccess('Promo berhasil dibuat.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="erp-form-row">
-            <ErpField label="Kode Promo *"><input required placeholder="PUSAT20" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Nama Promo *"><input required placeholder="Promo Akhir Bulan" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-form-row">
-            <ErpField label="Tipe Diskon">
-              <select value={form.promo_type} onChange={(e) => setForm({ ...form, promo_type: e.target.value })} className={selectCls}>
-                <option value="PERCENT">Persentase (%)</option><option value="FIXED">Nominal Tetap (Rp)</option>
-              </select>
-            </ErpField>
-            <ErpField label="Nilai Diskon *"><input type="number" required value={form.discount_value} onChange={(e) => setForm({ ...form, discount_value: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <ErpField label="Dibiayai Oleh (K2)">
-            <select value={form.borne_by} onChange={(e) => setForm({ ...form, borne_by: e.target.value })} className={selectCls}>
-              <option value="pusat">Pusat (Terapis pakai harga Gross sebelum diskon)</option>
-              <option value="outlet">Outlet (Terapis pakai NET setelah diskon)</option>
-            </select>
-          </ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setOpenAdd(false)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Promo Baru</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+  return <SpaShell title="Promo dan voucher" subtitle="Kode diskon untuk booking dan POS" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={selectOutlet} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
+    {selectedOutletId && <CrudPanel<Promo> key={selectedOutletId} resource="promos" menu="/spa-wellness/promos" noun="Promo" title="Daftar promo" icon={<Tag size={14}/>}
+      version={version} zone={zone} query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId }} fields={fields}
+      defaults={{ promo_type: 'PERCENT', borne_by: 'outlet', min_spend: '0', outlet_share_pct: '50', valid_from: today + 'T00:00', valid_to: shiftDate(today, 30) + 'T23:59' }}
+      prepare={(values, form) => {
+        const next = { ...values };
+        if (typeof next.code === 'string') next.code = next.code.toUpperCase();
+        if ('borne_by' in next || 'outlet_share_pct' in next) {
+          const share = form.borne_by === 'pusat' ? 0 : form.borne_by === 'outlet' ? 100 : Number(form.outlet_share_pct);
+          next.outlet_share_pct = share;
+          next.pusat_share_pct = 100 - share;
+        }
+        return next;
+      }}
+      search={p => p.code + ' ' + p.name}
+      columns={[
+        { label: 'Promo', render: p => <><strong>{p.name}</strong><Sub><Code>{p.code}</Code>{p.applicable_service_ids?.length > 0 && ' · ' + p.applicable_service_ids.map(id => nameOf(lists.services, id)).join(', ')}</Sub></> },
+        { label: 'Diskon', align: 'right', render: p => <><strong>{p.promo_type === 'PERCENT' ? p.discount_value + '%' : formatIdr(p.discount_value)}</strong>{p.min_spend > 0 && <Sub>min. {formatIdr(p.min_spend)}</Sub>}</> },
+        { label: 'Masa berlaku', render: p => {
+          const late = Date.parse(p.valid_to) < Date.now();
+          return <>{localTime(p.valid_from, zone).slice(0, 10)} s/d {localTime(p.valid_to, zone).slice(0, 10)}{late && <Sub><span style={{ color: 'var(--danger)' }}>Sudah berakhir</span></Sub>}</>;
+        } },
+        { label: 'Terpakai', align: 'center', render: p => p.quota_used + ' / ' + (p.quota_total ?? 'tanpa batas') },
+        { label: 'Ditanggung', render: p => payer[p.borne_by] || p.borne_by },
+      ]}/>}
+  </SpaShell>;
 }

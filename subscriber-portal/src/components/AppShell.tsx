@@ -5,7 +5,7 @@ import Sidebar from '@/components/Sidebar/Sidebar';
 import Footer from '@/components/Footer/Footer';
 import RouteGuard from '@/components/RouteGuard';
 import { useLayout } from '@/components/LayoutProvider';
-import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon, Utensils, Flame, ChefHat, ShieldCheck } from 'lucide-react';
+import { Maximize2, Minimize2, ChevronLeft, ChevronDown, Menu, MoreVertical, User, Key, LogOut, Search, Building2, Sun, Moon, Flower2, Utensils, Flame, ChefHat, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import GardaAISphere from '@/components/GardaAISphere';
 import NotificationCenter from '@/components/NotificationCenter/NotificationCenter';
@@ -14,6 +14,7 @@ import styles from './AppShell.module.css';
 
 import { usePathname, useRouter } from 'next/navigation';
 import { usePermission } from '@/components/PermissionProvider';
+import { usePerm } from '@/components/PermissionGate';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper, setAuthCookie, removeAuthCookie } from '@/lib/cookieHelper';
 import { useBackendHealth } from '@/hooks/useBackendHealth';
@@ -194,6 +195,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const backendOnline = useBackendHealth();
   const { theme, setTheme } = useTheme();
   const { isAdmin, permissions } = usePermission();
+  const spaCounter = usePerm('/spa-wellness/cashier');
 
   // Role permission check for Hotel Front Desk module:
   // - Admin or Primary Contact has full access to all modules including Front Desk
@@ -527,6 +529,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
+          {spaCounter.canRead && (
+            <Link href="/spa-wellness/cashier" className={styles.iconBtn} title="POS Spa & Salon"
+              aria-label="POS Spa & Salon" data-header-icon="true" data-keep-color="true"
+              style={{display:'inline-flex', alignItems:'center', justifyContent:'center',
+                color: pathname.startsWith('/spa-wellness/cashier') ? 'var(--brand)' : undefined}}>
+              <Flower2 size={19} strokeWidth={1.9} />
+            </Link>
+          )}
           {/* Quick Access: POS Resto & KDS Kitchen Display */}
           <Link
             href="/restaurant/pos"

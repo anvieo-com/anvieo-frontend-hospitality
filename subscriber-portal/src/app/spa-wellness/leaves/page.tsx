@@ -1,155 +1,92 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarOff, Check, Plus, Save, X } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useState } from 'react';
+import { CalendarOff, Check, X } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { CrudPanel, Sub } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  btnSmDangerCls,
-  btnSmPrimaryCls,
-  inputCls,
-  selectCls,
+  ErpField, FeedbackBanner, SimpleModal, StatusBadge, btnDangerCls, btnPrimaryCls, btnSecondaryCls, btnSmDangerCls, btnSmPrimaryCls,
 } from '../components/SpaPrimitives';
-import { SpaTherapist, extractErrorMessage, shortId } from '../components/spaTypes';
+import { SpaTherapist } from '../components/spaTypes';
+import { localTime } from '../components/outletTime';
+import { asOptions, nameOf, useSpaLists } from '../components/useSpaLists';
 
-interface LeaveRow { id: string; therapist_id: string; request_type: string; start_date: string; end_date: string; reason: string; status: string; affected_booking_ids: string[]; }
+interface Leave {
+  id: string; therapist_id: string; request_type: string; start_date: string; end_date: string; swap_therapist_id: string | null;
+  reason: string; status: string; affected_booking_ids: string[]; rejection_reason: string | null;
+}
+const types = [{ value: 'CUTI', label: 'Cuti' }, { value: 'IZIN', label: 'Izin' }, { value: 'SAKIT', label: 'Sakit' }, { value: 'TUKAR_SHIFT', label: 'Tukar shift' }];
+const open = (l: Leave) => l.status === 'MENUNGGU';
 
 export default function SpaLeavesPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [leaves, setLeaves] = useState<LeaveRow[]>([]);
-  const [therapists, setTherapists] = useState<SpaTherapist[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [openAdd, setOpenAdd] = useState(false);
-  const [form, setForm] = useState({ therapist_id: '', request_type: 'CUTI', start_date: new Date().toISOString().slice(0, 10), end_date: new Date().toISOString().slice(0, 10), reason: '' });
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const { canUpdate } = usePerm('/spa-wellness/leaves');
+  const [version, setVersion] = useState(0);
+  const [review, setReview] = useState<{ leave: Leave; approve: boolean } | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const { lists } = useSpaLists<{ therapists: SpaTherapist[] }>({ therapists: selectedOutletId && 'therapists?outlet_id=' + selectedOutletId });
+  const today = localTime(new Date(), selectedOutlet?.timezone || 'Asia/Jakarta').slice(0, 10);
 
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
+  async function decide(e: React.FormEvent) {
+    e.preventDefault();
+    if (!review || busy) return;
+    setBusy(true);
     try {
-      const [lv, th] = await Promise.all([
-        api.get<LeaveRow[]>(`/spa-wellness/leaves?outlet_id=${selectedOutletId}`),
-        api.get<SpaTherapist[]>(`/spa-wellness/therapists?outlet_id=${selectedOutletId}`),
-      ]);
-      setLeaves(lv || []);
-      setTherapists(th || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
-    finally { setLoading(false); }
-  }, [selectedOutletId]);
+      const result = await api.post<{ affected_booking_ids: string[] | null }>('/spa-wellness/leaves/' + review.leave.id + '/review',
+        { approve: review.approve, rejection_reason: review.approve ? null : reason.trim() });
+      const moved = result.affected_booking_ids?.length || 0;
+      setMessage(review.approve ? 'Pengajuan disetujui.' + (moved ? ' ' + moved + ' booking perlu dijadwalkan ulang.' : '') : 'Pengajuan ditolak.');
+      setReview(null); setError(''); setVersion(v => v + 1);
+    } catch (err) { setError(apiErrorMessage(err, 'Keputusan tidak dapat disimpan.')); }
+    setBusy(false);
+  }
 
-  useEffect(() => { loadData(); }, [loadData]);
+  const ask = (leave: Leave, approve: boolean) => { setReason(''); setError(''); setReview({ leave, approve }); };
+  return <SpaShell title="Cuti dan izin" subtitle="Pengajuan terapis dan keputusannya" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={selectOutlet} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
+    <FeedbackBanner success={message} onClear={() => setMessage('')}/>
+    {selectedOutletId && <CrudPanel<Leave> key={selectedOutletId} resource="leaves" menu="/spa-wellness/leaves" noun="Pengajuan" title="Daftar pengajuan" icon={<CalendarOff size={14}/>}
+      version={version} query={{ outlet_id: selectedOutletId }} fixed={{ outlet_id: selectedOutletId }} defaults={{ request_type: 'CUTI', start_date: today, end_date: today }}
+      canEdit={open} canRemove={open} removeNote="Pengajuan yang belum diputuskan dihapus dan tidak bisa dikembalikan."
+      search={l => nameOf(lists.therapists, l.therapist_id) + ' ' + l.reason}
+      fields={[
+        { name: 'therapist_id', label: 'Terapis', type: 'select', required: true, options: asOptions(lists.therapists) },
+        { name: 'request_type', label: 'Jenis', type: 'select', required: true, options: types },
+        { name: 'start_date', label: 'Dari tanggal', type: 'date', required: true },
+        { name: 'end_date', label: 'Sampai tanggal', type: 'date', required: true },
+        { name: 'swap_therapist_id', label: 'Digantikan oleh', type: 'select', required: true, options: asOptions(lists.therapists), when: f => f.request_type === 'TUKAR_SHIFT' },
+        { name: 'reason', label: 'Alasan', type: 'textarea', required: true, wide: true },
+      ]}
+      rowActions={l => canUpdate && open(l) && <>
+        <button type="button" className={btnSmPrimaryCls} onClick={() => ask(l, true)}><Check size={12}/> Setujui</button>
+        <button type="button" className={btnSmDangerCls} onClick={() => ask(l, false)}><X size={12}/> Tolak</button>
+      </>}
+      columns={[
+        { label: 'Terapis', render: l => <><strong>{nameOf(lists.therapists, l.therapist_id)}</strong><Sub>{types.find(t => t.value === l.request_type)?.label || l.request_type}
+          {l.swap_therapist_id && ' · diganti ' + nameOf(lists.therapists, l.swap_therapist_id)}</Sub></> },
+        { label: 'Periode', render: l => l.start_date === l.end_date ? l.start_date : l.start_date + ' s/d ' + l.end_date },
+        { label: 'Alasan', render: l => <>{l.reason}{l.rejection_reason && <Sub>Ditolak: {l.rejection_reason}</Sub>}
+          {l.affected_booking_ids?.length > 0 && <Sub>{l.affected_booking_ids.length} booking perlu dijadwalkan ulang</Sub>}</> },
+        { label: 'Status', align: 'center', render: l => <StatusBadge status={l.status}/> },
+      ]}/>}
 
-  const reviewLeave = async (id: string, approve: boolean) => {
-    setError(null);
-    try {
-      const res = await api.post<{ affected_booking_ids: string[] }>(`/spa-wellness/leaves/${id}/review`, {
-        approve,
-        rejection_reason: approve ? null : 'Kebutuhan operasional outlet',
-      });
-      setSuccess(approve ? `Cuti disetujui. Booking terdampak REPLAN: ${res.affected_booking_ids?.length || 0}` : 'Pengajuan ditolak.');
-      await loadData();
-    } catch (e) { setError(extractErrorMessage(e)); }
-  };
-
-  return (
-    <SpaShell
-      title="Cuti, Izin & Tukar Shift"
-      subtitle="Approval cuti menandai roster OFF & booking bentrok otomatis berstatus NEEDS REPLAN"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={<button type="button" onClick={() => setOpenAdd(true)} className={btnPrimaryCls}><Plus size={14} /> Ajukan Cuti / Tukar</button>}
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      <SectionCard title={`Daftar Pengajuan (${leaves.length})`} icon={<CalendarOff size={14} />} flushTable footer={<span style={{ fontSize: 11 }}>Total: {leaves.length} pengajuan</span>}>
-        {leaves.length === 0 ? <EmptyState message="Belum ada pengajuan cuti atau tukar shift." /> : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 180 }}>Terapis & Jenis</th>
-                <th style={{ width: 170 }}>Periode</th>
-                <th style={{ minWidth: 200 }}>Alasan & Dampak Replan</th>
-                <th style={{ width: 110, textAlign: 'center' }}>Status</th>
-                <th style={{ width: 180, textAlign: 'right' }}>Keputusan Manager</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaves.map((l) => {
-                const th = therapists.find((t) => t.id === l.therapist_id);
-                return (
-                  <tr key={l.id}>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{th?.full_name || shortId(l.therapist_id)}</div>
-                      <div style={{ fontSize: 11, color: 'var(--brand)', fontWeight: 600 }}>{l.request_type}</div>
-                    </td>
-                    <td>{l.start_date} s/d {l.end_date}</td>
-                    <td>
-                      <div>{l.reason}</div>
-                      {l.affected_booking_ids?.length > 0 && (
-                        <span className="chip chip-warning" style={{ marginTop: 4 }}>{l.affected_booking_ids.length} booking REPLAN</span>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'center' }}><StatusBadge status={l.status} /></td>
-                    <td style={{ textAlign: 'right' }}>
-                      {l.status === 'PENDING' && (
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <button type="button" onClick={() => reviewLeave(l.id, true)} className={btnSmPrimaryCls}><Check size={12} /> Setujui</button>
-                          <button type="button" onClick={() => reviewLeave(l.id, false)} className={btnSmDangerCls}><X size={12} /> Tolak</button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
-
-      <SimpleModal open={openAdd} title="Ajukan Cuti / Tukar Shift" onClose={() => setOpenAdd(false)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.post('/spa-wellness/leaves', { ...form, outlet_id: selectedOutletId });
-            setOpenAdd(false); setSuccess('Pengajuan dibuat.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Terapis *">
-            <select required value={form.therapist_id} onChange={(e) => setForm({ ...form, therapist_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Terapis --</option>
-              {therapists.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}
-            </select>
-          </ErpField>
-          <ErpField label="Jenis Pengajuan">
-            <select value={form.request_type} onChange={(e) => setForm({ ...form, request_type: e.target.value })} className={selectCls}>
-              <option value="CUTI">CUTI</option><option value="IZIN">IZIN</option><option value="SAKIT">SAKIT</option><option value="TUKAR_SHIFT">TUKAR_SHIFT</option>
-            </select>
-          </ErpField>
-          <div className="erp-form-row">
-            <ErpField label="Mulai Tanggal"><input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Sampai Tanggal"><input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <ErpField label="Alasan *"><input required placeholder="Alasan pengajuan" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className={inputCls} /></ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setOpenAdd(false)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Kirim Pengajuan</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+    <SimpleModal open={review !== null} width={460} title={review?.approve ? 'Setujui pengajuan?' : 'Tolak pengajuan?'} onClose={() => setReview(null)}>
+      <form onSubmit={decide} style={{ display: 'grid', gap: 14 }}>
+        <FeedbackBanner error={error} onClear={() => setError('')}/>
+        <p style={{ fontSize: 13 }}><strong>{nameOf(lists.therapists, review?.leave.therapist_id)}</strong>, {review?.leave.start_date} s/d {review?.leave.end_date}</p>
+        {review?.approve
+          ? <p className="erp-hint">Jadwal shift pada tanggal itu ikut berubah. Booking yang terdampak ditandai untuk dijadwalkan ulang.</p>
+          : <ErpField label="Alasan penolakan *"><textarea required aria-label="Alasan penolakan" rows={3} className="erp-textarea" value={reason} onChange={e => setReason(e.target.value)}/></ErpField>}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className={btnSecondaryCls} onClick={() => setReview(null)}>Kembali</button>
+          <button disabled={busy || (!review?.approve && !reason.trim())} className={review?.approve ? btnPrimaryCls : btnDangerCls}>{review?.approve ? 'Setujui' : 'Tolak'}</button>
+        </div>
+      </form>
+    </SimpleModal>
+  </SpaShell>;
 }

@@ -1,172 +1,121 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Save, Truck } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useEffect, useState } from 'react';
+import { PackageCheck, Plus, Truck, X } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
+import { Code, CrudPanel, FieldGrid, Form, Sub, Tabs } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
-import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SectionCard,
-  SimpleModal,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  inputCls,
-  selectCls,
-} from '../components/SpaPrimitives';
-import { extractErrorMessage, formatDateTime } from '../components/spaTypes';
+import { EmptyState, FeedbackBanner, SectionCard, SimpleModal, btnPrimaryCls, btnSecondaryCls, inputCls, selectCls } from '../components/SpaPrimitives';
+import { formatDateTime, formatIdr } from '../components/spaTypes';
+import { localTime } from '../components/outletTime';
+import { asOptions, nameOf, useSpaLists } from '../components/useSpaLists';
 
-interface SupplierRow { id: string; code: string; name: string; phone?: string | null; lead_time_days: number; }
-interface GrnRow { id: string; grn_number: string; received_at?: string | null; }
-interface InvItem { id: string; name: string; unit_of_purchase: string; in_warehouse: boolean; track_batch_expiry: boolean; }
+interface Supplier { id: string; code: string; name: string; contact_person: string | null; phone: string | null; email: string | null; lead_time_days: number; payment_terms: string | null; is_active: boolean }
+interface Receipt { id: string; supplier_id: string; grn_number: string; received_at: string | null }
+interface Item { id: string; name: string; unit_of_purchase: string; unit_of_use: string; conversion_factor: number; in_warehouse: boolean; track_batch_expiry: boolean }
+interface Line { item: string; qty: string; cost: string; batch: string; expiry: string }
+const menu = '/spa-wellness/procurement';
+const blank: Line = { item: '', qty: '', cost: '', batch: '', expiry: '' };
 
 export default function SpaProcurementPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
-  const [grns, setGrns] = useState<GrnRow[]>([]);
-  const [items, setItems] = useState<InvItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [modal, setModal] = useState<'sup' | 'grn' | null>(null);
-  const [sForm, setSForm] = useState({ code: '', name: '', phone: '', lead_time_days: 3 });
-  const [gForm, setGForm] = useState({ supplier_id: '', grn_number: `GRN-${Date.now().toString().slice(-6)}`, item_id: '', batch_number: 'B-001', expiry_date: '', qty_purchase: '2', unit_cost_purchase: '150000' });
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const { canCreate } = usePerm(menu);
+  const [tab, setTab] = useState('receipts');
+  const [version, setVersion] = useState(0);
+  const [receipts, setReceipts] = useState<Receipt[] | null>(null);
+  const [receiving, setReceiving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const reload = () => setVersion(v => v + 1);
+  const here = selectedOutletId && '?outlet_id=' + selectedOutletId;
+  const { lists, error: listError } = useSpaLists<{ suppliers: Supplier[]; items: Item[] }>({ suppliers: 'suppliers?include_inactive=true', items: here && 'inventory/items' + here }, version);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    if (!here) return;
+    let active = true;
+    api.get<Receipt[]>('/spa-wellness/procurement/grns' + here).then(rows => { if (active) { setReceipts(rows); setError(''); } })
+      .catch(e => { if (active) { setReceipts([]); setError(apiErrorMessage(e, 'Penerimaan tidak dapat dimuat.')); } });
+    return () => { active = false; };
+  }, [here, version]);
+
+  return <SpaShell title="Pembelian" subtitle="Supplier dan barang yang diterima" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={id => { setReceiving(false); setReceipts(null); selectOutlet(id); }} onRefreshOutlets={refreshOutlets} onRefreshPage={reload}
+    actions={canCreate && <button type="button" className={btnPrimaryCls} onClick={() => setReceiving(true)}><PackageCheck size={14}/> Terima barang</button>}>
+    <LoadingOverlay loading={!!selectedOutletId && !receipts}/>
+    <FeedbackBanner error={error || listError} success={message} onClear={() => { setError(''); setMessage(''); }}/>
+    <Tabs value={tab} onChange={setTab} tabs={[{ value: 'receipts', label: 'Penerimaan barang' }, { value: 'suppliers', label: 'Supplier' }]}/>
+    {tab === 'receipts' && receipts && <SectionCard title={'Penerimaan barang (' + receipts.length + ')'} subtitle="Sudah masuk stok, jadi tidak bisa diubah. Koreksi jumlah lewat Stock Opname." icon={<PackageCheck size={14}/>} flushTable>
+      {!receipts.length ? <EmptyState message="Belum ada barang yang diterima."/> : <table className="erp-table">
+        <thead><tr><th>Nomor</th><th>Supplier</th><th style={{ textAlign: 'right' }}>Diterima</th></tr></thead>
+        <tbody>{receipts.map(r => <tr key={r.id}><td><Code>{r.grn_number}</Code></td><td>{nameOf(lists.suppliers, r.supplier_id)}</td><td style={{ textAlign: 'right' }}>{formatDateTime(r.received_at)}</td></tr>)}</tbody>
+      </table>}
+    </SectionCard>}
+    {tab === 'suppliers' && <CrudPanel<Supplier> resource="suppliers" menu={menu} noun="Supplier" title="Daftar supplier" icon={<Truck size={14}/>} version={version} onChanged={reload} defaults={{ lead_time_days: '3' }}
+      search={s => [s.code, s.name, s.contact_person, s.phone].join(' ')}
+      fields={[
+        { name: 'code', label: 'Kode', required: true, placeholder: 'SUP-01' },
+        { name: 'name', label: 'Nama supplier', required: true },
+        { name: 'contact_person', label: 'Nama kontak' },
+        { name: 'phone', label: 'Telepon', type: 'tel' },
+        { name: 'email', label: 'Email', type: 'email' },
+        { name: 'lead_time_days', label: 'Lama pengiriman (hari)', type: 'number', step: 1, required: true },
+        { name: 'payment_terms', label: 'Syarat pembayaran', placeholder: 'Contoh: 30 hari' },
+      ]}
+      columns={[
+        { label: 'Supplier', render: s => <><strong>{s.name}</strong><Sub><Code>{s.code}</Code></Sub></> },
+        { label: 'Kontak', render: s => <>{s.contact_person || s.phone || '-'}{s.contact_person && s.phone && <Sub>{s.phone}</Sub>}</> },
+        { label: 'Pembayaran', render: s => s.payment_terms || '-' },
+        { label: 'Pengiriman', align: 'right', render: s => s.lead_time_days + ' hari' },
+      ]}/>}
+    {receiving && <Receive outletId={selectedOutletId} today={localTime(new Date(), selectedOutlet?.timezone || 'Asia/Jakarta').slice(0, 10)} suppliers={lists.suppliers.filter(s => s.is_active)} items={lists.items}
+      onClose={() => setReceiving(false)} onDone={text => { setReceiving(false); setMessage(text); setTab('receipts'); reload(); }}/>}
+  </SpaShell>;
+}
+
+function Receive({ outletId, today, suppliers, items, onClose, onDone }: { outletId: string; today: string; suppliers: Supplier[]; items: Item[]; onClose: () => void; onDone: (message: string) => void }) {
+  const [form, setForm] = useState<Form>(() => ({ number: 'GRN-' + today.replaceAll('-', '') + '-' + String(Date.now()).slice(-4) }));
+  const [lines, setLines] = useState<Line[]>([blank]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const own = items.filter(i => !i.in_warehouse);
+  const change = (index: number, next: Partial<Line>) => setLines(list => list.map((l, i) => i === index ? { ...l, ...next } : l));
+  const total = lines.reduce((n, l) => n + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     try {
-      const [sup, gr, it] = await Promise.all([
-        api.get<SupplierRow[]>('/spa-wellness/suppliers'),
-        selectedOutletId ? api.get<GrnRow[]>(`/spa-wellness/procurement/grns?outlet_id=${selectedOutletId}`) : Promise.resolve([]),
-        selectedOutletId ? api.get<InvItem[]>(`/spa-wellness/inventory/items?outlet_id=${selectedOutletId}`) : Promise.resolve([]),
-      ]);
-      setSuppliers(sup || []);
-      setGrns(gr || []);
-      setItems(it || []);
-    } catch (e) { setError(extractErrorMessage(e)); }
-    finally { setLoading(false); }
-  }, [selectedOutletId]);
+      await api.post('/spa-wellness/inventory/grn', { outlet_id: outletId, supplier_id: form.supplier, grn_number: String(form.number).trim(), lines: lines.map(l => ({
+        item_id: l.item, received_qty_purchase_unit: l.qty, unit_cost_purchase_unit: l.cost, batch_number: l.batch.trim() || null, expiry_date: l.expiry || null })) });
+      onDone('Barang diterima dan masuk stok.');
+    } catch (err) { setError(apiErrorMessage(err, 'Penerimaan tidak dapat disimpan.')); setBusy(false); }
+  }
 
-  useEffect(() => { loadData(); }, [loadData]);
-
-  const own = items.filter((i) => !i.in_warehouse);
-
-  return (
-    <SpaShell
-      title="Procurement, Supplier & GRN"
-      subtitle="Penerimaan GRN memperbarui HPP Weighted Average & membuka batch FEFO baru"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-      actions={
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" onClick={() => setModal('sup')} className={btnSecondaryCls}><Plus size={14} /> Tambah Supplier</button>
-          <button type="button" onClick={() => setModal('grn')} className={btnPrimaryCls}><Truck size={14} /> Terima Barang (GRN)</button>
-        </div>
-      }
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      <div className="erp-two-col-grid">
-        <SectionCard title={`Master Supplier (${suppliers.length})`} icon={<Truck size={14} />} flushTable>
-          {suppliers.length === 0 ? <EmptyState message="Belum ada supplier." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead><tr><th>Supplier</th><th style={{ width: 110, textAlign: 'right' }}>Lead Time</th></tr></thead>
-              <tbody>
-                {suppliers.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <div style={{ fontWeight: 700 }}><span style={{ fontFamily: 'monospace', color: 'var(--brand)' }}>{s.code}</span> — {s.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{s.phone || '-'}</div>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>{s.lead_time_days} hari</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
-
-        <SectionCard title={`Riwayat Penerimaan GRN (${grns.length})`} icon={<Truck size={14} />} flushTable>
-          {grns.length === 0 ? <EmptyState message="Belum ada GRN diterima." /> : (
-            <table className="erp-table erp-table-compact">
-              <thead><tr><th>No. GRN</th><th style={{ textAlign: 'right' }}>Tanggal Terima</th></tr></thead>
-              <tbody>
-                {grns.map((g) => (
-                  <tr key={g.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>{g.grn_number}</td>
-                    <td style={{ textAlign: 'right' }}>{formatDateTime(g.received_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </SectionCard>
+  return <SimpleModal open width={820} title="Terima barang" onClose={onClose}>
+    <form onSubmit={save} style={{ display: 'grid', gap: 14 }}>
+      <FeedbackBanner error={error} onClear={() => setError('')}/>
+      <FieldGrid form={form} patch={next => setForm(f => ({ ...f, ...next }))} fields={[
+        { name: 'supplier', label: 'Supplier', type: 'select', required: true, options: asOptions(suppliers) },
+        { name: 'number', label: 'Nomor penerimaan', required: true },
+      ]}/>
+      {own.length < items.length && <p className="erp-hint">{items.length - own.length} barang lain tersambung ke gudang pusat. Terima lewat Penerimaan Barang di Inventory.</p>}
+      {lines.map((line, i) => { const item = own.find(x => x.id === line.item); const n = ' baris ' + (i + 1); return <div key={i} className="erp-card" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label style={{ flex: '2 1 220px', fontSize: 12 }}>Barang<select required aria-label={'Barang' + n} className={selectCls} value={line.item} onChange={e => change(i, { item: e.target.value })}><option value="">Pilih barang</option>{own.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label style={{ flex: '1 1 100px', fontSize: 12 }}>Jumlah {item && '(' + item.unit_of_purchase + ')'}<input required type="number" min="0.0001" step="any" aria-label={'Jumlah' + n} className={inputCls} value={line.qty} onChange={e => change(i, { qty: e.target.value })}/></label>
+        <label style={{ flex: '1 1 130px', fontSize: 12 }}>Harga satuan (Rp)<input required type="number" min="0" step="0.01" aria-label={'Harga satuan' + n} className={inputCls} value={line.cost} onChange={e => change(i, { cost: e.target.value })}/></label>
+        <label style={{ flex: '1 1 120px', fontSize: 12 }}>Nomor batch<input placeholder="Otomatis" aria-label={'Nomor batch' + n} className={inputCls} value={line.batch} onChange={e => change(i, { batch: e.target.value })}/></label>
+        <label style={{ flex: '1 1 140px', fontSize: 12 }}>Kedaluwarsa<input type="date" required={item?.track_batch_expiry} aria-label={'Kedaluwarsa' + n} className={inputCls} value={line.expiry} onChange={e => change(i, { expiry: e.target.value })}/></label>
+        {lines.length > 1 && <button type="button" className="erp-btn-icon erp-btn-icon-danger" title="Hapus baris" aria-label={'Hapus' + n} onClick={() => setLines(lines.filter((_, x) => x !== i))}><X size={14}/></button>}
+        {item && Number(line.qty) > 0 && <span className="erp-hint" style={{ flexBasis: '100%' }}>Masuk stok {(Number(line.qty) * item.conversion_factor).toLocaleString('id-ID')} {item.unit_of_use}</span>}
+      </div>; })}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
+        <button type="button" className={btnSecondaryCls} onClick={() => setLines([...lines, blank])}><Plus size={14}/> Tambah barang</button><strong>Total {formatIdr(total)}</strong>
       </div>
-
-      <SimpleModal open={modal === 'sup'} title="Tambah Supplier Baru" onClose={() => setModal(null)}>
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try { await api.post('/spa-wellness/suppliers', sForm); setModal(null); setSuccess('Supplier disimpan.'); await loadData(); } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="erp-form-row">
-            <ErpField label="Kode Supplier *"><input required placeholder="SUP-01" value={sForm.code} onChange={(e) => setSForm({ ...sForm, code: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Nama Supplier *"><input required placeholder="PT Aromaterapi Indonesia" value={sForm.name} onChange={(e) => setSForm({ ...sForm, name: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <ErpField label="No. Telepon"><input placeholder="08..." value={sForm.phone} onChange={(e) => setSForm({ ...sForm, phone: e.target.value })} className={inputCls} /></ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Simpan Supplier</button>
-          </div>
-        </form>
-      </SimpleModal>
-
-      <SimpleModal open={modal === 'grn'} title="Terima Barang Masuk (GRN)" onClose={() => setModal(null)} variant="drawer">
-        <form onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.post('/spa-wellness/inventory/grn', {
-              outlet_id: selectedOutletId,
-              supplier_id: gForm.supplier_id,
-              grn_number: gForm.grn_number,
-              lines: [{ item_id: gForm.item_id, batch_number: gForm.batch_number, expiry_date: gForm.expiry_date || null, received_qty_purchase_unit: Number(gForm.qty_purchase), unit_cost_purchase_unit: Number(gForm.unit_cost_purchase) }],
-            });
-            setModal(null); setSuccess('GRN berhasil diterima, batch & HPP weighted average diperbarui.'); await loadData();
-          } catch (err) { setError(extractErrorMessage(err)); }
-        }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Supplier *">
-            <select required value={gForm.supplier_id} onChange={(e) => setGForm({ ...gForm, supplier_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Supplier --</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </ErpField>
-          <ErpField label="Item Bahan *">
-            <select required value={gForm.item_id} onChange={(e) => setGForm({ ...gForm, item_id: e.target.value })} className={selectCls}>
-              <option value="">-- Pilih Item --</option>
-              {own.map((i) => <option key={i.id} value={i.id}>{i.name} (satuan: {i.unit_of_purchase})</option>)}
-            </select>
-            {own.length < items.length && <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 4 }}>{items.length - own.length} item lain tersambung ke gudang. Terima lewat Penerimaan Barang di Inventory.</div>}
-          </ErpField>
-          <ErpField label="No. GRN *"><input required value={gForm.grn_number} onChange={(e) => setGForm({ ...gForm, grn_number: e.target.value })} className={inputCls} /></ErpField>
-          <div className="erp-form-row">
-            <ErpField label="Batch No *"><input required value={gForm.batch_number} onChange={(e) => setGForm({ ...gForm, batch_number: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Kedaluwarsa"><input type="date" required={items.find((i) => i.id === gForm.item_id)?.track_batch_expiry} value={gForm.expiry_date} onChange={(e) => setGForm({ ...gForm, expiry_date: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-form-row">
-            <ErpField label="Qty Beli *"><input type="number" required value={gForm.qty_purchase} onChange={(e) => setGForm({ ...gForm, qty_purchase: e.target.value })} className={inputCls} /></ErpField>
-            <ErpField label="Harga / Satuan *"><input type="number" required value={gForm.unit_cost_purchase} onChange={(e) => setGForm({ ...gForm, unit_cost_purchase: e.target.value })} className={inputCls} /></ErpField>
-          </div>
-          <div className="erp-drawer-footer" style={{ margin: '12px -24px -24px', padding: '16px 24px' }}>
-            <button type="button" onClick={() => setModal(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Post GRN</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button type="button" className={btnSecondaryCls} onClick={onClose}>Batal</button>
+        <button disabled={busy} className={btnPrimaryCls}>{busy ? 'Menyimpan…' : 'Terima barang'}</button></div>
+    </form>
+  </SimpleModal>;
 }

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Lock, Save, Unlock, Wallet } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { usePerm } from '@/components/PermissionGate';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
   EmptyState,
@@ -20,6 +21,7 @@ import {
 import { SpaCashShift, extractErrorMessage, formatDateTime, formatIdr, shortId } from '../components/spaTypes';
 
 export default function SpaCashShiftsPage() {
+  const { canCreate, canUpdate } = usePerm('/spa-wellness/cash-shifts');
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
   const [shifts, setShifts] = useState<SpaCashShift[]>([]);
   const [loading, setLoading] = useState(false);
@@ -46,15 +48,15 @@ export default function SpaCashShiftsPage() {
 
   return (
     <SpaShell
-      title="Shift Kasir & Rekonsiliasi Tunai"
-      subtitle="Buka shift modal awal · Tutup shift dengan hitung fisik tunai & selisih kas"
+      title="Shift kasir"
+      subtitle="Buka dan tutup laci kas. Shift yang sudah tercatat tidak bisa diubah atau dihapus"
       loading={loading}
       outlets={outlets}
       selectedOutletId={selectedOutletId}
       onSelectOutlet={selectOutlet}
       onRefreshOutlets={refreshOutlets}
       onRefreshPage={loadData}
-      actions={<button type="button" onClick={() => setOpenModal(true)} className={btnPrimaryCls}><Unlock size={14} /> Buka Shift Kasir</button>}
+      actions={canCreate && <button type="button" onClick={() => setOpenModal(true)} className={btnPrimaryCls}><Unlock size={14} /> Buka shift</button>}
     >
       <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
 
@@ -91,8 +93,8 @@ export default function SpaCashShiftsPage() {
                   </td>
                   <td style={{ textAlign: 'center' }}><StatusBadge status={s.status} /></td>
                   <td style={{ textAlign: 'right' }}>
-                    {s.status === 'OPEN' && (
-                      <button type="button" onClick={() => { setCloseTarget(s); setActualCounted(String(s.opening_cash + s.system_cash_total)); }} className={btnSmDangerCls}>
+                    {s.status === 'OPEN' && (canCreate || canUpdate) && (
+                      <button type="button" onClick={() => { setCloseTarget(s); setActualCounted(''); setVarianceReason(''); }} className={btnSmDangerCls}>
                         <Lock size={12} /> Tutup Shift
                       </button>
                     )}
@@ -112,7 +114,7 @@ export default function SpaCashShiftsPage() {
             setOpenModal(false); setSuccess('Shift kasir dibuka.'); await loadData();
           } catch (err) { setError(extractErrorMessage(err)); }
         }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Modal Kas Awal (Rp) *"><input type="number" required value={openingCash} onChange={(e) => setOpeningCash(e.target.value)} className={inputCls} /></ErpField>
+          <ErpField label="Modal Kas Awal (Rp) *"><input type="number" min="0" required value={openingCash} onChange={(e) => setOpeningCash(e.target.value)} className={inputCls} /></ErpField>
           <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
             <button type="button" onClick={() => setOpenModal(false)} className={btnSecondaryCls}>Batal</button>
             <button type="submit" className={btnPrimaryCls}><Save size={14} /> Buka Shift Baru</button>
@@ -129,7 +131,7 @@ export default function SpaCashShiftsPage() {
             setCloseTarget(null); setSuccess('Shift kasir ditutup & direkonsiliasi.'); await loadData();
           } catch (err) { setError(extractErrorMessage(err)); }
         }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Total Uang Fisik Tunai (Rp) *"><input type="number" required value={actualCounted} onChange={(e) => setActualCounted(e.target.value)} className={inputCls} /></ErpField>
+          <ErpField label="Total Uang Fisik Tunai (Rp) *"><input type="number" min="0" required value={actualCounted} onChange={(e) => setActualCounted(e.target.value)} className={inputCls} /></ErpField>
           <ErpField label="Catatan Selisih (jika ada)"><input value={varianceReason} onChange={(e) => setVarianceReason(e.target.value)} className={inputCls} /></ErpField>
           <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
             <button type="button" onClick={() => setCloseTarget(null)} className={btnSecondaryCls}>Batal</button>

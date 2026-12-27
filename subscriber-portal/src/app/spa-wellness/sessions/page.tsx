@@ -1,236 +1,107 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, CheckCircle2, Pause, Play, Save, ShieldAlert, Square } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { useEffect, useState } from 'react';
+import { Activity, CheckCircle2, Pause, Play, ShieldAlert, Square } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
+import { Code, Field, FieldGrid, Form, Sub } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
-  EmptyState,
-  ErpField,
-  FeedbackBanner,
-  SectionCard,
-  SimpleModal,
-  StatusBadge,
-  TherapistAvatar,
-  btnPrimaryCls,
-  btnSecondaryCls,
-  btnSmDangerCls,
-  btnSmPrimaryCls,
-  btnSmSecondaryCls,
-  inputCls,
-  selectCls,
+  EmptyState, FeedbackBanner, SectionCard, SimpleModal, StatusBadge, TherapistAvatar, btnPrimaryCls, btnSecondaryCls, btnSmDangerCls, btnSmPrimaryCls, btnSmSecondaryCls,
 } from '../components/SpaPrimitives';
-import { SpaSession, SpaTherapist, extractErrorMessage, formatDateTime, formatIdr, shortId } from '../components/spaTypes';
+import { SpaSession, SpaTherapist, formatIdr } from '../components/spaTypes';
+import { localTime } from '../components/outletTime';
+import { nameOf, useSpaLists } from '../components/useSpaLists';
+
+type Kind = 'start' | 'pause' | 'resume' | 'finish' | 'abort' | 'decide-abort';
+const reasonField: Field = { name: 'reason', label: 'Alasan', type: 'textarea', required: true, wide: true };
+const dialogs: Record<string, { title: string; button: string; note?: string; fields: Field[] }> = {
+  pause: { title: 'Jeda sesi', button: 'Jeda', fields: [reasonField] },
+  finish: { title: 'Selesaikan sesi?', button: 'Selesaikan', note: 'Bahan dipotong dari stok sesuai resep, dan komisi terapis dihitung.', fields: [] },
+  abort: { title: 'Hentikan sesi?', button: 'Hentikan', note: 'Sesi tidak bisa dilanjutkan lagi. Manajer lalu menentukan tagihannya.', fields: [reasonField] },
+  'decide-abort': { title: 'Putusan sesi yang dihentikan', button: 'Simpan putusan', fields: [
+    { name: 'fault', label: 'Penyebab', type: 'select', required: true, options: [{ value: 'CUSTOMER', label: 'Permintaan tamu' }, { value: 'THERAPIST', label: 'Dari pihak terapis' }] },
+    { name: 'amount', label: 'Nilai yang ditagih, sebelum pajak (Rp)', type: 'number', required: true },
+  ] },
+};
+const done: Record<Kind, string> = { start: 'Sesi dimulai.', pause: 'Sesi dijeda.', resume: 'Sesi dilanjutkan.', finish: 'Sesi selesai.', abort: 'Sesi dihentikan. Menunggu putusan manajer.', 'decide-abort': 'Putusan disimpan.' };
 
 export default function SpaSessionsPage() {
-  const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
-  const [sessions, setSessions] = useState<SpaSession[]>([]);
-  const [therapists, setTherapists] = useState<SpaTherapist[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [abortTarget, setAbortTarget] = useState<SpaSession | null>(null);
-  const [abortFault, setAbortFault] = useState<'CUSTOMER' | 'THERAPIST'>('CUSTOMER');
-  const [billedNet, setBilledNet] = useState('0');
-
-  const loadData = useCallback(async () => {
-    if (!selectedOutletId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [s, t] = await Promise.all([
-        api.get<SpaSession[]>(`/spa-wellness/sessions?outlet_id=${selectedOutletId}`),
-        api.get<SpaTherapist[]>(`/spa-wellness/therapists?outlet_id=${selectedOutletId}`),
-      ]);
-      setSessions(s || []);
-      setTherapists(t || []);
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedOutletId]);
+  const { outlets, selectedOutletId, selectedOutlet, selectOutlet, refreshOutlets } = useSpaOutlets();
+  const zone = selectedOutlet?.timezone || 'Asia/Jakarta';
+  const { canCreate, canUpdate } = usePerm('/spa-wellness/sessions');
+  const [rows, setRows] = useState<SpaSession[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const [dialog, setDialog] = useState<{ kind: Kind; row: SpaSession } | null>(null);
+  const [form, setForm] = useState<Form>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const { lists } = useSpaLists<{ therapists: SpaTherapist[] }>({ therapists: selectedOutletId && 'therapists?outlet_id=' + selectedOutletId });
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!selectedOutletId) return;
+    let active = true;
+    api.get<SpaSession[]>('/spa-wellness/sessions?outlet_id=' + selectedOutletId).then(r => { if (active) setRows(r); })
+      .catch(e => { if (active) { setRows([]); setError(apiErrorMessage(e, 'Sesi tidak dapat dimuat.')); } });
+    return () => { active = false; };
+  }, [selectedOutletId, version]);
 
-  const callSessionAction = async (path: string, body: Record<string, unknown>, msg: string) => {
-    setError(null);
+  async function run(kind: Kind, row: SpaSession, body: object = {}) {
+    if (busy) return;
+    setBusy(true);
     try {
-      await api.post(path, body);
-      setSuccess(msg);
-      await loadData();
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    }
-  };
-
-  const handleDecideAbort = async (e: React.FormEvent) => {
+      await api.post('/spa-wellness/sessions/' + row.id + '/' + kind, body);
+      setDialog(null); setError(''); setMessage(done[kind]); setVersion(v => v + 1);
+    } catch (e) { setError(apiErrorMessage(e, 'Tidak dapat disimpan.')); }
+    setBusy(false);
+  }
+  const ask = (kind: Kind, row: SpaSession) => { setError(''); setMessage(''); setForm(kind === 'decide-abort' ? { fault: 'CUSTOMER', amount: '0' } : {}); setDialog({ kind, row }); };
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!abortTarget) return;
-    await callSessionAction(
-      `/spa-wellness/sessions/${abortTarget.id}/decide-abort`,
-      {
-        fault: abortFault,
-        billed_net_amount: abortFault === 'CUSTOMER' ? Number(billedNet || 0) : null,
-        manager_partial_for_therapist_abort: abortFault === 'THERAPIST' ? Number(billedNet || 0) : null,
-      },
-      `Keputusan Manager atas ABORT sesi selesai (${abortFault}).`
-    );
-    setAbortTarget(null);
-  };
+    if (!dialog) return;
+    const { kind, row } = dialog;
+    const byGuest = form.fault === 'CUSTOMER';
+    run(kind, row, kind === 'finish' ? { use_recipe_defaults: true, materials: [] }
+      : kind === 'decide-abort' ? { fault: form.fault, billed_net_amount: byGuest ? form.amount : null, manager_partial_for_therapist_abort: byGuest ? null : form.amount }
+      : { reason: String(form.reason).trim() });
+  }
 
-  return (
-    <SpaShell
-      title="Sesi Treatment & Timer Server"
-      subtitle="Freeze tarif saat START · Deduksi FEFO & toleransi BOM saat FINISH · Putusan ABORT oleh Manager"
-      loading={loading}
-      outlets={outlets}
-      selectedOutletId={selectedOutletId}
-      onSelectOutlet={selectOutlet}
-      onRefreshOutlets={refreshOutlets}
-      onRefreshPage={loadData}
-    >
-      <FeedbackBanner error={error} success={success} onClear={() => { setError(null); setSuccess(null); }} />
-
-      <SectionCard
-        title={`Daftar Sesi Treatment (${sessions.length})`}
-        subtitle="Hanya booking yang sudah CHECKED_IN oleh CS yang dapat dimulai"
-        icon={<Activity size={14} />}
-        flushTable
-        footer={<span style={{ fontSize: 11 }}>Total: {sessions.length} sesi</span>}
-      >
-        {sessions.length === 0 ? (
-          <EmptyState message="Belum ada sesi treatment pada outlet ini." />
-        ) : (
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 160 }}>Booking & Sesi</th>
-                <th style={{ minWidth: 160 }}>Terapis</th>
-                <th style={{ width: 170, textAlign: 'center' }}>Status, Size & BOM</th>
-                <th style={{ minWidth: 180 }}>Durasi & Clock</th>
-                <th style={{ width: 220, textAlign: 'right' }}>Kontrol Timer</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((s) => {
-                const ther = therapists.find((t) => t.id === s.therapist_id);
-                return (
-                  <tr key={s.id}>
-                    <td>
-                      <div style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand)' }}>
-                        BK-{shortId(s.booking_id)}
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{s.session_type} · {s.role}</div>
-                    </td>
-                    <td style={{ fontWeight: 600 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <TherapistAvatar name={ther?.full_name} avatarUrl={ther?.avatar_url} size={28} />
-                        <span>{ther?.full_name || shortId(s.therapist_id)}</span>
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <StatusBadge status={s.status} />
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
-                        Size {s.size_code || 'M'} · BOM {s.usage_approval_status}
-                      </div>
-                      {s.abort_fault && (
-                        <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>
-                          {s.abort_fault} ({formatIdr(s.abort_billed_amount)})
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <div>Std {s.standard_duration_minutes}m / Aktual {s.actual_duration_minutes ?? '-'}m</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                        Mulai: {formatDateTime(s.start_at)} ({s.time_source || 'SERVER'})
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
-                        {s.status === 'READY' && (
-                          <button
-                            type="button"
-                            onClick={() => callSessionAction(`/spa-wellness/sessions/${s.id}/start`, {}, 'Sesi dimulai (server clock).')}
-                            className={btnSmPrimaryCls}
-                          >
-                            <Play size={12} /> Start
-                          </button>
-                        )}
-                        {s.status === 'RUNNING' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => callSessionAction(`/spa-wellness/sessions/${s.id}/pause`, { reason: 'Jeda sementara' }, 'Sesi dijeda.')}
-                              className={btnSmSecondaryCls}
-                            >
-                              <Pause size={12} /> Pause
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                callSessionAction(
-                                  `/spa-wellness/sessions/${s.id}/finish`,
-                                  { use_recipe_defaults: true, materials: [] },
-                                  'Sesi selesai & pemakaian bahan BOM FEFO diposting.'
-                                )
-                              }
-                              className={btnSmPrimaryCls}
-                            >
-                              <CheckCircle2 size={12} /> Finish
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => callSessionAction(`/spa-wellness/sessions/${s.id}/abort`, { reason: 'Dihentikan lebih awal' }, 'Sesi ABORT. Menunggu keputusan Manager.')}
-                              className={btnSmDangerCls}
-                            >
-                              <Square size={12} /> Abort
-                            </button>
-                          </>
-                        )}
-                        {s.status === 'PAUSED' && (
-                          <button
-                            type="button"
-                            onClick={() => callSessionAction(`/spa-wellness/sessions/${s.id}/resume`, {}, 'Sesi dilanjutkan.')}
-                            className={btnSmPrimaryCls}
-                          >
-                            <Activity size={12} /> Resume
-                          </button>
-                        )}
-                        {s.status === 'ABORTED' && !s.abort_fault && (
-                          <button type="button" onClick={() => setAbortTarget(s)} className={btnSmPrimaryCls}>
-                            <ShieldAlert size={12} /> Putusan Manager
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </SectionCard>
-
-      <SimpleModal open={Boolean(abortTarget)} title="Keputusan Manager: Sesi Aborted" onClose={() => setAbortTarget(null)}>
-        <form onSubmit={handleDecideAbort} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ErpField label="Pihak Penyebab Abort *">
-            <select value={abortFault} onChange={(e) => setAbortFault(e.target.value as 'CUSTOMER' | 'THERAPIST')} className={selectCls}>
-              <option value="CUSTOMER">CUSTOMER (Minimum Charge / Komisi Pro-Rata)</option>
-              <option value="THERAPIST">THERAPIST (Partial Dibayarkan Outlet Manager)</option>
-            </select>
-          </ErpField>
-          <ErpField label="Nominal Net Ditagihkan / Diakui (Rp)">
-            <input type="number" min="0" value={billedNet} onChange={(e) => setBilledNet(e.target.value)} className={inputCls} />
-          </ErpField>
-          <div className="erp-modal-footer" style={{ margin: '8px -24px -24px', padding: '14px 24px' }}>
-            <button type="button" onClick={() => setAbortTarget(null)} className={btnSecondaryCls}>Batal</button>
-            <button type="submit" className={btnPrimaryCls}><Save size={14} /> Tetapkan Keputusan</button>
-          </div>
-        </form>
-      </SimpleModal>
-    </SpaShell>
-  );
+  const view = dialog && dialogs[dialog.kind];
+  return <SpaShell title="Sesi treatment" subtitle="Dimulai setelah tamu check-in. Sesi tidak bisa diubah atau dihapus" outlets={outlets} selectedOutletId={selectedOutletId}
+    onSelectOutlet={id => { setRows(null); setDialog(null); selectOutlet(id); }} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
+    <LoadingOverlay loading={!!selectedOutletId && !rows}/>
+    <FeedbackBanner error={dialog ? '' : error} success={message} onClear={() => { setError(''); setMessage(''); }}/>
+    {rows && <SectionCard title={'Sesi (' + rows.length + ')'} icon={<Activity size={14}/>} flushTable>
+      {!rows.length ? <EmptyState message="Belum ada sesi. Sesi muncul setelah tamu check-in."/> : <table className="erp-table">
+        <thead><tr><th>Tamu</th><th>Terapis</th><th>Waktu</th><th style={{ textAlign: 'center' }}>Status</th><th style={{ textAlign: 'right' }}>Aksi</th></tr></thead>
+        <tbody>{rows.map(s => { const name = nameOf(lists.therapists, s.therapist_id); return <tr key={s.id}>
+          <td><strong>{s.customer_name || '-'}</strong><Sub>{s.service_name} · <Code>{s.booking_number}</Code></Sub></td>
+          <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><TherapistAvatar name={name} avatarUrl={lists.therapists.find(t => t.id === s.therapist_id)?.avatar_url} size={30}/><div>{name}{s.role === 'COMPANION' && <Sub>Pendamping</Sub>}</div></div></td>
+          <td>{s.start_at ? localTime(s.start_at, zone).replace('T', ' ') + (s.end_at ? ' – ' + localTime(s.end_at, zone).slice(11) : '') : 'Belum dimulai'}<Sub>standar {s.standard_duration_minutes} menit{s.actual_duration_minutes != null && ', nyata ' + s.actual_duration_minutes + ' menit'}</Sub></td>
+          <td style={{ textAlign: 'center' }}><StatusBadge status={s.status}/>{s.abort_fault && <Sub>{s.abort_fault === 'CUSTOMER' ? 'Permintaan tamu' : 'Pihak terapis'} · {formatIdr(s.abort_billed_amount)}</Sub>}</td>
+          <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>{(canCreate || canUpdate) && <>
+            {s.status === 'READY' && <button type="button" disabled={busy} className={btnSmPrimaryCls} onClick={() => run('start', s)}><Play size={12}/> Mulai</button>}
+            {s.status === 'RUNNING' && <>
+              <button type="button" className={btnSmPrimaryCls} onClick={() => ask('finish', s)}><CheckCircle2 size={12}/> Selesai</button>
+              <button type="button" className={btnSmSecondaryCls} onClick={() => ask('pause', s)}><Pause size={12}/> Jeda</button>
+              <button type="button" className={btnSmDangerCls} onClick={() => ask('abort', s)}><Square size={12}/> Hentikan</button></>}
+            {s.status === 'PAUSED' && <button type="button" disabled={busy} className={btnSmPrimaryCls} onClick={() => run('resume', s)}><Play size={12}/> Lanjutkan</button>}
+            {s.status === 'ABORTED' && !s.abort_fault && <button type="button" className={btnSmPrimaryCls} onClick={() => ask('decide-abort', s)}><ShieldAlert size={12}/> Putusan manajer</button>}
+          </>}</div></td>
+        </tr>; })}</tbody>
+      </table>}
+    </SectionCard>}
+    <SimpleModal open={dialog !== null} title={view?.title || ''} onClose={() => setDialog(null)}>
+      {view && dialog && <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
+        <FeedbackBanner error={error} onClear={() => setError('')}/>
+        <p style={{ fontSize: 13 }}>{dialog.row.customer_name} · {dialog.row.service_name}</p>
+        {view.note && <p className="erp-hint">{view.note}</p>}
+        {view.fields.length > 0 && <FieldGrid fields={view.fields} form={form} patch={next => setForm(f => ({ ...f, ...next }))}/>}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button type="button" className={btnSecondaryCls} onClick={() => setDialog(null)}>Kembali</button>
+          <button disabled={busy} className={btnPrimaryCls}>{view.button}</button></div>
+      </form>}
+    </SimpleModal>
+  </SpaShell>;
 }

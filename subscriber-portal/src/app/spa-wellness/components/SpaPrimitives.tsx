@@ -3,46 +3,30 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Search, X } from 'lucide-react';
 
-const STATUS_CHIP_MAP: Record<string, string> = {
-  COMPLETED: 'chip-success',
-  FINISHED: 'chip-success',
-  PAID: 'chip-success',
-  ELIGIBLE: 'chip-success',
-  PAID_OUT: 'chip-success',
-  APPROVED: 'chip-success',
-  ACTIVE: 'chip-success',
-  AVAILABLE: 'chip-success',
-  CLOSED: 'chip-info',
-  OPEN: 'chip-info',
-  CONFIRMED: 'chip-info',
-  STAGE1_APPROVED: 'chip-info',
-  CHECKED_IN: 'chip-purple',
-  IN_PROGRESS: 'chip-purple',
-  RUNNING: 'chip-purple',
-  OFFERED: 'chip-purple',
-  READY: 'chip-info',
-  PENDING: 'chip-warning',
-  DRAFT: 'chip-warning',
-  PAUSED: 'chip-warning',
-  PARTIALLY_PAID: 'chip-warning',
-  SUBMITTED: 'chip-warning',
-  LOW: 'chip-info',
-  MEDIUM: 'chip-warning',
-  CANCELLED: 'chip-danger',
-  NO_SHOW: 'chip-danger',
-  ABORTED: 'chip-danger',
-  ABANDONED: 'chip-danger',
-  REJECTED: 'chip-danger',
-  REVERSED: 'chip-danger',
-  REVOKED: 'chip-danger',
-  HIGH: 'chip-danger',
-  CRITICAL: 'chip-danger',
+/** Kode status server -> tulisan dan warna di layar. Kode yang belum terdaftar tampil apa adanya. */
+const STATUS: Record<string, [string, 'success' | 'info' | 'purple' | 'warning' | 'danger']> = {
+  COMPLETED: ['Selesai', 'success'], FINISHED: ['Selesai', 'success'], PAID: ['Lunas', 'success'], PAID_OFF: ['Lunas', 'success'],
+  ELIGIBLE: ['Siap cair', 'success'], PAID_OUT: ['Sudah cair', 'success'], APPROVED: ['Disetujui', 'success'], DISETUJUI: ['Disetujui', 'success'],
+  ACTIVE: ['Aktif', 'success'], PUBLISHED: ['Aktif', 'success'], AVAILABLE: ['Tersedia', 'success'], RECONCILED: ['Selesai dicocokkan', 'success'],
+  REGISTERED: ['Terdaftar', 'success'], DIKLAIM: ['Jadi booking', 'success'], PROCESSED: ['Diproses', 'success'],
+  CLOSED: ['Ditutup', 'info'], OPEN: ['Terbuka', 'info'], CONFIRMED: ['Dikonfirmasi', 'info'], STAGE1_APPROVED: ['Setuju tahap 1', 'info'],
+  READY: ['Siap mulai', 'info'], LOW: ['Rendah', 'info'], ISSUED: ['Dikeluarkan', 'info'], RESCHEDULED: ['Dipindah', 'info'], EXHAUSTED: ['Habis', 'info'],
+  CARRIED_FORWARD: ['Dibawa ke periode berikut', 'info'], TRAINING: ['Training', 'info'], KOMPENSASI: ['Kompensasi', 'info'], PACKAGE: ['Paket', 'info'],
+  CHECKED_IN: ['Check-in', 'purple'], IN_TREATMENT: ['Perawatan', 'purple'], RUNNING: ['Berjalan', 'purple'], DITAWARKAN: ['Ditawarkan', 'purple'],
+  PENDING: ['Menunggu', 'warning'], MENUNGGU: ['Menunggu', 'warning'], DRAFT: ['Draf', 'warning'], PAUSED: ['Dijeda', 'warning'],
+  PARTIALLY_PAID: ['Dibayar sebagian', 'warning'], DEPOSIT_PAID: ['DP dibayar', 'warning'], UNPAID: ['Belum bayar', 'warning'], PENDING_PAYMENT: ['Belum bayar', 'warning'],
+  PENDING_APPROVAL: ['Menunggu persetujuan', 'warning'], SUBMITTED: ['Menunggu persetujuan', 'warning'], MEDIUM: ['Sedang', 'warning'], MAINTENANCE: ['Perbaikan', 'warning'],
+  OFF: ['Libur', 'warning'], CUTI: ['Cuti', 'warning'], IZIN: ['Izin', 'warning'], SAKIT: ['Sakit', 'warning'],
+  PARTIALLY_REFUNDED: ['Dikembalikan sebagian', 'danger'], REFUNDED: ['Dikembalikan', 'danger'], CANCELLED: ['Dibatalkan', 'danger'], DIBATALKAN: ['Dibatalkan', 'danger'],
+  KEDALUWARSA: ['Kedaluwarsa', 'danger'], NO_SHOW: ['Tidak datang', 'danger'], ABORTED: ['Dihentikan', 'danger'], ABANDONED: ['Pergi sebelum mulai', 'danger'],
+  REJECTED: ['Ditolak', 'danger'], DITOLAK: ['Ditolak', 'danger'], REVERSED: ['Dibalik', 'danger'], REVOKED: ['Akses dicabut', 'danger'],
+  INACTIVE: ['Nonaktif', 'danger'], FLAGGED: ['Perlu diperiksa', 'danger'], HIGH: ['Tinggi', 'danger'], CRITICAL: ['Kritis', 'danger'],
 };
 
+export const statusLabel = (status?: string | null) => STATUS[(status || '').toUpperCase()]?.[0] || status || '-';
+
 export function StatusBadge({ status }: { status?: string | null }) {
-  const key = (status || 'UNKNOWN').toUpperCase();
-  const chipCls = STATUS_CHIP_MAP[key] || 'chip-info';
-  return <span className={`chip ${chipCls}`}>{status || '-'}</span>;
+  return <span className={`chip chip-${STATUS[(status || '').toUpperCase()]?.[1] || 'info'}`}>{statusLabel(status)}</span>;
 }
 
 export function KpiGrid({ children }: { children: React.ReactNode }) {
@@ -278,12 +262,14 @@ export function SimpleModal({
   title,
   onClose,
   variant = 'modal',
+  width = 560,
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   variant?: 'modal' | 'drawer';
+  width?: number;
   children: React.ReactNode;
 }) {
   if (!open) return null;
@@ -310,7 +296,7 @@ export function SimpleModal({
 
   return (
     <div className="erp-overlay" onClick={onClose}>
-      <div className="erp-modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+      <div className="erp-modal" style={{ maxWidth: width }} onClick={(e) => e.stopPropagation()}>
         <div className="erp-modal-header">
           <div className="erp-modal-title">{title}</div>
           <button type="button" onClick={onClose} className="erp-modal-close" title="Tutup Modal">

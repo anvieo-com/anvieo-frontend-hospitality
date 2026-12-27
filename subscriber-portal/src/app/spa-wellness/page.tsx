@@ -102,8 +102,9 @@ export default function SpaDashboardPage() {
           >
             <Package size={14} /> Isi Data Sample
           </button>
+          <Link href="/spa-wellness/availability" className={btnSecondaryCls}>Kalender terapis</Link>
           <Link href="/spa-wellness/cashier" className={btnSecondaryCls}>
-            <CreditCard size={14} /> Kasir & Split Pay
+            <CreditCard size={14} /> POS Spa & Salon
           </Link>
           <Link href="/spa-wellness/bookings" className={btnPrimaryCls}>
             <CalendarCheck size={14} /> Reservasi & Booking

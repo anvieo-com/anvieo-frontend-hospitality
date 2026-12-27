@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, Plus, RefreshCw, Save, ShieldAlert, Sparkles } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
 import { SpaOutlet, extractErrorMessage } from './spaTypes';
 import {
   ErpField,
@@ -17,8 +18,12 @@ import {
 
 const OUTLET_STORAGE_KEY = 'anvieo_spa_selected_outlet_id';
 
+// Penanda agar daftar yang belum selesai dimuat atau gagal dimuat tidak dianggap "belum ada outlet".
+const WAITING: SpaOutlet[] = [];
+const FAILED: SpaOutlet[] = [];
+
 export function useSpaOutlets() {
-  const [outlets, setOutlets] = useState<SpaOutlet[]>([]);
+  const [outlets, setOutlets] = useState<SpaOutlet[]>(WAITING);
   const [selectedOutletId, setSelectedOutletId] = useState<string>('');
   const [loadingOutlets, setLoadingOutlets] = useState(true);
   const [outletError, setOutletError] = useState<string | null>(null);
@@ -41,6 +46,7 @@ export function useSpaOutlets() {
       }
     } catch (e) {
       setOutletError(extractErrorMessage(e));
+      setOutlets(list => list.length ? list : FAILED);
     } finally {
       setLoadingOutlets(false);
     }
@@ -91,6 +97,7 @@ export function SpaShell({
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const { canCreate: canAddOutlet } = usePerm('/spa-wellness/settings');
   const [showOutletModal, setShowOutletModal] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -127,11 +134,11 @@ export function SpaShell({
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat data Spa & Wellnes..." />
+      <LoadingOverlay loading={loading || outlets === WAITING} text="Memuat data Spa & Wellnes..." />
 
       {/* Pinned Top Bar (Anvieo ERP Standard 64px) */}
-      <div className="erp-topbar">
-        <div style={{ minWidth: 0 }}>
+      <div className="erp-topbar" style={{ height: 'auto', minHeight: 64, paddingBlock: 8, gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ minWidth: 0, flex: '1 1 220px' }}>
           <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Sparkles size={18} color="var(--brand)" />
             <span>{title}</span>
@@ -153,7 +160,7 @@ export function SpaShell({
                 aria-label="Pilih Outlet Spa & Wellnes"
               >
                 {outlets.length === 0 ? (
-                  <option value="">Belum ada outlet</option>
+                  <option value="">{outlets === WAITING ? 'Memuat outlet…' : outlets === FAILED ? 'Outlet gagal dimuat' : 'Belum ada outlet'}</option>
                 ) : (
                   outlets.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -162,7 +169,7 @@ export function SpaShell({
                   ))
                 )}
               </select>
-              <button
+              {canAddOutlet && <button
                 type="button"
                 onClick={() => setShowOutletModal(true)}
                 className="erp-btn-icon"
@@ -170,7 +177,7 @@ export function SpaShell({
                 aria-label="Tambah Outlet Baru"
               >
                 <Plus size={15} />
-              </button>
+              </button>}
             </div>
           )}
 
@@ -192,7 +199,7 @@ export function SpaShell({
 
       {/* Scrollable Main Area */}
       <div className="erp-scroll">
-        {outlets && outlets.length === 0 && (
+        {outlets && outlets.length === 0 && outlets !== WAITING && (
           <div
             className="erp-card"
             style={{
@@ -210,12 +217,14 @@ export function SpaShell({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning)' }}>
               <ShieldAlert size={16} />
               <span>
-                Belum ada outlet Spa &amp; Wellnes. Buat outlet pertama untuk mengaktifkan pengaturan kebijakan default K1–K14.
+                {outlets === FAILED ? 'Daftar outlet tidak dapat dimuat.' : 'Belum ada outlet spa. Buat outlet pertama untuk mulai memakai modul ini.'}
               </span>
             </div>
-            <button type="button" onClick={() => setShowOutletModal(true)} className={btnPrimaryCls}>
-              <Plus size={14} /> Buat Outlet Pertama
-            </button>
+            {outlets === FAILED ? <button type="button" onClick={() => onRefreshOutlets?.()} className={btnSecondaryCls}>
+              <RefreshCw size={14} /> Coba lagi
+            </button> : canAddOutlet && <button type="button" onClick={() => setShowOutletModal(true)} className={btnPrimaryCls}>
+              <Plus size={14} /> Buat outlet pertama
+            </button>}
           </div>
         )}
 
