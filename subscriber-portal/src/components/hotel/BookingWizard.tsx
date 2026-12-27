@@ -12,6 +12,7 @@ import {
   Building, MapPin, Tag, ListFilter, SlidersHorizontal, CheckCircle
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { defaultBusinessSource } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
@@ -161,6 +162,7 @@ export default function BookingWizard({
 }: BookingWizardProps) {
   // Permission gate — standar Anvieo ERP
   const { canCreate, canUpdate, canDelete, canPrint, canVoid } = usePerm('/hotel/stay-view');
+  const guestBlock = useGuestBlock();
   // Navigation State
   // 1: Select Booking Info, 2: Select Business Source, 3: Enter General Info, 4: Select Room(s), 5: Group Management Drawer
   const [wizardStep, setWizardStep] = useState<number>(1);
@@ -638,7 +640,7 @@ export default function BookingWizard({
           num_children: 0
         }));
       });
-      const res = await api.post<{ group_no: string; grand_total: number; reservations: any[] }>('/hotel/reservations/group', {
+      const res = await guestBlock.post<{ group_no: string; grand_total: number; reservations: any[] }>('/hotel/reservations/group', {
         guest_name: bookedBy.trim(),
         guest_phone: contactPhone || '-',
         guest_email: contactEmail || undefined,
@@ -807,7 +809,7 @@ export default function BookingWizard({
     if (!guardPerm(canUpdate, 'melakukan mass check-in')) return;
     void runForRooms(targetGroupRooms(), async item => {
       if (!item.room_id) throw new Error('Belum memiliki nomor kamar. Jalankan Auto-Assign dulu.');
-      await api.post('/hotel/front-desk/check-in', { reservation_id: item.id, room_id: item.room_id });
+      await guestBlock.post('/hotel/front-desk/check-in', { reservation_id: item.id, room_id: item.room_id });
       return { status: 'in_house' as const };
     }, 'Mass Check-In');
   };
@@ -2878,6 +2880,7 @@ export default function BookingWizard({
           </div>
         </div>
       )}
+      {guestBlock.dialog}
     </>
   );
 }

@@ -1376,7 +1376,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Transaksi Misc. Sales
             </button>
           )}
-          {activeTab === 'undo_transaction' && canCreate && (
+          {activeTab === 'undo_transaction' && canUpdate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1386,7 +1386,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Insert Transaction (Backdate)
             </button>
           )}
-          {activeTab === 'business_source' && canCreate && (
+          {activeTab === 'business_source' && canUpdate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1396,7 +1396,7 @@ export default function HotelExpensesPage() {
               <Plus size={12} /> Tambah Business Source
             </button>
           )}
-          {activeTab === 'city_ledger' && canCreate && (
+          {activeTab === 'city_ledger' && canUpdate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1406,7 +1406,7 @@ export default function HotelExpensesPage() {
               <Plus size={12} /> Tambah Akun City Ledger
             </button>
           )}
-          {activeTab === 'types' && canCreate && (
+          {activeTab === 'types' && canUpdate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
