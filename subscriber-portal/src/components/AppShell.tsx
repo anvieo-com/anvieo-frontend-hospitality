@@ -165,7 +165,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     pathname?.startsWith('/restaurant/customer-display') ||
     pathname === '/restaurant/pos/customer-display' ||
     pathname?.startsWith('/restaurant/pos/customer-display');
-  const isTalentPage = !!pathname?.startsWith('/hcm/talent/');
+  const isPeoplePage = ['/hcm/talent/', '/hcm/experience/'].some(prefix => pathname?.startsWith(prefix));
   const { sidebarCollapsed, setSidebarCollapsed, isFullscreen, toggleSidebar, toggleFullscreen, showToast } = useLayout();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -342,7 +342,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       pathname === '/hotel/configuration/room-operation' ||
       pathname.startsWith('/hotel/configuration/room-operation') ||
       pathname === '/hotel/stay-view' ||
-      (isTalentPage && window.matchMedia('(max-width: 700px)').matches);
+      (isPeoplePage && window.matchMedia('(max-width: 700px)').matches);
 
     if (isWidePage) {
       if (lastAutoCollapsedPath.current !== pathname) {
@@ -355,7 +355,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } else {
       lastAutoCollapsedPath.current = '';
     }
-  }, [isTalentPage, pathname, setSidebarCollapsed]);
+  }, [isPeoplePage, pathname, setSidebarCollapsed]);
 
   // 2. Navigation sync: check session & sync workspace config when pathname changes
   useEffect(() => {
@@ -471,7 +471,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-    <div className={`${styles.root} ${isFullscreen ? styles.fullscreen : ''} ${sidebarCollapsed ? styles.collapsedSidebar : ''} ${aiOpen ? styles.aiShifted : ''} ${isTalentPage ? styles.talentShell : ''}`}>
+    <div className={`${styles.root} ${isFullscreen ? styles.fullscreen : ''} ${sidebarCollapsed ? styles.collapsedSidebar : ''} ${aiOpen ? styles.aiShifted : ''} ${isPeoplePage ? styles.peopleShell : ''}`}>
 
       {/* ══════════════ GLOBAL HEADER ══════════════ */}
       <header className={styles.header}>
@@ -481,7 +481,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <button
             className={styles.iconBtn}
             onClick={toggleSidebar}
-            title={sidebarCollapsed ? 'Expand Menu' : 'Collapse Menu'}
+            title={sidebarCollapsed ? 'Buka menu' : 'Tutup menu'}
+            aria-controls="app-sidebar"
+            aria-expanded={!sidebarCollapsed}
             style={{ marginLeft: '10px' }}
           >
             {sidebarCollapsed ? <Menu size={18} /> : <ChevronLeft size={18} />}
@@ -692,7 +694,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* ══════════════ BODY ══════════════ */}
       <div className={styles.body}>
-        <div className={styles.sidebarContainer}>
+        <div id="app-sidebar" className={styles.sidebarContainer}>
           <Sidebar />
         </div>
         <div className={styles.content}>
