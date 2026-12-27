@@ -15,6 +15,7 @@ import {
   GitMerge, HelpCircle, CheckSquare, Building2
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { cookieHelper } from '@/lib/cookieHelper';
 import { getHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
@@ -322,6 +323,7 @@ export default function WalkInCheckInWizard({
 }: WalkInCheckInWizardProps) {
   // Permission gate — semua aksi di menu "More" memakai canUpdate (28 Sep 2026)
   const { canCreate, canUpdate, canDelete, canPrint, canVoid } = usePerm('/hotel/stay-view');
+  const guestBlock = useGuestBlock();
   // Wizard & Drawer flow states
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [isDrawerOpen, setIsDrawerOpen] = useState(!!initialDrawerOpen || !!initialReservation);
@@ -3874,10 +3876,10 @@ export default function WalkInCheckInWizard({
           changes.room_discount = offer.room_discount;
           changes.flat_discount = offer.flat_discount;
         }
-        await api.patch(`/hotel/reservations/${initialReservation.id}`, changes);
+        await guestBlock.patch(`/hotel/reservations/${initialReservation.id}`, changes);
 
         if (arriving) {
-          await api.post('/hotel/front-desk/check-in', {
+          await guestBlock.post('/hotel/front-desk/check-in', {
             reservation_id: initialReservation.id,
             room_id: selectedRoom.id
           });
@@ -4028,7 +4030,7 @@ export default function WalkInCheckInWizard({
         }
       };
 
-      const res: any = await api.post('/hotel/front-desk/walk-in', payload);
+      const res: any = await guestBlock.post('/hotel/front-desk/walk-in', payload);
       setExtraChargeItems([]);
       setPaymentItems([]);
       setSuccessResult(res);
@@ -13457,6 +13459,7 @@ export default function WalkInCheckInWizard({
           </div>
         </div>
       )}
+      {guestBlock.dialog}
     </>
   );
 }

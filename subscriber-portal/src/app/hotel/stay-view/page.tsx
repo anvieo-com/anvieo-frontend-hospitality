@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useStayOptions } from '@/lib/useStayTariff';
 import { api, apiErrorMessage } from '@/lib/api';
+import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { useLayout } from '@/components/LayoutProvider';
@@ -5497,6 +5498,8 @@ function StayView() {
     );
   };
 
+  const guestBlock = useGuestBlock();
+
   // Fast Check-In Handler
   const handleFastCheckIn = async (res: Reservation) => {
     if (!guardPerm(canCreate, 'melakukan proses check-in')) return;
@@ -5509,7 +5512,7 @@ function StayView() {
         return;
       }
       try {
-        await api.post('/hotel/front-desk/check-in', { reservation_id: res.id, room_id: roomId });
+        await guestBlock.post('/hotel/front-desk/check-in', { reservation_id: res.id, room_id: roomId });
       } catch (e) {
         showToast('Check-In Gagal', apiErrorMessage(e, 'Server menolak check-in. Status tamu tidak berubah.'), 'warn');
         return;
@@ -19305,6 +19308,7 @@ function StayView() {
         </div>,
         document.body
       )}
+      {guestBlock.dialog}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   MessageCircle, CalendarClock, PlusCircle, Shuffle, Send, Trash2
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { FollowUpDrawer, GuestMessageModal, useStayNotes } from '@/components/hotel/StayFollowUps';
 import QuickExtraChargeModal, { type QuickExtraCharge } from '@/components/hotel/QuickExtraChargeModal';
@@ -214,10 +215,13 @@ export default function ReservationWizard({
 }: ReservationWizardProps) {
   // Permission gate — standar Anvieo ERP
   const { canCreate, canUpdate, canDelete, canPrint, canVoid } = usePerm('/hotel/stay-view');
+  const guestBlock = useGuestBlock();
   // Wizard & Drawer state
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [isDrawerOpen, setIsDrawerOpen] = useState(!!initialDrawerOpen || !!initialReservation);
-  const effectiveDrawerOpen = isDrawerOpen || Boolean(initialDrawerOpen || initialReservation);
+  // Memilih kamar lain dari panel detail: panel disembunyikan sampai langkah wizard selesai
+  const [changingRoom, setChangingRoom] = useState(false);
+  const effectiveDrawerOpen = !changingRoom && (isDrawerOpen || Boolean(initialDrawerOpen || initialReservation));
   const [loadingMasters, setLoadingMasters] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -859,6 +863,7 @@ export default function ReservationWizard({
     } else {
       prevIsOpenRef.current = false;
       setIsDrawerOpen(false);
+      setChangingRoom(false);
     }
   }, [isOpen, initialReservation, fetchAllMasterData, resetTariff]);
 
@@ -1113,7 +1118,7 @@ export default function ReservationWizard({
         }
       };
 
-      const res: any = await api.post('/hotel/reservations', payload);
+      const res: any = await guestBlock.post('/hotel/reservations', payload);
       const generatedNo: string = res.reservation_no;
       setDocReservationNo(generatedNo);
       setSavedReservationId(res.id);
@@ -2051,7 +2056,7 @@ export default function ReservationWizard({
                   <button
                     type="button"
                     className="erp-btn erp-btn-primary"
-                    onClick={() => setIsDrawerOpen(true)}
+                    onClick={() => { setIsDrawerOpen(true); setChangingRoom(false); }}
                   >
                     <Sparkles size={13} />
                     <span>Selesai &amp; Buka Detail Reservasi</span>
@@ -2686,7 +2691,7 @@ export default function ReservationWizard({
                         <label className="erp-label">Tipe &amp; No Kamar</label>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <input type="text" className="erp-input" readOnly value={`${selectedRoom?.room_number || '-'} (${selectedRoom?.room_type_name || 'Standard'})`} />
-                          <button type="button" className="erp-btn" onClick={() => setWizardStep(2)} title="Ubah Kamar">
+                          <button type="button" className="erp-btn" onClick={() => { setWizardStep(2); setChangingRoom(true); }} title="Ubah Kamar">
                             Ubah
                           </button>
                         </div>
@@ -3985,6 +3990,7 @@ export default function ReservationWizard({
           </div>
         </div>
       )}
+      {guestBlock.dialog}
     </>
   );
 }
