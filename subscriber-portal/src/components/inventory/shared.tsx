@@ -61,7 +61,7 @@ export function useToast() {
   }, []);
   const fail = useCallback((e: unknown, fallback: string) => notify(apiErrorMessage(e, fallback), false), [notify]);
   const node = toast && (
-    <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} role="status" style={{ position: 'fixed', top: 20, right: 20, zIndex: 40000 }}>
+    <div className={`erp-toast erp-toast-top ${toast.ok ? 'success' : 'error'}`} role="status">
       {toast.ok ? <CheckCircle size={14} /> : <AlertCircle size={14} />} {toast.msg}
     </div>
   );

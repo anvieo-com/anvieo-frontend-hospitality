@@ -1,24 +1,32 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  FileText, Search, Plus, CheckCircle, AlertCircle, X, 
-  Trash2, Eye, Check, Ban, Truck, Warehouse, Calendar, ArrowRight, DollarSign 
+import {
+  FileText, Search, Plus, X,
+  Trash2, Eye, Check, Ban, PackageX, Truck, Warehouse, Calendar, ArrowRight, DollarSign
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { StatusBadge, today, useToast } from '@/components/inventory/shared';
 
 const fmtRp = (n: number) => `Rp ${new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n)}`;
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n);
 
+const PO_STATUS: React.ComponentProps<typeof StatusBadge>['map'] = {
+  Draft: ['amber', 'Menunggu persetujuan'], Confirmed: ['blue', 'Siap diterima'], Partially_Received: ['violet', 'Diterima sebagian'],
+  Received: ['green', 'Diterima penuh'], Closed: ['grey', 'Sisa ditutup'], Cancelled: ['red', 'Dibatalkan'],
+};
+
 export default function PurchaseOrdersPage() {
+  const { canCreate, canUpdate, canApprove } = usePerm('/inventory/purchase-orders');
   const [orders, setOrders] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const { notify, fail, node: toast } = useToast();
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -39,11 +47,6 @@ export default function PurchaseOrdersPage() {
     ],
   });
 
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3500);
-  };
-
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -54,13 +57,13 @@ export default function PurchaseOrdersPage() {
       ]);
       setOrders(Array.isArray(oRes) ? oRes : oRes?.data || []);
       setProducts(Array.isArray(pRes) ? pRes : pRes?.data || []);
-      setWarehouses(Array.isArray(wRes) ? wRes : wRes?.data || []);
-    } catch (e: any) {
-      notify(e?.message || 'Gagal memuat Purchase Order', false);
+      setWarehouses((Array.isArray(wRes) ? wRes : wRes?.data || []).filter((w: any) => w.is_active !== false && w.type !== 'In_Transit'));
+    } catch (e: unknown) {
+      fail(e, 'Gagal memuat Purchase Order');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     loadData();
@@ -79,14 +82,14 @@ export default function PurchaseOrdersPage() {
 
   const handleOpenAdd = () => {
     setFormData({
-      po_number: `PO-${new Date().toISOString().slice(2, 7).replace('-', '')}-${Date.now().toString().slice(-4)}`,
+      po_number: '',
       supplier_name: '',
-      warehouse_id: warehouses[0]?.id || '',
-      order_date: new Date().toISOString().split('T')[0],
-      expected_delivery_date: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+      warehouse_id: '',
+      order_date: today(),
+      expected_delivery_date: '',
       notes: '',
       lines: [
-        { product_id: products[0]?.id || '', quantity: 10, unit_price: products[0]?.buy_price || 0, notes: '' },
+        { product_id: '', quantity: 1, unit_price: 0, notes: '' },
       ],
     });
     setIsModalOpen(true);
@@ -97,7 +100,7 @@ export default function PurchaseOrdersPage() {
       ...prev,
       lines: [
         ...prev.lines,
-        { product_id: products[0]?.id || '', quantity: 1, unit_price: products[0]?.buy_price || 0, notes: '' },
+        { product_id: '', quantity: 1, unit_price: 0, notes: '' },
       ],
     }));
   };
@@ -143,51 +146,25 @@ export default function PurchaseOrdersPage() {
 
     setSubmitting(true);
     try {
-      await api.post('/inventory/purchase-orders', formData);
-      notify('Purchase Order berhasil dibuat!');
+      const res = await api.post('/inventory/purchase-orders', { ...formData, expected_delivery_date: formData.expected_delivery_date || null });
+      notify(res?.message || 'Purchase Order berhasil dibuat');
       setIsModalOpen(false);
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal membuat PO', false);
+    } catch (err: unknown) {
+      fail(err, 'Gagal membuat PO');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleConfirmPO = async (poId: string) => {
-    if (!confirm('Konfirmasi Purchase Order ini? Status akan berubah menjadi Confirmed.')) return;
+  const poAction = async (po: any, action: 'confirm' | 'cancel' | 'close', question: string) => {
+    if (!confirm(question)) return;
     try {
-      await api.post(`/inventory/purchase-orders/${poId}/confirm`, {});
-      notify('PO berhasil dikonfirmasi!');
+      const res = await api.post(`/inventory/purchase-orders/${po.id}/${action}`, {});
+      notify(res?.message || 'Tersimpan');
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal konfirmasi PO', false);
-    }
-  };
-
-  const handleCancelPO = async (poId: string) => {
-    if (!confirm('Batalkan Purchase Order ini?')) return;
-    try {
-      await api.post(`/inventory/purchase-orders/${poId}/cancel`, {});
-      notify('PO berhasil dibatalkan!');
-      loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal membatalkan PO', false);
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'Draft':
-        return <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: '#f1f5f9', color: '#64748b' }}>Draft</span>;
-      case 'Confirmed':
-        return <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: '#dbeafe', color: '#1d4ed8' }}>Confirmed</span>;
-      case 'Received':
-        return <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: '#dcfce7', color: '#15803d' }}>Received</span>;
-      case 'Cancelled':
-        return <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: '#fee2e2', color: '#b91c1c' }}>Cancelled</span>;
-      default:
-        return <span>{status}</span>;
+    } catch (err: unknown) {
+      fail(err, 'Gagal mengubah PO');
     }
   };
 
@@ -195,14 +172,7 @@ export default function PurchaseOrdersPage() {
     <div className="erp-page">
       <LoadingOverlay loading={loading} text="Memuat Purchase Orders..." />
 
-      {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
-        >
-          {toast.ok ? <CheckCircle size={15} /> : <AlertCircle size={15} />} {toast.msg}
-        </div>
-      )}
+      {toast}
 
       <div className="erp-topbar">
         <div>
@@ -210,9 +180,9 @@ export default function PurchaseOrdersPage() {
           <div className="erp-topbar-sub">Kelola pesanan pembelian barang ke supplier vendor sebelum penerimaan (GR)</div>
         </div>
         <div>
-          <button className="erp-btn primary" onClick={handleOpenAdd}>
+          {canCreate && <button className="erp-btn primary" onClick={handleOpenAdd}>
             <Plus size={14} /> Buat PO Baru
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -234,13 +204,10 @@ export default function PurchaseOrdersPage() {
             className="erp-input"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ width: 160 }}
+            style={{ width: 190 }}
           >
             <option value="">Semua Status</option>
-            <option value="Draft">Draft</option>
-            <option value="Confirmed">Confirmed</option>
-            <option value="Received">Received</option>
-            <option value="Cancelled">Cancelled</option>
+            {Object.entries(PO_STATUS).map(([value, [, label]]) => <option key={value} value={value}>{label}</option>)}
           </select>
 
           <div style={{ fontSize: 12, color: 'var(--text-faint)', marginLeft: 'auto' }}>
@@ -248,7 +215,7 @@ export default function PurchaseOrdersPage() {
           </div>
         </div>
 
-        <div className="erp-card" style={{ overflow: 'hidden' }}>
+        <div className="erp-card" style={{ overflowX: 'auto' }}>
           <table className="erp-table">
             <thead>
               <tr>
@@ -258,7 +225,7 @@ export default function PurchaseOrdersPage() {
                 <th>Gudang Tujuan</th>
                 <th>Est. Pengiriman</th>
                 <th style={{ textAlign: 'right' }}>Total Tagihan</th>
-                <th style={{ textAlign: 'center', width: 110 }}>Status</th>
+                <th style={{ textAlign: 'center', width: 150 }}>Status</th>
                 <th style={{ textAlign: 'center', width: 140 }}>Aksi</th>
               </tr>
             </thead>
@@ -290,7 +257,7 @@ export default function PurchaseOrdersPage() {
                     <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#0f766e' }}>
                       {fmtRp(o.total_amount || 0)}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{getStatusBadge(o.status)}</td>
+                    <td style={{ textAlign: 'center' }}><StatusBadge map={PO_STATUS} value={o.status} /></td>
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                         <button
@@ -301,25 +268,38 @@ export default function PurchaseOrdersPage() {
                         >
                           <Eye size={13} />
                         </button>
-                        {o.status === 'Draft' && (
-                          <>
-                            <button
-                              className="erp-btn icon-only"
-                              style={{ padding: 5, color: '#16a34a' }}
-                              title="Konfirmasi PO"
-                              onClick={() => handleConfirmPO(o.id)}
-                            >
-                              <Check size={13} />
-                            </button>
-                            <button
-                              className="erp-btn icon-only danger"
-                              style={{ padding: 5 }}
-                              title="Batalkan PO"
-                              onClick={() => handleCancelPO(o.id)}
-                            >
-                              <Ban size={13} />
-                            </button>
-                          </>
+                        {canApprove && o.status === 'Draft' && (
+                          <button
+                            className="erp-btn icon-only"
+                            style={{ padding: 5, color: '#16a34a' }}
+                            title="Setujui PO"
+                            aria-label={`Setujui ${o.po_number}`}
+                            onClick={() => poAction(o, 'confirm', `Setujui ${o.po_number} senilai ${fmtRp(o.total_amount || 0)}?`)}
+                          >
+                            <Check size={13} />
+                          </button>
+                        )}
+                        {canUpdate && (o.status === 'Draft' || o.status === 'Confirmed') && (
+                          <button
+                            className="erp-btn icon-only danger"
+                            style={{ padding: 5 }}
+                            title="Batalkan PO"
+                            aria-label={`Batalkan ${o.po_number}`}
+                            onClick={() => poAction(o, 'cancel', `Batalkan ${o.po_number}?`)}
+                          >
+                            <Ban size={13} />
+                          </button>
+                        )}
+                        {canUpdate && o.status === 'Partially_Received' && (
+                          <button
+                            className="erp-btn icon-only"
+                            style={{ padding: 5 }}
+                            title="Tutup sisa pesanan"
+                            aria-label={`Tutup sisa ${o.po_number}`}
+                            onClick={() => poAction(o, 'close', `Tutup sisa ${o.po_number}? Barang yang belum datang tidak akan ditunggu lagi.`)}
+                          >
+                            <PackageX size={13} />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -346,13 +326,13 @@ export default function PurchaseOrdersPage() {
               <div className="erp-modal-body" style={{ maxHeight: '75vh', overflowY: 'auto', padding: 20 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
                   <div>
-                    <label className="erp-label">Nomor PO *</label>
+                    <label className="erp-label">Nomor PO</label>
                     <input
                       type="text"
                       className="erp-input"
                       value={formData.po_number}
                       onChange={(e) => setFormData({ ...formData, po_number: e.target.value })}
-                      required
+                      placeholder="Kosongkan untuk nomor otomatis"
                     />
                   </div>
 
@@ -447,7 +427,8 @@ export default function PurchaseOrdersPage() {
                               className="erp-input"
                               value={line.quantity}
                               onChange={(e) => handleLineQtyPriceChange(idx, 'quantity', Number(e.target.value))}
-                              min="1"
+                              min="0.0001"
+                              step="any"
                               required
                             />
                           </td>
@@ -458,6 +439,7 @@ export default function PurchaseOrdersPage() {
                               value={line.unit_price}
                               onChange={(e) => handleLineQtyPriceChange(idx, 'unit_price', Number(e.target.value))}
                               min="0"
+                              step="any"
                               required
                             />
                           </td>
@@ -483,7 +465,7 @@ export default function PurchaseOrdersPage() {
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12, padding: '8px 12px', background: '#f8fafc', borderRadius: 6 }}>
                     <div style={{ fontSize: 13, fontWeight: 700 }}>
-                      Total Pembelian: <span style={{ color: '#0f766e', fontFamily: 'monospace', fontSize: 16 }}>{fmtRp(totalCalculated)}</span>
+                      Subtotal sebelum PPN: <span style={{ color: '#0f766e', fontFamily: 'monospace', fontSize: 16 }}>{fmtRp(totalCalculated)}</span>
                     </div>
                   </div>
                 </div>
@@ -530,7 +512,7 @@ export default function PurchaseOrdersPage() {
                 <div><strong>Supplier:</strong> {selectedOrder.supplier_name}</div>
                 <div><strong>Gudang:</strong> {selectedOrder.warehouse_name || '-'}</div>
                 <div><strong>Tanggal PO:</strong> {selectedOrder.order_date ? new Date(selectedOrder.order_date).toLocaleDateString('id-ID') : '-'}</div>
-                <div><strong>Status:</strong> {selectedOrder.status}</div>
+                <div><strong>Status:</strong> {PO_STATUS[selectedOrder.status]?.[1] || selectedOrder.status}</div>
               </div>
 
               <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Item yang Dipesan</div>
@@ -560,7 +542,10 @@ export default function PurchaseOrdersPage() {
                 </tbody>
               </table>
 
-              <div style={{ textAlign: 'right', marginTop: 14, fontSize: 15, fontWeight: 700 }}>
+              <div style={{ textAlign: 'right', marginTop: 14, fontSize: 12 }}>
+                Subtotal {fmtRp(selectedOrder.subtotal || 0)} · PPN {fmtRp(selectedOrder.tax_amount || 0)}
+              </div>
+              <div style={{ textAlign: 'right', marginTop: 4, fontSize: 15, fontWeight: 700 }}>
                 Total: <span style={{ color: '#0f766e', fontFamily: 'monospace' }}>{fmtRp(selectedOrder.total_amount || 0)}</span>
               </div>
             </div>

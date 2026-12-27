@@ -982,6 +982,8 @@ button { background: none; border: none; cursor: pointer; font-family: inherit; 
   box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.2) !important;
   animation: erp-toast-in 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
+/* Di layar dengan panel samping: jangan menutupi tombol di bawahnya. */
+.erp-toast.erp-toast-top, .erp-page .erp-toast.erp-toast-top { top: 20px !important; bottom: auto !important; pointer-events: none; }
 @keyframes erp-toast-in {
   from { transform: translateX(120%); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }

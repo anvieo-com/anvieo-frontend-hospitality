@@ -6,6 +6,7 @@ import {
   Eye, Send, Check, XCircle, ArrowRightLeft, Trash2, Warehouse, FileText
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 const fmtRp = (n: number) => `Rp ${new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n)}`;
@@ -36,6 +37,7 @@ const PRIORITY_STYLE: Record<string, { bg: string; color: string }> = {
 };
 
 export default function PurchaseRequestsPage() {
+  const { canApprove } = usePerm('/inventory/purchase-requests');
   const [items, setItems] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -245,8 +247,8 @@ export default function PurchaseRequestsPage() {
   const handleOpenConvert = (pr: any) => {
     setSelectedPR(pr);
     setConvertForm({
-      supplier_name: pr.supplier_suggestion || 'PT Sumber Makmur Hospitality',
-      supplier_contact: '021-555-0199',
+      supplier_name: pr.supplier_suggestion || '',
+      supplier_contact: '',
       expected_date: pr.required_date || new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0],
       notes: `Konversi dari ${pr.pr_number} (${pr.department})`,
     });
@@ -262,8 +264,7 @@ export default function PurchaseRequestsPage() {
     setSubmitting(true);
     try {
       const res = await api.post(`/inventory/purchase-requests/${selectedPR.id}/convert-to-po`, convertForm);
-      const poNo = res?.data?.po_number || 'PO Baru';
-      notify(`Berhasil dikonversi menjadi ${poNo}`);
+      notify(res?.message || `Berhasil dikonversi menjadi ${res?.data?.po_number || 'PO baru'}`);
       setIsConvertOpen(false);
       setIsDetailOpen(false);
       loadData();
@@ -415,7 +416,7 @@ export default function PurchaseRequestsPage() {
                               <Send size={13} />
                             </button>
                           )}
-                          {(r.status === 'Draft' || r.status === 'Submitted') && (
+                          {canApprove && (r.status === 'Draft' || r.status === 'Submitted') && (
                             <>
                               <button className="erp-btn icon-only" style={{ padding: 5, color: '#16a34a' }} title="Setujui PR" onClick={() => handleAction(r.id, 'approve')}>
                                 <Check size={13} />
@@ -619,7 +620,7 @@ export default function PurchaseRequestsPage() {
                 {selectedPR.status === 'Draft' && (
                   <button className="erp-btn primary" onClick={() => handleAction(selectedPR.id, 'submit')}><Send size={13} /> Ajukan PR</button>
                 )}
-                {(selectedPR.status === 'Draft' || selectedPR.status === 'Submitted') && (
+                {canApprove && (selectedPR.status === 'Draft' || selectedPR.status === 'Submitted') && (
                   <>
                     <button className="erp-btn primary" onClick={() => handleAction(selectedPR.id, 'approve')}><Check size={13} /> Setujui PR</button>
                     <button className="erp-btn danger" onClick={() => handleAction(selectedPR.id, 'reject')}><XCircle size={13} /> Tolak</button>

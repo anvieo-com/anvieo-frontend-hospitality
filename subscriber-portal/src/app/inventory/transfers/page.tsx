@@ -9,6 +9,7 @@ import {
   Drawer, EmptyRow, ItemCell, Notice, Pager, ProductSelect, StatusBadge, WarehouseSelect, fmtDate, fmtQty, fmtRp, num, today,
   useStockOptions, useToast,
 } from '@/components/inventory/shared';
+import { usePickList } from '@/components/inventory/racks';
 
 const STATUS: React.ComponentProps<typeof StatusBadge>['map'] = {
   Draft: ['grey', 'Draft'], InTransit: ['amber', 'Di perjalanan'], Confirmed: ['green', 'Selesai'], Cancelled: ['red', 'Dibatalkan'],
@@ -17,7 +18,7 @@ const STATUS: React.ComponentProps<typeof StatusBadge>['map'] = {
 interface Transfer {
   id: string; transfer_number: string; transfer_date: string; warehouse_from_name: string; warehouse_to_name: string; status: string; two_step: boolean;
 }
-interface Line { id: string; product_name: string; product_sku?: string; uom?: string; qty: string; qty_received: string | null; unit_cost: string }
+interface Line { id: string; product_id: string; product_name: string; product_sku?: string; uom?: string; qty: string; qty_received: string | null; unit_cost: string }
 interface Detail extends Transfer { notes?: string; lines: Line[] }
 interface Form { transfer_date: string; warehouse_from_id: string; warehouse_to_id: string; notes: string; lines: { product_id: string; qty: string }[] }
 
@@ -37,6 +38,8 @@ export default function TransfersPage() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [received, setReceived] = useState<Record<string, string>>({});
   const { products, warehouses, byId } = useStockOptions(form?.warehouse_from_id);
+
+  const places = usePickList(detail?.status === 'Draft' ? `/inventory/transfers/${detail.id}/pick-list` : null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -179,11 +182,12 @@ export default function TransfersPage() {
             </div>
             {detail.notes && <div style={{ fontSize: 12.5 }}>{detail.notes}</div>}
             <table className="erp-table erp-table-compact">
-              <thead><tr><th>Barang</th><th style={num}>{detail.two_step ? 'Dikirim' : 'Jumlah'}</th>{(receiving || arrived) && <th style={num}>Diterima</th>}<th style={num}>Harga rata-rata</th></tr></thead>
+              <thead><tr><th>Barang</th><th style={num}>{detail.two_step ? 'Dikirim' : 'Jumlah'}</th>{places && <th>Ambil dari</th>}{(receiving || arrived) && <th style={num}>Diterima</th>}<th style={num}>Harga rata-rata</th></tr></thead>
               <tbody>{detail.lines.map(l => (
                 <tr key={l.id}>
                   <ItemCell name={l.product_name} sku={l.product_sku} />
                   <td style={num}>{fmtQty(l.qty)} {l.uom}</td>
+                  {places && <td>{places[l.product_id] || '-'}</td>}
                   {receiving && <td style={num}><input className="erp-input" type="number" min={0} max={Number(l.qty)} step="any" aria-label={`Diterima ${l.product_name}`} style={{ width: 100, textAlign: 'right' }} value={received[l.id] ?? ''} onChange={e => setReceived(r => ({ ...r, [l.id]: e.target.value }))} /></td>}
                   {arrived && <td style={{ ...num, color: Number(l.qty_received ?? l.qty) < Number(l.qty) ? '#b91c1c' : undefined }}>{fmtQty(l.qty_received ?? l.qty)}</td>}
                   <td style={num}>{Number(l.unit_cost) ? fmtRp(l.unit_cost) : '-'}</td>
