@@ -402,6 +402,12 @@ const NavItem = ({
     'Transaksi Hotel':     <Building2 size={14} />,
     'Daily Linen':         <Layers size={14} />,
     'Master & Konfigurasi':<Settings size={14} />,
+    // Inventory & Warehouse Sub-groups
+    'Stok Barang':         <Package size={14} />,
+    'Permintaan & Pembelian': <ShoppingCart size={14} />,
+    'Pemakaian, Transfer & Opname': <RotateCcw size={14} />,
+    'Gudang & Rak':        <Warehouse size={14} />,
+    'Data Barang':         <Box size={14} />,
   };
 
   // Resolve icon for any sub-group item
