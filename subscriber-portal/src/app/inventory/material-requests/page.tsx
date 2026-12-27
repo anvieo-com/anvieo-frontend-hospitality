@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
 import { usePickList } from '@/components/inventory/racks';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n);
@@ -29,6 +30,7 @@ const STATUS_STYLE: Record<string, { bg: string; color: string; label: string }>
 };
 
 export default function MaterialRequestsPage() {
+  const { canApprove } = usePerm('/inventory/material-requests');
   const [items, setItems] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -370,7 +372,7 @@ export default function MaterialRequestsPage() {
                               <Send size={13} />
                             </button>
                           )}
-                          {(r.status === 'Draft' || r.status === 'Submitted') && (
+                          {canApprove && (r.status === 'Draft' || r.status === 'Submitted') && (
                             <>
                               <button className="erp-btn icon-only" style={{ padding: 5, color: '#16a34a' }} title="Setujui MR" onClick={() => handleAction(r.id, 'approve')}>
                                 <Check size={13} />
@@ -563,7 +565,7 @@ export default function MaterialRequestsPage() {
                 {selectedMR.status === 'Draft' && (
                   <button className="erp-btn primary" onClick={() => handleAction(selectedMR.id, 'submit')}><Send size={13} /> Ajukan MR</button>
                 )}
-                {(selectedMR.status === 'Draft' || selectedMR.status === 'Submitted') && (
+                {canApprove && (selectedMR.status === 'Draft' || selectedMR.status === 'Submitted') && (
                   <>
                     <button className="erp-btn primary" onClick={() => handleAction(selectedMR.id, 'approve')}><Check size={13} /> Setujui MR</button>
                     <button className="erp-btn danger" onClick={() => handleAction(selectedMR.id, 'reject')}><XCircle size={13} /> Tolak</button>
