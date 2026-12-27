@@ -36,7 +36,7 @@ export default function OrderDetailModal({ order, invoiceNumber, busy, onPay, on
         </div>
         <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
           {invoiceNumber && (
-            <div role="status" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, background: '#dcfce7', color: '#15803d' }}>
+            <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, background: '#dcfce7', color: '#15803d' }}>
               <CheckCircle2 size={22} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 800 }}>Pembayaran berhasil</div>

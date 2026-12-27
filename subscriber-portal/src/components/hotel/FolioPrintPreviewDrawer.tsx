@@ -698,6 +698,7 @@ export default function FolioPrintPreviewDrawer({
             {/* ── Realistic A4 Paper Canvas ── */}
             <div
               id="folio-print-sheet"
+              data-paper data-keep-color
               ref={printCanvasRef}
               style={{
                 width: '100%',

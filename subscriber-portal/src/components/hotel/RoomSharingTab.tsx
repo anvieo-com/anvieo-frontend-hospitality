@@ -2513,6 +2513,8 @@ export default function RoomSharingTab({
 
             <div className="erp-modal-body" style={{ padding: '12px 16px', maxHeight: 420, overflowY: 'auto' }}>
               <div
+                data-paper
+                data-keep-color
                 style={{
                   border: '2px solid #333',
                   padding: 14,

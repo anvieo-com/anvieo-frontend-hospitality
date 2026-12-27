@@ -408,7 +408,6 @@ export default function DinasRequestPage() {
                                 )}
                                 <span
                                   className={styles.typeBadge}
-                                  data-keep-color
                                   style={{ background: '#eff6ff', color: '#2563eb' }}
                                 >
                                   <MapPin size={10} style={{ display: 'inline', marginRight: 2 }} />
@@ -440,7 +439,6 @@ export default function DinasRequestPage() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span
                               className={styles.statusBadge}
-                              data-keep-color
                               style={{ background: sc.bg, color: sc.color, border: `1px solid ${sc.border}` }}
                             >
                               {sc.label}

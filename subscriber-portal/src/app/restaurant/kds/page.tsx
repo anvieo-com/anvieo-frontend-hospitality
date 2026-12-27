@@ -383,7 +383,7 @@ export default function KitchenDisplaySystemPage() {
       {/* TICKET COLUMNS GRID (EXACT MATCH IMAGE #2) */}
       {/* ─────────────────────────────────────────────────────────── */}
       {(loadError || error) && (
-        <div role="alert" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
           <AlertCircle size={16} />
           <span style={{ flex: 1 }}>{loadError || error}</span>
           <button type="button" className={styles.typeFilterBtn} onClick={() => { setError(''); void fetchTickets(); }}>{loadError ? 'Coba lagi' : 'Tutup'}</button>

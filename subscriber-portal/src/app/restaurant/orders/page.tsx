@@ -399,7 +399,7 @@ export default function RestaurantOrdersPage() {
       {/* ── MAIN CONTENT (CARDS GRID OR TABLE) ── */}
       <div style={{ padding: '20px 24px' }}>
         {error && (
-          <div role="alert" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', marginBottom: 16, borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
+          <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', marginBottom: 16, borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
             <AlertCircle size={16} />
             <span style={{ flex: 1 }}>{error}</span>
             <button type="button" className="erp-btn" onClick={fetchOrders}>Coba lagi</button>
@@ -598,12 +598,12 @@ export default function RestaurantOrdersPage() {
                     </div>
 
                     {ord.kitchen_status === 'hold' ? (
-                      <button type="button" disabled={busy} onClick={() => act(ord, 'recall', 'Order gagal dikirim ke dapur.')} data-keep-color style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 32, padding: '0 14px', borderRadius: 8, border: '1px solid #e9d5ff', backgroundColor: '#f3e8ff', color: '#9333ea', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
+                      <button type="button" disabled={busy} onClick={() => act(ord, 'recall', 'Order gagal dikirim ke dapur.')} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 32, padding: '0 14px', borderRadius: 8, border: '1px solid #e9d5ff', backgroundColor: '#f3e8ff', color: '#9333ea', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
                         <ChefHat size={14} />
                         <span>Kirim ke dapur</span>
                       </button>
                     ) : ord.payment_status !== 'paid' && ord.order_status !== 'cancelled' && (
-                      <Link href="/restaurant/pos" data-keep-color style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 32, padding: '0 14px', borderRadius: 8, border: '1px solid #e9d5ff', backgroundColor: '#f3e8ff', color: '#9333ea', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
+                      <Link href="/restaurant/pos" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 32, padding: '0 14px', borderRadius: 8, border: '1px solid #e9d5ff', backgroundColor: '#f3e8ff', color: '#9333ea', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
                         <Banknote size={14} />
                         <span>Bayar di POS</span>
                       </Link>

@@ -86,7 +86,7 @@ export default function DetailSlipGajiPage() {
       </div>
 
       <div className="erp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
-        <div style={{ maxWidth: 700, margin: '0 auto', background: '#fff', border: '1px solid var(--border)', borderRadius: 8, padding: 32 }}>
+        <div data-paper data-keep-color style={{ maxWidth: 700, margin: '0 auto', background: '#fff', border: '1px solid var(--border)', borderRadius: 8, padding: 32 }}>
           <div style={{ textAlign: 'center', borderBottom: '2px solid #1e293b', paddingBottom: 16, marginBottom: 20 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: 1 }}>SLIP GAJI</h2>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: '#475569' }}>Periode: {data.periode || '-'}</p>

@@ -4588,3 +4588,31 @@
   }
 }
 
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .customerAvatarCircle,
+:global([data-theme="dark"]) .customerDropdownItemActive,
+:global([data-theme="dark"]) .orderDetailsIconBadge,
+:global([data-theme="dark"]) .btnDiscountVoucherActive,
+:global([data-theme="dark"]) .discountHeaderBadge,
+:global([data-theme="dark"]) .discountDropdownItemActive { background: color-mix(in srgb, #f97316 16%, #0f172a) !important; color: #fb923c; }
+:global([data-theme="dark"]) .orderDetailsCloseBtn:hover,
+:global([data-theme="dark"]) .productCustomCloseBtn:hover,
+:global([data-theme="dark"]) .discountCloseBtn:hover,
+:global([data-theme="dark"]) .btnEditOptions,
+:global([data-theme="dark"]) .btnEditOptions:hover,
+:global([data-theme="dark"]) .cartStepperBtnPlus:hover { background: color-mix(in srgb, #f97316 26%, #0f172a) !important; color: #fb923c; }
+:global([data-theme="dark"]) .emptyBowlIcon,
+:global([data-theme="dark"]) .cartStepperBtn:hover,
+:global([data-theme="dark"]) .layoutTogglePill { background: #1e293b !important; }
+:global([data-theme="dark"]) .orderDetailsBody::-webkit-scrollbar-thumb,
+:global([data-theme="dark"]) .productCustomForm::-webkit-scrollbar-thumb { background: #334155; }
+:global([data-theme="dark"]) .btnRemoveDiscountSummary,
+:global([data-theme="dark"]) .badgeUnpaid { background: color-mix(in srgb, #ef4444 16%, #0f172a) !important; color: #f87171; }
+:global([data-theme="dark"]) .btnRemoveDiscountSummary:hover { background: color-mix(in srgb, #ef4444 30%, #0f172a) !important; }
+:global([data-theme="dark"]) .orderTypeTakeaway { background: color-mix(in srgb, #f59e0b 16%, #0f172a); color: #fbbf24; }
+:global([data-theme="dark"]) .orderTypeDelivery,
+:global([data-theme="dark"]) .badgePaid { background: color-mix(in srgb, #10b981 16%, #0f172a); color: #34d399; }
+:global([data-theme="dark"]) .orderTypeDineIn,
+:global([data-theme="dark"]) .badgeConfirmed { background: color-mix(in srgb, #3b82f6 16%, #0f172a); color: #60a5fa; }
+:global([data-theme="dark"]) .orderTypePickup { background: color-mix(in srgb, #a855f7 16%, #0f172a); color: #c084fc; }
+:global([data-theme="dark"]) .checkboxBox:not(.checkboxBoxActive) { background-color: #0b1120; border-color: #475569; }

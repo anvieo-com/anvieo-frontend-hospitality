@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
+import "./dark-inline.css";
 import LayoutProvider from "@/components/LayoutProvider";
 import { PermissionProvider } from "@/components/PermissionProvider";
 import AppShell from "@/components/AppShell";

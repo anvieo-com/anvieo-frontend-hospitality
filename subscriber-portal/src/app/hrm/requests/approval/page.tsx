@@ -511,7 +511,6 @@ export default function ApprovalPage() {
                                   <div className={styles.empSub}>
                                     <span
                                       className={styles.typeBadge}
-                                      data-keep-color
                                       style={{ background: ec.bg, color: ec.color, fontWeight: 700 }}
                                     >
                                       {ENTITY_TYPE_LABELS[item.entity_type] || item.entity_type}
@@ -542,7 +541,6 @@ export default function ApprovalPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <span
                                   className={styles.statusBadge}
-                                  data-keep-color
                                   style={{ background: '#fef9c3', color: '#ca8a04', border: '1px solid #fde68a' }}
                                 >
                                   Langkah {item.current_step}/{item.total_steps || 1}
@@ -637,7 +635,6 @@ export default function ApprovalPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <span
                                   className={styles.typeBadge}
-                                  data-keep-color
                                   style={{ background: ec.bg, color: ec.color }}
                                 >
                                   {ENTITY_TYPE_LABELS[item.entity_type] || item.entity_type}
@@ -648,7 +645,6 @@ export default function ApprovalPage() {
                               </div>
                               <span
                                 className={styles.statusBadge}
-                                data-keep-color
                                 style={{ background: ac.bg, color: ac.color }}
                               >
                                 {ac.label}

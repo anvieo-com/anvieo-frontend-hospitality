@@ -625,7 +625,7 @@ function HotelReportsView() {
         {/* ════════ OFFICIAL CRYSTAL REPORT PAPER DOCUMENT ════════ */}
         <div className={styles.documentContainer} style={{ position: 'relative' }}>
           <LoadingOverlay loading={isLoadingData} text="Memuat data laporan..." />
-          <div className={`${styles.reportSheet} dark-keep-bg`} data-keep-color="true">
+          <div className={`${styles.reportSheet} dark-keep-bg`} data-keep-color="true" data-paper>
             {/* Crystal Reports 3-Column Header */}
             <div className={styles.crystalHeader}>
               <div className={styles.crystalHeaderLeft}>

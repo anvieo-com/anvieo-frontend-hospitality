@@ -214,6 +214,7 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
         <div style={{ overflowY: 'auto', padding: 20, background: 'var(--bg)' }}>
           <div
             className="rc-print-area"
+            data-paper data-keep-color
             style={{
               background: '#ffffff',
               color: '#0f172a',

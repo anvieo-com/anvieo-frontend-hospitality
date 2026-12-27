@@ -8,7 +8,7 @@ import {
   ChevronsRight, Loader2, SlidersHorizontal
 } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
-import Select from 'react-select';
+import Select from '@/components/ThemedSelect';
 import { usePerm } from '@/components/PermissionGate';
 import styles from './arsip-karyawan.module.css';
 import pd from '../personal-data/personal-data.module.css';
@@ -368,7 +368,7 @@ export default function ArsipKaryawanPage() {
                 placeholder="Cari unit bisnis..."
                 menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                 menuPosition="fixed"
-                styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
               />
             </div>
 
@@ -391,7 +391,7 @@ export default function ArsipKaryawanPage() {
                 placeholder="Cari wilayah..."
                 menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                 menuPosition="fixed"
-                styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
               />
             </div>
 
@@ -413,7 +413,7 @@ export default function ArsipKaryawanPage() {
                 placeholder="Cari cabang..."
                 menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                 menuPosition="fixed"
-                styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
               />
             </div>
 
@@ -432,7 +432,7 @@ export default function ArsipKaryawanPage() {
                 placeholder="Cari gudang..."
                 menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                 menuPosition="fixed"
-                styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '34px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
               />
             </div>
 

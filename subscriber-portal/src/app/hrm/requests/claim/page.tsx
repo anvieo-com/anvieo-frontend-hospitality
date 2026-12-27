@@ -444,7 +444,6 @@ export default function ClaimRequestPage() {
                                 )}
                                 <span
                                   className={styles.typeBadge}
-                                  data-keep-color
                                   style={{ background: '#eff6ff', color: '#1e40af', fontWeight: 800 }}
                                 >
                                   {formatCurrency(claim.amount)}
@@ -475,7 +474,6 @@ export default function ClaimRequestPage() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span
                               className={styles.statusBadge}
-                              data-keep-color
                               style={{ background: sc.bg, color: sc.color, border: `1px solid ${sc.border}` }}
                             >
                               {sc.label}

@@ -116,7 +116,8 @@ export default function ThermalReceiptModal({
         <div className={styles.modalBody} style={{ padding: '16px', backgroundColor: '#f1f5f9' }}>
           <div className={styles.receiptContainer}>
             <div 
-              id="thermal-receipt-printable" 
+              id="thermal-receipt-printable"
+              data-paper data-keep-color
               className={paperSize === '58mm' ? styles.receiptPaper58 : styles.receiptPaper80}
             >
               {/* Store Header */}

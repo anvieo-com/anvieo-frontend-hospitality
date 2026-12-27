@@ -150,7 +150,7 @@ export default function TemplatePayslipPage() {
                 <span style={{ fontWeight: 600, fontSize: 14 }}>Preview</span>
               </div>
               <div style={{ padding: 24 }}>
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 24, background: '#fff', fontSize: 12 }}>
+                <div data-paper data-keep-color style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 24, background: '#fff', fontSize: 12 }}>
                   {fields.filter(f => f.visible).map(f => {
                     switch (f.type) {
                       case 'header':

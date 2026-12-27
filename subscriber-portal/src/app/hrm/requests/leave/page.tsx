@@ -445,7 +445,6 @@ export default function LeaveRequestPage() {
                                 )}
                                 <span
                                   className={styles.typeBadge}
-                                  data-keep-color
                                   style={{ background: lc.bg, color: lc.color }}
                                 >
                                   {leave.leave_type}
@@ -476,7 +475,6 @@ export default function LeaveRequestPage() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span
                               className={styles.statusBadge}
-                              data-keep-color
                               style={{ background: sc.bg, color: sc.color, border: `1px solid ${sc.border}` }}
                             >
                               {sc.label}

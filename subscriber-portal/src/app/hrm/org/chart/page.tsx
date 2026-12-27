@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, Save, X, Edit, Trash2, Users } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
 import dynamic from 'next/dynamic';
-import Select from 'react-select';
+import Select from '@/components/ThemedSelect';
 import { useToast } from '@/components/ToastProvider';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import styles from './org-chart.module.css';
@@ -371,7 +371,7 @@ export default function OrgChartPage() {
                         styles={{
                           control: (base) => ({
                             ...base,
-                            borderColor: '#cbd5e1',
+                            borderColor: 'var(--border-strong)',
                             '&:hover': { borderColor: '#94a3b8' },
                             boxShadow: 'none',
                             fontSize: 13,
@@ -404,7 +404,7 @@ export default function OrgChartPage() {
                         styles={{
                           control: (base) => ({
                             ...base,
-                            borderColor: '#cbd5e1',
+                            borderColor: 'var(--border-strong)',
                             '&:hover': { borderColor: '#94a3b8' },
                             boxShadow: 'none',
                             fontSize: 13,
@@ -428,7 +428,7 @@ export default function OrgChartPage() {
                         styles={{
                           control: (base) => ({
                             ...base,
-                            borderColor: '#cbd5e1',
+                            borderColor: 'var(--border-strong)',
                             '&:hover': { borderColor: '#94a3b8' },
                             boxShadow: 'none',
                             fontSize: 13,
@@ -476,7 +476,7 @@ export default function OrgChartPage() {
                       styles={{
                         control: (base) => ({
                           ...base,
-                          borderColor: '#cbd5e1',
+                          borderColor: 'var(--border-strong)',
                           '&:hover': { borderColor: '#94a3b8' },
                           boxShadow: 'none',
                           fontSize: 13,

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, LogOut, X, Check, RefreshCw, FileText } from 'lucide-react';
 import ReactDOM from 'react-dom';
-import Select from 'react-select';
+import Select from '@/components/ThemedSelect';
 import { usePerm } from '@/components/PermissionGate';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -233,7 +233,7 @@ export default function ResignationPage() {
                   noOptionsMessage={({ inputValue }) => inputValue.length < 3 ? 'Ketik minimal 3 karakter...' : 'Tidak ditemukan'}
                   menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                   menuPosition="fixed"
-                  styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                  styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -247,7 +247,7 @@ export default function ResignationPage() {
                   placeholder="Cari alasan..."
                   menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                   menuPosition="fixed"
-                  styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                  styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -265,7 +265,7 @@ export default function ResignationPage() {
                   placeholder="Cari alasan..."
                   menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
                   menuPosition="fixed"
-                  styles={{ control: (base) => ({ ...base, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
+                  styles={{ control: (base) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 12, minHeight: '36px' }), menuPortal: (base) => ({ ...base, zIndex: 99999 }) }}
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

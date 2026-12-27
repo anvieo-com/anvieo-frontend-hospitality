@@ -863,3 +863,10 @@
     border-bottom: 1px solid #f1f5f9;
   }
 }
+
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .orderTypeBadge,
+:global([data-theme="dark"]) .reconnectIconWrap { background: color-mix(in srgb, #f97316 16%, #0f172a); color: #fb923c; border-color: color-mix(in srgb, #f97316 40%, #0f172a); }
+:global([data-theme="dark"]) .itemThumb,
+:global([data-theme="dark"]) .emptyStateIconCircle,
+:global([data-theme="dark"]) .summaryDivider { background: #1e293b; }

@@ -38,11 +38,13 @@ import LoadingOverlay from '@/components/LoadingOverlay';
 - Overlay: `.erp-drawer-overlay`, `.erp-drawer`, `.erp-drawer-header`, `.erp-drawer-body`, `.erp-drawer-footer`
 
 ### Dark Mode
-- Text with inline `color` → stays colored automatically
-- Backgrounds with inline `background` → become `#0a0a0a` automatically
-- SVG icons → keep colors automatically
-- Progress fills → use `className="dark-keep-bg"` to preserve color
-- Special components → use `data-keep-color` attribute
+- First choice: tokens (`var(--surface)`, `var(--border)`, `var(--text-main)`, `var(--text-sub)`, `var(--surface-hover)`) and `erp-*` classes. They switch by themselves
+- Hex colors written in `style={{...}}` get their dark counterpart from `src/app/dark-inline.css`, which is generated. After adding a new hex color run `node scripts/generate-dark-inline.mjs` and commit the result (`--check` verifies it). Never edit that file by hand
+- Light colors in a `*.module.css` file are NOT covered: add a `:global([data-theme="dark"]) .yourClass` rule next to them
+- `react-select` → import `@/components/ThemedSelect` instead
+- Print previews (folio, voucher, receipt, payslip) → put `data-paper data-keep-color` on the sheet; it stays white with dark text. The modal around it follows the theme
+- Progress fills and data-driven colors (room status, chart legend) → `className="dark-keep-bg"` or `data-keep-color`. Do not use `data-keep-color` on pale status badges
+- A `var(--name)` that is not defined in `globals.css` silently falls back to its light value. Use an existing token
 
 ### Number Formatting
 ```tsx
@@ -74,7 +76,6 @@ const notify = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout((
 ### DO NOT
 - ❌ Use shadcn/ui, MUI, or any external UI library
 - ❌ Use CSS modules for page styling (use erp-* classes)
-- ❌ Use `color: #0f172a` for colored text (becomes white in dark mode)
 - ❌ Create custom color variables (use globals.css tokens)
 - ❌ Skip LoadingOverlay on data fetch
 - ❌ Skip permission gating on CRUD actions

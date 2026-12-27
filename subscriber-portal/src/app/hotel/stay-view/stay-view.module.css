@@ -5549,7 +5549,10 @@
   color: #f8fafc !important;
 }
 
-
-
-
-
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .towerPillsGroup { background: #0b1120; }
+:global([data-theme="dark"]) .weekendSlotHeaderAm,
+:global([data-theme="dark"]) .weekendSlotHeaderPm { background-color: color-mix(in srgb, #f43f5e 18%, #0f172a) !important; color: #fb7185 !important; }
+:global([data-theme="dark"]) .holidaySlotHeaderAm,
+:global([data-theme="dark"]) .holidaySlotHeaderPm { background-color: color-mix(in srgb, #f59e0b 18%, #0f172a) !important; color: #fbbf24 !important; }
+:global([data-theme="dark"]) .occupancyRow { background: #1e293b; }

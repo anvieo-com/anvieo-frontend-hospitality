@@ -797,6 +797,11 @@ export default function LayoutProvider({ children }: { children: React.ReactNode
           color: #1e293b !important;
         }
 
+        [data-theme="dark"] .login-alert-btn-secondary:hover:not(:disabled) {
+          background: #334155 !important;
+          color: #f8fafc !important;
+        }
+
         .login-alert-btn-primary:hover:not(:disabled) {
           background: #1d4ed8 !important;
           box-shadow: 0 4px 12px -1px rgba(37, 99, 235, 0.3) !important;

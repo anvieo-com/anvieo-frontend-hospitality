@@ -424,3 +424,8 @@
   }
   .peopleShell.collapsedSidebar .sidebarContainer { display: none; }
 }
+
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .ddLogout:hover { background: color-mix(in srgb, #ef4444 18%, #0f172a) !important; }
+:global([data-theme="dark"]) .branchSelector { background: #0b1120; }
+:global([data-theme="dark"]) .branchSelector:hover { background: #1e293b; }

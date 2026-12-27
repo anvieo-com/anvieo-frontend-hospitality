@@ -463,7 +463,6 @@ export default function PermissionRequestPage() {
                                 )}
                                 <span
                                   className={styles.typeBadge}
-                                  data-keep-color
                                   style={{ background: '#eff6ff', color: '#2563eb' }}
                                 >
                                   {perm.permission_type}
@@ -494,7 +493,6 @@ export default function PermissionRequestPage() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span
                               className={styles.statusBadge}
-                              data-keep-color
                               style={{ background: sc.bg, color: sc.color, border: `1px solid ${sc.border}` }}
                             >
                               {sc.label}

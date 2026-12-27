@@ -456,7 +456,6 @@ export default function OvertimeRequestPage() {
                                 {ot.overtime_type && (
                                   <span
                                     className={styles.typeBadge}
-                                    data-keep-color
                                     style={{ background: tc.bg, color: tc.color }}
                                   >
                                     {ot.overtime_type}
@@ -488,7 +487,6 @@ export default function OvertimeRequestPage() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span
                               className={styles.statusBadge}
-                              data-keep-color
                               style={{ background: sc.bg, color: sc.color, border: `1px solid ${sc.border}` }}
                             >
                               {sc.label}

@@ -2,7 +2,7 @@
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest } from '@/lib/api';
-import Select from 'react-select';
+import Select from '@/components/ThemedSelect';
 import {
   Plus, Search, Loader2, MapPin, X, Check, RefreshCw, FileText,
   Trash2, User, Navigation, Building2, Phone, Clock, Globe,
@@ -570,7 +570,7 @@ export default function TitikAbsensiPage() {
                       onChange={(opt: any) => setForm({ ...form, id_organisasi: opt?.value?.toString() || '', id_wilayah: '', id_cabang: '' })}
                     isSearchable placeholder="Cari unit bisnis..."
                     menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                    styles={{ control: (b) => ({ ...b, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
+                    styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
                   />
                 </div>
 
@@ -583,7 +583,7 @@ export default function TitikAbsensiPage() {
                       onChange={(opt: any) => setForm({ ...form, id_wilayah: opt?.value?.toString() || '', id_cabang: '' })}
                       isSearchable isDisabled={!form.id_organisasi} placeholder="Cari wilayah..."
                       menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                      styles={{ control: (b) => ({ ...b, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
+                      styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
                     />
                   </div>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -594,7 +594,7 @@ export default function TitikAbsensiPage() {
                       onChange={(opt: any) => setForm({ ...form, id_cabang: opt?.value?.toString() || '' })}
                       isSearchable isDisabled={!form.id_wilayah} placeholder="Cari cabang..."
                       menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                      styles={{ control: (b) => ({ ...b, borderColor: '#cbd5e1', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
+                      styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
                     />
                   </div>
                 </div>

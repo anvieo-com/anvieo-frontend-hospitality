@@ -1500,6 +1500,8 @@ export default function OtherInformationTab({
             {/* Document Body (Printable Form C) */}
             <div
               id="printable-visa-form-c"
+              data-paper
+              data-keep-color
               style={{
                 padding: '24px 32px',
                 overflowY: 'auto',

@@ -11,7 +11,7 @@ import {
 import Link from 'next/link';
 import { dataApi as api } from '@/lib/dataApi';
 import dynamic from 'next/dynamic';
-import Select from 'react-select';
+import Select from '@/components/ThemedSelect';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import UserFormDrawer from '@/components/UserFormDrawer';
 import { usePerm } from '@/components/PermissionGate';

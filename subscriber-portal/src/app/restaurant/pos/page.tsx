@@ -553,7 +553,7 @@ export default function PosTerminalPage() {
       </header>
 
       {message && (
-        <div role="alert" data-keep-color style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', borderBottom: '1px solid #fecaca', fontSize: 13, fontWeight: 600 }}>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#fef2f2', color: '#b91c1c', borderBottom: '1px solid #fecaca', fontSize: 13, fontWeight: 600 }}>
           <AlertCircle size={16} style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>{message}</span>
           {(loadError || (!error && refreshError)) && (

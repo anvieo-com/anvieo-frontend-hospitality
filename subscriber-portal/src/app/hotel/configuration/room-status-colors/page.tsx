@@ -720,7 +720,7 @@ export default function RoomStatusColorsPage() {
               {thresholds.map((t) => (
                 <div
                   key={t.level}
-                  style={{
+                  data-keep-color style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 4,
@@ -932,7 +932,7 @@ export default function RoomStatusColorsPage() {
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <div
-                                  style={{
+                                  data-keep-color style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -1129,7 +1129,7 @@ export default function RoomStatusColorsPage() {
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span
-                          style={{
+                          data-keep-color style={{
                             padding: '3px 10px',
                             borderRadius: 4,
                             backgroundColor: t.hex_color,
@@ -1350,7 +1350,7 @@ export default function RoomStatusColorsPage() {
                       required
                     />
                     <div
-                      style={{
+                      data-keep-color style={{
                         padding: '6px 14px',
                         borderRadius: 6,
                         backgroundColor: editForm.hex_color,
@@ -1499,7 +1499,7 @@ export default function RoomStatusColorsPage() {
                       required
                     />
                     <div
-                      style={{
+                      data-keep-color style={{
                         padding: '6px 14px',
                         borderRadius: 6,
                         backgroundColor: addForm.hex_color,
@@ -1660,7 +1660,7 @@ export default function RoomStatusColorsPage() {
                       required
                     />
                     <div
-                      style={{
+                      data-keep-color style={{
                         padding: '6px 14px',
                         borderRadius: 6,
                         backgroundColor: thresholdForm.hex_color,
@@ -1828,7 +1828,7 @@ export default function RoomStatusColorsPage() {
                     <div
                       key={`room-status-${room.room_no}-${idx}`}
                       onClick={() => handleCycleRoomStatus(room.room_no)}
-                      style={{
+                      data-keep-color style={{
                         padding: 12,
                         borderRadius: 8,
                         backgroundColor: meta.color,

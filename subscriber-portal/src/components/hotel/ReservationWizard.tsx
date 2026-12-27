@@ -3356,7 +3356,7 @@ export default function ReservationWizard({
               </button>
             </div>
 
-            <div className="erp-modal-body" style={{ padding: 20, background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
+            <div data-paper data-keep-color className="erp-modal-body" style={{ padding: 20, background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
               <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 14 }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</div>
                 {hotel.address && <div style={{ fontSize: 11, color: '#64748b' }}>{hotel.address}</div>}

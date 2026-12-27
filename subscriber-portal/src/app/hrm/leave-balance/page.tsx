@@ -205,7 +205,7 @@ function CircularProgress({ used, total, color, size = 80 }: { used: number; tot
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="#e2e8f0"
+        stroke="var(--border)"
         strokeWidth={6}
       />
       <circle

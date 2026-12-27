@@ -532,7 +532,7 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
               </div>
               <button className="erp-drawer-close" onClick={() => setBillModalOrder(null)} title="Tutup Slider">&times;</button>
             </div>
-            <div className="erp-drawer-body" style={{ background: '#fff', color: '#0f172a', padding: 24, overflowY: 'auto' }}>
+            <div className="erp-drawer-body" data-paper data-keep-color style={{ background: '#fff', color: '#0f172a', padding: 24, overflowY: 'auto' }}>
               {/* Hotel Header */}
               <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
                 <div style={{ fontSize: 16, fontWeight: 900, textTransform: 'uppercase' }}>ANVIEO HOSPITALITY RESORT</div>

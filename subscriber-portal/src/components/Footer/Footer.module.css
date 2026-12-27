@@ -523,3 +523,6 @@
 :global([data-theme="dark"]) .separator {
   background: #262626;
 }
+
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .chatAvatar { background: #334155; }

@@ -863,3 +863,7 @@
   border-color: #2e2e33 !important;
   color: #ffffff !important;
 }
+
+/* Mode gelap: blok yang sebelumnya tetap memakai warna terang */
+:global([data-theme="dark"]) .bookmarkCountBadge,
+:global([data-theme="dark"]) .bookmarkEmptyIcon { background: color-mix(in srgb, #f59e0b 20%, #0f172a); color: #fbbf24; }

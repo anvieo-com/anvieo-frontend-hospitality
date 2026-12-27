@@ -2038,6 +2038,7 @@ export default function LostFoundPage() {
             <div className="erp-modal-body">
               <div
                 id="printable-tag"
+                data-paper data-keep-color
                 style={{
                   border: '2px dashed #94a3b8',
                   borderRadius: 8,
@@ -2104,6 +2105,7 @@ export default function LostFoundPage() {
 
             <div className="erp-modal-body">
               <div
+                data-paper data-keep-color
                 style={{
                   border: '1px solid #cbd5e1',
                   borderRadius: 6,

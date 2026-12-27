@@ -10309,6 +10309,7 @@ export default function WalkInCheckInWizard({
 
               {/* Canvas Container */}
               <div
+                data-paper data-keep-color
                 style={{
                   width: '100%',
                   height: 200,

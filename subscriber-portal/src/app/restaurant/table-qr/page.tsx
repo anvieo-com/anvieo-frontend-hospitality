@@ -245,7 +245,7 @@ export default function TableQrOrderingPage() {
             </div>
 
             {/* Mock Tent Card Frame */}
-            <div style={{
+            <div data-paper data-keep-color style={{
               width: 240,
               background: '#ffffff',
               borderRadius: 16,

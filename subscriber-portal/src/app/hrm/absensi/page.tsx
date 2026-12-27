@@ -1008,7 +1008,6 @@ export default function DailyAttendancePage() {
                             </div>
                             {(log.shift_total ?? 0) > 1 && (
                               <span
-                                data-keep-color
                                 title={`Karyawan ini memiliki ${log.shift_total} shift hari ini`}
                                 style={{
                                   padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700,

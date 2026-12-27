@@ -12223,7 +12223,7 @@ function StayView() {
                         <X size={16} />
                       </button>
                     </div>
-                    <div className="erp-modal-body" id="res-confirmation-doc-body" style={{ padding: 24, background: '#ffffff', color: '#0f172a' }}>
+                    <div className="erp-modal-body" id="res-confirmation-doc-body" data-paper data-keep-color style={{ padding: 24, background: '#ffffff', color: '#0f172a' }}>
                       <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
                         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '0.5px' }}>{hotelTitle(hotel)}</h2>
                         <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
@@ -16291,7 +16291,7 @@ function StayView() {
                     </div>
 
                     {guestFormData.guest_signature ? (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, height: 46, background: '#ffffff', borderRadius: 6, border: '1px solid var(--border)', padding: '3px 10px' }}>
+                      <div data-paper data-keep-color style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, height: 46, background: '#ffffff', borderRadius: 6, border: '1px solid var(--border)', padding: '3px 10px' }}>
                         <img
                           src={guestFormData.guest_signature}
                           alt="Guest Signature"
@@ -16312,6 +16312,7 @@ function StayView() {
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <div
+                          data-paper data-keep-color
                           style={{
                             flex: 1,
                             background: '#ffffff',

@@ -2784,6 +2784,7 @@ export default function BookingWizard({
             style={{ maxWidth: 780, width: '92vw', borderRadius: 8, padding: 24, background: '#ffffff', color: '#111827', maxHeight: '90vh', overflowY: 'auto' }}
             onClick={e => e.stopPropagation()}
           >
+            <div data-paper data-keep-color style={{ display: 'flex', flexDirection: 'column', margin: '-24px -24px 0', padding: 24, background: '#ffffff', color: '#111827', flexShrink: 0 }}>
             {/* Printable Letterhead */}
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
               <div>
@@ -2862,9 +2863,10 @@ export default function BookingWizard({
                 <div style={{ borderTop: '1px solid #9ca3af', paddingTop: 4, fontWeight: 700 }}>{bookedBy}</div>
               </div>
             </div>
+            </div>
 
             {/* Action Bar */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
               <button type="button" className="erp-btn" onClick={() => setIsVoucherModalOpen(false)}>
                 Tutup
               </button>
