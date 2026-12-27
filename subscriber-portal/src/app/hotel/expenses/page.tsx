@@ -8,7 +8,10 @@ import {
   Sparkles, Tag, Calendar, Phone, Activity, Clock, LogOut, Check,
   ExternalLink, BedDouble, AlertTriangle, UserCheck, RotateCcw, Handshake
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { escapeHtml } from '@/lib/restaurant';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import Select2, { Select2Option } from '@/components/Select2';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import WalkInCheckInWizard from '@/components/hotel/WalkInCheckInWizard';
@@ -118,14 +121,9 @@ interface CityLedgerItem {
   is_active?: boolean;
 }
 
-interface RoomOption {
-  id: string;
-  room_number: string;
-  room_type_name?: string;
-  base_rate?: number;
-}
-
 export default function HotelExpensesPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/expenses');
+  const hotel = useHotelIdentity();
   // ── States ──────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<
     'property_payout' | 'guest_paid_out' | 'misc_sales' | 'undo_transaction' | 'business_source' | 'city_ledger' | 'types'
@@ -145,7 +143,6 @@ export default function HotelExpensesPage() {
   const [settledFolios, setSettledFolios] = useState<SettledFolioItem[]>([]);
   const [businessSources, setBusinessSources] = useState<BusinessSourceItem[]>([]);
   const [cityLedgerList, setCityLedgerList] = useState<CityLedgerItem[]>([]);
-  const [rooms, setRooms] = useState<RoomOption[]>([]);
 
   // Filter states
   const [search, setSearch] = useState<string>('');
@@ -176,50 +173,34 @@ export default function HotelExpensesPage() {
 
   // Form states
   const [formProperty, setFormProperty] = useState({
-    paid_by: 'Kasir FrontDesk',
-    payable_type: 'Beban Operasional Properti (Operational Supplies)',
-    amount: 50000,
+    payable_type: '',
+    amount: 0,
     tax_amount: 0,
     payment_type: 'CASH',
     remark: '',
-    city_ledger_account_id: '',
-    city_ledger_account_name: '',
   });
 
   const [formGuest, setFormGuest] = useState({
     folio_id: '',
     room_number: '',
     guest_name: '',
-    paid_by: 'Kasir FrontDesk',
-    payable_type: 'Transportasi / Taksi Tamu (Guest Taxi & Transport)',
-    amount: 75000,
+    payable_type: '',
+    amount: 0,
     tax_amount: 0,
     payment_type: 'CASH',
-    remark: 'Talangan ongkos taksi tamu',
+    remark: '',
   });
 
   const [formMisc, setFormMisc] = useState({
     account_name: '',
     phone: '',
     receivable_type: 'Swimming Pool (Tiket Kolam Renang Pengunjung)',
-    amount: 35000,
+    amount: 0,
     tax_amount: 0,
     payment_type: 'CASH',
     reference_no: '',
-    remark: 'Tiket masuk kolam renang tamu luar',
-  });
-
-  const [formInsertTx, setFormInsertTx] = useState({
-    check_in_date: '',
-    check_out_date: '',
-    nights: 1,
-    room_number: '',
-    guest_name: '',
-    guest_phone: '',
-    nightly_rate: 350000,
-    payment_type: 'CASH',
-    deposit_amount: 350000,
-    market_place: 'Direct Walk-In',
+    remark: '',
+    city_ledger_account_id: '',
   });
 
   const [formBusinessSource, setFormBusinessSource] = useState({
@@ -227,7 +208,7 @@ export default function HotelExpensesPage() {
     name: '',
     market_place: 'Travel Agent',
     commission_plan: 'Fixed Amount Per Night',
-    commission_value: 50000,
+    commission_value: 0,
     contact_person: '',
     phone: '',
   });
@@ -235,7 +216,7 @@ export default function HotelExpensesPage() {
   const [formCityLedger, setFormCityLedger] = useState({
     account_code: '',
     account_name: '',
-    credit_limit: 50000000,
+    credit_limit: 0,
     contact_person: '',
     phone: '',
   });
@@ -244,7 +225,7 @@ export default function HotelExpensesPage() {
     code: '',
     name: '',
     category: 'property',
-    default_amount: 50000,
+    default_amount: 0,
     description: '',
   });
 
@@ -268,99 +249,69 @@ export default function HotelExpensesPage() {
   // ── Fetch Initial Data ─────────────────────────────────────────────
   const fetchData = useCallback(async () => {
     setLoading(true);
-    try {
-      // 1. Fetch Business Date
-      const bRes: any = await api.get('/hotel/business-date');
-      const bDate = bRes?.current_business_date || new Date().toISOString().slice(0, 10);
-      setBusinessDate(bDate);
-      if (!startDate) setStartDate(bDate);
-      if (!endDate) setEndDate(bDate);
-
-      // Default backdate for Insert Transaction: yesterday
-      const yest = new Date(bDate + 'T00:00:00');
-      yest.setDate(yest.getDate() - 1);
-      const yestStr = yest.toISOString().slice(0, 10);
-      setFormInsertTx((prev) => ({
-        ...prev,
-        check_in_date: prev.check_in_date || yestStr,
-        check_out_date: prev.check_out_date || bDate,
-      }));
-
-      // 2. Fetch Payout Vouchers
-      const vRes: any = await api.get('/hotel/payout-vouchers');
-      setVouchers(Array.isArray(vRes) ? vRes : []);
-
-      // 3. Fetch Misc Sales
-      const msRes: any = await api.get('/hotel/misc-sales');
-      setMiscSales(Array.isArray(msRes) ? msRes : []);
-
-      // 4. Fetch Payout Types
-      const ptRes: any = await api.get('/hotel/payout-types');
-      setPayoutTypes(Array.isArray(ptRes) ? ptRes : []);
-
-      // 5. Fetch In-House Open Folios
-      const fRes: any = await api.get('/hotel/folios?status=OPEN');
-      if (Array.isArray(fRes)) {
-        setInHouseFolios(fRes.map((f: any) => ({
-          id: f.id,
-          room_number: f.room_number || '-',
-          guest_name: f.guest_name || 'Tamu In-House',
-          folio_no: f.folio_no || f.id.slice(0, 8),
-          balance: Number(f.balance || 0),
-        })));
+    const failed: string[] = [];
+    // Satu bagian yang ditolak tidak boleh mengosongkan bagian lain, tetapi tetap dilaporkan
+    const list = async (url: string, label: string): Promise<any[]> => {
+      try {
+        const res = await api.get<any>(url);
+        return Array.isArray(res) ? res : [];
+      } catch (err) {
+        failed.push(apiErrorMessage(err, label));
+        return [];
       }
-
-      // 6. Fetch Settled Folios (for Undo Transaction)
-      try {
-        const sRes: any = await api.get('/hotel/folios?status=settled');
-        if (Array.isArray(sRes)) {
-          setSettledFolios(sRes.map((f: any) => ({
-            id: f.id,
-            room_number: f.room_number || '-',
-            guest_name: f.guest_name || 'Tamu Selesai',
-            folio_no: f.folio_no || f.id.slice(0, 8),
-            closed_at: f.closed_at || f.updated_at,
-            total_charges: Number(f.total_charges || 0),
-            balance: Number(f.balance || 0),
-            status: f.status || 'settled',
-          })));
-        }
-      } catch (err) {}
-
-      // 7. Fetch Business Sources
-      try {
-        const bsRes: any = await api.get('/hotel-config/business-sources');
-        setBusinessSources(Array.isArray(bsRes) ? bsRes : []);
-      } catch (err) {}
-
-      // 8. Fetch City Ledger Accounts
-      try {
-        const clRes: any = await api.get('/hotel-config/city-ledger/accounts');
-        setCityLedgerList(Array.isArray(clRes) ? clRes : []);
-      } catch (err) {}
-
-      // 9. Fetch Available Rooms
-      try {
-        const rRes: any = await api.get('/hotel/rooms');
-        if (Array.isArray(rRes)) {
-          setRooms(rRes.map((r: any) => ({
-            id: r.id,
-            room_number: r.room_number,
-            room_type_name: r.room_type_name || 'Standar',
-            base_rate: Number(r.base_rate || 350000),
-          })));
-        }
-      } catch (err) {}
-    } catch (e: any) {
-      showToast(e?.message || 'Gagal memuat data Expense & Back Office', false);
+    };
+    try {
+      const [bRes, vRes, msRes, ptRes, fRes, sRes, bsRes, clRes] = await Promise.all([
+        api.get<any>('/hotel/business-date'),
+        list('/hotel/payout-vouchers', 'Voucher belum bisa dimuat'),
+        list('/hotel/misc-sales', 'Misc. Sales belum bisa dimuat'),
+        list('/hotel/payout-types', 'Jenis payout belum bisa dimuat'),
+        list('/hotel/folios?status=OPEN', 'Folio tamu belum bisa dimuat'),
+        list('/hotel/folios?status=settled', 'Folio selesai belum bisa dimuat'),
+        list('/hotel-config/business-sources', 'Business Source belum bisa dimuat'),
+        list('/hotel-config/city-ledger/accounts', 'Akun City Ledger belum bisa dimuat'),
+      ]);
+      const today: string = bRes.current_business_date;
+      setBusinessDate(today);
+      setStartDate((prev) => prev || today);
+      setEndDate((prev) => prev || today);
+      setVouchers(vRes);
+      setMiscSales(msRes);
+      setPayoutTypes(ptRes);
+      setInHouseFolios(fRes.map((f) => ({
+        id: f.id,
+        room_number: f.room_number || '-',
+        guest_name: f.guest_name || '-',
+        folio_no: f.folio_no || '-',
+        balance: Number(f.balance || 0),
+      })));
+      setSettledFolios(sRes.map((f) => ({
+        id: f.id,
+        room_number: f.room_number || '-',
+        guest_name: f.guest_name || '-',
+        folio_no: f.folio_no || '-',
+        closed_at: f.closed_at || f.updated_at,
+        total_charges: Number(f.total_charges || 0),
+        balance: Number(f.balance || 0),
+        status: f.status || 'settled',
+      })));
+      setBusinessSources(bsRes);
+      setCityLedgerList(clRes);
+      if (failed.length) showToast(failed.join(' · '), false);
+    } catch (e) {
+      showToast(apiErrorMessage(e, 'Data kasir belum bisa dimuat'), false);
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, []);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
+
+  /** Jurnal yang tertunda tidak membatalkan transaksinya, jadi kasir harus diberi tahu */
+  const savedToast = (msg: string, res: any) =>
+    showToast(res?.journal_pending ? `${msg} Jurnalnya tertunda, minta bagian akuntansi memeriksanya.` : msg, !res?.journal_pending);
 
   // ── Filtered Data Computations ─────────────────────────────────────
   const filteredVouchers = useMemo(() => {
@@ -441,22 +392,16 @@ export default function HotelExpensesPage() {
 
   // ── Stat Totals ────────────────────────────────────────────────────
   const stats = useMemo(() => {
-    const propTotal = vouchers
-      .filter((v) => v.voucher_type === 'property_payout' && v.status === 'ACTIVE')
-      .reduce((acc, v) => acc + Number(v.total_amount || 0), 0);
-
-    const guestTotal = vouchers
-      .filter((v) => v.voucher_type === 'guest_paid_out' && v.status === 'ACTIVE')
-      .reduce((acc, v) => acc + Number(v.total_amount || 0), 0);
-
-    const miscTotal = miscSales
-      .filter((ms) => ms.status === 'PAID')
-      .reduce((acc, ms) => acc + Number(ms.total_amount || 0), 0);
-
-    const activeCount = vouchers.filter((v) => v.status === 'ACTIVE').length;
-
-    return { propTotal, guestTotal, miscTotal, activeCount };
-  }, [vouchers, miscSales]);
+    const inPeriod = (day: string) => (!startDate || day >= startDate) && (!endDate || day <= endDate);
+    const active = vouchers.filter((v) => v.status === 'ACTIVE' && inPeriod(v.voucher_date));
+    const total = (rows: { total_amount: number }[]) => rows.reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
+    return {
+      propTotal: total(active.filter((v) => v.voucher_type === 'property_payout')),
+      guestTotal: total(active.filter((v) => v.voucher_type === 'guest_paid_out')),
+      miscTotal: total(miscSales.filter((ms) => ms.status === 'PAID' && inPeriod(ms.sale_date))),
+      activeCount: active.length,
+    };
+  }, [vouchers, miscSales, startDate, endDate]);
 
   // ── Options for Select2 ───────────────────────────────────────────
   const folioSelect2Options: Select2Option[] = useMemo(() => {
@@ -482,6 +427,10 @@ export default function HotelExpensesPage() {
   // ── Handlers: Submit Forms ────────────────────────────────────────
   const handleCreatePropertyPayout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formProperty.payable_type) {
+      showToast('Pilih jenis pengeluaran', false);
+      return;
+    }
     if (formProperty.amount <= 0) {
       showToast('Nominal pengeluaran harus lebih besar dari Rp 0', false);
       return;
@@ -489,24 +438,21 @@ export default function HotelExpensesPage() {
 
     try {
       setLoading(true);
-      await api.post('/hotel/payout-vouchers', {
+      const res: any = await api.post('/hotel/payout-vouchers', {
         voucher_type: 'property_payout',
-        voucher_date: businessDate,
-        paid_by: formProperty.paid_by,
         amount: formProperty.amount,
         tax_amount: formProperty.tax_amount,
         payable_type: formProperty.payable_type,
         payment_type: formProperty.payment_type,
-        city_ledger_account_id: formProperty.city_ledger_account_id || null,
-        city_ledger_account_name: formProperty.city_ledger_account_name || null,
         remark: formProperty.remark,
       });
 
-      showToast('Voucher Pay Out Properti berhasil dicatat dan memotong kas laci!');
+      savedToast(`Pay Out ${res.voucher_no} tercatat.`, res);
+      setFormProperty({ payable_type: '', amount: 0, tax_amount: 0, payment_type: 'CASH', remark: '' });
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan voucher payout', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menyimpan voucher payout'), false);
     } finally {
       setLoading(false);
     }
@@ -518,6 +464,10 @@ export default function HotelExpensesPage() {
       showToast('Silakan pilih kamar / folio tamu in-house tujuan transfer', false);
       return;
     }
+    if (!formGuest.payable_type) {
+      showToast('Pilih jenis talangan', false);
+      return;
+    }
     if (formGuest.amount <= 0) {
       showToast('Nominal talangan harus lebih besar dari Rp 0', false);
       return;
@@ -525,12 +475,10 @@ export default function HotelExpensesPage() {
 
     try {
       setLoading(true);
-      await api.post('/hotel/payout-vouchers', {
+      const res: any = await api.post('/hotel/payout-vouchers', {
         voucher_type: 'guest_paid_out',
-        voucher_date: businessDate,
         folio_id: formGuest.folio_id,
         room_number: formGuest.room_number,
-        paid_by: formGuest.paid_by,
         amount: formGuest.amount,
         tax_amount: formGuest.tax_amount,
         payable_type: formGuest.payable_type,
@@ -538,11 +486,12 @@ export default function HotelExpensesPage() {
         remark: formGuest.remark,
       });
 
-      showToast('Paid Out Voucher berhasil diposting ke Folio Tamu dan kas laci kasir!');
+      savedToast(`Paid Out ${res.voucher_no} tercatat dan masuk ke folio kamar ${formGuest.room_number}.`, res);
+      setFormGuest({ folio_id: '', room_number: '', guest_name: '', payable_type: '', amount: 0, tax_amount: 0, payment_type: 'CASH', remark: '' });
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal memposting paid out tamu', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal memposting paid out tamu'), false);
     } finally {
       setLoading(false);
     }
@@ -562,7 +511,6 @@ export default function HotelExpensesPage() {
     try {
       setLoading(true);
       const res: any = await api.post('/hotel/misc-sales', {
-        sale_date: businessDate,
         account_name: formMisc.account_name,
         phone: formMisc.phone,
         receivable_type: formMisc.receivable_type,
@@ -570,50 +518,17 @@ export default function HotelExpensesPage() {
         tax_amount: formMisc.tax_amount,
         payment_type: formMisc.payment_type,
         reference_no: formMisc.reference_no,
+        city_ledger_account_id: formMisc.payment_type === 'CITY_LEDGER' ? formMisc.city_ledger_account_id : null,
         remark: formMisc.remark,
       });
 
-      showToast(`Penjualan Misc. Sales berhasil dicatat (${res.receipt_no})!`);
+      savedToast(`Penjualan ${res.receipt_no} tercatat.`, res);
+      handlePrintMiscReceipt(res);
+      setFormMisc({ ...formMisc, account_name: '', phone: '', amount: 0, reference_no: '', remark: '', city_ledger_account_id: '' });
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan transaksi Misc. Sale', false);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eZee: Insert Transaction (Check in for a past day)
-  const handleExecuteInsertTransaction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formInsertTx.room_number || !formInsertTx.guest_name.trim()) {
-      showToast('Nomor kamar dan nama tamu wajib diisi', false);
-      return;
-    }
-
-    try {
-      setLoading(true);
-      await api.post('/hotel/front-desk/walk-in', {
-        guest_name: formInsertTx.guest_name,
-        guest_phone: formInsertTx.guest_phone,
-        room_number: formInsertTx.room_number,
-        check_in_date: formInsertTx.check_in_date,
-        check_out_date: formInsertTx.check_out_date,
-        nights: formInsertTx.nights,
-        adults: 1,
-        children: 0,
-        nightly_rate: formInsertTx.nightly_rate,
-        settlement_category: formInsertTx.payment_type,
-        deposit_amount: formInsertTx.deposit_amount,
-        market_place: formInsertTx.market_place,
-        insert_transaction: true,
-      });
-
-      showToast(`Insert Transaction berhasil! Check-in backdate kamar ${formInsertTx.room_number} telah dibukukan.`);
-      setModalMode(null);
-      fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal mengeksekusi Insert Transaction', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menyimpan transaksi Misc. Sale'), false);
     } finally {
       setLoading(false);
     }
@@ -631,8 +546,6 @@ export default function HotelExpensesPage() {
       setLoading(true);
       await api.post(`/hotel/folios/${selectedFolioForUndo.id}/undo-checkout`, {
         reason: voidReason,
-        reopen_folio: true,
-        reoccupy_room: true,
       });
 
       showToast(`Undo Check-Out berhasil! Tamu ${selectedFolioForUndo.guest_name} kamar ${selectedFolioForUndo.room_number} kembali aktif in-house.`);
@@ -640,8 +553,8 @@ export default function HotelExpensesPage() {
       setSelectedFolioForUndo(null);
       setVoidReason('');
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal membatalkan check-out', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal membatalkan check-out'), false);
     } finally {
       setLoading(false);
     }
@@ -671,8 +584,8 @@ export default function HotelExpensesPage() {
       showToast('Business Source baru berhasil ditambahkan!');
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menambah Business Source', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menambah Business Source'), false);
     } finally {
       setLoading(false);
     }
@@ -699,8 +612,8 @@ export default function HotelExpensesPage() {
       showToast('Akun City Ledger baru berhasil ditambahkan!');
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menambah Akun City Ledger', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menambah Akun City Ledger'), false);
     } finally {
       setLoading(false);
     }
@@ -727,8 +640,8 @@ export default function HotelExpensesPage() {
       showToast('Master Jenis Payout baru berhasil ditambahkan!');
       setModalMode(null);
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menambah master jenis payout', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menambah master jenis payout'), false);
     } finally {
       setLoading(false);
     }
@@ -753,8 +666,8 @@ export default function HotelExpensesPage() {
       setSelectedVoucherForVoid(null);
       setVoidReason('');
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal membatalkan voucher', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal membatalkan voucher'), false);
     } finally {
       setLoading(false);
     }
@@ -778,8 +691,8 @@ export default function HotelExpensesPage() {
       setSelectedMiscForVoid(null);
       setVoidReason('');
       fetchData();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal membatalkan transaksi misc sale', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal membatalkan transaksi misc sale'), false);
     } finally {
       setLoading(false);
     }
@@ -788,7 +701,10 @@ export default function HotelExpensesPage() {
   // ── Handlers: Print Receipt & Voucher ─────────────────────────────
   const handlePrintVoucher = (v: PayoutVoucherItem) => {
     const printWindow = window.open('', '_blank', 'width=750,height=800');
-    if (!printWindow) return;
+    if (!printWindow) {
+      showToast('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini.', false);
+      return;
+    }
 
     printWindow.document.write(`
       <html>
@@ -810,7 +726,8 @@ export default function HotelExpensesPage() {
         <body>
           <div class="header">
             <div>
-              <h2>GRAND HOTEL ANVIEO</h2>
+              <h2>${escapeHtml(hotelTitle(hotel))}</h2>
+              <div style="color: #64748b; font-size: 11px;">${escapeHtml([hotel.address, hotelContactLine(hotel)].filter(Boolean).join(" | "))}</div>
               <div style="font-size: 15px; font-weight: 700; color: #2563eb;">
                 ${v.voucher_type === 'guest_paid_out' ? 'PAID OUT VOUCHER (TALANGAN TAMU)' : 'PAY OUT VOUCHER (BEBAN PROPERTI)'}
               </div>
@@ -825,18 +742,18 @@ export default function HotelExpensesPage() {
 
           <div class="box">
             <table>
-              <tr><td style="width: 200px;">Dibayarkan Oleh (Petugas)</td><td><strong>${v.paid_by}</strong></td></tr>
-              <tr><td>Jenis Pengeluaran (Payable Type)</td><td>${v.payable_type}</td></tr>
+              <tr><td style="width: 200px;">Dibayarkan Oleh (Petugas)</td><td><strong>${escapeHtml(v.paid_by)}</strong></td></tr>
+              <tr><td>Jenis Pengeluaran (Payable Type)</td><td>${escapeHtml(v.payable_type)}</td></tr>
               ${v.voucher_type === 'guest_paid_out' ? `
-                <tr><td>Dibayarkan Atas Nama Tamu</td><td><strong>${v.guest_name || '-'}</strong></td></tr>
-                <tr><td>Nomor Kamar In-House</td><td><strong>Kamar ${v.room_number || '-'}</strong> (Otomatis Masuk Room Bill)</td></tr>
+                <tr><td>Dibayarkan Atas Nama Tamu</td><td><strong>${escapeHtml(v.guest_name || '-')}</strong></td></tr>
+                <tr><td>Nomor Kamar In-House</td><td><strong>Kamar ${escapeHtml(v.room_number || '-')}</strong> (Otomatis Masuk Room Bill)</td></tr>
               ` : ''}
               <tr><td>Metode Pembayaran Kasir</td><td><strong>${v.payment_type}</strong></td></tr>
-              <tr><td>Keterangan / Keperluan</td><td>${v.remark || '-'}</td></tr>
+              <tr><td>Keterangan / Keperluan</td><td>${escapeHtml(v.remark || '-')}</td></tr>
               ${v.status === 'VOID' ? `
                 <tr style="background: #fee2e2; color: #dc2626;">
                   <td>Status VOID (Batal)</td>
-                  <td>Dibatalkan oleh: ${v.void_by || '-'} | Alasan: ${v.void_reason || '-'}</td>
+                  <td>Dibatalkan oleh: ${escapeHtml(v.void_by || '-')} | Alasan: ${escapeHtml(v.void_reason || '-')}</td>
                 </tr>
               ` : ''}
               <tr style="background: #eff6ff; font-weight: 800; font-size: 15px;">
@@ -849,11 +766,11 @@ export default function HotelExpensesPage() {
           <div class="signatures">
             <div>
               <div>Kasir Yang Membayar</div>
-              <div class="sign-line">${v.paid_by}</div>
+              <div class="sign-line">${escapeHtml(v.paid_by)}</div>
             </div>
             <div>
               <div>Penerima Uang</div>
-              <div class="sign-line">${v.guest_name || 'Petugas / Driver / Vendor'}</div>
+              <div class="sign-line">${escapeHtml(v.guest_name || 'Petugas / Driver / Vendor')}</div>
             </div>
             <div>
               <div>Duty Manager / Supervisor</div>
@@ -870,7 +787,10 @@ export default function HotelExpensesPage() {
 
   const handlePrintMiscReceipt = (ms: MiscSaleItem) => {
     const printWindow = window.open('', '_blank', 'width=450,height=600');
-    if (!printWindow) return;
+    if (!printWindow) {
+      showToast('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini.', false);
+      return;
+    }
 
     printWindow.document.write(`
       <html>
@@ -885,20 +805,20 @@ export default function HotelExpensesPage() {
           </style>
         </head>
         <body>
-          <div class="center bold" style="font-size: 14px;">GRAND HOTEL ANVIEO</div>
+          <div class="center bold" style="font-size: 14px;">${escapeHtml(hotelTitle(hotel))}</div>
           <div class="center">STRUK LAYANAN MISCELLANEOUS SALES</div>
           <div class="center" style="font-size: 10px;">Pengunjung Non-Menginap</div>
           <div class="line"></div>
           <div class="row"><span>No. Struk:</span><span class="bold">${ms.receipt_no}</span></div>
           <div class="row"><span>Tanggal:</span><span>${ms.sale_date}</span></div>
-          <div class="row"><span>Kasir:</span><span>${ms.cashier_name || 'FrontDesk'}</span></div>
-          <div class="row"><span>Pelanggan:</span><span>${ms.account_name}</span></div>
+          <div class="row"><span>Kasir:</span><span>${escapeHtml(ms.cashier_name || '-')}</span></div>
+          <div class="row"><span>Pelanggan:</span><span>${escapeHtml(ms.account_name)}</span></div>
           <div class="line"></div>
           <div class="row bold">
-            <span>${ms.receivable_type}</span>
+            <span>${escapeHtml(ms.receivable_type)}</span>
             <span>Rp ${Number(ms.total_amount).toLocaleString('id-ID')}</span>
           </div>
-          ${ms.remark ? `<div style="font-size: 10px; color: #444;">${ms.remark}</div>` : ''}
+          ${ms.remark ? `<div style="font-size: 10px; color: #444;">${escapeHtml(ms.remark)}</div>` : ''}
           <div class="line"></div>
           <div class="row bold" style="font-size: 13px;">
             <span>TOTAL DIBAYAR:</span>
@@ -1262,7 +1182,7 @@ export default function HotelExpensesPage() {
         </div>
 
         <div className="erp-card" style={{ padding: '7px 12px', borderLeft: '3px solid #64748b', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-sub)', fontWeight: 600, whiteSpace: 'nowrap' }}>Voucher Aktif Shift</span>
+          <span style={{ fontSize: 11, color: 'var(--text-sub)', fontWeight: 600, whiteSpace: 'nowrap' }}>Voucher Aktif (Periode)</span>
           <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
             {stats.activeCount} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-sub)' }}>Voucher</span>
           </span>
@@ -1426,7 +1346,7 @@ export default function HotelExpensesPage() {
 
         {/* ── TOMBOL-TOMBOL AKSI SEBARIS DENGAN SEARCH FORM ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          {activeTab === 'property_payout' && (
+          {activeTab === 'property_payout' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1436,7 +1356,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Tambah Pay Out
             </button>
           )}
-          {activeTab === 'guest_paid_out' && (
+          {activeTab === 'guest_paid_out' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1446,7 +1366,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Tambah Paid Out Voucher
             </button>
           )}
-          {activeTab === 'misc_sales' && (
+          {activeTab === 'misc_sales' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1456,7 +1376,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Transaksi Misc. Sales
             </button>
           )}
-          {activeTab === 'undo_transaction' && (
+          {activeTab === 'undo_transaction' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1466,7 +1386,7 @@ export default function HotelExpensesPage() {
               <Plus size={13} /> Insert Transaction (Backdate)
             </button>
           )}
-          {activeTab === 'business_source' && (
+          {activeTab === 'business_source' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1476,7 +1396,7 @@ export default function HotelExpensesPage() {
               <Plus size={12} /> Tambah Business Source
             </button>
           )}
-          {activeTab === 'city_ledger' && (
+          {activeTab === 'city_ledger' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1486,7 +1406,7 @@ export default function HotelExpensesPage() {
               <Plus size={12} /> Tambah Akun City Ledger
             </button>
           )}
-          {activeTab === 'types' && (
+          {activeTab === 'types' && canCreate && (
             <button
               type="button"
               className="erp-btn erp-btn-primary"
@@ -1580,7 +1500,7 @@ export default function HotelExpensesPage() {
                           >
                             <Printer size={12} /> Cetak
                           </button>
-                          {v.status === 'ACTIVE' && (
+                          {v.status === 'ACTIVE' && canDelete && (
                             <button
                               type="button"
                               className="erp-btn"
@@ -1665,7 +1585,7 @@ export default function HotelExpensesPage() {
                           >
                             <Printer size={12} /> Struk
                           </button>
-                          {ms.status === 'PAID' && (
+                          {ms.status === 'PAID' && canDelete && (
                             <button
                               type="button"
                               className="erp-btn"
@@ -1741,7 +1661,7 @@ export default function HotelExpensesPage() {
                         </span>
                       </td>
                       <td style={{ textAlign: 'center' }}>
-                        <button
+                        {canUpdate && <button
                           type="button"
                           className="erp-btn"
                           style={{ height: 26, fontSize: 11, padding: '0 8px', color: '#dc2626', borderColor: 'rgba(220, 38, 38, 0.3)', gap: 4 }}
@@ -1752,7 +1672,7 @@ export default function HotelExpensesPage() {
                           }}
                         >
                           <RotateCcw size={12} /> Undo Check-Out
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))
@@ -1910,10 +1830,10 @@ export default function HotelExpensesPage() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 12 }}>
           <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-            {activeTab === 'property_payout' && `Menampilkan ${vouchers.filter((v) => v.voucher_type === 'property_payout').length} Pay Out Properti`}
-            {activeTab === 'guest_paid_out' && `Menampilkan ${vouchers.filter((v) => v.voucher_type === 'guest_paid_out').length} Paid Out Voucher Tamu`}
-            {activeTab === 'misc_sales' && `Menampilkan ${miscSales.length} Transaksi Misc. Sales`}
-            {activeTab === 'undo_transaction' && `Menampilkan ${settledFolios.length} Folio Selesai (Undo Transaction)`}
+            {activeTab === 'property_payout' && `Menampilkan ${filteredVouchers.length} Pay Out Properti`}
+            {activeTab === 'guest_paid_out' && `Menampilkan ${filteredVouchers.length} Paid Out Voucher Tamu`}
+            {activeTab === 'misc_sales' && `Menampilkan ${filteredMiscSales.length} Transaksi Misc. Sales`}
+            {activeTab === 'undo_transaction' && `Menampilkan ${filteredSettledFolios.length} Folio Selesai (Undo Transaction)`}
             {activeTab === 'business_source' && `Menampilkan ${businessSources.length} Business Source`}
             {activeTab === 'city_ledger' && `Menampilkan ${cityLedgerList.length} Akun City Ledger`}
             {activeTab === 'types' && `Menampilkan ${payoutTypes.length} Master Jenis Payout`}
@@ -1935,10 +1855,6 @@ export default function HotelExpensesPage() {
               Tanggal Bisnis: {businessDate}
             </span>
           )}
-          <span style={{ color: 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981' }} />
-            Kasir Front Desk Aktif
-          </span>
         </div>
       </div>
 
@@ -2219,20 +2135,10 @@ export default function HotelExpensesPage() {
             <form onSubmit={handleCreatePropertyPayout}>
               <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ background: 'rgba(217, 119, 6, 0.08)', padding: '10px 14px', borderRadius: 6, fontSize: 11.5, color: 'var(--text-main)', borderLeft: '3px solid #d97706' }}>
-                  Pengeluaran ini akan langsung dicatat sebagai <strong>Paid Out (Kas Keluar)</strong> pada shift kasir saat ini dan mengurangi saldo uang fisik laci kasir (Expected Cash in Drawer).
+                  Pengeluaran ini akan langsung dicatat sebagai <strong>Paid Out (Kas Keluar)</strong> pada shift kasir saat ini dan mengurangi saldo uang fisik laci kasir (Expected Cash in Drawer) bila dibayar tunai. Petugas dicatat dari akun yang login.
                 </div>
 
                 <div className="erp-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="erp-field">
-                    <label className="erp-label">Dibayarkan Oleh (Petugas) *</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={formProperty.paid_by}
-                      onChange={(e) => setFormProperty({ ...formProperty, paid_by: e.target.value })}
-                      required
-                    />
-                  </div>
                   <div className="erp-field">
                     <label className="erp-label">Metode Pembayaran *</label>
                     <select
@@ -2254,7 +2160,7 @@ export default function HotelExpensesPage() {
                   <Select2
                     value={formProperty.payable_type}
                     onChange={(val) => setFormProperty({ ...formProperty, payable_type: val })}
-                    options={payoutTypeSelect2Options}
+                    options={payoutTypeSelect2Options.filter((pt) => pt.badge !== 'GUEST')}
                     placeholder="-- Pilih Jenis Pengeluaran --"
                     searchPlaceholder="Cari jenis pengeluaran kasir..."
                     size="md"
@@ -2332,7 +2238,7 @@ export default function HotelExpensesPage() {
             <form onSubmit={handleCreateGuestPaidOut}>
               <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ background: 'rgba(37, 99, 235, 0.08)', padding: '10px 14px', borderRadius: 6, fontSize: 11.5, color: 'var(--text-main)', borderLeft: '3px solid var(--brand)' }}>
-                  <strong>Alur Kerja Otomatis:</strong> Kas dikeluarkan dari laci kasir front desk (mengurangi cash in drawer), dan pada saat yang sama <strong>langsung dibukukan ke Folio Tamu</strong> sebagai tagihan ekstra (*Extra Charge*).
+                  <strong>Alur Kerja Otomatis:</strong> Kas dikeluarkan dari laci kasir front desk (mengurangi cash in drawer), dan pada saat yang sama <strong>langsung dibukukan ke Folio Tamu</strong> sebagai tagihan ekstra (Extra Charge).
                 </div>
 
                 <div className="erp-field">
@@ -2387,14 +2293,16 @@ export default function HotelExpensesPage() {
                     />
                   </div>
                   <div className="erp-field">
-                    <label className="erp-label">Petugas Kasir Yang Menalangi *</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={formGuest.paid_by}
-                      onChange={(e) => setFormGuest({ ...formGuest, paid_by: e.target.value })}
-                      required
-                    />
+                    <label className="erp-label">Sumber Uang *</label>
+                    <select
+                      className="erp-select"
+                      value={formGuest.payment_type}
+                      onChange={(e) => setFormGuest({ ...formGuest, payment_type: e.target.value })}
+                    >
+                      <option value="CASH">CASH (Laci Kasir)</option>
+                      <option value="PETTY_CASH">KAS KECIL OPERASIONAL</option>
+                      <option value="BANK_TRANSFER">TRANSFER BANK</option>
+                    </select>
                   </div>
                 </div>
 
@@ -2511,6 +2419,23 @@ export default function HotelExpensesPage() {
                     </select>
                   </div>
                 </div>
+
+                {formMisc.payment_type === 'CITY_LEDGER' && (
+                  <div className="erp-field">
+                    <label className="erp-label">Ditagih ke Akun City Ledger *</label>
+                    <select
+                      className="erp-select"
+                      value={formMisc.city_ledger_account_id}
+                      onChange={(e) => setFormMisc({ ...formMisc, city_ledger_account_id: e.target.value })}
+                      required
+                    >
+                      <option value="">Pilih akun</option>
+                      {cityLedgerList.map((cl) => (
+                        <option key={cl.id} value={cl.id}>{cl.account_code} - {cl.account_name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="erp-field">
                   <label className="erp-label">Keterangan / Catatan Struk</label>

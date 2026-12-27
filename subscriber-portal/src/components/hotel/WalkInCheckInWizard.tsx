@@ -18,6 +18,8 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { cookieHelper } from '@/lib/cookieHelper';
 import { getHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
+import { FollowUpDrawer, GuestMessageModal, useStayNotes } from '@/components/hotel/StayFollowUps';
+import QuickExtraChargeModal, { type QuickExtraCharge } from '@/components/hotel/QuickExtraChargeModal';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { roomTariff, useStayOptions, useStayTariff } from '@/lib/useStayTariff';
 import { isVvipGuest, normalizeVipTier, vipTierLabel } from '@/lib/guestVip';
@@ -143,42 +145,6 @@ export const REMARK_TAB_DESCRIPTIONS: Record<string, { title: string; hint: stri
 };
 
 const REMARK_TEMPLATES = DEFAULT_REMARK_TEMPLATES;
-
-export interface FollowUpTypeItem {
-  id: string;
-  label: string;
-  icon?: string;
-}
-
-export const DEFAULT_FOLLOW_UP_TYPES: FollowUpTypeItem[] = [
-  { id: 'type-wake', label: 'Wake-Up Call', icon: '⏰' },
-  { id: 'type-req', label: 'Guest Request', icon: '🛎️' },
-  { id: 'type-trans', label: 'Airport Transfer', icon: '🚗' },
-  { id: 'type-bill', label: 'Billing Settlement', icon: '💳' },
-  { id: 'type-maint', label: 'Maintenance Inspection', icon: '🔧' }
-];
-
-export interface FollowUpEventItem {
-  id: string;
-  label: string;
-}
-
-export const DEFAULT_FOLLOW_UP_EVENTS: FollowUpEventItem[] = [
-  { id: 'evt-ci', label: 'Check In' },
-  { id: 'evt-stay', label: 'During Stay (Menginap)' },
-  { id: 'evt-co', label: 'Check Out' }
-];
-
-export interface FollowUpDeletionLogItem {
-  id: string;
-  category: 'TYPE' | 'EVENT' | 'FOLLOW_UP_ITEM';
-  categoryLabel: string;
-  itemName: string;
-  deletedBy: string;
-  reason: string;
-  timestamp: string;
-  details?: string;
-}
 
 export interface WalkInCheckInWizardProps {
   isOpen: boolean;
@@ -631,13 +597,25 @@ export default function WalkInCheckInWizard({
       return { status: 'reserved', label: 'Terisi / Dipesan', isAvailable: false, badgeClass: 'chip-warning', reason };
     }
 
+    // Tamu yang belum check-out tetap memegang kamarnya walau tanggal menginapnya sudah habis
+    const ownRoom = initialReservation?.status === 'in_house' && initialReservation?.room_number === room.room_number;
+    if (inD <= todayStr && room.front_desk_status === 'occupied' && !ownRoom) {
+      return {
+        status: 'reserved',
+        label: 'Belum Check-Out',
+        isAvailable: false,
+        badgeClass: 'chip-warning',
+        reason: `Kamar ${room.room_number} masih ditempati. Selesaikan check-out tamunya dulu.`
+      };
+    }
+
     return {
       status: 'available',
       label: 'Tersedia',
       isAvailable: true,
       badgeClass: 'chip-success'
     };
-  }, [conflictOf, blockedOf, initialReservation]);
+  }, [conflictOf, blockedOf, initialReservation, todayStr]);
 
   // ----------------------------------------------------
   // STEP 3: Select Business Source State
@@ -695,7 +673,7 @@ export default function WalkInCheckInWizard({
   const [newBsCommissionValue, setNewBsCommissionValue] = useState<number>(15);
   const [newBsSubSources, setNewBsSubSources] = useState<string>('');
   const [newBsDefineSpecialRate, setNewBsDefineSpecialRate] = useState<boolean>(false);
-  const [newBsSpecialRate, setNewBsSpecialRate] = useState<number>(650000);
+  const [newBsSpecialRate, setNewBsSpecialRate] = useState<number>(0);
 
   // Step 3 Desktop PMS Layout Helpers
   const formattedDateString = useMemo(() => {
@@ -2104,80 +2082,8 @@ export default function WalkInCheckInWizard({
   };
 
   // 10. Operational 4 Action Icons & Modals
-  const [guestMessages, setGuestMessages] = useState<Array<{
-    id: string;
-    sender: string;
-    text: string;
-    time: string;
-    unread: boolean;
-  }>>([]);
   const [showGuestMessageModal, setShowGuestMessageModal] = useState(false);
-  const [newMessageText, setNewMessageText] = useState('');
-
-  const [followUpList, setFollowUpList] = useState<Array<{
-    id: string;
-    type: string;
-    note: string;
-    event: string;
-    user: string;
-    showToAll: boolean;
-    status: 'PENDING' | 'DONE' | 'VOID';
-    time: string;
-    date?: string;
-  }>>([]);
   const [showFollowUpModal, setShowFollowUpModal] = useState(false);
-  const [followUpTypes, setFollowUpTypes] = useState<FollowUpTypeItem[]>(DEFAULT_FOLLOW_UP_TYPES);
-  const [followUpEvents, setFollowUpEvents] = useState<FollowUpEventItem[]>(DEFAULT_FOLLOW_UP_EVENTS);
-  const [followUpDeletionLogs, setFollowUpDeletionLogs] = useState<FollowUpDeletionLogItem[]>([]);
-  const [followUpModalTab, setFollowUpModalTab] = useState<'list' | 'logs'>('list');
-
-  // Modal State untuk Tambah / Edit Type
-  const [isTypeModalOpen, setIsTypeModalOpen] = useState(false);
-  const [typeModalMode, setTypeModalMode] = useState<'add' | 'edit'>('add');
-  const [typeInputLabel, setTypeInputLabel] = useState('');
-  const [typeInputIcon, setTypeInputIcon] = useState('📌');
-  const [typeEditingId, setTypeEditingId] = useState<string | null>(null);
-
-  // Modal State untuk Tambah / Edit Event
-  const [isEventModalOpen, setIsEventModalOpen] = useState(false);
-  const [eventModalMode, setEventModalMode] = useState<'add' | 'edit'>('add');
-  const [eventInputLabel, setEventInputLabel] = useState('');
-  const [eventEditingId, setEventEditingId] = useState<string | null>(null);
-
-  // Modal State untuk Edit Follow Up Item
-  const [editingFollowUpItem, setEditingFollowUpItem] = useState<{
-    id: string;
-    type: string;
-    event: string;
-    date: string;
-    time: string;
-    note: string;
-    user: string;
-    showToAll: boolean;
-    status: 'PENDING' | 'DONE' | 'VOID';
-  } | null>(null);
-
-  // Modal State Konfirmasi Hapus Universal (Wajib Nama User & Alasan)
-  const [deletionTarget, setDeletionTarget] = useState<{
-    category: 'TYPE' | 'EVENT' | 'FOLLOW_UP_ITEM';
-    categoryLabel: string;
-    id: string;
-    name: string;
-    details?: string;
-  } | null>(null);
-  const [deletionUserName, setDeletionUserName] = useState(getStaffName());
-  const [deletionReason, setDeletionReason] = useState('');
-  const [deletionReasonError, setDeletionReasonError] = useState('');
-
-  const [newFollowUp, setNewFollowUp] = useState({
-    type: 'Wake-Up Call',
-    note: '',
-    event: 'Check In',
-    user: getStaffName(),
-    showToAll: true,
-    date: todayStr,
-    time: '04:00'
-  });
 
   const [isGroupBooking, setIsGroupBooking] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -2188,29 +2094,6 @@ export default function WalkInCheckInWizard({
     masterFolio: '',
     contactPerson: ''
   });
-
-  // Detection for Hari H Wake-Up Call / Reminder (e.g. Bangunkan jam 4 pagi atau reminder hari H)
-  const todayWakeUpAlert = useMemo(() => {
-    const pendings = followUpList.filter(f => f.status === 'PENDING');
-    if (pendings.length === 0) return null;
-
-    // 1. By explicit date matching today
-    const onToday = pendings.find(f => f.date === todayStr);
-    if (onToday) return onToday;
-
-    // 2. By Wake-Up Call or note mentioning wake up / subuh / jam 4 / reminder
-    const wakeUp = pendings.find(f => {
-      const isWake = f.type === 'Wake-Up Call' || /bangun|wake.?up|subuh|diingatkan|reminder|04:00|jam 4/i.test(`${f.note} ${f.time}`);
-      return isWake && (!f.date || f.date === todayStr);
-    });
-    if (wakeUp) return wakeUp;
-
-    // 3. Fallback: if time has 'hari ini' or no date
-    const fallbackToday = pendings.find(f => !f.date || /hari ini|today/i.test(f.time || ''));
-    return fallbackToday || pendings[0];
-  }, [followUpList, todayStr]);
-
-  const hasHariHWakeUp = Boolean(todayWakeUpAlert);
 
   // 11. Footer Action Toolbar: Print & More Dropdown Menus
   const [showPrintMenu, setShowPrintMenu] = useState(false);
@@ -2251,26 +2134,17 @@ export default function WalkInCheckInWizard({
 
   // Add Settlement Modal (Quick payment)
   const [showAddSettlementModal, setShowAddSettlementModal] = useState(false);
-  const [quickSettlementAmount, setQuickSettlementAmount] = useState<number>(500000);
+  const [quickSettlementAmount, setQuickSettlementAmount] = useState<number>(0);
   const [quickSettlementType, setQuickSettlementType] = useState('Cash');
   const [quickSettlementRef, setQuickSettlementRef] = useState('');
 
   // Add Extra Charge Modal
   const [showAddExtraChargeModal, setShowAddExtraChargeModal] = useState(false);
-  const [extraChargeItem, setExtraChargeItem] = useState('Extra Bed');
-  const [extraChargePrice, setExtraChargePrice] = useState<number>(200000);
-  const [extraChargeQty, setExtraChargeQty] = useState<number>(1);
 
   // Add Allowance Modal
   const [showAddAllowanceModal, setShowAddAllowanceModal] = useState(false);
-  const [allowanceAmount, setAllowanceAmount] = useState<number>(50000);
-  const [allowanceReason, setAllowanceReason] = useState('Kompensasi AC kurang dingin');
-
-  // Automatic Folio Routing Modal
-  const [showFolioRoutingModal, setShowFolioRoutingModal] = useState(false);
-  const [routingTargetFolio, setRoutingTargetFolio] = useState('Sub-Folio B (Personal)');
-  const [routeRoomRent, setRouteRoomRent] = useState(true);
-  const [routeExtraCharges, setRouteExtraCharges] = useState(false);
+  const [allowanceAmount, setAllowanceAmount] = useState<number>(0);
+  const [allowanceReason, setAllowanceReason] = useState('');
 
   // Wake Up Call Modal
   const [showWakeUpCallModal, setShowWakeUpCallModal] = useState(false);
@@ -2422,7 +2296,6 @@ export default function WalkInCheckInWizard({
     if (isDrawerOpen && activeReservationId) {
       setServerFolio(null);
       void loadSavedFolio(activeReservationId);
-      void fetchFollowUps();
       void fetchLastNightAudit();
     }
   }, [isDrawerOpen, activeReservationId]);
@@ -2448,16 +2321,6 @@ export default function WalkInCheckInWizard({
     return folio;
   };
 
-  // ── Fetch Follow-Up dari backend ──────────────────────────────────────
-  //
-  // SEBELUMNYA (28 Sep 2026) followUpList diisi dari `initialReservation`,
-  // yaitu objek reservasi milik timeline yang TIDAK menyertakan field
-  // follow_ups. Akibatnya `res.follow_ups` selalu undefined, kode jatuh ke
-  // cabang `setFollowUpList([])`, dan ikon Follow-Up di Kolom Kanan tidak
-  // pernah menyala sama sekali.
-  // Ambil tanggal Night Audit (Tutup Hari) terakhir — untuk mengunci
-  // Undo Check-Out sesuai SOP. Gagal ambil tidak mengunci: server yang
-  // tetap memverifikasi.
   const fetchLastNightAudit = useCallback(async () => {
     try {
       const res: any = await api.get('/hotel/night-audit/logs');
@@ -2469,82 +2332,19 @@ export default function WalkInCheckInWizard({
     }
   }, []);
 
-  const fetchFollowUps = useCallback(async () => {
-    const targetRoomNo = initialReservation?.room_number || initialRoomNumber;
-    if (!activeReservationId && !targetRoomNo) {
-      setFollowUpList([]);
-      return;
-    }
-    try {
-      let list: any[] = [];
-      if (activeReservationId) {
-        const res: any = await api.get(
-          `/hotel/follow-ups?reservation_id=${activeReservationId}&status=ALL`
-        );
-        list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
-      }
-      if (list.length === 0 && targetRoomNo) {
-        const resRoom: any = await api.get(
-          `/hotel/follow-ups?room_number=${targetRoomNo}&status=ALL`
-        );
-        list = Array.isArray(resRoom) ? resRoom : Array.isArray(resRoom?.data) ? resRoom.data : [];
-      }
-
-      if (list.length === 0) {
-        setFollowUpList([]);
-      } else {
-        setFollowUpList(
-          list.map((f) => {
-            // Backend memakai status PENDING / IN_PROGRESS / RESOLVED / DISMISSED,
-            // UI memakai PENDING / DONE / VOID.
-            const raw = String(f.status || 'PENDING').toUpperCase();
-            const uiStatus: 'PENDING' | 'DONE' | 'VOID' =
-              raw === 'RESOLVED' || raw === 'DONE' ? 'DONE'
-              : raw === 'DISMISSED' || raw === 'VOID' ? 'VOID'
-              : 'PENDING';
-            const due = f.due_date ? String(f.due_date).slice(0, 10) : todayStr;
-            // Nama field di respons API (bukan nama kolom di database):
-            //   type / triggers / created_by — bukan type_name / trigger_events / created_by_staff
-            const shift = String(f.target_shift || '').toUpperCase();
-            return {
-              id: String(f.id),
-              type: f.type || f.type_name || 'Follow Up',
-              note: f.instruction || '',
-              event: Array.isArray(f.triggers) && f.triggers.length ? f.triggers.join(', ') : 'During Stay',
-              user: f.created_by || f.created_by_staff || 'Front Office',
-              showToAll: !f.is_blocking,
-              status: uiStatus,
-              date: due,
-              time: shift === 'PAGI' || shift === 'MORNING' ? 'Pagi'
-                : shift === 'SORE' || shift === 'EVENING' ? 'Sore'
-                : 'Malam',
-            };
-          })
-        );
-
-        // Sync guestMessages from list if guestMessages is empty
-        const msgItems = list.filter((f) => {
-          const t = String(f.type || f.type_name || '').toLowerCase();
-          return t.includes('pesan') || t.includes('message') || t.includes('paket') || t.includes('titipan');
-        });
-        if (msgItems.length > 0) {
-          setGuestMessages((prev) => {
-            if (prev.length > 0) return prev;
-            return msgItems.map((m) => ({
-              id: String(m.id),
-              sender: m.created_by || m.created_by_staff || 'Front Desk Duty',
-              text: m.instruction || '',
-              time: m.created_at ? new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Hari ini',
-              unread: m.status !== 'RESOLVED' && m.status !== 'DONE',
-            }));
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('Gagal memuat follow-up:', e);
-      setFollowUpList([]);
-    }
-  }, [activeReservationId, initialReservation?.room_number, initialRoomNumber, todayStr]);
+  // Follow-up, panggilan bangun, dan pesan tamu: tersimpan di server (components/hotel/StayFollowUps)
+  const stayNotes = useStayNotes({
+    open: isDrawerOpen,
+    reservationId: activeReservationId,
+    roomNumber: selectedRoom?.room_number || initialReservation?.room_number || '',
+    guestName: `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu',
+    today: todayStr,
+    notify: (msg, ok) => notify(msg, ok),
+  });
+  const guestMessages = stayNotes.notes.filter(n => n.kind === 'message' && n.status === 'PENDING');
+  const followUpList = stayNotes.notes.filter(n => n.kind !== 'message');
+  const todayAlert = followUpList.find(f => f.status === 'PENDING' && f.date <= todayStr);
+  const stayNotesTitle = `Kamar ${selectedRoom?.room_number || '-'} · ${`${guestFirstName} ${guestLastName}`.trim() || 'Tamu baru'}`;
 
   const runOp = async (key: string, fn: () => Promise<void>) => {
     setOpBusy(key);
@@ -2872,33 +2672,46 @@ export default function WalkInCheckInWizard({
   };
 
   // 5. Add Extra Charge (Layanan) → POST /folios/{id}/transactions atau update lokal
-  const handleAddExtraCharge = () => {
+  const handleAddExtraCharge = (charge: QuickExtraCharge) => {
     if (!guardPerm(canUpdate, 'menambah extra charge')) return;
-    const totalExtra = extraChargePrice * extraChargeQty;
-    if (totalExtra <= 0) {
-      notify('Nominal extra charge harus lebih dari 0', false);
-      return;
-    }
+    const label = `${charge.name} x${charge.quantity}`;
     void runOp('extra_charge', async () => {
       const folio = await resolveFolio();
       if (folio && folio.status !== 'closed') {
         await api.post(`/hotel/folios/${folio.id}/transactions`, {
           transaction_type: 'charge',
-          category: extraChargeCategoryFor(extraChargeItem),
-          description: `${extraChargeItem} x${extraChargeQty}`,
-          amount: totalExtra,
+          category: extraChargeCategoryFor(charge.name),
+          description: label,
+          amount: charge.total,
         });
         if (activeReservationId) await loadSavedFolio(activeReservationId);
-        setShowAddExtraChargeModal(false);
-        addAuditLog('ADD_EXTRA_CHARGE', `Layanan tambahan: ${extraChargeItem} x${extraChargeQty} = Rp ${totalExtra.toLocaleString('id-ID')}`);
-        notify(`Extra charge ${extraChargeItem} senilai Rp ${totalExtra.toLocaleString('id-ID')} ditambahkan ke folio ${folio.folio_no}!`);
       } else {
-        // Mode Walk-in drafting
-        setExtraCharges(prev => prev + totalExtra);
-        setShowAddExtraChargeModal(false);
-        addAuditLog('ADD_EXTRA_CHARGE', `Layanan tambahan: ${extraChargeItem} x${extraChargeQty} = Rp ${totalExtra.toLocaleString('id-ID')}`);
-        notify(`Extra charge ${extraChargeItem} (x${extraChargeQty}) senilai Rp ${totalExtra.toLocaleString('id-ID')} ditambahkan ke tagihan walk-in!`);
+        // Tamu belum disimpan: masuk ke daftar layanan dan diposting bersama check-in
+        const newCharge: ExtraChargeItem = {
+          id: `ec-${Date.now()}`,
+          voucherDate: todayStr,
+          category: 'Service',
+          chargeCode: charge.name.toUpperCase().replace(/\s+/g, '_'),
+          chargeName: charge.name,
+          folioNo: 'Folio-1',
+          reoccurs: false,
+          amount: charge.price,
+          discountType: 'flat',
+          discountValue: 0,
+          tax: 0,
+          quantity: charge.quantity,
+          netAmount: charge.total,
+          remark: '',
+          isVoided: false,
+          isAllowance: false,
+        };
+        setExtraChargeItems(prev => [...prev, newCharge]);
       }
+      setShowAddExtraChargeModal(false);
+      addAuditLog('ADD_EXTRA_CHARGE', `Layanan tambahan: ${label} = Rp ${charge.total.toLocaleString('id-ID')}`);
+      notify(folio && folio.status !== 'closed'
+        ? `${label} senilai Rp ${charge.total.toLocaleString('id-ID')} masuk ke folio ${folio.folio_no}.`
+        : `${label} senilai Rp ${charge.total.toLocaleString('id-ID')} masuk ke tagihan check-in.`);
     });
   };
 
@@ -2932,145 +2745,26 @@ export default function WalkInCheckInWizard({
     });
   };
 
-  // 7. Automatic Folio Routing → PUT /folios/{id}/routing atau simpan preferensi lokal
-  const handleSaveFolioRouting = () => {
-    if (!guardPerm(canUpdate, 'mengatur automatic folio routing')) return;
-    void runOp('folio_routing', async () => {
-      const folio = await resolveFolio();
-      if (folio && folio.status !== 'closed') {
-        const targetId = folio.id;
-        const chargeType = routeRoomRent && routeExtraCharges
-          ? 'all'
-          : routeRoomRent
-          ? 'room'
-          : routeExtraCharges
-          ? 'extra_charge'
-          : 'all';
-        await api.put(`/hotel/folios/${targetId}/routing`, {
-          target_folio_id: targetId,
-          charge_type: chargeType,
-          notes: `Routing: Room Rent=${routeRoomRent ? 'ya' : 'tidak'}, Extra Charge=${routeExtraCharges ? 'ya' : 'tidak'} (Target: ${routingTargetFolio})`,
-        });
-        setShowFolioRoutingModal(false);
-        addAuditLog('FOLIO_ROUTING', `Routing ke ${folio.folio_no} (Target: ${routingTargetFolio}, Room Rent: ${routeRoomRent}, Extra: ${routeExtraCharges})`);
-        notify(`Aturan Automatic Folio Routing berhasil diterapkan pada folio ${folio.folio_no}!`);
-      } else {
-        // Mode Walk-in drafting
-        setShowFolioRoutingModal(false);
-        addAuditLog('FOLIO_ROUTING', `Pengaturan routing walk-in disiapkan (Target: ${routingTargetFolio}, Room Rent: ${routeRoomRent ? 'Ya' : 'Tidak'}, Extra: ${routeExtraCharges ? 'Ya' : 'Tidak'})`);
-        notify(`Pengaturan Automatic Folio Routing berhasil disimpan untuk registrasi ini.`);
-      }
-    });
-  };
-
-  // 8. Add Follow Up → POST /hotel/follow-ups atau update lokal
-  const handleAddFollowUpModalSubmit = () => {
-    if (!guardPerm(canUpdate, 'menambah follow up')) return;
-    const note = String(newFollowUp.note || '').trim();
-    if (!note) {
-      notify('Instruksi follow-up tidak boleh kosong', false);
-      return;
-    }
-    const fuGuestName = `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu Walk-In';
-    const targetRoomNo = selectedRoom?.room_number || '-';
-
-    if (!activeReservationId) {
-      // Local state untuk walk-in draft
-      const tempId = `temp-fu-${Date.now()}`;
-      setFollowUpList(prev => [
-        {
-          id: tempId,
-          type: newFollowUp.type || 'Follow Up',
-          note: note,
-          event: newFollowUp.event || 'Check In',
-          user: getCurrentUserLabel(),
-          showToAll: !!newFollowUp.showToAll,
-          status: 'PENDING',
-          date: newFollowUp.date || todayStr,
-          time: 'Pagi',
-        },
-        ...prev
-      ]);
-      setShowFollowUpModal(false);
-      setNewFollowUp(prev => ({ ...prev, note: '' }));
-      addAuditLog('ADD_FOLLOW_UP', `${newFollowUp.type || 'Follow Up'}: ${note}`);
-      notify('Follow up berhasil dicatat untuk stay ini!');
-      return;
-    }
-
-    void runOp('follow_up', async () => {
-      await api.post('/hotel/follow-ups', {
-        reservation_id: activeReservationId,
-        guest_name: fuGuestName,
-        room_number: targetRoomNo,
-        type_name: newFollowUp.type || 'Follow Up',
-        instruction: note,
-        priority: 'NORMAL',
-        trigger_events: [newFollowUp.event === 'Check In' ? 'CHECK_IN' : 'CHECK_OUT'],
-        due_date: newFollowUp.date || todayStr,
-        target_shift: 'MORNING',
-        is_blocking: !newFollowUp.showToAll,
-        created_by_staff: getCurrentUserLabel(),
-      });
-      setShowFollowUpModal(false);
-      setNewFollowUp((prev) => ({ ...prev, note: '' }));
-      await fetchFollowUps();
-      addAuditLog('ADD_FOLLOW_UP', `${newFollowUp.type || 'Follow Up'}: ${note}`);
-      notify('Follow up berhasil disimpan!');
-    });
-  };
-
-  // 9. Add Wakeup Call → POST /hotel/follow-ups (tipe Wake-Up Call)
+  // 9. Wake-Up Call → POST /hotel/utilities/wake-up-calls
   const handleScheduleWakeUpCall = () => {
     if (!guardPerm(canUpdate, 'menjadwalkan wake-up call')) return;
     if (!wakeUpDateTime) {
       notify('Waktu wake-up call belum ditentukan', false);
       return;
     }
-    const wuGuestName = `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu Walk-In';
-    const targetRoomNo = wakeUpRoom || selectedRoom?.room_number || '-';
-
-    if (!activeReservationId) {
-      // Local state untuk walk-in draft
-      const tempId = `temp-wu-${Date.now()}`;
-      setFollowUpList(prev => [
-        {
-          id: tempId,
-          type: 'Wake-Up Call',
-          note: `${wakeUpTitle} - dijadwalkan ${wakeUpDateTime.replace('T', ' ')} (Kamar ${targetRoomNo})`,
-          event: 'During Stay',
-          user: getCurrentUserLabel(),
-          showToAll: true,
-          status: 'PENDING',
-          date: wakeUpDateTime.slice(0, 10),
-          time: wakeUpDateTime.length >= 16 ? wakeUpDateTime.slice(11, 16) : '07:00',
-        },
-        ...prev
-      ]);
-      setShowWakeUpCallModal(false);
-      addAuditLog('WAKE_UP_CALL', `Jadwal wake up call untuk Kamar ${targetRoomNo}: ${wakeUpDateTime.replace('T', ' ')}`);
-      notify(`Wake up call dijadwalkan pada ${wakeUpDateTime.replace('T', ' ')}!`);
-      return;
-    }
-
     void runOp('wake_up', async () => {
-      await api.post('/hotel/follow-ups', {
-        reservation_id: activeReservationId,
-        guest_name: wuGuestName,
-        room_number: targetRoomNo,
-        type_name: 'Wake-Up Call',
-        instruction: `${wakeUpTitle} - dijadwalkan ${wakeUpDateTime.replace('T', ' ')}`,
-        priority: 'NORMAL',
-        trigger_events: ['CHECK_IN'],
-        due_date: wakeUpDateTime.slice(0, 10),
-        target_shift: 'MORNING',
-        is_blocking: false,
-        created_by_staff: getCurrentUserLabel(),
+      const ok = await stayNotes.add('wake_up', {
+        call_date: wakeUpDateTime.slice(0, 10),
+        call_time: wakeUpDateTime.slice(11, 16),
+        guest_phone: guestPhone || undefined,
+        notes: wakeUpTitle.trim() || 'Morning Call',
       });
+      if (!ok) return;
       setShowWakeUpCallModal(false);
-      await fetchFollowUps();
-      addAuditLog('WAKE_UP_CALL', `Jadwal wake up call untuk Kamar ${targetRoomNo}: ${wakeUpDateTime.replace('T', ' ')}`);
-      notify(`Wake up call dijadwalkan pada ${wakeUpDateTime.replace('T', ' ')}!`);
+      addAuditLog('WAKE_UP_CALL', `Kamar ${selectedRoom?.room_number || '-'}: ${wakeUpDateTime.replace('T', ' ')}`);
+      notify(activeReservationId
+        ? `Panggilan bangun ${wakeUpDateTime.replace('T', ' ')} dijadwalkan.`
+        : 'Panggilan bangun dicatat dan dijadwalkan setelah tamu ini disimpan.');
     });
   };
 
@@ -3099,9 +2793,6 @@ export default function WalkInCheckInWizard({
       }
       const res: any = await api.post(`/hotel/folios/${folio.id}/undo-checkout`, {
         reason,
-        reopen_folio: true,
-        reoccupy_room: true,
-        performed_by: getCurrentUserLabel(),
       });
       if (initialReservation) {
         initialReservation.status = 'in_house';
@@ -3131,260 +2822,6 @@ export default function WalkInCheckInWizard({
     } finally {
       setAuditTrailLoading(false);
     }
-  };
-
-  // ──────── Follow-Up Type, Event & Deletion Audit Handlers ────────
-  const handleOpenAddType = () => {
-    setTypeModalMode('add');
-    setTypeInputLabel('');
-    setTypeInputIcon('📌');
-    setTypeEditingId(null);
-    setIsTypeModalOpen(true);
-  };
-
-  const handleOpenEditType = () => {
-    const current = followUpTypes.find(t => t.label === newFollowUp.type) || followUpTypes[0];
-    if (!current) return;
-    setTypeModalMode('edit');
-    setTypeEditingId(current.id);
-    setTypeInputLabel(current.label);
-    setTypeInputIcon(current.icon || '📌');
-    setIsTypeModalOpen(true);
-  };
-
-  const handleSaveTypeModal = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const cleanLabel = typeInputLabel.trim();
-    if (!cleanLabel) {
-      notify('Nama Type follow-up tidak boleh kosong!', false);
-      return;
-    }
-    if (typeModalMode === 'add') {
-      const exists = followUpTypes.some(t => t.label.toLowerCase() === cleanLabel.toLowerCase());
-      if (exists) {
-        notify(`Type "${cleanLabel}" sudah ada dalam daftar!`, false);
-        return;
-      }
-      const newTypeObj: FollowUpTypeItem = { id: `type-${Date.now()}`, label: cleanLabel, icon: typeInputIcon || '📌' };
-      setFollowUpTypes(prev => [...prev, newTypeObj]);
-      setNewFollowUp(prev => ({ ...prev, type: cleanLabel }));
-      notify(`Type follow-up baru "${cleanLabel}" berhasil ditambahkan!`);
-    } else if (typeModalMode === 'edit' && typeEditingId) {
-      const oldType = followUpTypes.find(t => t.id === typeEditingId);
-      setFollowUpTypes(prev => prev.map(t => t.id === typeEditingId ? { ...t, label: cleanLabel, icon: typeInputIcon } : t));
-      if (oldType && newFollowUp.type === oldType.label) {
-        setNewFollowUp(prev => ({ ...prev, type: cleanLabel }));
-      }
-      if (oldType) {
-        setFollowUpList(prev => prev.map(f => f.type === oldType.label ? { ...f, type: cleanLabel } : f));
-      }
-      notify(`Type follow-up berhasil diperbarui menjadi "${cleanLabel}"!`);
-    }
-    setIsTypeModalOpen(false);
-  };
-
-  const handlePromptDeleteType = () => {
-    const current = followUpTypes.find(t => t.label === newFollowUp.type) || followUpTypes[0];
-    if (!current) return;
-    if (followUpTypes.length <= 1) {
-      notify('Minimal harus tersisa 1 Type follow-up!', false);
-      return;
-    }
-    setDeletionTarget({
-      category: 'TYPE',
-      categoryLabel: 'Follow-Up Type',
-      id: current.id,
-      name: current.label,
-      details: `Icon: ${current.icon || '-'}`
-    });
-    setDeletionUserName(getStaffName());
-    setDeletionReason('');
-    setDeletionReasonError('');
-  };
-
-  const handleOpenAddEvent = () => {
-    setEventModalMode('add');
-    setEventInputLabel('');
-    setEventEditingId(null);
-    setIsEventModalOpen(true);
-  };
-
-  const handleOpenEditEvent = () => {
-    const current = followUpEvents.find(ev => ev.label === newFollowUp.event) || followUpEvents[0];
-    if (!current) return;
-    setEventModalMode('edit');
-    setEventEditingId(current.id);
-    setEventInputLabel(current.label);
-    setIsEventModalOpen(true);
-  };
-
-  const handleSaveEventModal = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const cleanLabel = eventInputLabel.trim();
-    if (!cleanLabel) {
-      notify('Nama Event follow-up tidak boleh kosong!', false);
-      return;
-    }
-    if (eventModalMode === 'add') {
-      const exists = followUpEvents.some(ev => ev.label.toLowerCase() === cleanLabel.toLowerCase());
-      if (exists) {
-        notify(`Event "${cleanLabel}" sudah ada dalam daftar!`, false);
-        return;
-      }
-      const newEvtObj: FollowUpEventItem = { id: `evt-${Date.now()}`, label: cleanLabel };
-      setFollowUpEvents(prev => [...prev, newEvtObj]);
-      setNewFollowUp(prev => ({ ...prev, event: cleanLabel }));
-      notify(`Event follow-up baru "${cleanLabel}" berhasil ditambahkan!`);
-    } else if (eventModalMode === 'edit' && eventEditingId) {
-      const oldEvent = followUpEvents.find(ev => ev.id === eventEditingId);
-      setFollowUpEvents(prev => prev.map(ev => ev.id === eventEditingId ? { ...ev, label: cleanLabel } : ev));
-      if (oldEvent && newFollowUp.event === oldEvent.label) {
-        setNewFollowUp(prev => ({ ...prev, event: cleanLabel }));
-      }
-      if (oldEvent) {
-        setFollowUpList(prev => prev.map(f => f.event === oldEvent.label ? { ...f, event: cleanLabel } : f));
-      }
-      notify(`Event follow-up berhasil diperbarui menjadi "${cleanLabel}"!`);
-    }
-    setIsEventModalOpen(false);
-  };
-
-  const handlePromptDeleteEvent = () => {
-    const current = followUpEvents.find(ev => ev.label === newFollowUp.event) || followUpEvents[0];
-    if (!current) return;
-    if (followUpEvents.length <= 1) {
-      notify('Minimal harus tersisa 1 Event follow-up!', false);
-      return;
-    }
-    setDeletionTarget({
-      category: 'EVENT',
-      categoryLabel: 'Follow-Up Event',
-      id: current.id,
-      name: current.label
-    });
-    setDeletionUserName(getStaffName());
-    setDeletionReason('');
-    setDeletionReasonError('');
-  };
-
-  const handleOpenEditFollowUpItem = (fu: any) => {
-    setEditingFollowUpItem({
-      id: fu.id,
-      type: fu.type,
-      event: fu.event,
-      date: fu.date || todayStr,
-      time: (fu.time || '04:00 WIB').replace(' WIB', ''),
-      note: fu.note,
-      user: fu.user,
-      showToAll: Boolean(fu.showToAll),
-      status: fu.status
-    });
-  };
-
-  const handleSaveEditFollowUpItem = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!editingFollowUpItem) return;
-    if (!editingFollowUpItem.note.trim()) {
-      notify('Catatan follow up tidak boleh kosong!', false);
-      return;
-    }
-    setFollowUpList(prev => prev.map(item => item.id === editingFollowUpItem.id ? {
-      ...item,
-      type: editingFollowUpItem.type,
-      event: editingFollowUpItem.event,
-      date: editingFollowUpItem.date,
-      time: editingFollowUpItem.time ? `${editingFollowUpItem.time} WIB` : '04:00 WIB',
-      note: editingFollowUpItem.note.trim(),
-      showToAll: editingFollowUpItem.showToAll,
-      status: editingFollowUpItem.status
-    } : item));
-    notify(`Jadwal follow up "${editingFollowUpItem.type}" berhasil diperbarui!`);
-    setEditingFollowUpItem(null);
-  };
-
-  const handlePromptDeleteFollowUpItem = (fu: any) => {
-    setDeletionTarget({
-      category: 'FOLLOW_UP_ITEM',
-      categoryLabel: 'Item Follow-Up',
-      id: fu.id,
-      name: `${fu.type} (${fu.time || ''} ${fu.date || ''})`,
-      details: `Catatan: ${fu.note} | Event: ${fu.event} | Dibuat oleh: ${fu.user}`
-    });
-    setDeletionUserName(getStaffName());
-    setDeletionReason('');
-    setDeletionReasonError('');
-  };
-
-  const handlePromptVoidAllFollowUps = () => {
-    if (followUpList.length === 0) {
-      notify('Tidak ada follow up yang dapat di-void.', false);
-      return;
-    }
-    setDeletionTarget({
-      category: 'FOLLOW_UP_ITEM',
-      categoryLabel: 'Semua Follow-Up (Void All)',
-      id: 'ALL',
-      name: `${followUpList.length} Item Follow-Up Aktif`,
-      details: 'Semua instruksi follow up akan dibatalkan (VOID).'
-    });
-    setDeletionUserName(getStaffName());
-    setDeletionReason('');
-    setDeletionReasonError('');
-  };
-
-  const handleConfirmDeletion = () => {
-    if (!deletionTarget) return;
-    const cleanUser = deletionUserName.trim();
-    const cleanReason = deletionReason.trim();
-
-    if (!cleanUser) {
-      setDeletionReasonError('Nama User / Petugas yang menghapus wajib diisi!');
-      return;
-    }
-    if (!cleanReason) {
-      setDeletionReasonError('Alasan penghapusan wajib diisi! Tidak boleh kosong.');
-      return;
-    }
-
-    const now = new Date();
-    const timeStr = `${now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} WIB`;
-
-    const newLogItem: FollowUpDeletionLogItem = {
-      id: `del-log-${Date.now()}`,
-      category: deletionTarget.category,
-      categoryLabel: deletionTarget.categoryLabel,
-      itemName: deletionTarget.name,
-      deletedBy: cleanUser,
-      reason: cleanReason,
-      timestamp: timeStr,
-      details: deletionTarget.details
-    };
-
-    setFollowUpDeletionLogs(prev => [newLogItem, ...prev]);
-    addAuditLog(`DELETE_${deletionTarget.category}`, `Hapus ${deletionTarget.categoryLabel} "${deletionTarget.name}" oleh ${cleanUser}. Alasan: "${cleanReason}"`);
-
-    if (deletionTarget.category === 'TYPE') {
-      const remainingTypes = followUpTypes.filter(t => t.id !== deletionTarget.id);
-      setFollowUpTypes(remainingTypes);
-      if (newFollowUp.type === deletionTarget.name && remainingTypes.length > 0) {
-        setNewFollowUp(prev => ({ ...prev, type: remainingTypes[0].label }));
-      }
-    } else if (deletionTarget.category === 'EVENT') {
-      const remainingEvents = followUpEvents.filter(ev => ev.id !== deletionTarget.id);
-      setFollowUpEvents(remainingEvents);
-      if (newFollowUp.event === deletionTarget.name && remainingEvents.length > 0) {
-        setNewFollowUp(prev => ({ ...prev, event: remainingEvents[0].label }));
-      }
-    } else if (deletionTarget.category === 'FOLLOW_UP_ITEM') {
-      if (deletionTarget.id === 'ALL') {
-        setFollowUpList(prev => prev.map(f => ({ ...f, status: 'VOID' })));
-      } else {
-        setFollowUpList(prev => prev.filter(f => f.id !== deletionTarget.id));
-      }
-    }
-
-    notify(`${deletionTarget.categoryLabel} "${deletionTarget.name}" berhasil dihapus dan tercatat di audit log!`);
-    setDeletionTarget(null);
   };
 
   // Success Modal
@@ -3944,25 +3381,6 @@ export default function WalkInCheckInWizard({
               setRemarks(prev => ({ ...prev, res: res.special_requests, guest: res.special_requests }));
             }
 
-            // Operational Actions: Messages
-            if (Array.isArray(res.guest_messages) && res.guest_messages.length > 0) {
-              setGuestMessages(res.guest_messages);
-            } else if (Array.isArray(res.messages) && res.messages.length > 0) {
-              setGuestMessages(res.messages);
-            } else {
-              setGuestMessages([]);
-            }
-
-            // Operational Actions: Follow-ups / Wake-Up Calls
-            //
-            // CATATAN (28 Sep 2026): cabang ini DIHAPUS. `initialReservation`
-            // berasal dari timeline Stay View yang tidak menyertakan field
-            // follow_ups, sehingga `res.follow_ups` selalu undefined dan kode
-            // selalu jatuh ke `setFollowUpList([])` — ikon Follow-Up di Kolom
-            // Kanan tidak pernah menyala. Sumber kebenaran sekarang
-            // `fetchFollowUps()` → GET /hotel/follow-ups?reservation_id=...
-            // yang dipanggil saat drawer dibuka dan setelah setiap penyimpanan.
-
             // Operational Actions: Group Booking
             const group = res.other_information || {};
             setIsGroupBooking(Boolean(group.is_group_booking));
@@ -4004,8 +3422,6 @@ export default function WalkInCheckInWizard({
             }
           }
         } else {
-          setGuestMessages([]);
-          setFollowUpList([]);
           setSharedGuests([]);
           setIsGroupBooking(false);
           setNightRates({});
@@ -4588,10 +4004,7 @@ export default function WalkInCheckInWizard({
             description: chargeLabel(i),
             category: extraChargeCategoryFor(i.chargeName),
             amount: i.netAmount
-          })),
-          ...(extraCharges > 0
-            ? [{ description: `${extraChargeItem} x${extraChargeQty}`, category: extraChargeCategoryFor(extraChargeItem), amount: extraCharges }]
-            : [])
+          }))
         ],
         payments: newPayments.map(p => ({
           method: methodOf(p),
@@ -4619,7 +4032,8 @@ export default function WalkInCheckInWizard({
       setExtraChargeItems([]);
       setPaymentItems([]);
       setSuccessResult(res);
-      notify(res?.message || 'Reservasi berhasil disimpan.');
+      const unsaved = await stayNotes.flush(res.reservation_id, res.room_number, res.guest_name);
+      notify(unsaved ? `${res.message} Catatan ini belum tersimpan: ${unsaved}` : res?.message || 'Reservasi berhasil disimpan.', !unsaved);
       if (onSuccess) onSuccess(res);
     } catch (err) {
       notify(apiErrorMessage(err, 'Gagal memproses reservasi / check-in.'), false, 'Gagal Menyimpan');
@@ -8892,7 +8306,7 @@ export default function WalkInCheckInWizard({
                           <Sparkles size={12} color="var(--brand)" />
                           <span>Operational Actions</span>
                         </div>
-                        {hasHariHWakeUp && (
+                        {todayAlert && (
                           <span
                             style={{
                               fontSize: 9,
@@ -8906,10 +8320,10 @@ export default function WalkInCheckInWizard({
                               borderRadius: 4,
                               border: '1px solid rgba(245, 158, 11, 0.3)'
                             }}
-                            title={`Hari H: ${todayWakeUpAlert?.type} - ${todayWakeUpAlert?.time || '04:00 WIB'}`}
+                            title={`Hari H: ${todayAlert?.type} - ${todayAlert?.time || '04:00 WIB'}`}
                           >
                             <AlertTriangle size={10} color="#d97706" />
-                            <span>Hari H: {todayWakeUpAlert?.type || 'Wake-Up Call'}</span>
+                            <span>Hari H: {todayAlert?.type || 'Wake-Up Call'}</span>
                           </span>
                         )}
                       </div>
@@ -8918,7 +8332,7 @@ export default function WalkInCheckInWizard({
                         {/* Icon 1: Guest Message */}
                         {(() => {
                           const hasMsg = guestMessages.length > 0;
-                          const hasUnread = guestMessages.some(m => m.unread);
+                          const hasUnread = hasMsg;
                           const isMsgDisabled = readOnly;
 
                           return (
@@ -8945,7 +8359,7 @@ export default function WalkInCheckInWizard({
                                 transition: 'all 0.15s ease',
                                 animation: (hasUnread || hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
-                              title={hasMsg ? `${guestMessages.length} Pesan Tamu (${guestMessages.filter(m => m.unread).length} belum dibaca)` : 'Klik untuk kelola / tulis pesan tamu'}
+                              title={hasMsg ? `${guestMessages.length} Pesan Tamu (${guestMessages.length} belum dibaca)` : 'Klik untuk kelola / tulis pesan tamu'}
                             >
                               {hasMsg && (
                                 <span
@@ -8969,7 +8383,7 @@ export default function WalkInCheckInWizard({
                                     zIndex: 2
                                   }}
                                 >
-                                  {hasUnread ? guestMessages.filter(m => m.unread).length : guestMessages.length}
+                                  {guestMessages.length}
                                 </span>
                               )}
                               <MessageCircle size={15} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
@@ -9000,12 +8414,12 @@ export default function WalkInCheckInWizard({
                                 gap: 3,
                                 padding: '5px 2px',
                                 borderRadius: 6,
-                                border: hasHariHWakeUp
+                                border: todayAlert
                                   ? '1.5px solid #f59e0b'
                                   : hasFu
                                   ? '1px solid rgba(245, 158, 11, 0.45)'
                                   : '1px dashed var(--border)',
-                                background: hasHariHWakeUp
+                                background: todayAlert
                                   ? 'linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(245, 158, 11, 0.14) 100%)'
                                   : hasFu
                                   ? 'rgba(245, 158, 11, 0.08)'
@@ -9014,17 +8428,17 @@ export default function WalkInCheckInWizard({
                                 filter: hasFu ? 'none' : 'grayscale(1)',
                                 cursor: isFuDisabled ? 'not-allowed' : 'pointer',
                                 transition: 'all 0.15s ease',
-                                animation: (hasHariHWakeUp || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                                animation: (todayAlert || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                               }}
                               title={
-                                hasHariHWakeUp
-                                  ? `⚠️ PERINGATAN HARI H: ${todayWakeUpAlert?.type} (${todayWakeUpAlert?.time || '04:00 WIB'}) — ${todayWakeUpAlert?.note || 'Minta dibangunkan'} (Klik untuk kelola)`
+                                todayAlert
+                                  ? `Perlu tindakan: ${todayAlert.type} ${todayAlert.time} - ${todayAlert.note}`
                                   : hasFu
-                                  ? `${followUpList.length} Jadwal Follow Up (${pendingCount} pending, ${followUpDeletionLogs.length} log hapus)`
-                                  : 'Klik untuk kelola / tambah jadwal follow up'
+                                  ? `${followUpList.length} follow-up (${pendingCount} menunggu)`
+                                  : 'Tambah follow-up'
                               }
                             >
-                              {hasHariHWakeUp ? (
+                              {todayAlert ? (
                                 <span
                                   style={{
                                     position: 'absolute',
@@ -9042,7 +8456,7 @@ export default function WalkInCheckInWizard({
                                     animation: 'operationalBadgePulse 1.8s infinite ease-in-out',
                                     zIndex: 5
                                   }}
-                                  title={`⚠️ Hari H: ${todayWakeUpAlert?.type} - ${todayWakeUpAlert?.time || '04:00 WIB'}`}
+                                  title={`${todayAlert.type} ${todayAlert.time}`}
                                 >
                                   <AlertTriangle size={9} color="#78350f" fill="#fef08a" />
                                 </span>
@@ -9070,8 +8484,8 @@ export default function WalkInCheckInWizard({
                                   {pendingCount || followUpList.length}
                                 </span>
                               ) : null}
-                              <CalendarClock size={15} color={hasHariHWakeUp ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 9.5, fontWeight: hasFu ? 700 : 500, color: hasHariHWakeUp ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                              <CalendarClock size={15} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
+                              <span style={{ fontSize: 9.5, fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                                 Follow Up
                               </span>
                             </button>
@@ -9669,16 +9083,6 @@ export default function WalkInCheckInWizard({
                       >
                         <Percent size={13} color="#10b981" />
                         <span>Add Allowance (Kredit Koreksi)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setShowMoreMenu(false); setShowFolioRoutingModal(true); }}
-                        style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                      >
-                        <Split size={13} color="#10b981" />
-                        <span>Automatic Folio Routing</span>
                       </button>
 
                       <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
@@ -10979,1208 +10383,11 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 5. Guest Messages Modal */}
       {showGuestMessageModal && (
-        <div className="erp-overlay" style={{ zIndex: 10300 }} onClick={() => setShowGuestMessageModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MessageCircle size={18} color="#2563eb" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Guest Messages (Pesan Tamu)</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowGuestMessageModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '60vh', overflowY: 'auto' }}>
-              {guestMessages.map(msg => (
-                <div
-                  key={msg.id}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                    background: msg.unread ? 'rgba(37, 99, 235, 0.05)' : 'var(--surface-hover)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--brand)' }}>{msg.sender}</span>
-                    <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>{msg.time}</span>
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-main)' }}>{msg.text}</div>
-                </div>
-              ))}
-
-              <div style={{ marginTop: 8 }}>
-                <label className="erp-label">Kirim / Tambah Pesan Baru</label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    placeholder="Tulis pesan untuk staf / tamu..."
-                    value={newMessageText}
-                    onChange={e => setNewMessageText(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="erp-btn erp-btn-primary"
-                    onClick={async () => {
-                      if (!newMessageText.trim()) return;
-                      const textVal = newMessageText.trim();
-                      const tempId = `msg-${Date.now()}`;
-                      setGuestMessages((prev) => [
-                        ...prev,
-                        {
-                          id: tempId,
-                          sender: 'Front Desk Duty',
-                          text: textVal,
-                          time: 'Baru saja',
-                          unread: true
-                        }
-                      ]);
-                      setNewMessageText('');
-                      notify('Pesan tamu ditambahkan!');
-
-                      try {
-                        const targetRoom = selectedRoom?.room_number || initialReservation?.room_number || initialRoomNumber || '-';
-                        const resId = activeReservationId || (targetRoom !== '-' ? `ROOM-${targetRoom}` : undefined);
-                        await api.post('/hotel/follow-ups', {
-                          reservation_id: resId,
-                          guest_name: `${guestFirstName} ${guestLastName}`.trim() || initialReservation?.guest_name || 'Tamu',
-                          room_number: targetRoom,
-                          type_name: 'Pesan Tamu / FO Message',
-                          priority: 'NORMAL',
-                          instruction: textVal,
-                          trigger_events: ['CHECK_OUT'],
-                          is_blocking: false,
-                          created_by_staff: 'Front Desk Duty'
-                        });
-                        if (typeof window !== 'undefined') {
-                          window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
-                        }
-                        void fetchFollowUps();
-                      } catch (err) {
-                        console.warn('Failed to save message to backend:', err);
-                      }
-                    }}
-                  >
-                    Kirim
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)' }}>
-              <button
-                type="button"
-                className="erp-btn"
-                onClick={async () => {
-                  setGuestMessages(guestMessages.map(m => ({ ...m, unread: false })));
-                  notify('Semua pesan telah ditandai sudah dibaca.');
-                  for (const msg of guestMessages) {
-                    if (msg.unread && msg.id && !msg.id.startsWith('msg-')) {
-                      try {
-                        await api.put(`/hotel/follow-ups/${msg.id}/resolve`, { resolution_notes: 'Dibaca oleh staf front desk' });
-                      } catch {}
-                    }
-                  }
-                  if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
-                  }
-                }}
-              >
-                Tandai Sudah Dibaca
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => setShowGuestMessageModal(false)}
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+        <GuestMessageModal notes={stayNotes} today={todayStr} title={stayNotesTitle} onClose={() => setShowGuestMessageModal(false)} />
       )}
-
-      {/* 6. Follow-Up Information Slider Kanan (60% Width) */}
       {showFollowUpModal && (
-        <div
-          className="erp-drawer-overlay"
-          style={{ zIndex: 10450 }}
-          onClick={() => setShowFollowUpModal(false)}
-        >
-          <div
-            className="erp-drawer erp-drawer-60"
-            style={{
-              zIndex: 10451,
-              width: '60vw',
-              minWidth: '60vw',
-              maxWidth: '60vw',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              background: 'var(--surface)',
-              boxShadow: '-10px 0 30px -5px rgba(0, 0, 0, 0.3)'
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Drawer Header */}
-            <div
-              className="erp-drawer-header"
-              style={{
-                padding: '16px 24px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                borderBottom: '1px solid var(--border)',
-                background: 'var(--surface)',
-                flexShrink: 0
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 8,
-                      background: 'rgba(217, 119, 6, 0.12)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                  >
-                    <CalendarClock size={20} color="#d97706" />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.2 }}>
-                      Follow Up Information
-                    </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>
-                      Kamar: <strong>{selectedRoom?.room_number || '-'}</strong> ({selectedRoom?.room_type_name || 'Standard'}) &bull; Tamu: <strong>{guestLastName || 'Guest'}, {guestFirstName || 'Walk-In'}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Switcher Tab: Jadwal Follow Up vs Log Penghapusan Audit */}
-                <div style={{ display: 'flex', gap: 4, background: 'var(--surface-hover)', padding: '3px', borderRadius: 8, border: '1px solid var(--border)', marginLeft: 12 }}>
-                  <button
-                    type="button"
-                    onClick={() => setFollowUpModalTab('list')}
-                    style={{
-                      border: 'none',
-                      background: followUpModalTab === 'list' ? 'var(--surface)' : 'transparent',
-                      color: followUpModalTab === 'list' ? 'var(--brand)' : 'var(--text-sub)',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      padding: '5px 12px',
-                      borderRadius: 6,
-                      cursor: 'pointer',
-                      boxShadow: followUpModalTab === 'list' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <span>📋 Jadwal Follow Up</span>
-                    <span className="chip" style={{ fontSize: 10, padding: '0 6px', height: 18 }}>{followUpList.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFollowUpModalTab('logs')}
-                    style={{
-                      border: 'none',
-                      background: followUpModalTab === 'logs' ? 'var(--surface)' : 'transparent',
-                      color: followUpModalTab === 'logs' ? '#dc2626' : 'var(--text-sub)',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      padding: '5px 12px',
-                      borderRadius: 6,
-                      cursor: 'pointer',
-                      boxShadow: followUpModalTab === 'logs' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <span>📜 Log Penghapusan</span>
-                    {followUpDeletionLogs.length > 0 && (
-                      <span className="chip chip-danger" style={{ fontSize: 10, padding: '0 6px', height: 18, background: '#ef4444', color: '#fff' }}>
-                        {followUpDeletionLogs.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="erp-drawer-close"
-                onClick={() => setShowFollowUpModal(false)}
-                title="Tutup slider"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Drawer Body */}
-            <div
-              className="erp-drawer-body"
-              style={{
-                flex: 1,
-                overflowY: 'auto',
-                padding: '20px 24px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 16
-              }}
-            >
-              {/* TAB 1: Jadwal Follow Up */}
-              {followUpModalTab === 'list' && (
-                <>
-                  {/* Existing Follow-ups Header & List */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
-                        Daftar Follow Up Aktif ({followUpList.length})
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                        Kamar {selectedRoom?.room_number || '-'}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '34vh', overflowY: 'auto', paddingRight: 4 }}>
-                      {followUpList.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-sub)', fontSize: 12.5, border: '1px dashed var(--border)', borderRadius: 8, background: 'var(--surface-hover)' }}>
-                          Belum ada follow up atau wake-up call aktif untuk reservasi ini. Gunakan form di bawah untuk membuat instruksi baru.
-                        </div>
-                      ) : (
-                        followUpList.map(fu => {
-                          const isWake = fu.type === 'Wake-Up Call' || /bangun|wake.?up|subuh|04:00|jam 4/i.test(`${fu.note} ${fu.time}`);
-                          const isTodayAlert = fu.status === 'PENDING' && (fu.date === todayStr || (!fu.date && isWake));
-
-                          return (
-                            <div
-                              key={fu.id}
-                              style={{
-                                padding: '12px 16px',
-                                borderRadius: 8,
-                                border: isTodayAlert ? '1.5px solid #f59e0b' : '1px solid var(--border)',
-                                background: isTodayAlert
-                                  ? 'rgba(245, 158, 11, 0.10)'
-                                  : fu.status === 'PENDING'
-                                  ? 'rgba(245, 158, 11, 0.04)'
-                                  : 'var(--surface-hover)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                fontSize: 12.5,
-                                gap: 12
-                              }}
-                            >
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                                  {isWake ? '⏰ ' : ''}<span>{fu.type}</span> &middot;{' '}
-                                  <span style={{ color: isTodayAlert ? '#b45309' : 'var(--brand)', fontWeight: 700 }}>
-                                    {fu.time || 'Hari ini'} {fu.date ? `(${fu.date === todayStr ? 'Hari Ini' : fu.date})` : ''}
-                                  </span>
-                                  {isTodayAlert && (
-                                    <span style={{ fontSize: 9.5, padding: '2px 6px', borderRadius: 4, background: '#f59e0b', color: '#fff', fontWeight: 800 }}>
-                                      HARI H
-                                    </span>
-                                  )}
-                                </div>
-                                <div style={{ color: 'var(--text-main)', marginTop: 4, fontSize: 12.5, lineHeight: 1.4 }}>{fu.note}</div>
-                                <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
-                                  Event: <strong>{fu.event}</strong> | Petugas: <strong>{fu.user}</strong>
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                                {fu.status === 'PENDING' && (
-                                  <button
-                                    type="button"
-                                    className="erp-btn"
-                                    style={{ fontSize: 11, padding: '3px 9px', color: '#059669', borderColor: 'rgba(5, 150, 105, 0.3)', fontWeight: 600, height: 26 }}
-                                    onClick={() => {
-                                      setFollowUpList(followUpList.map(f => f.id === fu.id ? { ...f, status: 'DONE' } : f));
-                                      notify(`Follow up "${fu.type}" telah diselesaikan!`);
-                                    }}
-                                    title="Tandai instruksi ini telah selesai dilaksanakan"
-                                  >
-                                    <Check size={12} /> Selesai
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="erp-btn"
-                                  style={{ height: 26, fontSize: 11, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                                  onClick={() => handleOpenEditFollowUpItem(fu)}
-                                  title="Edit jadwal follow up ini"
-                                >
-                                  <Pencil size={11} /> Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  className="erp-btn"
-                                  style={{ height: 26, fontSize: 11, padding: '0 8px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                                  onClick={() => handlePromptDeleteFollowUpItem(fu)}
-                                  title="Hapus follow up ini (Wajib tulis nama user & alasan)"
-                                >
-                                  <Trash2 size={11} /> Hapus
-                                </button>
-                                <span className={`chip ${fu.status === 'PENDING' ? 'chip-warning' : fu.status === 'DONE' ? 'chip-success' : 'chip-neutral'}`} style={{ height: 22, fontSize: 10.5 }}>
-                                  {fu.status}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Add New Follow-Up Form Card */}
-                  <div
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 10,
-                      padding: '16px 18px',
-                      background: 'var(--surface-hover)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 12
-                    }}
-                  >
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>Tambah Follow Up Baru:</span>
-                    </div>
-
-                    <div className="erp-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                      {/* Field TYPE dengan Tambah, Edit, dan Delete */}
-                      <div className="erp-field" style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                          <label className="erp-label" style={{ margin: 0, fontSize: 11.5, fontWeight: 600 }}>Type</label>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handleOpenAddType}
-                              title="Tambah Type Follow-Up baru"
-                            >
-                              <Plus size={10} /> Type
-                            </button>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handleOpenEditType}
-                              title="Edit Type yang sedang dipilih"
-                            >
-                              <Pencil size={10} /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handlePromptDeleteType}
-                              title="Hapus Type yang sedang dipilih (Wajib isi alasan & nama user)"
-                            >
-                              <Trash2 size={10} /> Hapus
-                            </button>
-                          </div>
-                        </div>
-                        <select
-                          className="erp-select"
-                          value={newFollowUp.type}
-                          onChange={e => setNewFollowUp({ ...newFollowUp, type: e.target.value })}
-                          style={{ height: 32, fontSize: 12 }}
-                        >
-                          {followUpTypes.map(t => (
-                            <option key={t.id} value={t.label}>
-                              {t.icon ? `${t.icon} ` : ''}{t.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* Field EVENT dengan Tambah, Edit, dan Delete */}
-                      <div className="erp-field" style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                          <label className="erp-label" style={{ margin: 0, fontSize: 11.5, fontWeight: 600 }}>Event</label>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: 'var(--brand)', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handleOpenAddEvent}
-                              title="Tambah Event baru"
-                            >
-                              <Plus size={10} /> Event
-                            </button>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handleOpenEditEvent}
-                              title="Edit Event yang sedang dipilih"
-                            >
-                              <Pencil size={10} /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="erp-btn"
-                              style={{ height: 20, fontSize: 10, padding: '0 6px', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                              onClick={handlePromptDeleteEvent}
-                              title="Hapus Event yang sedang dipilih (Wajib isi alasan & nama user)"
-                            >
-                              <Trash2 size={10} /> Hapus
-                            </button>
-                          </div>
-                        </div>
-                        <select
-                          className="erp-select"
-                          value={newFollowUp.event}
-                          onChange={e => setNewFollowUp({ ...newFollowUp, event: e.target.value })}
-                          style={{ height: 32, fontSize: 12 }}
-                        >
-                          {followUpEvents.map(ev => (
-                            <option key={ev.id} value={ev.label}>
-                              {ev.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="erp-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                      <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Tanggal Pelaksanaan (Hari H)</label>
-                        <input
-                          type="date"
-                          className="erp-input"
-                          value={newFollowUp.date || todayStr}
-                          onChange={e => setNewFollowUp({ ...newFollowUp, date: e.target.value })}
-                          style={{ height: 32, fontSize: 12 }}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Target Jam / Waktu Bangunkan</label>
-                        <input
-                          type="time"
-                          className="erp-input"
-                          value={newFollowUp.time || '04:00'}
-                          onChange={e => setNewFollowUp({ ...newFollowUp, time: e.target.value })}
-                          style={{ height: 32, fontSize: 12 }}
-                        />
-                        <div style={{ display: 'flex', gap: 5, marginTop: 4, flexWrap: 'wrap' }}>
-                          {[
-                            { label: '04:00 (Subuh)', val: '04:00' },
-                            { label: '05:00', val: '05:00' },
-                            { label: '06:00', val: '06:00' },
-                            { label: '07:00', val: '07:00' }
-                          ].map(preset => (
-                            <button
-                              key={preset.val}
-                              type="button"
-                              onClick={() => setNewFollowUp({ ...newFollowUp, time: preset.val })}
-                              style={{
-                                fontSize: 10,
-                                padding: '2px 7px',
-                                borderRadius: 4,
-                                border: newFollowUp.time === preset.val ? '1px solid var(--brand)' : '1px solid var(--border)',
-                                background: newFollowUp.time === preset.val ? 'rgba(37, 99, 235, 0.12)' : 'var(--surface)',
-                                color: newFollowUp.time === preset.val ? 'var(--brand)' : 'var(--text-sub)',
-                                cursor: 'pointer',
-                                fontWeight: newFollowUp.time === preset.val ? 700 : 500
-                              }}
-                            >
-                              {preset.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="erp-field">
-                      <label className="erp-label" style={{ fontSize: 11.5, fontWeight: 600 }}>Catatan / Detail Instruksi *</label>
-                      <textarea
-                        className="erp-input"
-                        rows={2}
-                        placeholder={newFollowUp.type === 'Wake-Up Call' ? 'Contoh: Minta dibangunkan jam 4 pagi untuk persiapan penerbangan subuh...' : 'Tulis detail instruksi follow up...'}
-                        value={newFollowUp.note}
-                        onChange={e => setNewFollowUp({ ...newFollowUp, note: e.target.value })}
-                        style={{ fontSize: 12 }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 2 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={newFollowUp.showToAll}
-                          onChange={e => setNewFollowUp({ ...newFollowUp, showToAll: e.target.checked })}
-                        />
-                        <span>Show to all departments (Bagikan ke seluruh departemen)</span>
-                      </label>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>Petugas:</span>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          value={newFollowUp.user}
-                          readOnly
-                          style={{ background: 'var(--surface)', fontSize: 11.5, height: 28, width: 150 }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* TAB 2: Riwayat Log Penghapusan Audit */}
-              {followUpModalTab === 'logs' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
-                    <span style={{ color: 'var(--text-sub)' }}>
-                      Total tercatat: <strong>{followUpDeletionLogs.length}</strong> riwayat penghapusan
-                    </span>
-                    <span style={{ fontSize: 11, color: '#ef4444', fontWeight: 600, background: 'rgba(239, 68, 68, 0.08)', padding: '2px 8px', borderRadius: 4, border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                      🛡️ Audit Trail Terproteksi
-                    </span>
-                  </div>
-
-                  {followUpDeletionLogs.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-sub)', fontSize: 12.5, border: '1px dashed var(--border)', borderRadius: 8, background: 'var(--surface-hover)' }}>
-                      <History size={36} style={{ margin: '0 auto 10px', opacity: 0.4 }} />
-                      <p style={{ margin: 0, fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>Belum ada riwayat penghapusan</p>
-                      <p style={{ margin: '6px 0 0', fontSize: 11.5, maxWidth: 440, marginLeft: 'auto', marginRight: 'auto' }}>
-                        Setiap kali ada Type, Event, atau Follow-Up yang dihapus, sistem mewajibkan staf mencatat nama user dan alasan, lalu menyimpannya secara permanen di log ini.
-                      </p>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 'calc(100vh - 220px)', overflowY: 'auto', paddingRight: 4 }}>
-                      {followUpDeletionLogs.map(log => {
-                        const isType = log.category === 'TYPE';
-                        const isEvent = log.category === 'EVENT';
-
-                        return (
-                          <div
-                            key={log.id}
-                            style={{
-                              padding: '12px 16px',
-                              borderRadius: 8,
-                              border: '1px solid var(--border)',
-                              background: 'var(--surface)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 6,
-                              fontSize: 12.5
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span
-                                  className="chip"
-                                  style={{
-                                    fontSize: 10,
-                                    padding: '2px 7px',
-                                    fontWeight: 700,
-                                    background: isType ? '#f3e8ff' : isEvent ? '#e0e7ff' : '#fee2e2',
-                                    color: isType ? '#7e22ce' : isEvent ? '#3730a3' : '#991b1b',
-                                    border: `1px solid ${isType ? '#d8b4fe' : isEvent ? '#c7d2fe' : '#fca5a5'}`
-                                  }}
-                                >
-                                  {log.categoryLabel}
-                                </span>
-                                <strong style={{ color: 'var(--text-main)' }}>{log.itemName}</strong>
-                              </div>
-                              <span style={{ fontSize: 11, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
-                                ⏰ {log.timestamp}
-                              </span>
-                            </div>
-
-                            {log.details && (
-                              <div style={{ fontSize: 11.5, color: 'var(--text-sub)', lineHeight: 1.4 }}>
-                                {log.details}
-                              </div>
-                            )}
-
-                            <div
-                              style={{
-                                padding: '8px 12px',
-                                borderRadius: 6,
-                                background: 'rgba(239, 68, 68, 0.06)',
-                                border: '1px solid rgba(239, 68, 68, 0.2)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 3,
-                                marginTop: 3
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: '#991b1b' }}>
-                                <User size={12} /> Dihapus oleh: {log.deletedBy}
-                              </div>
-                              <div style={{ fontSize: 11.5, color: 'var(--text-main)', fontStyle: 'italic' }}>
-                                &ldquo;{log.reason}&rdquo;
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Drawer Footer */}
-            <div
-              className="erp-drawer-footer"
-              style={{
-                padding: '14px 24px',
-                borderTop: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                background: 'var(--surface)',
-                flexShrink: 0
-              }}
-            >
-              {followUpModalTab === 'list' ? (
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ color: '#ef4444', fontSize: 11.5, padding: '0 12px', height: 32 }}
-                  onClick={handlePromptVoidAllFollowUps}
-                  title="Batalkan seluruh follow up yang masih PENDING untuk stay ini"
-                >
-                  Batalkan Semua
-                </button>
-              ) : (
-                <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
-                  Log Audit Penghapusan Follow-Up Terproteksi
-                </div>
-              )}
-
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  onClick={() => setShowFollowUpModal(false)}
-                  disabled={!!opBusy}
-                  style={{ height: 32, fontSize: 12, padding: '0 14px' }}
-                >
-                  Tutup
-                </button>
-                {followUpModalTab === 'list' && (
-                  <button
-                    type="button"
-                    className="erp-btn erp-btn-primary"
-                    onClick={handleAddFollowUpModalSubmit}
-                    disabled={!!opBusy || !newFollowUp.note.trim()}
-                    title={newFollowUp.note.trim()
-                      ? 'Simpan follow up ke server'
-                      : 'Isi catatan follow up terlebih dahulu'}
-                    style={{ height: 32, fontSize: 12, padding: '0 18px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    {opBusy === 'follow_up'
-                      ? <RefreshCw size={14} className="animate-spin" />
-                      : <Save size={14} />}
-                    {opBusy === 'follow_up' ? 'Menyimpan...' : 'Simpan Follow Up'}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Tambah / Edit Follow-Up Type */}
-      {isTypeModalOpen && (
-        <div className="erp-overlay" style={{ zIndex: 10700 }} onClick={() => setIsTypeModalOpen(false)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 420, width: '92%', padding: 0, overflow: 'hidden' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div
-              className="erp-modal-header"
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CalendarClock size={16} color="var(--brand)" />
-                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
-                  {typeModalMode === 'add' ? 'Tambah Type Follow-Up Baru' : 'Edit Type Follow-Up'}
-                </h4>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setIsTypeModalOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveTypeModal}>
-              <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div className="erp-field">
-                  <label className="erp-label">Nama Type *</label>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    placeholder="Contoh: Doctor On Call, Wheelchair Support, VIP Setup..."
-                    value={typeInputLabel}
-                    onChange={e => setTypeInputLabel(e.target.value)}
-                    required
-                    autoFocus
-                    style={{ height: 28, fontSize: 11.5 }}
-                  />
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Pilih Icon / Emoji</label>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 4 }}>
-                    {['⏰', '🛎️', '🚗', '💳', '🔧', '🏥', '♿', '🎂', '🧺', '✈️', '📞', '📌', '🌸', '🧹'].map(em => (
-                      <button
-                        key={em}
-                        type="button"
-                        onClick={() => setTypeInputIcon(em)}
-                        style={{
-                          width: 28,
-                          height: 28,
-                          fontSize: 14,
-                          borderRadius: 4,
-                          border: typeInputIcon === em ? '1.5px solid var(--brand)' : '1px solid var(--border)',
-                          background: typeInputIcon === em ? 'rgba(37, 99, 235, 0.15)' : 'var(--surface-hover)',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {em}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    placeholder="Atau ketik emoji sendiri..."
-                    value={typeInputIcon}
-                    onChange={e => setTypeInputIcon(e.target.value)}
-                    style={{ height: 26, fontSize: 12, width: 80 }}
-                  />
-                </div>
-              </div>
-
-              <div
-                className="erp-modal-footer"
-                style={{
-                  padding: '10px 18px',
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: 8,
-                  background: 'var(--surface-hover)'
-                }}
-              >
-                <button
-                  type="button"
-                  className="erp-btn"
-                  onClick={() => setIsTypeModalOpen(false)}
-                  style={{ height: 28, fontSize: 11 }}
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="erp-btn erp-btn-primary"
-                  style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  <Save size={12} /> Simpan Type
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Tambah / Edit Follow-Up Event */}
-      {isEventModalOpen && (
-        <div className="erp-overlay" style={{ zIndex: 10700 }} onClick={() => setIsEventModalOpen(false)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 420, width: '92%', padding: 0, overflow: 'hidden' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div
-              className="erp-modal-header"
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Clock size={16} color="var(--brand)" />
-                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
-                  {eventModalMode === 'add' ? 'Tambah Event Baru' : 'Edit Event'}
-                </h4>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setIsEventModalOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEventModal}>
-              <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div className="erp-field">
-                  <label className="erp-label">Nama Event *</label>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    placeholder="Contoh: Pre-Arrival, Room Service, Late Night, Post-Departure..."
-                    value={eventInputLabel}
-                    onChange={e => setEventInputLabel(e.target.value)}
-                    required
-                    autoFocus
-                    style={{ height: 28, fontSize: 11.5 }}
-                  />
-                </div>
-              </div>
-
-              <div
-                className="erp-modal-footer"
-                style={{
-                  padding: '10px 18px',
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: 8,
-                  background: 'var(--surface-hover)'
-                }}
-              >
-                <button
-                  type="button"
-                  className="erp-btn"
-                  onClick={() => setIsEventModalOpen(false)}
-                  style={{ height: 28, fontSize: 11 }}
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="erp-btn erp-btn-primary"
-                  style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  <Save size={12} /> Simpan Event
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Edit Jadwal Follow-Up Item */}
-      {editingFollowUpItem && (
-        <div className="erp-overlay" style={{ zIndex: 10700 }} onClick={() => setEditingFollowUpItem(null)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 480, width: '92%', padding: 0, overflow: 'hidden' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div
-              className="erp-modal-header"
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Pencil size={16} color="var(--brand)" />
-                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
-                  Edit Jadwal Follow-Up
-                </h4>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setEditingFollowUpItem(null)}>
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditFollowUpItem}>
-              <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="erp-form-row">
-                  <div className="erp-field" style={{ flex: 1 }}>
-                    <label className="erp-label">Type</label>
-                    <select
-                      className="erp-select"
-                      value={editingFollowUpItem.type}
-                      onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, type: e.target.value })}
-                      style={{ height: 28, fontSize: 11.5 }}
-                    >
-                      {followUpTypes.map(t => (
-                        <option key={t.id} value={t.label}>
-                          {t.icon ? `${t.icon} ` : ''}{t.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="erp-field" style={{ flex: 1 }}>
-                    <label className="erp-label">Event</label>
-                    <select
-                      className="erp-select"
-                      value={editingFollowUpItem.event}
-                      onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, event: e.target.value })}
-                      style={{ height: 28, fontSize: 11.5 }}
-                    >
-                      {followUpEvents.map(ev => (
-                        <option key={ev.id} value={ev.label}>
-                          {ev.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Tanggal Pelaksanaan</label>
-                    <input
-                      type="date"
-                      className="erp-input"
-                      value={editingFollowUpItem.date}
-                      onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, date: e.target.value })}
-                      style={{ height: 28, fontSize: 11.5 }}
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Target Jam / Waktu</label>
-                    <input
-                      type="time"
-                      className="erp-input"
-                      value={editingFollowUpItem.time}
-                      onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, time: e.target.value })}
-                      style={{ height: 28, fontSize: 11.5 }}
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Status</label>
-                  <select
-                    className="erp-select"
-                    value={editingFollowUpItem.status}
-                    onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, status: e.target.value as any })}
-                    style={{ height: 28, fontSize: 11.5 }}
-                  >
-                    <option value="PENDING">PENDING</option>
-                    <option value="DONE">DONE (Selesai)</option>
-                    <option value="VOID">VOID (Dibatalkan)</option>
-                  </select>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Catatan / Note *</label>
-                  <textarea
-                    className="erp-input"
-                    rows={2}
-                    value={editingFollowUpItem.note}
-                    onChange={e => setEditingFollowUpItem({ ...editingFollowUpItem, note: e.target.value })}
-                    required
-                    style={{ fontSize: 11.5 }}
-                  />
-                </div>
-              </div>
-
-              <div
-                className="erp-modal-footer"
-                style={{
-                  padding: '10px 18px',
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: 8,
-                  background: 'var(--surface-hover)'
-                }}
-              >
-                <button
-                  type="button"
-                  className="erp-btn"
-                  onClick={() => setEditingFollowUpItem(null)}
-                  style={{ height: 28, fontSize: 11 }}
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="erp-btn erp-btn-primary"
-                  style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  <Save size={12} /> Simpan Perubahan
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Universal Deletion Confirmation Modal with Mandatory Reason & User Name */}
-      {deletionTarget && (
-        <div className="erp-overlay" style={{ zIndex: 10800 }} onClick={() => setDeletionTarget(null)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 460, width: '92%', padding: 0, overflow: 'hidden' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div
-              className="erp-modal-header"
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                background: 'var(--surface)'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Trash2 size={16} color="#ef4444" />
-                <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: '#ef4444' }}>
-                  Konfirmasi Hapus {deletionTarget.categoryLabel}
-                </h4>
-              </div>
-              <button
-                type="button"
-                className="erp-modal-close"
-                onClick={() => setDeletionTarget(null)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: 6, fontSize: 11.5, color: 'var(--text-main)' }}>
-                <div>Penghapusan akan dicatat secara permanen di <strong>Log Audit Sistem</strong>.</div>
-                <div style={{ marginTop: 4, fontWeight: 700, color: '#b91c1c' }}>
-                  Item yang akan dihapus: {deletionTarget.name}
-                </div>
-                {deletionTarget.details && (
-                  <div style={{ marginTop: 2, fontSize: 10.5, color: 'var(--text-sub)' }}>
-                    {deletionTarget.details}
-                  </div>
-                )}
-              </div>
-
-              {deletionReasonError && (
-                <div style={{ padding: '6px 10px', background: '#fee2e2', border: '1px solid #f87171', color: '#b91c1c', borderRadius: 4, fontSize: 11, fontWeight: 600 }}>
-                  ⚠️ {deletionReasonError}
-                </div>
-              )}
-
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 11 }}>
-                  Nama Petugas / User yang Menghapus <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  value={deletionUserName}
-                  onChange={e => {
-                    setDeletionUserName(e.target.value);
-                    if (deletionReasonError) setDeletionReasonError('');
-                  }}
-                  placeholder="Nama staf (misal: Bpk. Bambang - Front Desk)..."
-                  required
-                  style={{ height: 28, fontSize: 11.5 }}
-                />
-              </div>
-
-              <div className="erp-field">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label className="erp-label" style={{ fontSize: 11 }}>
-                    Alasan Penghapusan (Wajib Diisi) <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <span style={{ fontSize: 9.5, color: '#ef4444', fontWeight: 600 }}>Mandatory Reason</span>
-                </div>
-                <textarea
-                  className="erp-input"
-                  rows={2}
-                  value={deletionReason}
-                  onChange={e => {
-                    setDeletionReason(e.target.value);
-                    if (deletionReasonError) setDeletionReasonError('');
-                  }}
-                  placeholder="Contoh: Tamu membatalkan permintaan, salah input tipe permintaan, atau tidak diperlukan lagi..."
-                  required
-                  autoFocus
-                  style={{
-                    fontSize: 11.5,
-                    borderColor: deletionReasonError ? '#ef4444' : undefined,
-                    padding: '6px 8px',
-                    resize: 'none'
-                  }}
-                />
-              </div>
-            </div>
-
-            <div
-              className="erp-modal-footer"
-              style={{
-                padding: '10px 18px',
-                borderTop: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: 8,
-                background: 'var(--surface-hover)'
-              }}
-            >
-              <button
-                type="button"
-                className="erp-btn"
-                onClick={() => setDeletionTarget(null)}
-                style={{ height: 28, fontSize: 11, padding: '0 12px' }}
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                className="erp-btn"
-                onClick={handleConfirmDeletion}
-                style={{
-                  height: 28,
-                  fontSize: 11,
-                  padding: '0 14px',
-                  background: '#ef4444',
-                  color: '#ffffff',
-                  border: '1px solid #dc2626',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontWeight: 600
-                }}
-              >
-                <Trash2 size={12} /> Ya, Hapus &amp; Simpan ke Log
-              </button>
-            </div>
-          </div>
-        </div>
+        <FollowUpDrawer notes={stayNotes} today={todayStr} title={stayNotesTitle} onClose={() => setShowFollowUpModal(false)} />
       )}
 
       {/* 7. Group Booking Wizard Modal */}
@@ -12723,82 +10930,7 @@ export default function WalkInCheckInWizard({
 
       {/* 15. Add Extra Charge Modal */}
       {showAddExtraChargeModal && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowAddExtraChargeModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 460, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <PlusCircle size={18} color="#10b981" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Add Extra Charge (Layanan Tambahan)</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowAddExtraChargeModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="erp-field">
-                <label className="erp-label">Pilih Item Layanan</label>
-                <select
-                  className="erp-select"
-                  value={extraChargeItem}
-                  onChange={e => {
-                    setExtraChargeItem(e.target.value);
-                    if (e.target.value === 'Extra Bed') setExtraChargePrice(250000);
-                    if (e.target.value === 'Airport Shuttle') setExtraChargePrice(350000);
-                    if (e.target.value === 'Laundry Express') setExtraChargePrice(120000);
-                    if (e.target.value === 'Minibar Snack') setExtraChargePrice(50000);
-                  }}
-                >
-                  <option value="Extra Bed">Extra Bed (Rp 250.000)</option>
-                  <option value="Airport Shuttle">Airport Shuttle (Rp 350.000)</option>
-                  <option value="Laundry Express">Laundry Express (Rp 120.000)</option>
-                  <option value="Minibar Snack">Minibar Snack (Rp 50.000)</option>
-                </select>
-              </div>
-
-              <div className="erp-form-row">
-                <div className="erp-field">
-                  <label className="erp-label">Harga Satuan (IDR)</label>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <span style={{ position: 'absolute', left: 8, fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', pointerEvents: 'none', userSelect: 'none' }}>Rp</span>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      placeholder="0"
-                      value={extraChargePrice > 0 ? new Intl.NumberFormat('id-ID').format(extraChargePrice) : ''}
-                      onChange={e => {
-                        const raw = e.target.value.replace(/[^0-9]/g, '');
-                        setExtraChargePrice(raw ? parseInt(raw, 10) : 0);
-                      }}
-                      style={{ height: 28, fontSize: 12, padding: '2px 6px 2px 28px', textAlign: 'right', fontWeight: 600 }}
-                    />
-                  </div>
-                </div>
-                <div className="erp-field">
-                  <label className="erp-label">Jumlah / Qty</label>
-                  <input
-                    type="number"
-                    className="erp-input"
-                    min={1}
-                    value={extraChargeQty}
-                    onChange={e => setExtraChargeQty(parseInt(e.target.value) || 1)}
-                  />
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textAlign: 'right' }}>
-                Total: Rp {(extraChargePrice * extraChargeQty).toLocaleString('id-ID')}
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowAddExtraChargeModal(false)}>
-                Batal
-              </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleAddExtraCharge}>
-                Tambah Extra Charge
-              </button>
-            </div>
-          </div>
-        </div>
+        <QuickExtraChargeModal types={extraChargeTypesCfg} zIndex={10400} onAdd={handleAddExtraCharge} onClose={() => setShowAddExtraChargeModal(false)} />
       )}
 
       {/* 16. Add Allowance Modal */}
@@ -12838,7 +10970,7 @@ export default function WalkInCheckInWizard({
                 <textarea
                   className="erp-input"
                   rows={2}
-                  placeholder="Misal: Kompensasi AC kurang dingin / GM Discretionary Discount"
+                  placeholder="Alasan pemberian potongan"
                   value={allowanceReason}
                   onChange={e => setAllowanceReason(e.target.value)}
                 />
@@ -12850,71 +10982,6 @@ export default function WalkInCheckInWizard({
               </button>
               <button type="button" className="erp-btn erp-btn-primary" onClick={handleAddAllowance}>
                 Posting Allowance
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 17. Automatic Folio Routing Modal */}
-      {showFolioRoutingModal && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowFolioRoutingModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 500, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Split size={18} color="#10b981" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Automatic Folio Routing</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowFolioRoutingModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Pisahkan tagihan kamar dan layanan ke folio perusahaan atau folio sekunder secara otomatis:
-              </div>
-
-              <div className="erp-field">
-                <label className="erp-label">Target Folio Perusahaan / Rombongan</label>
-                <select
-                  className="erp-select"
-                  value={routingTargetFolio}
-                  onChange={e => setRoutingTargetFolio(e.target.value)}
-                >
-                  <option value="Sub-Folio B (Personal)">Sub-Folio B (Personal Guest Expense)</option>
-                  {groupData.masterFolio && (
-                    <option value={groupData.masterFolio}>Master Folio {groupData.masterFolio}</option>
-                  )}
-                  {cityLedgerCfg.map(a => <option key={a.id} value={a.name}>City Ledger {a.name}</option>)}
-                </select>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontSize: 12, fontWeight: 700 }}>Kategori Biaya yang Dirouting:</div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={routeRoomRent}
-                    onChange={e => setRouteRoomRent(e.target.checked)}
-                  />
-                  <span>Room Rent & Service Tax (Dibebankan ke Perusahaan)</span>
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={routeExtraCharges}
-                    onChange={e => setRouteExtraCharges(e.target.checked)}
-                  />
-                  <span>Extra Charges & F&B (Dibebankan ke Perusahaan)</span>
-                </label>
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowFolioRoutingModal(false)}>
-                Batal
-              </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveFolioRouting}>
-                Apply Routing
               </button>
             </div>
           </div>
@@ -13308,7 +11375,7 @@ export default function WalkInCheckInWizard({
                       <p style={{ margin: 0, fontWeight: 600, color: 'var(--text-main)' }}>Belum ada riwayat aksi</p>
                       <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-sub)' }}>
                         Riwayat akan terisi setiap kali ada perubahan durasi, pindah/tukar kamar,
-                        settlement, extra charge, allowance, routing, follow-up, atau check-in/out.
+                        settlement, extra charge, allowance, follow-up, atau check-in/out.
                       </p>
                     </div>
                   );

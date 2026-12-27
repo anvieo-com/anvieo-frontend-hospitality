@@ -174,6 +174,12 @@ interface CashierSummary {
   transfer: number;
   city_ledger: number;
   other: number;
+  folio_payments: number;
+  misc_sales: number;
+  outlet_cash: number;
+  property_payouts: number;
+  guest_paid_outs: number;
+  cash_net: number;
 }
 
 interface PhoneContact {
@@ -207,6 +213,16 @@ const cashierRows = (summary: CashierSummary | null): [string, number][] => [
   ['Transfer Bank', summary?.transfer ?? 0],
   ['City Ledger / Voucher', summary?.city_ledger ?? 0],
   ['Lainnya', summary?.other ?? 0],
+];
+
+/** Isi total penerimaan, uang tunai yang keluar, dan sisa uang tunai di laci */
+const cashierDetails = (summary: CashierSummary | null): [string, number][] => [
+  ['Dari pembayaran folio tamu', summary?.folio_payments ?? 0],
+  ['Dari Misc. Sales', summary?.misc_sales ?? 0],
+  ['Dari outlet dibayar tunai', summary?.outlet_cash ?? 0],
+  ['Pay Out properti (tunai)', -(summary?.property_payouts ?? 0)],
+  ['Paid Out tamu (tunai)', -(summary?.guest_paid_outs ?? 0)],
+  ['Kas tunai bersih di laci', summary?.cash_net ?? 0],
 ];
 
 interface FloorItem {
@@ -14251,7 +14267,6 @@ function StayView() {
               instruction: messageForm.message.trim(),
               trigger_events: ['CHECK_OUT'],
               is_blocking: false,
-              created_by_staff: 'FO Staff',
             };
 
             await api.post('/hotel/follow-ups', payload);
@@ -14273,7 +14288,7 @@ function StayView() {
             showToast('Pesan Tersimpan', `Pesan untuk Kamar ${messageForm.room_number} (${guestName}) berhasil disimpan ke database!`, 'success');
           } catch (err: any) {
             console.error('Failed to save guest message:', err);
-            showToast('Gagal Menyimpan Pesan', err?.response?.data?.detail || err?.message || 'Terjadi kesalahan sistem', 'warn');
+            showToast('Gagal Menyimpan Pesan', apiErrorMessage(err, 'Pesan gagal disimpan.'), 'warn');
           }
         };
 
@@ -14282,7 +14297,6 @@ function StayView() {
           try {
             if (msg.status === 'active') {
               await api.put(`/hotel/follow-ups/${msg.id}/resolve`, {
-                resolved_by_staff: 'FO Staff',
                 resolution_remarks: 'Selesai ditindaklanjuti oleh Front Desk',
               });
             } else {
@@ -14294,7 +14308,7 @@ function StayView() {
             window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
           } catch (err: any) {
             console.error('Failed to toggle guest message status:', err);
-            showToast('Gagal Mengubah Status', err?.response?.data?.detail || err?.message || 'Terjadi kesalahan', 'warn');
+            showToast('Gagal Mengubah Status', apiErrorMessage(err, 'Perubahan gagal disimpan.'), 'warn');
           }
         };
 
@@ -14312,7 +14326,7 @@ function StayView() {
             window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
           } catch (err: any) {
             console.error('Failed to delete guest message:', err);
-            showToast('Gagal Menghapus Pesan', err?.response?.data?.detail || err?.message || 'Terjadi kesalahan', 'warn');
+            showToast('Gagal Menghapus Pesan', apiErrorMessage(err, 'Perubahan gagal disimpan.'), 'warn');
           }
         };
 
@@ -17575,7 +17589,7 @@ function StayView() {
                 <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>TANGGAL BISNIS HOTEL</div>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>{formatFullDateIndo(hotelToday)}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                  {cashierSummary ? `${cashierSummary.transaction_count} pembayaran, semua petugas` : 'Memuat penerimaan...'}
+                  {cashierSummary ? `${cashierSummary.transaction_count} pembayaran dan penjualan, semua petugas` : 'Memuat penerimaan...'}
                 </div>
               </div>
 
@@ -17593,6 +17607,12 @@ function StayView() {
                       Rp {(cashierSummary?.total ?? 0).toLocaleString('id-ID')}
                     </td>
                   </tr>
+                  {cashierDetails(cashierSummary).map(([label, amount]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>Rp {amount.toLocaleString('id-ID')}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -17623,8 +17643,8 @@ function StayView() {
                     title: 'Laporan Kasir (Cashier Report)',
                     subtitle: `Tanggal bisnis: ${hotelToday}`,
                     headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
-                    rows: cashierRows(cashierSummary).map(([label, amount]) => [label, `Rp ${amount.toLocaleString('id-ID')}`]),
-                    totals: ['TOTAL PENERIMAAN', `Rp ${(cashierSummary?.total ?? 0).toLocaleString('id-ID')}`],
+                    rows: [...cashierRows(cashierSummary), ['TOTAL PENERIMAAN', cashierSummary?.total ?? 0] as [string, number], ...cashierDetails(cashierSummary).slice(0, -1)].map(([label, amount]) => [label, `Rp ${amount.toLocaleString('id-ID')}`]),
+                    totals: ['KAS TUNAI BERSIH DI LACI', `Rp ${(cashierSummary?.cash_net ?? 0).toLocaleString('id-ID')}`],
                     filename: `Laporan_Kasir_${hotelToday}.doc`
                   });
                   showToast('Word Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Word (.doc).', 'success');
@@ -17642,8 +17662,8 @@ function StayView() {
                     title: 'Laporan Kasir (Cashier Report)',
                     subtitle: `Tanggal bisnis: ${hotelToday}`,
                     headers: ['Keterangan Transaksi', 'Jumlah (Rp)'],
-                    rows: cashierRows(cashierSummary),
-                    totals: ['TOTAL PENERIMAAN', cashierSummary?.total ?? 0],
+                    rows: [...cashierRows(cashierSummary), ['TOTAL PENERIMAAN', cashierSummary?.total ?? 0], ...cashierDetails(cashierSummary).slice(0, -1)],
+                    totals: ['KAS TUNAI BERSIH DI LACI', cashierSummary?.cash_net ?? 0],
                     filename: `Laporan_Kasir_${hotelToday}.xlsx`
                   });
                   showToast('Excel Berhasil Diunduh', 'Laporan Kasir berhasil diunduh dalam format Excel (.xlsx).', 'success');

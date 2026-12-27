@@ -7,7 +7,8 @@ import {
   User, CheckCircle, Reply, Archive, Star,
   AlertTriangle, Filter
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -15,7 +16,6 @@ interface UserMessage {
   id: string;
   sender_id?: string;
   sender_name: string;
-  recipient_users: any[];
   recipient_names?: string;
   subject: string;
   body: string;
@@ -24,18 +24,13 @@ interface UserMessage {
   created_at?: string;
 }
 
-const SAMPLE_STAFF_LIST = [
-  { user_id: 'all', name: 'Semua Desk Clerk & Front Office' },
-  { user_id: 'fo-supervisor', name: 'Supervisor Front Desk' },
-  { user_id: 'duty-mgr', name: 'Duty Manager (On Duty)' },
-  { user_id: 'cashier-1', name: 'Kasir Shift 1 (Pagi)' },
-  { user_id: 'cashier-2', name: 'Kasir Shift 2 (Sore)' },
-  { user_id: 'night-auditor', name: 'Night Auditor' },
-  { user_id: 'hk-lead', name: 'Housekeeping Supervisor' },
-  { user_id: 'gm', name: 'General Manager' }
-];
+const EVERYONE = { id: 'all', name: 'Semua staf' };
 
 export default function MessageBoxPage() {
+  const { canCreate, canDelete } = usePerm('/hotel/utilities/message-box');
+  const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
+  const [staffSearch, setStaffSearch] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
   const [folder, setFolder] = useState<'inbox' | 'sent' | 'trash'>('inbox');
   const [messages, setMessages] = useState<UserMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +42,7 @@ export default function MessageBoxPage() {
   const [showCompose, setShowCompose] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [composeForm, setComposeForm] = useState({
-    recipient_ids: ['all'],
+    recipient_ids: [] as string[],
     subject: '',
     body: '',
     priority: 'Normal'
@@ -68,19 +63,11 @@ export default function MessageBoxPage() {
       params.append('folder', folder);
       if (search) params.append('search', search);
 
-      const res = await api.get(`/hotel/utilities/messages?${params.toString()}`);
-      if (Array.isArray(res)) {
-        setMessages(res);
-        if (res.length > 0 && (!selectedMessage || !res.find(m => m.id === selectedMessage.id))) {
-          setSelectedMessage(res[0]);
-        }
-      } else {
-        setMessages([]);
-        setSelectedMessage(null);
-      }
-    } catch (err: any) {
-      console.error('Fetch messages error', err);
-      notify('Gagal memuat kotak pesan', false);
+      const res = await api.get<{ data: UserMessage[]; unread: number }>(`/hotel/utilities/messages?${params.toString()}`);
+      setMessages(res.data);
+      setUnreadCount(res.unread);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Kotak pesan gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -90,9 +77,15 @@ export default function MessageBoxPage() {
     fetchMessages();
   }, [fetchMessages]);
 
+  useEffect(() => {
+    api.get<{ id: string; name: string }[]>('/hotel/utilities/staff')
+      .then(setStaff)
+      .catch(err => notify(apiErrorMessage(err, 'Daftar penerima gagal dimuat.'), false));
+  }, []);
+
   const handleOpenCompose = () => {
     setComposeForm({
-      recipient_ids: ['all'],
+      recipient_ids: [],
       subject: '',
       body: '',
       priority: 'Normal'
@@ -107,17 +100,18 @@ export default function MessageBoxPage() {
       await api.get(`/hotel/utilities/messages/${msg.id}`);
       // Mark local as read
       setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: true } : m));
-    } catch {}
+      if (!msg.is_read && folder === 'inbox') setUnreadCount(n => Math.max(0, n - 1));
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Pesan gagal ditandai sudah dibaca.'), false);
+    }
   };
 
+  // "Semua staf" dan pilihan per orang saling meniadakan
   const toggleRecipient = (uid: string) => {
     setComposeForm(prev => {
-      const exists = prev.recipient_ids.includes(uid);
-      if (exists) {
-        return { ...prev, recipient_ids: prev.recipient_ids.filter(id => id !== uid) };
-      } else {
-        return { ...prev, recipient_ids: [...prev.recipient_ids, uid] };
-      }
+      const others = prev.recipient_ids.filter(id => id !== uid && id !== EVERYONE.id);
+      if (prev.recipient_ids.includes(uid)) return { ...prev, recipient_ids: others };
+      return { ...prev, recipient_ids: uid === EVERYONE.id ? [EVERYONE.id] : [...others, uid] };
     });
   };
 
@@ -134,9 +128,8 @@ export default function MessageBoxPage() {
 
     setIsSending(true);
     try {
-      const selectedStaff = SAMPLE_STAFF_LIST.filter(s => composeForm.recipient_ids.includes(s.user_id));
       await api.post('/hotel/utilities/messages', {
-        recipient_users: selectedStaff,
+        recipient_ids: composeForm.recipient_ids,
         subject: composeForm.subject.trim(),
         body: composeForm.body.trim(),
         priority: composeForm.priority
@@ -144,9 +137,8 @@ export default function MessageBoxPage() {
       notify('Pesan berhasil dikirim ke penerima');
       setShowCompose(false);
       if (folder === 'sent') fetchMessages();
-    } catch (err: any) {
-      console.error('Send message error', err);
-      notify('Gagal mengirim pesan', false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Pesan gagal dikirim.'), false);
     } finally {
       setIsSending(false);
     }
@@ -159,7 +151,18 @@ export default function MessageBoxPage() {
       setReadModalOpen(false);
       fetchMessages();
     } catch (err) {
-      notify('Gagal membuang pesan', false);
+      notify(apiErrorMessage(err, 'Pesan gagal dibuang.'), false);
+    }
+  };
+
+  const handleRestore = async (id: string) => {
+    try {
+      await api.post(`/hotel/utilities/messages/${id}/trash?restore=true`, {});
+      notify('Pesan dikembalikan');
+      setReadModalOpen(false);
+      fetchMessages();
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Pesan gagal dikembalikan.'), false);
     }
   };
 
@@ -171,11 +174,9 @@ export default function MessageBoxPage() {
       setReadModalOpen(false);
       fetchMessages();
     } catch (err) {
-      notify('Gagal menghapus pesan', false);
+      notify(apiErrorMessage(err, 'Pesan gagal dihapus.'), false);
     }
   };
-
-  const unreadCount = messages.filter(m => !m.is_read).length;
 
   return (
     <div className="erp-page">
@@ -191,19 +192,19 @@ export default function MessageBoxPage() {
         <div>
           <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Mail size={18} color="var(--brand)" />
-            <span>Message Box (Komunikasi Internal Front Desk)</span>
+            <span>Message Box</span>
           </div>
           <div className="erp-topbar-sub">
-            Front Desk &middot; Utilities &middot; Berbagi informasi, memo serah terima shift, instruksi manajer, dan komunikasi antar desk clerk
+            Front Desk &middot; Utilities &middot; Pesan antar pengguna portal: memo serah terima shift, instruksi, dan informasi
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="erp-btn" onClick={fetchMessages} title="Refresh pesan">
             <RefreshCw size={14} /> Refresh
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCompose}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCompose}>
             <Plus size={14} /> Tulis Pesan Baru (Write Message)
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -216,13 +217,13 @@ export default function MessageBoxPage() {
           
           {/* Left: Folder Nav */}
           <div className="erp-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <button
+            {canCreate && <button
               className="erp-btn erp-btn-primary"
               style={{ width: '100%', marginBottom: 12, height: 36, justifyContent: 'center' }}
               onClick={handleOpenCompose}
             >
               <Plus size={14} /> Tulis Pesan
-            </button>
+            </button>}
 
             <button
               className={`erp-btn ${folder === 'inbox' ? 'erp-btn-primary' : ''}`}
@@ -259,7 +260,7 @@ export default function MessageBoxPage() {
             </button>
 
             <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border)', paddingTop: 10, fontSize: 11, color: 'var(--text-sub)' }}>
-              Komunikasi aman terisolasi pada database properti hotel.
+              Membuang pesan hanya mengosongkan kotak Anda sendiri.
             </div>
           </div>
 
@@ -318,7 +319,7 @@ export default function MessageBoxPage() {
                         </td>
                         <td>
                           <span style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: 13 }}>
-                            {folder === 'sent' ? (m.recipient_names || 'Penerima') : m.sender_name}
+                            {folder === 'sent' ? m.recipient_names : m.sender_name}
                           </span>
                         </td>
                         <td>
@@ -353,13 +354,16 @@ export default function MessageBoxPage() {
                                 <Trash2 size={13} color="#ef4444" />
                               </button>
                             ) : (
-                              <button
-                                className="erp-btn-icon"
-                                title="Hapus Permanen"
-                                onClick={() => handleDeletePermanent(m.id)}
-                              >
-                                <Trash2 size={13} color="#ef4444" />
-                              </button>
+                              <>
+                                <button className="erp-btn-icon" title="Kembalikan" onClick={() => handleRestore(m.id)}>
+                                  <Reply size={13} color="var(--brand)" />
+                                </button>
+                                {canDelete && (
+                                  <button className="erp-btn-icon" title="Hapus Permanen" onClick={() => handleDeletePermanent(m.id)}>
+                                    <Trash2 size={13} color="#ef4444" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>
@@ -405,13 +409,14 @@ export default function MessageBoxPage() {
               <div className="erp-drawer-body">
                 {/* Recipients Multi-select */}
                 <div className="erp-field" style={{ marginBottom: 14 }}>
-                  <label className="erp-label">Penerima Pesan (Select Users) *</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 6, marginTop: 4 }}>
-                    {SAMPLE_STAFF_LIST.map((staff) => {
-                      const checked = composeForm.recipient_ids.includes(staff.user_id);
+                  <label className="erp-label">Penerima *</label>
+                  {staff.length > 8 && <input className="erp-input" placeholder="Cari nama..." value={staffSearch} onChange={e => setStaffSearch(e.target.value)} />}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 6, marginTop: 4, maxHeight: 260, overflowY: 'auto' }}>
+                    {[EVERYONE, ...staff].filter(p => composeForm.recipient_ids.includes(p.id) || p.name.toLowerCase().includes(staffSearch.trim().toLowerCase())).map((person) => {
+                      const checked = composeForm.recipient_ids.includes(person.id);
                       return (
                         <label
-                          key={staff.user_id}
+                          key={person.id}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -427,9 +432,9 @@ export default function MessageBoxPage() {
                           <input
                             type="checkbox"
                             checked={checked}
-                            onChange={() => toggleRecipient(staff.user_id)}
+                            onChange={() => toggleRecipient(person.id)}
                           />
-                          <span style={{ fontWeight: checked ? 700 : 500 }}>{staff.name}</span>
+                          <span style={{ fontWeight: checked ? 700 : 500 }}>{person.name}</span>
                         </label>
                       );
                     })}
@@ -529,7 +534,7 @@ export default function MessageBoxPage() {
                     <strong style={{ color: 'var(--text-main)' }}>Pengirim:</strong> {selectedMessage.sender_name}
                   </div>
                   <div>
-                    <strong style={{ color: 'var(--text-main)' }}>Penerima:</strong> {selectedMessage.recipient_names || 'Semua Staf'}
+                    <strong style={{ color: 'var(--text-main)' }}>Penerima:</strong> {selectedMessage.recipient_names}
                   </div>
                   <div>
                     <strong style={{ color: 'var(--text-main)' }}>Waktu:</strong> {selectedMessage.created_at ? new Date(selectedMessage.created_at).toLocaleString('id-ID') : '-'}
@@ -554,14 +559,15 @@ export default function MessageBoxPage() {
             </div>
 
             <div className="erp-modal-footer">
-              <button
-                type="button"
-                className="erp-btn"
-                style={{ color: '#ef4444' }}
-                onClick={() => handleTrashMessage(selectedMessage.id)}
-              >
-                <Trash2 size={13} /> Pindahkan ke Trash
-              </button>
+              {folder === 'trash' ? (
+                <button type="button" className="erp-btn" onClick={() => handleRestore(selectedMessage.id)}>
+                  <Reply size={13} /> Kembalikan
+                </button>
+              ) : (
+                <button type="button" className="erp-btn" style={{ color: '#ef4444' }} onClick={() => handleTrashMessage(selectedMessage.id)}>
+                  <Trash2 size={13} /> Pindahkan ke Trash
+                </button>
+              )}
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"

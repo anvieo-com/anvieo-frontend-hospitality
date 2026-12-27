@@ -1,477 +1,159 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  MessageSquare, Star, Search, RefreshCw, Plus, Heart, Sparkles,
-  TrendingUp, ThumbsUp, ThumbsDown, CheckCircle2, AlertCircle,
-  Filter, Calendar, User, Phone, X, Save, MessageCircle
-} from 'lucide-react';
-import { api } from '@/lib/api';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Plus, Search, Star, Trash2 } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { fmtDateTime } from '@/lib/styles';
+import { Badge, EmptyRow, Field, GrmPage, Modal, Stats, useAsk, useToast } from '@/components/hotel/grm/kit';
+import type { Feedback } from '@/components/hotel/grm/types';
 
-interface FeedbackItem {
-  id: string;
-  guest_name: string;
-  room_number: string;
-  nps_score: number; // 0-10
-  rating_reception: number; // 1-5
-  rating_cleanliness: number; // 1-5
-  rating_fnb: number; // 1-5
-  rating_facilities: number; // 1-5
-  comment: string;
-  source: 'WhatsApp' | 'Email' | 'FrontDesk Form';
-  submitted_at: string;
-  follow_up_needed: boolean;
-}
+const RATINGS = [
+  ['rating_reception', 'Front desk'], ['rating_cleanliness', 'Kebersihan'], ['rating_fnb', 'Restoran'], ['rating_facilities', 'Fasilitas'],
+] as const;
+const SOURCES = ['FrontDesk Form', 'WhatsApp', 'Email'];
+const BLANK = {
+  guest_name: '', room_number: '', nps_score: 8, rating_reception: 4, rating_cleanliness: 4, rating_fnb: 4,
+  rating_facilities: 4, comment: '', source: SOURCES[0],
+};
+
+const scoreTone = (n: number): [string, string, string] =>
+  n >= 9 ? [`${n} / 10`, '#d1fae5', '#059669'] : n >= 7 ? [`${n} / 10`, '#fef3c7', '#d97706'] : [`${n} / 10`, '#fee2e2', '#dc2626'];
 
 export default function FeedbacksPage() {
-  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/grm/feedbacks');
+  const [rows, setRows] = useState<Feedback[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
-  const [filterScore, setFilterScore] = useState('all');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const [filter, setFilter] = useState('');
+  const [form, setForm] = useState<typeof BLANK | null>(null);
+  const [toast, notify] = useToast();
+  const [dialog, ask] = useAsk();
 
-  // New Feedback Modal
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [newFeedback, setNewFeedback] = useState({
-    guest_name: '',
-    room_number: '',
-    nps_score: 9,
-    rating_reception: 5,
-    rating_cleanliness: 5,
-    rating_fnb: 4,
-    rating_facilities: 5,
-    comment: '',
-    source: 'FrontDesk Form' as any
-  });
-
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const fetchFeedbacks = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/hotel/feedbacks');
-      if (res && Array.isArray(res) && res.length > 0) {
-        const mapped = res.map((f: any) => ({
-          id: f.id,
-          guest_name: f.guest_name || 'Tamu',
-          room_number: f.room_number || '-',
-          nps_score: f.rating ? f.rating * 2 : 8,
-          rating_reception: f.rating || 5,
-          rating_cleanliness: f.rating || 5,
-          rating_fnb: f.rating || 4,
-          rating_facilities: f.rating || 5,
-          comment: f.comments || '',
-          source: (f.channel || 'FrontDesk Form') as any,
-          submitted_at: f.created_at ? new Date(f.created_at).toLocaleDateString() : 'Hari ini',
-          follow_up_needed: f.sentiment === 'NEGATIVE' || (f.rating && f.rating <= 3)
-        }));
-        setFeedbacks(mapped);
-      } else {
-        // Fallback default demo data
-        setFeedbacks([
-          {
-            id: 'fb-1',
-            guest_name: 'Budi Raharjo',
-            room_number: '801',
-            nps_score: 9,
-            rating_reception: 5,
-            rating_cleanliness: 5,
-            rating_fnb: 4,
-            rating_facilities: 5,
-            comment: 'Pelayanan VVIP sangat memuaskan, buah segar selalu disediakan tiap pagi.',
-            source: 'WhatsApp',
-            submitted_at: '18 Sep 2026',
-            follow_up_needed: false
-          },
-          {
-            id: 'fb-2',
-            guest_name: 'Jessica Tanujaya',
-            room_number: '705',
-            nps_score: 10,
-            rating_reception: 5,
-            rating_cleanliness: 5,
-            rating_fnb: 5,
-            rating_facilities: 5,
-            comment: 'Bantal memory foam dan pemandangan dari lantai 7 sangat luar biasa! Pasti kembali lagi.',
-            source: 'Email',
-            submitted_at: '17 Sep 2026',
-            follow_up_needed: false
-          },
-          {
-            id: 'fb-3',
-            guest_name: 'Rian Pratama',
-            room_number: '305',
-            nps_score: 5,
-            rating_reception: 4,
-            rating_cleanliness: 4,
-            rating_fnb: 2,
-            rating_facilities: 4,
-            comment: 'Pesanan room service sangat lama dan makanan tiba dalam kondisi dingin.',
-            source: 'FrontDesk Form',
-            submitted_at: '19 Sep 2026',
-            follow_up_needed: true
-          }
-        ]);
-      }
+      setRows((await api.get<Feedback[]>('/hotel/feedbacks')) || []);
     } catch (e) {
-      console.error(e);
-      notify('Gagal memuat feedback dari server, menampilkan data lokal', false);
+      notify(apiErrorMessage(e, 'Kuesioner belum bisa dimuat'), false);
     } finally {
       setLoading(false);
     }
-  };
+  }, [notify]);
 
-  useEffect(() => {
-    fetchFeedbacks();
-  }, []);
+  useEffect(() => { void fetchData(); }, [fetchData]);
 
-  const handleSaveFeedback = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFeedback.guest_name) {
-      notify('Nama tamu wajib diisi', false);
-      return;
-    }
-
+  const run = async (work: () => Promise<unknown>, success: string, failure: string) => {
+    setBusy(true);
     try {
-      await api.post('/hotel/feedbacks', {
-        guest_name: newFeedback.guest_name,
-        room_number: newFeedback.room_number || '',
-        rating: Math.round(Number(newFeedback.nps_score) / 2) || 5,
-        category: 'EXPERIENCE',
-        comments: newFeedback.comment,
-        channel: newFeedback.source
-      });
-
-      notify(`Feedback dari ${newFeedback.guest_name} berhasil dicatat di sistem.`);
-      setIsModalOpen(false);
-      setNewFeedback({
-        guest_name: '',
-        room_number: '',
-        nps_score: 9,
-        rating_reception: 5,
-        rating_cleanliness: 5,
-        rating_fnb: 4,
-        rating_facilities: 5,
-        comment: '',
-        source: 'FrontDesk Form'
-      });
-      fetchFeedbacks();
-    } catch (err: any) {
-      console.error(err);
-      notify(err.message || 'Gagal menyimpan feedback', false);
+      await work();
+      notify(success);
+      setForm(null);
+      await fetchData();
+    } catch (e) {
+      notify(apiErrorMessage(e, failure), false);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleDeleteFeedback = async (id: string) => {
-    if (!confirm('Hapus feedback ini?')) return;
-    try {
-      await api.delete(`/hotel/feedbacks/${id}`);
-      notify('Feedback berhasil dihapus!');
-      fetchFeedbacks();
-    } catch (err: any) {
-      console.error(err);
-      notify(err.message || 'Gagal menghapus feedback', false);
-    }
+  const pending = rows.filter((f) => f.follow_up_needed && !f.follow_up_resolved);
+  const promoters = rows.filter((f) => f.nps_score >= 9).length;
+  const detractors = rows.filter((f) => f.nps_score <= 6).length;
+  const share = (n: number) => (rows.length ? `${Math.round((n / rows.length) * 100)}% dari ${rows.length} kuesioner` : 'Belum ada kuesioner');
+  const nps = rows.length ? Math.round(((promoters - detractors) / rows.length) * 100) : null;
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((f) =>
+      (!filter || (filter === 'pending' ? f.follow_up_needed && !f.follow_up_resolved : filter === 'promoter' ? f.nps_score >= 9 : f.nps_score <= 6)) &&
+      (!q || `${f.guest_name} ${f.room_number} ${f.comment}`.toLowerCase().includes(q)));
+  }, [rows, search, filter]);
+
+  const remove = async (f: Feedback) => {
+    if (await ask('Hapus kuesioner?', `Kuesioner dari ${f.guest_name} akan dihapus permanen dan nilai NPS ikut berubah.`))
+      void run(() => api.delete(`/hotel/feedbacks/${f.id}`), 'Kuesioner dihapus.', 'Kuesioner belum terhapus');
   };
-
-  // NPS Calculations
-  const promoters = feedbacks.filter(f => f.nps_score >= 9).length;
-  const passives = feedbacks.filter(f => f.nps_score >= 7 && f.nps_score <= 8).length;
-  const detractors = feedbacks.filter(f => f.nps_score <= 6).length;
-  const total = feedbacks.length || 1;
-  const npsCalculated = Math.round(((promoters - detractors) / total) * 100);
-
-  const filteredFeedbacks = useMemo(() => {
-    return feedbacks.filter(f => {
-      const matchSearch =
-        f.guest_name.toLowerCase().includes(search.toLowerCase()) ||
-        f.room_number.includes(search) ||
-        f.comment.toLowerCase().includes(search.toLowerCase());
-
-      if (filterScore === 'promoter') return matchSearch && f.nps_score >= 9;
-      if (filterScore === 'detractor') return matchSearch && f.nps_score <= 6;
-      return matchSearch;
-    });
-  }, [feedbacks, search, filterScore]);
 
   return (
-    <div className="erp-page" style={{ background: 'var(--bg-main)', minHeight: '100vh' }}>
-      {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 10100 }}
-        >
-          {toast.msg}
+    <GrmPage
+      icon={Star} title="Kuesioner Kepuasan Tamu" subtitle="Net Promoter Score, nilai tiap layanan, dan tindak lanjut tamu yang kecewa"
+      loading={loading} onRefresh={fetchData}
+      actions={canCreate && <button type="button" className="erp-btn erp-btn-primary" onClick={() => setForm(BLANK)}><Plus size={14} /> Isi Kuesioner</button>}
+    >
+      {toast}{dialog}
+      <Stats items={[
+        { label: 'Net Promoter Score', value: nps === null ? '-' : nps > 0 ? `+${nps}` : nps, note: 'Skala -100 sampai +100', color: '#2563eb' },
+        { label: 'Promotor (9-10)', value: promoters, note: share(promoters), color: '#059669' },
+        { label: 'Detraktor (0-6)', value: detractors, note: share(detractors), color: '#dc2626' },
+        { label: 'Perlu ditindaklanjuti', value: pending.length, note: 'Skor 6 ke bawah, atau ada nilai layanan 1-2', color: '#d97706' },
+      ]} />
+      <div className="erp-card" style={{ padding: 0 }}>
+        <div style={{ display: 'flex', gap: 10, padding: 14, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-sub)' }} />
+            <input className="erp-input" style={{ paddingLeft: 32 }} placeholder="Cari tamu, kamar, atau komentar" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <select className="erp-select" style={{ width: 210 }} aria-label="Saringan" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">Semua kuesioner</option>
+            <option value="pending">Perlu ditindaklanjuti</option>
+            <option value="promoter">Promotor (9-10)</option>
+            <option value="detractor">Detraktor (0-6)</option>
+          </select>
         </div>
-      )}
-
-      {/* Topbar */}
-      <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-            <MessageSquare size={20} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              Kuesioner & Evaluasi Kepuasan Tamu
-            </h1>
-            <p style={{ fontSize: 12, margin: 0, color: 'var(--text-muted)' }}>
-              Analisis Net Promoter Score (NPS), Rating Kategori Layanan & Tindak Lanjut Keluhan
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button className="erp-btn" onClick={fetchFeedbacks} style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Segarkan
-          </button>
-          <button
-            className="erp-btn erp-btn-primary"
-            style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            onClick={() => setIsModalOpen(true)}
-          >
-            <Plus size={13} /> Input Kuesioner Manual
-          </button>
-        </div>
-      </div>
-
-      <div className="erp-scroll" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {/* NPS Header Card */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-          <div className="erp-card" style={{ padding: 16, borderLeft: '4px solid #10b981' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Net Promoter Score (NPS)</span>
-            <div style={{ fontSize: 26, fontWeight: 700, color: '#10b981', marginTop: 4 }}>
-              +{npsCalculated}
-            </div>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-              Skala: -100 s/d +100
-            </span>
-          </div>
-
-          <div className="erp-card" style={{ padding: 16, borderLeft: '4px solid #10b981' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Promoters (Skor 9-10)</span>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#10b981', marginTop: 4 }}>
-              {promoters} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>({Math.round((promoters / total) * 100)}%)</span>
-            </div>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-              Tamu sangat puas & merekomendasikan
-            </span>
-          </div>
-
-          <div className="erp-card" style={{ padding: 16, borderLeft: '4px solid #f59e0b' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Passives (Skor 7-8)</span>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#f59e0b', marginTop: 4 }}>
-              {passives} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>({Math.round((passives / total) * 100)}%)</span>
-            </div>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-              Tamu cukup puas tanpa komplain
-            </span>
-          </div>
-
-          <div className="erp-card" style={{ padding: 16, borderLeft: '4px solid #ef4444' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Detractors (Skor &le; 6)</span>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#ef4444', marginTop: 4 }}>
-              {detractors} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>({Math.round((detractors / total) * 100)}%)</span>
-            </div>
-            <span style={{ fontSize: 11, color: '#ef4444', marginTop: 4, display: 'block' }}>
-              Pemicu tiket follow-up GRM
-            </span>
-          </div>
-        </div>
-
-        {/* Feedback List Table */}
-        <div className="erp-card">
-          <div className="erp-card-header" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Daftar Ulasan & Feedback Tamu</span>
-              <select
-                className="erp-select"
-                style={{ height: 30, fontSize: 12, width: 140 }}
-                value={filterScore}
-                onChange={e => setFilterScore(e.target.value)}
-              >
-                <option value="all">Semua Skor</option>
-                <option value="promoter">Promoters (&ge; 9)</option>
-                <option value="detractor">Detractors (&le; 6)</option>
-              </select>
-            </div>
-
-            <div style={{ position: 'relative', width: 280 }}>
-              <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input
-                className="erp-input"
-                style={{ height: 30, paddingLeft: 28, fontSize: 12 }}
-                placeholder="Cari tamu, komentar..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>NPS (0-10)</th>
-                  <th>Nama Tamu & Kamar</th>
-                  <th>Front Desk</th>
-                  <th>Kebersihan</th>
-                  <th>Restoran</th>
-                  <th>Fasilitas</th>
-                  <th>Komentar Tamu</th>
-                  <th>Saluran</th>
-                  <th style={{ textAlign: 'right', width: 80 }}>Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredFeedbacks.map(f => (
-                  <tr key={f.id}>
-                    <td>
-                      <span
-                        className={`chip ${f.nps_score >= 9 ? 'chip-green' : f.nps_score >= 7 ? 'chip-amber' : 'chip-red'}`}
-                        style={{ fontWeight: 700, fontSize: 12 }}
-                      >
-                        {f.nps_score} / 10
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{f.guest_name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Kamar {f.room_number}</div>
-                    </td>
-                    <td><span style={{ color: '#f59e0b', fontWeight: 600 }}>★ {f.rating_reception}</span></td>
-                    <td><span style={{ color: '#f59e0b', fontWeight: 600 }}>★ {f.rating_cleanliness}</span></td>
-                    <td><span style={{ color: '#f59e0b', fontWeight: 600 }}>★ {f.rating_fnb}</span></td>
-                    <td><span style={{ color: '#f59e0b', fontWeight: 600 }}>★ {f.rating_facilities}</span></td>
-                    <td style={{ maxWidth: 300, fontSize: 12 }}>
-                      &ldquo;{f.comment}&rdquo;
-                    </td>
-                    <td>
-                      <span className="chip chip-blue" style={{ fontSize: 10 }}>{f.source}</span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {f.follow_up_needed ? (
-                        <button
-                          className="erp-btn erp-btn-primary"
-                          style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                          title={`Hubungi Tamu ${f.guest_name} (Follow-Up)`}
-                          onClick={() => notify(`Tiket follow-up untuk ${f.guest_name} telah diterbitkan ke Duty Manager.`)}
-                        >
-                          <Phone size={12} />
-                        </button>
-                      ) : (
-                        <span title="Tamu Puas" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, color: '#10b981' }}>
-                          <CheckCircle2 size={13} />
-                        </span>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="erp-table">
+            <thead><tr><th>NPS</th><th>Tamu</th>{RATINGS.map(([k, label]) => <th key={k}>{label}</th>)}<th>Komentar</th><th>Saluran</th><th>Tindak Lanjut</th><th>Aksi</th></tr></thead>
+            <tbody>
+              {shown.map((f) => (
+                <tr key={f.id}>
+                  <td><Badge tone={scoreTone(f.nps_score)} /></td>
+                  <td><b>{f.guest_name}</b><div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{f.room_number && `Kamar ${f.room_number} · `}{f.created_at && fmtDateTime(f.created_at)}</div></td>
+                  {RATINGS.map(([k]) => <td key={k}><span style={{ color: '#d97706', fontWeight: 600 }}>{f[k]} / 5</span></td>)}
+                  <td style={{ maxWidth: 300, fontSize: 12 }}>{f.comment || '-'}</td>
+                  <td>{f.source}</td>
+                  <td>{!f.follow_up_needed ? '-' : <Badge tone={f.follow_up_resolved ? ['Sudah dihubungi', '#d1fae5', '#059669'] : ['Belum', '#fee2e2', '#dc2626']} />}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {canUpdate && f.follow_up_needed && !f.follow_up_resolved && (
+                        <button type="button" className="erp-btn erp-btn-icon" title="Tandai sudah dihubungi" onClick={() => void run(() => api.put(`/hotel/feedbacks/${f.id}/follow-up`, {}), 'Ditandai sudah dihubungi.', 'Belum tersimpan')}><CheckCircle2 size={14} /></button>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      {canDelete && <button type="button" className="erp-btn erp-btn-icon" title="Hapus" onClick={() => void remove(f)}><Trash2 size={14} color="#dc2626" /></button>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!loading && !shown.length && <EmptyRow span={10} text={rows.length ? 'Tidak ada kuesioner yang cocok dengan saringan.' : 'Belum ada kuesioner tamu.'} />}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* MODAL INPUT MANUAL */}
-      {isModalOpen && (
-        <div className="erp-overlay" onClick={() => setIsModalOpen(false)} style={{ zIndex: 10050 }}>
-          <div className="erp-modal" style={{ maxWidth: 480, position: 'relative', zIndex: 10060 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MessageSquare size={16} color="var(--brand)" />
-                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Input Kuesioner Kepuasan Tamu
-                </span>
-              </div>
-              <button className="erp-btn-ghost" onClick={() => setIsModalOpen(false)} style={{ width: 26, height: 26, padding: 0 }}>
-                <X size={15} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveFeedback}>
-              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Tamu *</label>
-                    <input
-                      className="erp-input"
-                      value={newFeedback.guest_name}
-                      onChange={e => setNewFeedback({ ...newFeedback, guest_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="erp-field" style={{ maxWidth: 120 }}>
-                    <label className="erp-label">No. Kamar</label>
-                    <input
-                      className="erp-input"
-                      placeholder="301"
-                      value={newFeedback.room_number}
-                      onChange={e => setNewFeedback({ ...newFeedback, room_number: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Skor NPS Rekomendasi (0 s/d 10) *</label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={10}
-                    value={newFeedback.nps_score}
-                    onChange={e => setNewFeedback({ ...newFeedback, nps_score: Number(e.target.value) })}
-                  />
-                  <div style={{ textAlign: 'center', fontWeight: 700, fontSize: 14, color: 'var(--brand)' }}>
-                    {newFeedback.nps_score} / 10
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Layanan Front Desk (1-5)</label>
-                    <select
-                      className="erp-select"
-                      value={newFeedback.rating_reception}
-                      onChange={e => setNewFeedback({ ...newFeedback, rating_reception: Number(e.target.value) })}
-                    >
-                      {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>★ {n}</option>)}
-                    </select>
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Kebersihan Kamar (1-5)</label>
-                    <select
-                      className="erp-select"
-                      value={newFeedback.rating_cleanliness}
-                      onChange={e => setNewFeedback({ ...newFeedback, rating_cleanliness: Number(e.target.value) })}
-                    >
-                      {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>★ {n}</option>)}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Komentar / Saran Tamu</label>
-                  <textarea
-                    className="erp-input"
-                    style={{ height: 60, resize: 'vertical' }}
-                    value={newFeedback.comment}
-                    onChange={e => setNewFeedback({ ...newFeedback, comment: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="erp-modal-footer">
-                <button type="button" className="erp-btn" onClick={() => setIsModalOpen(false)}>
-                  Batal
-                </button>
-                <button type="submit" className="erp-btn erp-btn-primary">
-                  <Save size={14} /> Simpan Kuesioner
-                </button>
-              </div>
-            </form>
+      {form && (
+        <Modal title="Isi Kuesioner Tamu" busy={busy} onClose={() => setForm(null)} onSubmit={() => void run(() => api.post('/hotel/feedbacks', form), 'Kuesioner tersimpan.', 'Kuesioner belum tersimpan')}>
+          <div className="erp-form-row">
+            <Field label="Nama tamu *"><input className="erp-input" required value={form.guest_name} onChange={(e) => setForm({ ...form, guest_name: e.target.value })} /></Field>
+            <Field label="Nomor kamar" width={130}><input className="erp-input" value={form.room_number} onChange={(e) => setForm({ ...form, room_number: e.target.value })} /></Field>
           </div>
-        </div>
+          <Field label={`Kesediaan merekomendasikan hotel: ${form.nps_score} dari 10`}>
+            <input type="range" min={0} max={10} value={form.nps_score} onChange={(e) => setForm({ ...form, nps_score: Number(e.target.value) })} />
+          </Field>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            {RATINGS.map(([k, label]) => (
+              <Field key={k} label={`${label} (1-5)`}>
+                <select className="erp-select" value={form[k]} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) })}>
+                  {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </Field>
+            ))}
+          </div>
+          <Field label="Saluran">
+            <select className="erp-select" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
+          </Field>
+          <Field label="Komentar tamu"><textarea className="erp-input" style={{ height: 70 }} value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></Field>
+        </Modal>
       )}
-    </div>
+    </GrmPage>
   );
 }

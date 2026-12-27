@@ -7,7 +7,9 @@ import {
   Bell, Volume2, ShieldCheck, Check, Trash2, Edit2,
   Zap, AlertTriangle, PhoneOff, RotateCcw
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -20,10 +22,7 @@ interface WakeUpCallItem {
   call_date: string;
   call_time: string;
   repeat_type: string;
-  status: string; // 'SCHEDULED', 'IN_PROGRESS', 'ANSWERED', 'SNOOZED', 'NO_ANSWER', 'CANCELED'
-  epbx_status: string; // 'QUEUED', 'ARMED', 'DIALED_OK', 'BUSY', 'FAILED'
-  epbx_extension?: string;
-  snooze_interval_minutes: number;
+  status: string; // 'SCHEDULED', 'ANSWERED', 'SNOOZED', 'NO_ANSWER', 'CANCELED'
   snooze_count: number;
   notes?: string;
   requested_by?: string;
@@ -32,6 +31,8 @@ interface WakeUpCallItem {
 }
 
 export default function WakeUpCallsPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/utilities/wake-up-calls');
+  const today = useHotelToday();
   const [calls, setCalls] = useState<WakeUpCallItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -50,10 +51,9 @@ export default function WakeUpCallsPage() {
     room_number: '',
     guest_name: '',
     guest_phone: '',
-    call_date: new Date().toISOString().slice(0, 10),
+    call_date: today,
     call_time: '06:00',
     repeat_type: 'ONCE',
-    epbx_extension: '',
     notes: ''
   });
 
@@ -77,8 +77,7 @@ export default function WakeUpCallsPage() {
         setCalls([]);
       }
     } catch (err: any) {
-      console.error('Fetch wakeup calls error', err);
-      notify('Gagal memuat jadwal wakeup call', false);
+      notify(apiErrorMessage(err, 'Jadwal wake-up call gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -95,11 +94,10 @@ export default function WakeUpCallsPage() {
       room_number: '',
       guest_name: '',
       guest_phone: '',
-      call_date: new Date().toISOString().slice(0, 10),
+      call_date: today,
       call_time: '06:00',
       repeat_type: 'ONCE',
-      epbx_extension: '',
-      notes: ''
+        notes: ''
     });
     setShowDrawer(true);
   };
@@ -114,7 +112,6 @@ export default function WakeUpCallsPage() {
       call_date: item.call_date,
       call_time: item.call_time,
       repeat_type: item.repeat_type,
-      epbx_extension: item.epbx_extension || item.room_number,
       notes: item.notes || ''
     });
     setShowDrawer(true);
@@ -122,8 +119,8 @@ export default function WakeUpCallsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.room_number.trim() || !form.guest_name.trim()) {
-      notify('Nomor kamar dan nama tamu wajib diisi', false);
+    if (!form.room_number.trim()) {
+      notify('Nomor kamar wajib diisi', false);
       return;
     }
 
@@ -134,13 +131,12 @@ export default function WakeUpCallsPage() {
         notify('Jadwal Wakeup Call berhasil diperbarui');
       } else {
         await api.post('/hotel/utilities/wake-up-calls', form);
-        notify('Jadwal Wakeup Call berhasil ditambahkan & antrean EPBX diaktifkan');
+        notify('Jadwal Wakeup Call berhasil ditambahkan');
       }
       setShowDrawer(false);
       fetchCalls();
     } catch (err: any) {
-      console.error('Save wakeup call error', err);
-      notify('Gagal menyimpan wakeup call', false);
+      notify(apiErrorMessage(err, 'Wake-up call gagal disimpan.'), false);
     } finally {
       setIsSaving(false);
     }
@@ -148,21 +144,11 @@ export default function WakeUpCallsPage() {
 
   const handleStatusChange = async (id: string, newStatus: string, roomNo: string) => {
     try {
-      await api.post(`/hotel/utilities/wake-up-calls/${id}/status`, { status: newStatus });
-      notify(`Status panggilan kamar ${roomNo} diubah menjadi "${newStatus}"`);
+      const res: any = await api.post(`/hotel/utilities/wake-up-calls/${id}/status`, { status: newStatus });
+      notify(`Hasil panggilan kamar ${roomNo} dicatat.${res?.next_call_date ? ` Panggilan berikutnya ${res.next_call_date}.` : ''}`);
       fetchCalls();
     } catch (err) {
-      notify('Gagal memperbarui status panggilan', false);
-    }
-  };
-
-  const handleTriggerEpbxTest = async (id: string, roomNo: string) => {
-    try {
-      const res: any = await api.post(`/hotel/utilities/wake-up-calls/${id}/epbx-test`, {});
-      notify(res?.message || `Sinyal alarm EPBX dikirim ke kamar ${roomNo}`);
-      fetchCalls();
-    } catch (err) {
-      notify('Gagal memicu uji alarm EPBX', false);
+      notify(apiErrorMessage(err, 'Hasil panggilan gagal dicatat.'), false);
     }
   };
 
@@ -173,7 +159,7 @@ export default function WakeUpCallsPage() {
       notify('Jadwal wakeup call berhasil dihapus');
       fetchCalls();
     } catch (err) {
-      notify('Gagal menghapus wakeup call', false);
+      notify(apiErrorMessage(err, 'Wake-up call gagal dihapus.'), false);
     }
   };
 
@@ -182,7 +168,7 @@ export default function WakeUpCallsPage() {
       case 'ANSWERED':
         return <span className="chip chip-success">Terjawab (Answered)</span>;
       case 'SCHEDULED':
-        return <span className="chip chip-info">Terjadwal (Armed)</span>;
+        return <span className="chip chip-info">Terjadwal</span>;
       case 'SNOOZED':
         return <span className="chip chip-warning">Ditunda (Snoozed)</span>;
       case 'NO_ANSWER':
@@ -202,7 +188,7 @@ export default function WakeUpCallsPage() {
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat antrean wakeup call & EPBX..." />
+      <LoadingOverlay loading={loading} text="Memuat jadwal wake-up call..." />
       {toast && (
         <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}>
           {toast.ok ? <CheckCircle size={14} /> : <AlertCircle size={14} />} {toast.msg}
@@ -214,19 +200,19 @@ export default function WakeUpCallsPage() {
         <div>
           <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <AlarmClock size={18} color="var(--brand)" />
-            <span>Wakeup Call List (Alarm Otomatis EPBX Telepon Kamar)</span>
+            <span>Wake-Up Call List</span>
           </div>
           <div className="erp-topbar-sub">
-            Front Desk &middot; Utilities &middot; Antarmuka otomatisasi panggilan bangun pagi tamu dengan sistem telekomunikasi hotel (EPBX / PABX)
+            Front Desk &middot; Utilities &middot; Jadwal panggilan bangun tamu. Petugas menelepon kamar, lalu mencatat hasilnya di sini
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="erp-btn" onClick={fetchCalls} title="Refresh data">
             <RefreshCw size={14} /> Refresh
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
             <Plus size={14} /> Jadwalkan Wakeup Call Baru
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -234,49 +220,12 @@ export default function WakeUpCallsPage() {
       <div className="erp-scroll">
         <ToolsUtilitiesNavTabs counts={{ wakeups: scheduledCount }} />
 
-        {/* EPBX Gateway Status Banner */}
-        <div
-          className="erp-card"
-          style={{
-            padding: '12px 18px',
-            marginBottom: 16,
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#10b981', boxShadow: '0 0 8px #10b981' }} />
-            <div>
-              <span style={{ fontWeight: 800, fontSize: 13, color: 'var(--text-main)' }}>
-                Interkoneksi Gateway EPBX:
-              </span>
-              <span style={{ marginLeft: 6, fontWeight: 700, color: '#10b981', fontSize: 13 }}>
-                TERHUBUNG (AUTO-DIAL ACTIVE)
-              </span>
-              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                Sistem secara otomatis mendial nomor ekstensi kamar tamu pada jam yang telah ditentukan
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-              Protokol: SIP / IP-PBX Direct Extension Interface
-            </span>
-          </div>
-        </div>
-
         {/* KPI Stat Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 16 }}>
           <div className="erp-card" style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Terjadwal (Armed)</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Terjadwal</div>
             <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--brand)', marginTop: 4 }}>{scheduledCount} Kamar</div>
-            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>Menunggu Waktu Dering</div>
+            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>Menunggu ditelepon</div>
           </div>
           <div className="erp-card" style={{ padding: '14px 16px' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Terjawab (Answered)</div>
@@ -286,7 +235,7 @@ export default function WakeUpCallsPage() {
           <div className="erp-card" style={{ padding: '14px 16px' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Ditunda (Snoozed)</div>
             <div style={{ fontSize: 22, fontWeight: 800, color: '#f59e0b', marginTop: 4 }}>{snoozedCount}</div>
-            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>Dering Ulang 5 Menit</div>
+            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>Perlu ditelepon lagi</div>
           </div>
           <div className="erp-card" style={{ padding: '14px 16px' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Tidak Menjawab</div>
@@ -329,7 +278,7 @@ export default function WakeUpCallsPage() {
           </div>
           <select className="erp-select" style={{ width: 160 }} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="all">Semua Status</option>
-            <option value="SCHEDULED">Terjadwal (Armed)</option>
+            <option value="SCHEDULED">Terjadwal</option>
             <option value="ANSWERED">Terjawab (Answered)</option>
             <option value="SNOOZED">Ditunda (Snoozed)</option>
             <option value="NO_ANSWER">Tidak Menjawab</option>
@@ -342,11 +291,8 @@ export default function WakeUpCallsPage() {
           <div className="erp-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div className="erp-card-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <AlarmClock size={15} />
-              <span>Daftar Jadwal Panggilan Alarm Tamu ({calls.length})</span>
+              <span>Daftar Jadwal Panggilan Bangun ({calls.length})</span>
             </div>
-            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-              Klik icon telepon untuk uji pemicu dering alarm instan
-            </span>
           </div>
 
           <div style={{ overflowX: 'auto', flex: 1 }}>
@@ -354,19 +300,18 @@ export default function WakeUpCallsPage() {
               <thead>
                 <tr>
                   <th style={{ width: 100, textAlign: 'center' }}>Kamar</th>
-                  <th style={{ width: 130 }}>Waktu Alarm</th>
+                  <th style={{ width: 130 }}>Waktu</th>
                   <th style={{ minWidth: 200 }}>Tamu & Kontak</th>
-                  <th style={{ width: 120 }}>Ekstensi EPBX</th>
                   <th style={{ width: 110 }}>Pengulangan</th>
                   <th style={{ minWidth: 200 }}>Catatan Khusus Tamu</th>
-                  <th style={{ width: 130, textAlign: 'center' }}>Status Alarm</th>
+                  <th style={{ width: 130, textAlign: 'center' }}>Status</th>
                   <th style={{ width: 180, textAlign: 'center' }}>Aksi Operasional</th>
                 </tr>
               </thead>
               <tbody>
                 {calls.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: 50, color: 'var(--text-faint)' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 50, color: 'var(--text-faint)' }}>
                       Belum ada jadwal wakeup call tercatat. Klik tombol "+ Jadwalkan Wakeup Call Baru" di atas.
                     </td>
                   </tr>
@@ -391,14 +336,8 @@ export default function WakeUpCallsPage() {
                         )}
                       </td>
                       <td>
-                        <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#38bdf8' }}>
-                          Ext. {item.epbx_extension || item.room_number}
-                        </span>
-                        <div style={{ fontSize: 10, color: '#10b981', fontWeight: 600 }}>EPBX ARMED</div>
-                      </td>
-                      <td>
-                        <span style={{ fontSize: 11, textTransform: 'capitalize' }}>
-                          {item.repeat_type.toLowerCase()}
+                        <span style={{ fontSize: 11 }}>
+                          {{ ONCE: 'Sekali', DAILY: 'Setiap hari', WEEKDAYS: 'Hari kerja' }[item.repeat_type] || item.repeat_type}
                         </span>
                       </td>
                       <td style={{ fontSize: 12 }}>
@@ -418,48 +357,38 @@ export default function WakeUpCallsPage() {
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
-                          {/* Test Trigger Call */}
-                          <button
-                            className="erp-btn-icon"
-                            title="Uji Pemicu Dering EPBX (Test Call)"
-                            onClick={() => handleTriggerEpbxTest(item.id, item.room_number)}
-                          >
-                            <PhoneForwarded size={13} color="var(--brand)" />
-                          </button>
-
-                          {/* Answered */}
-                          <button
-                            className="erp-btn-icon"
-                            title="Tandai Sudah Bangun / Terjawab"
-                            onClick={() => handleStatusChange(item.id, 'ANSWERED', item.room_number)}
-                          >
-                            <Check size={13} color="#10b981" />
-                          </button>
-
-                          {/* Snooze */}
-                          <button
-                            className="erp-btn-icon"
-                            title="Tunda 5 Menit (Snooze)"
-                            onClick={() => handleStatusChange(item.id, 'SNOOZED', item.room_number)}
-                          >
-                            <RotateCcw size={13} color="#f59e0b" />
-                          </button>
+                          {canUpdate && ['SCHEDULED', 'SNOOZED'].includes(item.status) && (
+                            <>
+                              <button className="erp-btn-icon" title="Terjawab" onClick={() => handleStatusChange(item.id, 'ANSWERED', item.room_number)}>
+                                <Check size={13} color="#10b981" />
+                              </button>
+                              <button className="erp-btn-icon" title="Tunda, telepon lagi" onClick={() => handleStatusChange(item.id, 'SNOOZED', item.room_number)}>
+                                <RotateCcw size={13} color="#f59e0b" />
+                              </button>
+                              <button className="erp-btn-icon" title="Tidak menjawab" onClick={() => handleStatusChange(item.id, 'NO_ANSWER', item.room_number)}>
+                                <PhoneOff size={13} color="#ef4444" />
+                              </button>
+                              <button className="erp-btn-icon" title="Batalkan panggilan" onClick={() => handleStatusChange(item.id, 'CANCELED', item.room_number)}>
+                                <X size={13} color="#64748b" />
+                              </button>
+                            </>
+                          )}
 
                           {/* Edit & Delete */}
-                          <button
+                          {canUpdate && ['SCHEDULED', 'SNOOZED'].includes(item.status) && <button
                             className="erp-btn-icon"
                             title="Edit Jadwal"
                             onClick={() => handleOpenEdit(item)}
                           >
                             <Edit2 size={13} color="var(--brand)" />
-                          </button>
-                          <button
+                          </button>}
+                          {canDelete && <button
                             className="erp-btn-icon"
                             title="Hapus Jadwal"
                             onClick={() => handleDelete(item.id, item.room_number)}
                           >
                             <Trash2 size={13} color="#ef4444" />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -510,36 +439,19 @@ export default function WakeUpCallsPage() {
                       className="erp-input"
                       placeholder="Contoh: 801"
                       value={form.room_number}
-                      onChange={e => {
-                        const val = e.target.value;
-                        setForm({
-                          ...form,
-                          room_number: val,
-                          epbx_extension: form.epbx_extension ? form.epbx_extension : val
-                        });
-                      }}
+                      onChange={e => setForm({ ...form, room_number: e.target.value })}
                       required
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Ekstensi Telepon EPBX</label>
-                    <input
-                      className="erp-input"
-                      placeholder="Nomor ekstensi telepon..."
-                      value={form.epbx_extension}
-                      onChange={e => setForm({ ...form, epbx_extension: e.target.value })}
                     />
                   </div>
                 </div>
 
                 <div className="erp-field" style={{ marginBottom: 12 }}>
-                  <label className="erp-label">Nama Tamu *</label>
+                  <label className="erp-label">Nama Tamu</label>
                   <input
                     className="erp-input"
-                    placeholder="Nama tamu yang meminta panggilan bangun..."
+                    placeholder="Kosongkan untuk memakai nama tamu di kamar itu"
                     value={form.guest_name}
                     onChange={e => setForm({ ...form, guest_name: e.target.value })}
-                    required
                   />
                 </div>
 
@@ -555,7 +467,7 @@ export default function WakeUpCallsPage() {
                     />
                   </div>
                   <div className="erp-field">
-                    <label className="erp-label">Waktu Alarm (Jam:Menit) *</label>
+                    <label className="erp-label">Jam *</label>
                     <input
                       type="time"
                       className="erp-input"
@@ -615,7 +527,7 @@ export default function WakeUpCallsPage() {
                   className="erp-btn erp-btn-primary"
                   disabled={isSaving}
                 >
-                  <Check size={14} /> {isSaving ? 'Menyimpan...' : isEditing ? 'Perbarui Jadwal' : 'Simpan & Aktifkan Alarm'}
+                  <Check size={14} /> {isSaving ? 'Menyimpan...' : isEditing ? 'Perbarui Jadwal' : 'Simpan Jadwal'}
                 </button>
               </div>
             </form>

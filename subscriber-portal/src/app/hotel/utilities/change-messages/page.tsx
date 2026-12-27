@@ -6,7 +6,8 @@ import {
   AlertCircle, X, Search, Languages, Check, ArrowRight,
   Sliders, RotateCcw, Sparkles, Layers, FileText
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -16,7 +17,6 @@ interface CustomMessageItem {
   original_label: string;
   custom_label_1?: string;
   custom_label_2?: string;
-  active_preset: string; // 'default', 'custom_1', 'custom_2'
   notes?: string;
 }
 
@@ -35,7 +35,7 @@ export default function ChangeMessagesPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
-  const [activeGlobalPreset, setActiveGlobalPreset] = useState<'default' | 'custom_1' | 'custom_2'>('custom_1');
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/utilities/change-messages');
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
   // Drawer Form State
@@ -50,7 +50,6 @@ export default function ChangeMessagesPage() {
     original_label: '',
     custom_label_1: '',
     custom_label_2: '',
-    active_preset: 'custom_1',
     notes: ''
   });
 
@@ -69,15 +68,11 @@ export default function ChangeMessagesPage() {
       const res = await api.get(`/hotel/utilities/custom-messages?${params.toString()}`);
       if (Array.isArray(res)) {
         setMessages(res);
-        if (res.length > 0 && res[0].active_preset) {
-          setActiveGlobalPreset(res[0].active_preset as any);
-        }
       } else {
         setMessages([]);
       }
     } catch (err: any) {
-      console.error('Fetch custom messages error', err);
-      notify('Gagal memuat daftar kustomisasi teks label', false);
+      notify(apiErrorMessage(err, 'Daftar label gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -95,7 +90,6 @@ export default function ChangeMessagesPage() {
       original_label: '',
       custom_label_1: '',
       custom_label_2: '',
-      active_preset: activeGlobalPreset,
       notes: ''
     });
     setShowDrawer(true);
@@ -109,7 +103,6 @@ export default function ChangeMessagesPage() {
       original_label: item.original_label,
       custom_label_1: item.custom_label_1 || '',
       custom_label_2: item.custom_label_2 || '',
-      active_preset: item.active_preset,
       notes: item.notes || ''
     });
     setShowDrawer(true);
@@ -134,21 +127,9 @@ export default function ChangeMessagesPage() {
       setShowDrawer(false);
       fetchMessages();
     } catch (err: any) {
-      console.error('Save custom message error', err);
-      notify('Gagal menyimpan label kustom', false);
+      notify(apiErrorMessage(err, 'Label gagal disimpan.'), false);
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleSwitchGlobalPreset = async (preset: 'default' | 'custom_1' | 'custom_2') => {
-    try {
-      await api.post(`/hotel/utilities/custom-messages/preset?preset=${preset}`, {});
-      setActiveGlobalPreset(preset);
-      notify(`Preset bahasa aktif diubah ke "${preset === 'default' ? 'Teks Asli Sistem' : preset === 'custom_1' ? 'Custom 1 (Internasional)' : 'Custom 2 (Bahasa Indonesia)'}"`);
-      fetchMessages();
-    } catch (err) {
-      notify('Gagal mengganti preset bahasa global', false);
     }
   };
 
@@ -159,18 +140,8 @@ export default function ChangeMessagesPage() {
       notify('Label kustom berhasil dihapus');
       fetchMessages();
     } catch (err) {
-      notify('Gagal menghapus label', false);
+      notify(apiErrorMessage(err, 'Label gagal dihapus.'), false);
     }
-  };
-
-  const getEffectiveLabel = (item: CustomMessageItem) => {
-    if (activeGlobalPreset === 'custom_1') {
-      return item.custom_label_1 || item.original_label;
-    }
-    if (activeGlobalPreset === 'custom_2') {
-      return item.custom_label_2 || item.original_label;
-    }
-    return item.original_label;
   };
 
   return (
@@ -187,19 +158,19 @@ export default function ChangeMessagesPage() {
         <div>
           <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Type size={18} color="var(--brand)" />
-            <span>Change Messages (Kustomisasi Istilah & Label Layar PMS)</span>
+            <span>Change Messages (Daftar Istilah Hotel)</span>
           </div>
           <div className="erp-topbar-sub">
-            Front Desk &middot; Utilities &middot; Ubah istilah kata/label teks di seluruh modul software (contoh: "Amount Paid" &rarr; "Payment" / "Pembayaran")
+            Front Desk &middot; Utilities &middot; Catatan padanan istilah yang disepakati hotel
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="erp-btn" onClick={fetchMessages} title="Refresh data">
             <RefreshCw size={14} /> Refresh
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
             <Plus size={14} /> Tambah Label Kustom
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -207,57 +178,9 @@ export default function ChangeMessagesPage() {
       <div className="erp-scroll">
         <ToolsUtilitiesNavTabs />
 
-        {/* Global Preset Selector Banner */}
-        <div
-          className="erp-card"
-          style={{
-            padding: '16px 20px',
-            marginBottom: 16,
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Languages size={17} color="var(--brand)" />
-              <span style={{ fontWeight: 800, fontSize: 14 }}>Preset Bahasa & Terminologi Aktif Saat Ini:</span>
-              <span className="chip chip-success" style={{ fontWeight: 800, fontSize: 11 }}>
-                {activeGlobalPreset === 'default' ? 'Teks Asli (Default)' : activeGlobalPreset === 'custom_1' ? 'Preset Custom 1' : 'Preset Custom 2'}
-              </span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-sub)', marginTop: 4 }}>
-              Pilihan preset di bawah akan langsung mengubah istilah label yang tampil pada seluruh layar Front Desk, Folio, dan Reservasi.
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              className={`erp-btn ${activeGlobalPreset === 'default' ? 'erp-btn-primary' : ''}`}
-              style={{ height: 32, fontSize: 11, padding: '0 12px' }}
-              onClick={() => handleSwitchGlobalPreset('default')}
-            >
-              Default (Asli)
-            </button>
-            <button
-              className={`erp-btn ${activeGlobalPreset === 'custom_1' ? 'erp-btn-primary' : ''}`}
-              style={{ height: 32, fontSize: 11, padding: '0 12px' }}
-              onClick={() => handleSwitchGlobalPreset('custom_1')}
-            >
-              Custom 1 (English PMS)
-            </button>
-            <button
-              className={`erp-btn ${activeGlobalPreset === 'custom_2' ? 'erp-btn-primary' : ''}`}
-              style={{ height: 32, fontSize: 11, padding: '0 12px' }}
-              onClick={() => handleSwitchGlobalPreset('custom_2')}
-            >
-              Custom 2 (Bahasa Formal)
-            </button>
-          </div>
+        <div className="erp-card" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--text-sub)' }}>
+          <AlertCircle size={15} color="#d97706" />
+          Daftar ini belum mengubah teks di layar lain. Pakai sebagai acuan istilah bagi petugas.
         </div>
 
         {/* Filter Bar */}
@@ -287,9 +210,6 @@ export default function ChangeMessagesPage() {
               <Type size={15} />
               <span>Daftar Pemetaan Label Teks ({messages.length})</span>
             </div>
-            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-              Efek perubahan akan langsung berlaku pada sesi pengguna
-            </span>
           </div>
 
           <div style={{ overflowX: 'auto', flex: 1 }}>
@@ -300,7 +220,6 @@ export default function ChangeMessagesPage() {
                   <th style={{ minWidth: 200 }}>Label Teks Asli (Default)</th>
                   <th style={{ minWidth: 190 }}>Custom 1 (Opsi 1)</th>
                   <th style={{ minWidth: 190 }}>Custom 2 (Opsi 2)</th>
-                  <th style={{ width: 180 }}>Label Aktif Ditampilkan</th>
                   <th>Keterangan / Catatan</th>
                   <th style={{ width: 100, textAlign: 'center' }}>Aksi</th>
                 </tr>
@@ -308,14 +227,12 @@ export default function ChangeMessagesPage() {
               <tbody>
                 {messages.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: 50, color: 'var(--text-faint)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 50, color: 'var(--text-faint)' }}>
                       Belum ada pemetaan kustomisasi label. Klik tombol "+ Tambah Label Kustom" di atas.
                     </td>
                   </tr>
                 ) : (
-                  messages.map(item => {
-                    const effective = getEffectiveLabel(item);
-                    return (
+                  messages.map(item => (
                       <tr key={item.id}>
                         <td>
                           <span className="chip chip-info" style={{ fontWeight: 600 }}>
@@ -328,49 +245,38 @@ export default function ChangeMessagesPage() {
                           </span>
                         </td>
                         <td>
-                          <span style={{ fontWeight: 600, color: activeGlobalPreset === 'custom_1' ? 'var(--brand)' : 'var(--text-main)' }}>
+                          <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                             {item.custom_label_1 || '-'}
                           </span>
                         </td>
                         <td>
-                          <span style={{ fontWeight: 600, color: activeGlobalPreset === 'custom_2' ? 'var(--brand)' : 'var(--text-main)' }}>
+                          <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                             {item.custom_label_2 || '-'}
                           </span>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span style={{ fontWeight: 800, color: 'var(--brand)', fontSize: 13 }}>
-                              {effective}
-                            </span>
-                            <span className="chip chip-success" style={{ fontSize: 8, padding: '0 4px' }}>
-                              LIVE
-                            </span>
-                          </div>
                         </td>
                         <td style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                           {item.notes || '-'}
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
-                            <button
+                            {canUpdate && <button
                               className="erp-btn-icon"
                               title="Edit Kustomisasi"
                               onClick={() => handleOpenEdit(item)}
                             >
                               <Edit2 size={13} color="var(--brand)" />
-                            </button>
-                            <button
+                            </button>}
+                            {canDelete && <button
                               className="erp-btn-icon"
                               title="Hapus Pemetaan"
                               onClick={() => handleDelete(item.id, item.original_label)}
                             >
                               <Trash2 size={13} color="#ef4444" />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       </tr>
-                    );
-                  })
+                  ))
                 )}
               </tbody>
             </table>
@@ -433,7 +339,7 @@ export default function ChangeMessagesPage() {
                     required
                   />
                   <span style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 2 }}>
-                    Teks asli bawaan sistem yang ingin diubah.
+                    Istilah yang tampil di aplikasi.
                   </span>
                 </div>
 
@@ -446,7 +352,7 @@ export default function ChangeMessagesPage() {
                     onChange={e => setForm({ ...form, custom_label_1: e.target.value })}
                   />
                   <span style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 2 }}>
-                    Istilah pengganti untuk preset Custom 1.
+                    Padanan pertama.
                   </span>
                 </div>
 
@@ -459,7 +365,7 @@ export default function ChangeMessagesPage() {
                     onChange={e => setForm({ ...form, custom_label_2: e.target.value })}
                   />
                   <span style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 2 }}>
-                    Istilah pengganti untuk preset Custom 2.
+                    Padanan kedua.
                   </span>
                 </div>
 

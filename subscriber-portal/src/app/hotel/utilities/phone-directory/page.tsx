@@ -7,7 +7,8 @@ import {
   Copy, ExternalLink, User, MapPin, Check, ShieldAlert,
   Compass, Truck, PhoneCall, RotateCcw
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -32,6 +33,7 @@ interface PhoneContact {
 }
 
 export default function PhoneDirectoryPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/utilities/phone-directory');
   const [contacts, setContacts] = useState<PhoneContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -87,8 +89,7 @@ export default function PhoneDirectoryPage() {
         setSelectedContact(null);
       }
     } catch (err: any) {
-      console.error('Fetch phone directory error', err);
-      notify('Gagal memuat buku telepon', false);
+      notify(apiErrorMessage(err, 'Buku telepon gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -176,8 +177,7 @@ export default function PhoneDirectoryPage() {
       setShowDrawer(false);
       fetchContacts();
     } catch (err: any) {
-      console.error('Save contact error', err);
-      notify('Gagal menyimpan kontak', false);
+      notify(apiErrorMessage(err, 'Kontak gagal disimpan.'), false);
     } finally {
       setIsSaving(false);
     }
@@ -191,7 +191,7 @@ export default function PhoneDirectoryPage() {
       if (selectedContact?.id === id) setSelectedContact(null);
       fetchContacts();
     } catch (err) {
-      notify('Gagal menghapus kontak', false);
+      notify(apiErrorMessage(err, 'Kontak gagal dihapus.'), false);
     }
   };
 
@@ -232,9 +232,9 @@ export default function PhoneDirectoryPage() {
           <button className="erp-btn" onClick={fetchContacts} title="Refresh direktori">
             <RefreshCw size={14} /> Refresh
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
             <Plus size={14} /> Tambah Kontak Baru
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -373,20 +373,20 @@ export default function PhoneDirectoryPage() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button
+                    {canUpdate && <button
                       className="erp-btn"
                       onClick={() => handleOpenEdit(selectedContact)}
                       style={{ height: 30, fontSize: 11 }}
                     >
                       <Edit2 size={13} /> Edit Kontak
-                    </button>
-                    <button
+                    </button>}
+                    {canDelete && <button
                       className="erp-btn"
                       onClick={() => handleDelete(selectedContact.id, selectedContact.name)}
                       style={{ height: 30, fontSize: 11, color: '#ef4444' }}
                     >
                       <Trash2 size={13} /> Hapus (Void)
-                    </button>
+                    </button>}
                   </div>
                 </div>
 

@@ -1,358 +1,198 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import {
-  FileText, Send, Printer, Search, RefreshCw, Plus, Heart, Sparkles,
-  Gift, Eye, Copy, Save, Check, ArrowRight, Trash2
-} from 'lucide-react';
-import { api } from '@/lib/api';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Copy, Edit2, FileText, Plus, Printer, Send, Trash2 } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { fmtDate } from '@/lib/styles';
+import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
+import { Badge, Field, GrmPage, Modal, useAsk, useToast, type Tone } from '@/components/hotel/grm/kit';
+import { entries } from '@/components/hotel/grm/types';
 
-interface LetterTemplate {
-  id: string;
-  code: string;
-  name: string;
-  category: 'WELCOME' | 'BIRTHDAY' | 'FESTIVAL' | 'THANK_YOU';
-  subject: string;
-  content: string;
-  updated_at: string;
-}
+interface Letter { id: string; code: string; name: string; category: string; subject: string; content: string }
+interface Stay { id: string; guest_name: string; phone: string; room_number: string; check_in_date: string; check_out_date: string }
 
-const defaultTemplates: LetterTemplate[] = [
-  {
-    id: 'tmpl-1',
-    code: 'WELCOME_VIP',
-    name: 'Welcome Greeting Letter (VIP Guest)',
-    category: 'WELCOME',
-    subject: 'Selamat Datang di {{hotel_name}} - {{salutation}} {{guest_name}}',
-    content: `Yang Terhormat {{salutation}} {{guest_name}},
+const CATEGORIES: Record<string, Tone> = {
+  WELCOME: ['Sambutan', '#dbeafe', '#2563eb'],
+  BIRTHDAY: ['Ulang tahun', '#fce7f3', '#db2777'],
+  FESTIVAL: ['Hari raya', '#fef3c7', '#d97706'],
+  THANK_YOU: ['Terima kasih', '#d1fae5', '#059669'],
+};
+const TAGS: Record<string, string> = {
+  salutation: 'Sapaan', guest_name: 'Nama tamu', room_number: 'Nomor kamar', hotel_name: 'Nama hotel',
+  check_in_date: 'Tanggal check-in', check_out_date: 'Tanggal check-out',
+};
+const BLANK = { id: '', code: '', name: '', category: 'WELCOME', subject: '', content: '' };
 
-Selamat datang di {{hotel_name}}. Merupakan suatu kehormatan dan kebahagiaan besar bagi seluruh jajaran manajemen dan staf kami untuk dapat menyambut Anda di kamar {{room_number}}.
+const waNumber = (phone: string) => phone.replace(/\D/g, '').replace(/^0/, '62');
 
-Sesuai preferensi istirahat yang Anda percayakan kepada kami, tempat tidur Anda telah kami persiapkan secara khusus dengan {{pillow_preference}}.
+export default function LettersPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/grm/letters');
+  const hotel = useHotelIdentity();
+  const [letters, setLetters] = useState<Letter[]>([]);
+  const [stays, setStays] = useState<Stay[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [stayId, setStayId] = useState('');
+  const [salutation, setSalutation] = useState('Bapak/Ibu');
+  const [form, setForm] = useState<typeof BLANK | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, notify] = useToast();
+  const [dialog, ask] = useAsk();
 
-Apabila selama masa tinggal Anda memerlukan bantuan transportasi, reservasi santap malam, maupun layanan bisnis, tim Duty Manager kami siap melayani Anda 24 jam sehari.
-
-Semoga masa tinggal Anda bersama kami senantiasa menyenangkan dan berkesan.
-
-Hormat kami,
-General Manager & Tim Layanan Tamu
-{{hotel_name}}`,
-    updated_at: '18 Sep 2026'
-  },
-  {
-    id: 'tmpl-2',
-    code: 'BIRTHDAY_GREETING',
-    name: 'Birthday Greeting & Complimentary Cake',
-    category: 'BIRTHDAY',
-    subject: 'Selamat Ulang Tahun dari {{hotel_name}}!',
-    content: `Yang Terhormat {{salutation}} {{guest_name}},
-
-Seluruh keluarga besar {{hotel_name}} mengucapkan Selamat Ulang Tahun!
-
-Semoga hari istimewa ini senantiasa dilimpahi kesehatan, kebahagiaan, dan kesuksesan yang melimpah. Sebagai tanda kasih dari kami, silakan nikmati Special Birthday Cake persembahan Pastry Chef kami yang telah kami siapkan di kamar Anda.
-
-Terima kasih telah merayakan momen berharga ini bersama kami.
-
-Salam hangat,
-Manajemen {{hotel_name}}`,
-    updated_at: '15 Sep 2026'
-  },
-  {
-    id: 'tmpl-3',
-    code: 'THANK_YOU_CHECKOUT',
-    name: 'Thank You Letter & E-Folio Summary',
-    category: 'THANK_YOU',
-    subject: 'Terima Kasih atas Kunjungan Anda di {{hotel_name}}',
-    content: `Yang Terhormat {{salutation}} {{guest_name}},
-
-Terima kasih telah memilih {{hotel_name}} sebagai tempat tinggal Anda selama periode {{check_in_date}} hingga {{check_out_date}}.
-
-Kami berharap seluruh fasilitas dan keramahan staf kami mampu memberikan kenyamanan terbaik bagi Anda. Terlampir kami sertakan salinan dokumen e-Folio resmi kunjungan Anda.
-
-Kami sangat menghargai jika Anda berkenan meluangkan 1 menit untuk mengisi kuesioner evaluasi kepuasan tamu kami demi peningkatan layanan yang berkelanjutan.
-
-Sampai jumpa pada kunjungan Anda berikutnya!
-
-Hormat kami,
-Front Office Department
-{{hotel_name}}`,
-    updated_at: '12 Sep 2026'
-  }
-];
-
-export default function LetterTemplatesPage() {
-  const [templates, setTemplates] = useState<LetterTemplate[]>(defaultTemplates);
-  const [selectedTemplate, setSelectedTemplate] = useState<LetterTemplate>(defaultTemplates[0]);
-  const [previewMode, setPreviewMode] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  const fetchTemplates = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/hotel/letters');
-      if (res && Array.isArray(res) && res.length > 0) {
-        const mapped = res.map((l: any) => ({
-          id: l.id,
-          code: l.code || 'TMPL',
-          name: l.title || l.code,
-          category: (l.category || 'WELCOME') as any,
-          subject: l.subject || '',
-          content: l.body_template || '',
-          updated_at: l.updated_at ? new Date(l.updated_at).toLocaleDateString() : 'Hari ini'
-        }));
-        setTemplates(mapped);
-        setSelectedTemplate(mapped[0]);
-      }
+      const [list, guests] = await Promise.all([
+        api.get<Letter[]>('/hotel/letters'),
+        api.get<{ data: Stay[] }>('/hotel/grm/guest-history?limit=100&arrivals=true'),
+      ]);
+      setLetters(list || []);
+      setStays(guests?.data || []);
     } catch (e) {
-      console.error(e);
+      notify(apiErrorMessage(e, 'Template surat belum bisa dimuat'), false);
     } finally {
       setLoading(false);
     }
-  };
+  }, [notify]);
 
-  useEffect(() => {
-    fetchTemplates();
-  }, []);
+  useEffect(() => { void fetchData(); }, [fetchData]);
 
-  const handleSaveTemplate = async () => {
+  const letter = letters.find((l) => l.id === selectedId) || letters[0];
+  const stay = stays.find((s) => s.id === stayId);
+  const fill = useMemo(() => {
+    const values: Record<string, string | undefined> = {
+      salutation, hotel_name: hotel.name, guest_name: stay?.guest_name, room_number: stay?.room_number,
+      check_in_date: stay && fmtDate(stay.check_in_date), check_out_date: stay && fmtDate(stay.check_out_date),
+    };
+    return (text: string) => text.replace(/{{\s*(\w+)\s*}}/g, (tag, key) => values[key] || tag);
+  }, [salutation, hotel.name, stay]);
+  const subject = fill(letter?.subject || '');
+  const content = fill(letter?.content || '');
+  const missing = [...new Set(`${subject} ${content}`.match(/{{\s*\w+\s*}}/g) || [])];
+
+  const run = async (work: () => Promise<unknown>, success: string, failure: string) => {
+    setBusy(true);
     try {
-      const isNew = selectedTemplate.id.startsWith('tmpl-');
-      const payload = {
-        code: selectedTemplate.code,
-        title: selectedTemplate.name,
-        category: selectedTemplate.category,
-        subject: selectedTemplate.subject,
-        body_template: selectedTemplate.content,
-        is_active: true
-      };
-
-      if (isNew) {
-        await api.post('/hotel/letters', payload);
-        notify(`Template "${selectedTemplate.name}" berhasil dibuat di database!`);
-      } else {
-        await api.put(`/hotel/letters/${selectedTemplate.id}`, payload);
-        notify(`Template "${selectedTemplate.name}" berhasil diperbarui!`);
-      }
-      fetchTemplates();
-    } catch (e: any) {
-      console.error(e);
-      notify(e.message || 'Gagal menyimpan template', false);
+      await work();
+      notify(success);
+      setForm(null);
+      await fetchData();
+    } catch (e) {
+      notify(apiErrorMessage(e, failure), false);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleDeleteTemplate = async (id: string) => {
-    if (!confirm('Hapus template ini?')) return;
-    try {
-      await api.delete(`/hotel/letters/${id}`);
-      notify('Template berhasil dihapus!');
-      fetchTemplates();
-    } catch (e: any) {
-      console.error(e);
-      notify(e.message || 'Gagal menghapus template', false);
-    }
+  const save = () => {
+    if (!form) return;
+    const { id, ...body } = form;
+    void run(async () => {
+      const saved = await (id ? api.put<Letter>(`/hotel/letters/${id}`, body) : api.post<Letter>('/hotel/letters', body));
+      setSelectedId(saved.id);
+    }, 'Template tersimpan.', 'Template belum tersimpan');
   };
 
-  // Mock replace variables for preview
-  const previewContent = selectedTemplate.content
-    .replace(/{{hotel_name}}/g, 'ANVIEO Grand Resort & Spa')
-    .replace(/{{salutation}}/g, 'Bapak')
-    .replace(/{{guest_name}}/g, 'Budi Raharjo')
-    .replace(/{{room_number}}/g, '801')
-    .replace(/{{pillow_preference}}/g, 'Bantal Bulu Angsa (Goose Feather)')
-    .replace(/{{check_in_date}}/g, '18 Sep 2026')
-    .replace(/{{check_out_date}}/g, '20 Sep 2026');
+  const print = () => {
+    const win = window.open('', '_blank', 'width=800,height=900');
+    if (!win) return notify('Izinkan pop-up di browser untuk mencetak surat.', false);
+    const add = (tag: string, text: string, css: string) => {
+      const el = win.document.createElement(tag);
+      el.textContent = text;
+      el.style.cssText = css;
+      win.document.body.appendChild(el);
+    };
+    win.document.title = subject || letter.name;
+    win.document.body.style.cssText = 'font-family:Georgia,serif;margin:48px;color:#111';
+    add('h2', hotelTitle(hotel), 'margin:0');
+    add('div', [hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · '), 'font-size:12px;border-bottom:1px solid #111;padding-bottom:10px;margin-bottom:24px');
+    add('div', content, 'white-space:pre-line;line-height:1.7;font-size:14px');
+    win.focus();
+    win.print();
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      notify('Isi surat disalin.');
+    } catch {
+      notify('Browser menolak menyalin. Blok teksnya lalu salin manual.', false);
+    }
+  };
 
   return (
-    <div className="erp-page" style={{ background: 'var(--bg-main)', minHeight: '100vh' }}>
-      {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 10100 }}
-        >
-          {toast.msg}
+    <GrmPage
+      icon={FileText} title="Template Surat Tamu" subtitle="Surat sambutan, ulang tahun, hari raya, dan ucapan terima kasih"
+      loading={loading} onRefresh={fetchData}
+      actions={canCreate && <button type="button" className="erp-btn erp-btn-primary" onClick={() => setForm(BLANK)}><Plus size={14} /> Template Baru</button>}
+    >
+      {toast}{dialog}
+      {!loading && !letters.length ? (
+        <div className="erp-card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-sub)' }}>Belum ada template surat.</div>
+      ) : letter && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', gap: 16, alignItems: 'start' }}>
+          <div className="erp-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {letters.map((l) => (
+              <button
+                key={l.id} type="button" onClick={() => setSelectedId(l.id)}
+                style={{ textAlign: 'left', padding: 12, borderRadius: 8, cursor: 'pointer', background: 'transparent', border: l.id === letter.id ? '2px solid var(--brand)' : '1px solid var(--border)' }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-main)' }}>{l.name}</div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 11, color: 'var(--text-sub)' }}>{CATEGORIES[l.category] && <Badge tone={CATEGORIES[l.category]} />}{l.code}</div>
+              </button>
+            ))}
+          </div>
+          <div className="erp-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="erp-form-row">
+              <Field label="Tamu">
+                <select className="erp-select" value={stayId} onChange={(e) => setStayId(e.target.value)}>
+                  <option value="">Pilih tamu untuk mengisi surat</option>
+                  {stays.map((s) => <option key={s.id} value={s.id}>{[s.room_number && `Kamar ${s.room_number}`, s.guest_name, fmtDate(s.check_in_date)].filter(Boolean).join(' · ')}</option>)}
+                </select>
+              </Field>
+              <Field label="Sapaan" width={170}><input className="erp-input" value={salutation} onChange={(e) => setSalutation(e.target.value)} /></Field>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="erp-btn" onClick={print}><Printer size={14} /> Cetak</button>
+              <button type="button" className="erp-btn" onClick={() => void copy()}><Copy size={14} /> Salin</button>
+              {stay?.phone && (
+                <a className="erp-btn" href={`https://wa.me/${waNumber(stay.phone)}?text=${encodeURIComponent(content)}`} target="_blank" rel="noreferrer"><Send size={14} /> Buka di WhatsApp</a>
+              )}
+              {canUpdate && <button type="button" className="erp-btn" onClick={() => setForm({ id: letter.id, code: letter.code, name: letter.name, category: letter.category, subject: letter.subject, content: letter.content })}><Edit2 size={14} /> Ubah</button>}
+              {canDelete && (
+                <button type="button" className="erp-btn" onClick={async () => {
+                  if (await ask('Hapus template?', `Template "${letter.name}" akan dihapus permanen.`))
+                    void run(() => api.delete(`/hotel/letters/${letter.id}`), 'Template dihapus.', 'Template belum terhapus');
+                }}><Trash2 size={14} color="#dc2626" /> Hapus</button>
+              )}
+            </div>
+            {missing.length > 0 && <div style={{ fontSize: 12, color: '#d97706' }}>Belum terisi: {missing.join(', ')}</div>}
+            <div style={{ padding: 20, border: '1px solid var(--border)', borderRadius: 8 }}>
+              <div style={{ fontWeight: 700, marginBottom: 12 }}>{subject}</div>
+              <div style={{ whiteSpace: 'pre-line', fontSize: 13, lineHeight: 1.8 }}>{content}</div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Topbar */}
-      <div className="erp-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'linear-gradient(135deg, #a855f7 0%, #7e22ce 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-            <FileText size={20} />
+      {form && (
+        <Modal title={form.id ? 'Ubah Template' : 'Template Baru'} width={680} busy={busy} onClose={() => setForm(null)} onSubmit={save}>
+          <div className="erp-form-row">
+            <Field label="Kode *" width={180}><input className="erp-input" required minLength={2} maxLength={50} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Nama template *"><input className="erp-input" required minLength={2} maxLength={150} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="Jenis" width={160}>
+              <select className="erp-select" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </Field>
           </div>
-          <div>
-            <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              Letter Template Generator
-            </h1>
-            <p style={{ fontSize: 12, margin: 0, color: 'var(--text-muted)' }}>
-              Pembuat Surat Ucapan VIP, Template WhatsApp, Kartu Ulang Tahun & Perayaan Festival
-            </p>
+          <Field label="Judul"><input className="erp-input" maxLength={255} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></Field>
+          <Field label="Isi surat *"><textarea className="erp-input" style={{ height: 260, lineHeight: 1.6 }} required value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} /></Field>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
+            Sisipkan:
+            {Object.entries(TAGS).map(([tag, label]) => <button key={tag} type="button" className="erp-btn" style={{ fontSize: 11 }} onClick={() => setForm({ ...form, content: `${form.content}{{${tag}}}` })}>{label}</button>)}
           </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            className="erp-btn"
-            style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            onClick={() => setPreviewMode(!previewMode)}
-          >
-            <Eye size={13} /> {previewMode ? 'Mode Edit' : 'Pratinjau Surat'}
-          </button>
-          {!selectedTemplate.id.startsWith('tmpl-') && (
-            <button
-              className="erp-btn erp-btn-danger"
-              style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-              onClick={() => handleDeleteTemplate(selectedTemplate.id)}
-            >
-              <Trash2 size={13} /> Hapus
-            </button>
-          )}
-          <button
-            className="erp-btn erp-btn-primary"
-            style={{ height: 32, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            onClick={handleSaveTemplate}
-          >
-            <Save size={13} /> Simpan Template
-          </button>
-        </div>
-      </div>
-
-      <div className="erp-scroll" style={{ padding: '20px 24px', display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
-        {/* Sidebar Template List */}
-        <div className="erp-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>Katalog Template</span>
-            <button
-              className="erp-btn"
-              style={{ height: 24, padding: '0 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}
-              onClick={() => {
-                const newTmpl: LetterTemplate = {
-                  id: `tmpl-${Date.now()}`,
-                  code: 'NEW_TEMPLATE',
-                  name: 'Template Baru',
-                  category: 'WELCOME',
-                  subject: 'Subjek Pesan',
-                  content: 'Tuliskan isi surat Anda...',
-                  updated_at: 'Hari ini'
-                };
-                setTemplates([newTmpl, ...templates]);
-                setSelectedTemplate(newTmpl);
-                setPreviewMode(false);
-              }}
-            >
-              <Plus size={12} /> Tambah
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {templates.map(t => (
-              <div
-                key={t.id}
-                onClick={() => {
-                  setSelectedTemplate(t);
-                  setPreviewMode(false);
-                }}
-                style={{
-                  padding: 12,
-                  borderRadius: 8,
-                  cursor: 'pointer',
-                  border: selectedTemplate.id === t.id ? '2px solid var(--brand)' : '1px solid var(--border)',
-                  background: selectedTemplate.id === t.id ? 'var(--card-bg)' : 'transparent',
-                  transition: 'all 0.15s'
-                }}
-              >
-                <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-main)' }}>{t.name}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                  Kategori: <span className="chip chip-purple" style={{ fontSize: 9 }}>{t.category}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div style={{ marginTop: 16, padding: 12, background: 'var(--bg-main)', borderRadius: 8, border: '1px solid var(--border)' }}>
-            <span style={{ fontSize: 11, fontWeight: 700, display: 'block', marginBottom: 6 }}>
-              Daftar Variabel Merge Tags:
-            </span>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <code>{`{{salutation}}`}</code> - Sapaan resmi (Bpk/Ibu)
-              <code>{`{{guest_name}}`}</code> - Nama tamu
-              <code>{`{{room_number}}`}</code> - Nomor kamar
-              <code>{`{{hotel_name}}`}</code> - Nama properti hotel
-              <code>{`{{pillow_preference}}`}</code> - Bantal pilihan
-              <code>{`{{check_in_date}}`}</code> - Tanggal check-in
-              <code>{`{{check_out_date}}`}</code> - Tanggal check-out
-            </div>
-          </div>
-        </div>
-
-        {/* Editor or Preview Pane */}
-        <div className="erp-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {!previewMode ? (
-            <>
-              <div className="erp-field">
-                <label className="erp-label">Judul Template</label>
-                <input
-                  className="erp-input"
-                  value={selectedTemplate.name}
-                  onChange={e => setSelectedTemplate({ ...selectedTemplate, name: e.target.value })}
-                />
-              </div>
-
-              <div className="erp-field">
-                <label className="erp-label">Subjek Surat / Pesan</label>
-                <input
-                  className="erp-input"
-                  value={selectedTemplate.subject}
-                  onChange={e => setSelectedTemplate({ ...selectedTemplate, subject: e.target.value })}
-                />
-              </div>
-
-              <div className="erp-field" style={{ flex: 1 }}>
-                <label className="erp-label">Konten Teks Template</label>
-                <textarea
-                  className="erp-input"
-                  style={{ height: 360, resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.6 }}
-                  value={selectedTemplate.content}
-                  onChange={e => setSelectedTemplate({ ...selectedTemplate, content: e.target.value })}
-                />
-              </div>
-            </>
-          ) : (
-            <div style={{ padding: 24, borderRadius: 8, background: 'var(--bg-main)', border: '1px solid var(--border)', minHeight: 450 }}>
-              <div style={{ borderBottom: '2px solid var(--brand)', paddingBottom: 12, marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 18, color: 'var(--brand)', fontWeight: 800 }}>ANVIEO GRAND RESORT & SPA</h3>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Official Guest Communication & VIP Care</span>
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    className="erp-btn"
-                    style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                    onClick={() => notify('Perintah cetak surat resmi telah dikirimkan ke printer Front Desk!')}
-                  >
-                    <Printer size={12} /> Cetak Surat
-                  </button>
-                  <button
-                    className="erp-btn erp-btn-primary"
-                    style={{ height: 28, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                    onClick={() => notify('Pesan surat personal berhasil dikirim ke WhatsApp tamu!')}
-                  >
-                    <Send size={12} /> Kirim WhatsApp
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ whiteSpace: 'pre-line', fontSize: 13, lineHeight: 1.8, color: 'var(--text-main)' }}>
-                {previewContent}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+        </Modal>
+      )}
+    </GrmPage>
   );
 }

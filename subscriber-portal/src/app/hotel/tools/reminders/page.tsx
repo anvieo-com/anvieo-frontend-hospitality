@@ -7,7 +7,9 @@ import {
   AlertTriangle, Filter, Check, ArrowRight, ShieldCheck,
   Tag, Download
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ToolsUtilitiesNavTabs from '@/components/hotel/ToolsUtilitiesNavTabs';
 
@@ -42,6 +44,8 @@ const DEPARTMENTS_LIST = [
 ];
 
 export default function RemindersPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm('/hotel/tools/reminders');
+  const today = useHotelToday();
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -59,7 +63,7 @@ export default function RemindersPage() {
   // Form State
   const [form, setForm] = useState({
     name: '',
-    start_date: new Date().toISOString().slice(0, 10),
+    start_date: today,
     time: '09:00',
     reminder_type: 'Task',
     priority: 'Normal',
@@ -91,8 +95,7 @@ export default function RemindersPage() {
         setReminders([]);
       }
     } catch (err: any) {
-      console.error('Failed to fetch reminders', err);
-      notify('Gagal memuat daftar reminder', false);
+      notify(apiErrorMessage(err, 'Daftar reminder gagal dimuat.'), false);
     } finally {
       setLoading(false);
     }
@@ -107,7 +110,7 @@ export default function RemindersPage() {
     setEditingId(null);
     setForm({
       name: '',
-      start_date: new Date().toISOString().slice(0, 10),
+      start_date: today,
       time: '09:00',
       reminder_type: 'Task',
       priority: 'Normal',
@@ -182,8 +185,7 @@ export default function RemindersPage() {
       setShowDrawer(false);
       fetchReminders();
     } catch (err: any) {
-      console.error('Save reminder error', err);
-      notify('Gagal menyimpan reminder', false);
+      notify(apiErrorMessage(err, 'Reminder gagal disimpan.'), false);
     } finally {
       setIsSaving(false);
     }
@@ -196,17 +198,17 @@ export default function RemindersPage() {
       notify('Reminder berhasil dihapus');
       fetchReminders();
     } catch (err) {
-      notify('Gagal menghapus reminder', false);
+      notify(apiErrorMessage(err, 'Reminder gagal dihapus.'), false);
     }
   };
 
   const handleComplete = async (id: string) => {
     try {
-      await api.post(`/hotel/tools/reminders/${id}/complete`, {});
-      notify('Reminder ditandai selesai (Acknowledge)');
+      const res: any = await api.post(`/hotel/tools/reminders/${id}/complete`, {});
+      notify(res.message);
       fetchReminders();
     } catch (err) {
-      notify('Gagal menyelesaikan reminder', false);
+      notify(apiErrorMessage(err, 'Reminder gagal diselesaikan.'), false);
     }
   };
 
@@ -238,19 +240,19 @@ export default function RemindersPage() {
         <div>
           <div className="erp-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Bell size={18} color="var(--brand)" />
-            <span>Reminder & Alarm Tugas Operasional</span>
+            <span>Reminder & Tugas Operasional</span>
           </div>
           <div className="erp-topbar-sub">
-            Front Desk &middot; Tools &middot; Atur alarm tugas harian, tanggal penting, jadwal briefing, dan komunikasi lintas departemen
+            Front Desk &middot; Tools &middot; Catat tugas harian, tanggal penting, jadwal briefing, dan komunikasi lintas departemen
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button className="erp-btn" onClick={fetchReminders} title="Refresh data">
             <RefreshCw size={14} /> Refresh
           </button>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenCreate}>
             <Plus size={14} /> Tambah Reminder Baru
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -322,10 +324,10 @@ export default function RemindersPage() {
           <div className="erp-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div className="erp-card-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Bell size={15} />
-              <span>Daftar Pengingat Alarm ({reminders.length})</span>
+              <span>Daftar Pengingat ({reminders.length})</span>
             </div>
             <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-              Alarm otomatis muncul sesuai waktu yang ditentukan
+              Urut tanggal dan jam. Belum ada bunyi atau notifikasi otomatis
             </span>
           </div>
 
@@ -333,7 +335,7 @@ export default function RemindersPage() {
             <table className="erp-table">
               <thead>
                 <tr>
-                  <th style={{ width: 110 }}>Waktu Alarm</th>
+                  <th style={{ width: 110 }}>Waktu</th>
                   <th style={{ minWidth: 260 }}>Judul & Pesan Reminder</th>
                   <th style={{ width: 130 }}>Tipe Reminder</th>
                   <th style={{ width: 100, textAlign: 'center' }}>Prioritas</th>
@@ -399,7 +401,7 @@ export default function RemindersPage() {
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
-                          {r.status === 'ACTIVE' && (
+                          {canUpdate && r.status === 'ACTIVE' && (
                             <button
                               className="erp-btn-icon"
                               title="Tandai Selesai (Acknowledge)"
@@ -408,20 +410,20 @@ export default function RemindersPage() {
                               <Check size={13} color="#10b981" />
                             </button>
                           )}
-                          <button
+                          {canUpdate && <button
                             className="erp-btn-icon"
                             title="Edit Reminder"
                             onClick={() => handleOpenEdit(r)}
                           >
                             <Edit2 size={13} color="var(--brand)" />
-                          </button>
-                          <button
+                          </button>}
+                          {canDelete && <button
                             className="erp-btn-icon"
                             title="Hapus Reminder"
                             onClick={() => handleDelete(r.id, r.name)}
                           >
                             <Trash2 size={13} color="#ef4444" />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -550,9 +552,8 @@ export default function RemindersPage() {
                       onChange={e => setForm({ ...form, interval: e.target.value })}
                     >
                       <option value="Once">Satu Kali Saja (Once)</option>
-                      <option value="15_minutes">Setiap 15 Menit</option>
-                      <option value="30_minutes">Setiap 30 Menit</option>
-                      <option value="1_hour">Setiap 1 Jam</option>
+                      {/* Pilihan lama yang masih tersimpan; pengulangan per menit tidak dijalankan sistem */}
+                      {!['Once', 'Daily', 'Weekly'].includes(form.interval) && <option value={form.interval}>{form.interval.replace('_', ' ')}</option>}
                       <option value="Daily">Setiap Hari (Daily)</option>
                       <option value="Weekly">Setiap Minggu (Weekly)</option>
                     </select>

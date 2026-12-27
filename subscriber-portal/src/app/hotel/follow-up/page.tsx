@@ -1,5 +1,6 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Bell, CheckCircle2, AlertCircle, AlertTriangle, Clock, RefreshCw, 
@@ -8,7 +9,11 @@ import {
   FileText, ArrowRight, UserCheck, Eye, Edit2, Trash2, Copy,
   ExternalLink, Layers, Sparkles, MessageSquare
 } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { api, apiErrorMessage } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
+import { getHotelToday, loadHotelToday } from '@/lib/hotelBusinessDate';
+import { useAsk } from '@/components/hotel/grm/kit';
+import StaySelect from '@/components/hotel/StaySelect';
 
 interface FollowUpItem {
   id: string;
@@ -82,6 +87,9 @@ const SHIFTS_LIST = [
 ];
 
 export default function FollowUpOperationalPage() {
+  const { canCreate, canUpdate, canDelete } = usePerm(usePathname());
+  const typePerm = usePerm('/hotel/configuration/followup-types');
+  const [dialog, ask] = useAsk();
   const [activeTab, setActiveTab] = useState<'queue' | 'interceptor' | 'types'>('queue');
   const [loading, setLoading] = useState<boolean>(true);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
@@ -94,7 +102,7 @@ export default function FollowUpOperationalPage() {
     urgent_high_count: 0,
     resolved_today_count: 0,
     by_shift: { MORNING: 0, EVENING: 0, NIGHT: 0, NIGHT_AUDIT: 0 },
-    date: new Date().toISOString().slice(0, 10)
+    date: ''
   });
 
   // Filter Toolbar State
@@ -116,23 +124,21 @@ export default function FollowUpOperationalPage() {
 
   // Form State: Create Follow Up
   const [createForm, setCreateForm] = useState({
-    reservation_id: 'RES-2026-909',
-    guest_name: 'Mr. Alexander Smith',
-    room_number: '305',
+    reservation_id: '',
+    guest_name: '',
+    room_number: '',
     folio_no: '',
     follow_up_type_id: '',
     priority: 'NORMAL',
-    is_blocking: true,
-    trigger_events: ['CHECK_OUT', 'PAYMENT'],
-    target_shift: 'MORNING',
-    due_date: new Date().toISOString().slice(0, 10),
-    instruction: '',
-    created_by_staff: 'FrontDesk1'
+    is_blocking: false,
+    trigger_events: ['CHECK_OUT'],
+    target_shift: 'ALL',
+    due_date: getHotelToday(),
+    instruction: ''
   });
 
   // Form State: Resolve Follow Up
   const [resolveForm, setResolveForm] = useState({
-    resolved_by_staff: 'Cashier_Siti',
     resolution_remarks: ''
   });
 
@@ -152,7 +158,7 @@ export default function FollowUpOperationalPage() {
 
   // Interceptor Simulator State
   const [interceptorSim, setInterceptorSim] = useState({
-    reservation_id: 'RES-2026-909',
+    reservation_id: '',
     event_type: 'CHECK_OUT'
   });
   const [simResult, setSimResult] = useState<any>(null);
@@ -191,7 +197,7 @@ export default function FollowUpOperationalPage() {
         setFollowUps(res);
       }
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat antrean follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal memuat antrean follow-up'), false);
     } finally {
       setLoading(false);
     }
@@ -218,15 +224,17 @@ export default function FollowUpOperationalPage() {
     fetchTypes();
   }, [fetchStats, fetchQueue, fetchTypes]);
 
+  useEffect(() => {
+    loadHotelToday()
+      .then(day => setCreateForm(prev => ({ ...prev, due_date: day })))
+      .catch(e => notify(apiErrorMessage(e, 'Tanggal bisnis belum bisa dimuat'), false));
+  }, []);
+
   // Handle Create Follow Up
   const handleSaveFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!createForm.reservation_id.trim()) {
-      notify('Nomor Reservasi wajib diisi!', false);
-      return;
-    }
-    if (!createForm.guest_name.trim()) {
-      notify('Nama Tamu wajib diisi!', false);
+    if (!createForm.reservation_id) {
+      notify('Pilih tamunya dulu.', false);
       return;
     }
     if (!createForm.instruction.trim()) {
@@ -241,7 +249,7 @@ export default function FollowUpOperationalPage() {
     try {
       const payload = {
         ...createForm,
-        reservation_id: createForm.reservation_id.trim().toUpperCase(),
+        follow_up_type_id: createForm.follow_up_type_id || undefined,
         target_shift: createForm.target_shift || 'ALL'
       };
       await api.post('/hotel/follow-ups', payload);
@@ -250,13 +258,15 @@ export default function FollowUpOperationalPage() {
       setCreateForm(prev => ({
         ...prev,
         instruction: '',
+        reservation_id: '',
+        guest_name: '',
         room_number: '',
         folio_no: ''
       }));
       fetchQueue();
       fetchStats();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan follow-up'), false);
     }
   };
 
@@ -264,8 +274,7 @@ export default function FollowUpOperationalPage() {
   const handleOpenResolve = (item: FollowUpItem) => {
     setSelectedTask(item);
     setResolveForm({
-      resolved_by_staff: 'Cashier_Siti',
-      resolution_remarks: `Tugas ${item.type} telah selesai ditindaklanjuti.`
+      resolution_remarks: ''
     });
     setShowResolveModal(true);
   };
@@ -273,10 +282,6 @@ export default function FollowUpOperationalPage() {
   const handleConfirmResolve = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTask) return;
-    if (!resolveForm.resolved_by_staff.trim()) {
-      notify('Nama staf penyelesai wajib diisi!', false);
-      return;
-    }
     if (!resolveForm.resolution_remarks.trim()) {
       notify('Catatan tindakan perbaikan wajib diisi untuk audit trail!', false);
       return;
@@ -288,11 +293,11 @@ export default function FollowUpOperationalPage() {
       setShowResolveModal(false);
       fetchQueue();
       fetchStats();
-      if (simResult && simResult.reservation_id === selectedTask.reservation_id) {
+      if (simResult) {
         handleRunInterceptor();
       }
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyelesaikan follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal menyelesaikan follow-up'), false);
     }
   };
 
@@ -302,19 +307,17 @@ export default function FollowUpOperationalPage() {
       notify('Tugas Hard Blocking tidak dapat di-dismiss! Wajib diselesaikan (Resolve).', false);
       return;
     }
-    const staff = prompt('Masukkan nama staf front desk yang mengarsipkan:', 'FrontDesk1');
-    if (!staff) return;
+    if (!(await ask('Arsipkan pengingat?', `${item.follow_up_no}: ${item.instruction}`, 'Ya, Arsipkan'))) return;
 
     try {
       await api.put(`/hotel/follow-ups/${item.id}/dismiss`, {
-        dismissed_by_staff: staff,
         dismiss_reason: 'Diarsipkan dari antrean kerja kasir'
       });
       notify(`Peringatan ${item.follow_up_no} berhasil diarsipkan.`);
       fetchQueue();
       fetchStats();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengarsipkan reminder', false);
+      notify(apiErrorMessage(err, 'Gagal mengarsipkan reminder'), false);
     }
   };
 
@@ -325,38 +328,38 @@ export default function FollowUpOperationalPage() {
       notify(`Status ${item.follow_up_no} diubah ke In-Progress (sedang dikerjakan).`);
       fetchQueue();
     } catch (err: any) {
-      notify(err?.message || 'Gagal update status', false);
+      notify(apiErrorMessage(err, 'Gagal update status'), false);
     }
   };
 
   // Handle Delete
   const handleDelete = async (item: FollowUpItem) => {
-    if (!confirm(`Hapus catatan follow up "${item.follow_up_no}" (${item.guest_name})?`)) return;
+    if (!(await ask('Konfirmasi', `Hapus catatan follow up "${item.follow_up_no}" (${item.guest_name})?`, 'Ya, Lanjutkan'))) return;
     try {
       await api.delete(`/hotel/follow-ups/${item.id}`);
       notify(`Catatan ${item.follow_up_no} berhasil dihapus.`);
       fetchQueue();
       fetchStats();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus item', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus item'), false);
     }
   };
 
   // Interceptor Simulator Runner
   const handleRunInterceptor = async () => {
-    if (!interceptorSim.reservation_id.trim()) {
-      notify('Masukkan ID reservasi yang ingin diuji!', false);
+    if (!interceptorSim.reservation_id) {
+      notify('Pilih tamunya dulu.', false);
       return;
     }
     try {
       setSimLoading(true);
       const res = await api.post('/hotel/follow-ups/check-blocking', {
-        reservation_id: interceptorSim.reservation_id.trim().toUpperCase(),
+        reservation_id: interceptorSim.reservation_id,
         event_type: interceptorSim.event_type
       });
       setSimResult(res);
     } catch (err: any) {
-      notify(err?.message || 'Gagal menjalankan evaluasi interceptor', false);
+      notify(apiErrorMessage(err, 'Gagal menjalankan evaluasi interceptor'), false);
     } finally {
       setSimLoading(false);
     }
@@ -412,24 +415,24 @@ export default function FollowUpOperationalPage() {
       setShowTypeModal(false);
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan tipe follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan tipe follow-up'), false);
     }
   };
 
   const handleDeleteType = async (t: FollowUpType) => {
-    if (!confirm(`Hapus tipe "${t.name}" (${t.code})?`)) return;
+    if (!(await ask('Konfirmasi', `Hapus tipe "${t.name}" (${t.code})?`, 'Ya, Lanjutkan'))) return;
     try {
       await api.delete(`/hotel/follow-ups/types/${t.id}`);
       notify(`Tipe "${t.name}" berhasil dihapus.`);
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus tipe', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus tipe'), false);
     }
   };
 
   // Seed default items
   const handleSeedDefaults = async () => {
-    if (!confirm('Lengkapi daftar tipe follow-up standar?')) return;
+    if (!(await ask('Konfirmasi', 'Lengkapi daftar tipe follow-up standar?', 'Ya, Lanjutkan'))) return;
     try {
       await api.post('/hotel/follow-ups/seed-default', {});
       notify('Tipe follow-up standar sudah lengkap.');
@@ -437,7 +440,7 @@ export default function FollowUpOperationalPage() {
       fetchQueue();
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal melengkapi tipe standar', false);
+      notify(apiErrorMessage(err, 'Gagal melengkapi tipe standar'), false);
     }
   };
 
@@ -468,6 +471,7 @@ export default function FollowUpOperationalPage() {
           <span>{toast.msg}</span>
         </div>
       )}
+      {dialog}
 
       {/* Topbar Pinned */}
       <div className="erp-topbar">
@@ -509,7 +513,7 @@ export default function FollowUpOperationalPage() {
             <span>Segarkan</span>
           </button>
 
-          <button 
+          {typePerm.canCreate && <button 
             type="button" 
             className="erp-btn" 
             onClick={handleSeedDefaults} 
@@ -517,9 +521,9 @@ export default function FollowUpOperationalPage() {
           >
             <Sparkles size={14} />
             <span>Tipe Standar</span>
-          </button>
+          </button>}
 
-          <button 
+          {canCreate && <button 
             type="button" 
             className="erp-btn erp-btn-primary" 
             onClick={() => setShowCreateModal(true)}
@@ -527,7 +531,7 @@ export default function FollowUpOperationalPage() {
           >
             <Plus size={15} />
             <span>Buat Follow Up Baru</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -653,7 +657,7 @@ export default function FollowUpOperationalPage() {
             onClick={() => setActiveTab('interceptor')}
           >
             <Shield size={15} />
-            <span>Simulasi Interceptor Gerbang Transaksi</span>
+            <span>Cek Penahan Transaksi</span>
           </button>
 
           <button
@@ -1058,7 +1062,7 @@ export default function FollowUpOperationalPage() {
                             {/* Actions */}
                             <td style={{ textAlign: 'center' }}>
                               <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                                {isPending && (
+                                {isPending && canUpdate && (
                                   <button
                                     type="button"
                                     className="erp-btn"
@@ -1081,7 +1085,7 @@ export default function FollowUpOperationalPage() {
                                   </button>
                                 )}
 
-                                {isPending && item.status !== 'IN_PROGRESS' && (
+                                {isPending && canUpdate && item.status !== 'IN_PROGRESS' && (
                                   <button
                                     type="button"
                                     className="erp-btn"
@@ -1093,7 +1097,7 @@ export default function FollowUpOperationalPage() {
                                   </button>
                                 )}
 
-                                {isPending && !isBlocking && (
+                                {isPending && canUpdate && !isBlocking && (
                                   <button
                                     type="button"
                                     className="erp-btn"
@@ -1115,7 +1119,7 @@ export default function FollowUpOperationalPage() {
                                   <Eye size={12} />
                                 </button>
 
-                                <button
+                                {canDelete && <button
                                   type="button"
                                   className="erp-btn"
                                   style={{ width: 26, height: 26, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}
@@ -1123,7 +1127,7 @@ export default function FollowUpOperationalPage() {
                                   title="Hapus task"
                                 >
                                   <Trash2 size={12} />
-                                </button>
+                                </button>}
                               </div>
                             </td>
                           </tr>
@@ -1144,27 +1148,20 @@ export default function FollowUpOperationalPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
                 <Shield size={20} color="#2563eb" />
                 <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
-                  Automated Event Interceptor & Action Guardrail Simulator
+                  Cek Tugas yang Menahan Transaksi
                 </h3>
               </div>
               <p style={{ fontSize: 12.5, color: 'var(--text-sub)', lineHeight: 1.5, margin: 0 }}>
-                Uji coba gerbang pengaman operasional PMS. Saat kasir/FO mengeksekusi aksi transaksi
-                (misal Check-In, Check-Out, atau Settlement Folio), sistem memindai apakah terdapat follow-up wajib
-                (<b>is_blocking = True</b>) yang masih belum diselesaikan.
+                Tugas wajib yang belum selesai menahan check-in, check-out, pembayaran, ubah reservasi, atau pindah kamar
+                tamu itu. Periksa di sini tugas mana yang masih menahan.
               </p>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 12, marginTop: 18, alignItems: 'flex-end' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>
-                    Nomor Reservasi Tamu:
+                    Tamu:
                   </label>
-                  <input
-                    className="erp-input"
-                    style={{ width: '100%', fontSize: 13, fontWeight: 700, textTransform: 'uppercase' }}
-                    value={interceptorSim.reservation_id}
-                    onChange={e => setInterceptorSim({ ...interceptorSim, reservation_id: e.target.value })}
-                    placeholder="Contoh: RES-2026-909"
-                  />
+<StaySelect value={interceptorSim.reservation_id} onChange={stay => setInterceptorSim({ ...interceptorSim, reservation_id: stay?.id || '' })} />
                 </div>
 
                 <div>
@@ -1193,38 +1190,10 @@ export default function FollowUpOperationalPage() {
                   disabled={simLoading}
                 >
                   <Shield size={14} />
-                  <span>{simLoading ? 'Mengevaluasi...' : 'Uji Gerbang Interceptor'}</span>
+                  <span>{simLoading ? 'Mengevaluasi...' : 'Periksa'}</span>
                 </button>
               </div>
 
-              {/* Quick Presets for Demo */}
-              <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 600 }}>Contoh Data Uji Coba:</span>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() => setInterceptorSim({ reservation_id: 'RES-2026-909', event_type: 'CHECK_OUT' })}
-                >
-                  RES-2026-909 (Mr. Alexander Smith - Rm 305) &rarr; CHECK_OUT
-                </button>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() => setInterceptorSim({ reservation_id: 'RES-2026-881', event_type: 'CHECK_IN' })}
-                >
-                  RES-2026-881 (Siti Rahmawati - Rm 204) &rarr; CHECK_IN
-                </button>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() => setInterceptorSim({ reservation_id: 'RES-2026-754', event_type: 'CHECK_IN' })}
-                >
-                  RES-2026-754 (Michael Chen - Rm 412) &rarr; CHECK_IN
-                </button>
-              </div>
             </div>
 
             {/* Evaluation Result Banner */}
@@ -1373,14 +1342,14 @@ export default function FollowUpOperationalPage() {
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
-                <button
+                {typePerm.canCreate && <button
                   type="button"
                   className="erp-btn erp-btn-primary"
                   onClick={handleOpenNewType}
                   style={{ background: '#2563eb', color: '#ffffff', fontWeight: 700 }}
                 >
                   <Plus size={14} /> Tambah Tipe Baru
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -1453,7 +1422,7 @@ export default function FollowUpOperationalPage() {
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                          <button
+                          {typePerm.canUpdate && <button
                             type="button"
                             className="erp-btn"
                             style={{ padding: '4px 6px' }}
@@ -1461,8 +1430,8 @@ export default function FollowUpOperationalPage() {
                             title="Edit Tipe"
                           >
                             <Edit2 size={12} />
-                          </button>
-                          <button
+                          </button>}
+                          {typePerm.canDelete && <button
                             type="button"
                             className="erp-btn"
                             style={{ padding: '4px 6px', color: '#dc2626' }}
@@ -1470,7 +1439,7 @@ export default function FollowUpOperationalPage() {
                             title="Hapus Tipe"
                           >
                             <Trash2 size={12} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -1503,38 +1472,16 @@ export default function FollowUpOperationalPage() {
 
             <form onSubmit={handleSaveFollowUp}>
               <div className="erp-modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="erp-field">
-                    <label className="erp-label">Nomor Reservasi Tamu *</label>
-                    <input
-                      className="erp-input"
-                      style={{ fontWeight: 700, textTransform: 'uppercase' }}
-                      value={createForm.reservation_id}
-                      onChange={e => setCreateForm({ ...createForm, reservation_id: e.target.value })}
-                      placeholder="Contoh: RES-2026-909"
-                      required
-                    />
-                  </div>
-
-                  <div className="erp-field">
-                    <label className="erp-label">Nomor Kamar (Opsional)</label>
-                    <input
-                      className="erp-input"
-                      value={createForm.room_number}
-                      onChange={e => setCreateForm({ ...createForm, room_number: e.target.value })}
-                      placeholder="Contoh: 305"
-                    />
-                  </div>
-                </div>
-
                 <div className="erp-field">
-                  <label className="erp-label">Nama Lengkap Tamu *</label>
-                  <input
-                    className="erp-input"
-                    value={createForm.guest_name}
-                    onChange={e => setCreateForm({ ...createForm, guest_name: e.target.value })}
-                    placeholder="Contoh: Mr. Alexander Smith"
-                    required
+                  <label className="erp-label">Tamu *</label>
+                  <StaySelect
+                    value={createForm.reservation_id}
+                    onChange={stay => setCreateForm({
+                      ...createForm,
+                      reservation_id: stay?.id || '',
+                      guest_name: stay?.guest_name || '',
+                      room_number: stay?.room_number || ''
+                    })}
                   />
                 </div>
 
@@ -1684,14 +1631,6 @@ export default function FollowUpOperationalPage() {
                   />
                 </div>
 
-                <div className="erp-field">
-                  <label className="erp-label">Staf Pencatat</label>
-                  <input
-                    className="erp-input"
-                    value={createForm.created_by_staff}
-                    onChange={e => setCreateForm({ ...createForm, created_by_staff: e.target.value })}
-                  />
-                </div>
               </div>
 
               <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -1744,17 +1683,6 @@ export default function FollowUpOperationalPage() {
                   <div style={{ fontSize: 12, color: 'var(--text-sub)', marginTop: 4, lineHeight: 1.4 }}>
                     "{selectedTask.instruction}"
                   </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Nama Staf Pelaksana / Kasir *</label>
-                  <input
-                    className="erp-input"
-                    value={resolveForm.resolved_by_staff}
-                    onChange={e => setResolveForm({ ...resolveForm, resolved_by_staff: e.target.value })}
-                    placeholder="Contoh: Cashier_Siti"
-                    required
-                  />
                 </div>
 
                 <div className="erp-field">

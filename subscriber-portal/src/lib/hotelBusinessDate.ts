@@ -13,8 +13,15 @@ import { getLocalDateIso, parseLocalDate } from './hotelDateUtils';
 let current: string | null = null;
 const listeners = new Set<() => void>();
 
+let loading = false;
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
+  // Halaman pertama yang memakai hook ini memuat tanggalnya; bila gagal, dicoba lagi oleh komponen berikutnya
+  if (!current && !loading) {
+    loading = true;
+    loadHotelToday().catch(() => undefined).finally(() => { loading = false; });
+  }
   return () => {
     listeners.delete(listener);
   };
