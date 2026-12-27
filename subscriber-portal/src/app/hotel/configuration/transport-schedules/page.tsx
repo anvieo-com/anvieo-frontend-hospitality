@@ -7,33 +7,33 @@ import {
   Car, Calendar, DollarSign, AlertTriangle, Check,
   Timer, Compass, MapPin
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import TransportNavTabs from '@/components/hotel/TransportNavTabs';
 
 interface TransportSchedule {
   id: string;
   transport_name_id: string;
-  transport_name_code?: string;
-  transport_name_title?: string;
-  transport_mode_code?: string;
-  transport_mode_name?: string;
+  name_code?: string;
+  name_name?: string;
+  mode_code?: string;
+  mode_name?: string;
   operator_type?: 'INTERNAL' | 'PUBLIC';
   license_plate?: string;
   capacity?: number;
   origin_station_id: string;
-  origin_station_code?: string;
-  origin_station_name?: string;
+  origin_code?: string;
+  origin_name?: string;
   origin_city?: string;
   destination_station_id: string;
-  destination_station_code?: string;
-  destination_station_name?: string;
-  destination_city?: string;
+  dest_code?: string;
+  dest_name?: string;
+  dest_city?: string;
   trip_number: string;
   departure_time: string;
   arrival_time: string;
   is_next_day_arrival: boolean;
-  transit_duration_minutes: number;
+  estimated_duration_minutes: number;
   duration_formatted?: string;
   operating_days: string[];
   fare: number;
@@ -47,7 +47,7 @@ interface TransportNameOption {
   code: string;
   name: string;
   transport_mode_id?: string;
-  transport_mode_code?: string;
+  mode_code?: string;
   operator_type?: 'INTERNAL' | 'PUBLIC';
 }
 
@@ -57,7 +57,7 @@ interface TransportStationOption {
   name: string;
   city?: string;
   transport_mode_id?: string;
-  transport_mode_code?: string;
+  mode_code?: string;
   is_hub?: boolean;
 }
 
@@ -143,7 +143,7 @@ export default function TransportSchedulesPage() {
       setStations(Array.isArray(stationsRes) ? stationsRes : stationsRes?.items || []);
       if (summaryRes) setSummary(summaryRes);
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat jadwal transportasi', false);
+      notify(apiErrorMessage(err, 'Gagal memuat jadwal transportasi'), false);
     } finally {
       setLoading(false);
     }
@@ -265,21 +265,21 @@ export default function TransportSchedulesPage() {
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan jadwal transportasi', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan jadwal transportasi'), false);
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async (item: TransportSchedule) => {
-    if (!confirm(`Hapus jadwal trip "${item.trip_number}" (${item.origin_station_code || 'Asal'} -> ${item.destination_station_code || 'Tujuan'})?`)) return;
+    if (!confirm(`Hapus jadwal trip "${item.trip_number}" (${item.origin_code || 'Asal'} -> ${item.dest_code || 'Tujuan'})?`)) return;
     try {
       setLoading(true);
       await api.delete(`/hotel-config/transport-schedules/${item.id}`);
       notify(`Jadwal ${item.trip_number} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus jadwal', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus jadwal'), false);
       setLoading(false);
     }
   };
@@ -292,7 +292,7 @@ export default function TransportSchedulesPage() {
       notify(`Status jadwal ${item.trip_number} diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status'), false);
     }
   };
 
@@ -304,9 +304,9 @@ export default function TransportSchedulesPage() {
     const headers = ['No Trip', 'Armada', 'Asal', 'Tujuan', 'Berangkat', 'Tiba', 'Next Day', 'Durasi', 'Hari', 'Tarif', 'Status'];
     const rows = filteredSchedules.map(s => [
       `"${s.trip_number}"`,
-      `"${s.transport_name_title || s.transport_name_code || ''}"`,
-      `"${s.origin_station_name || s.origin_station_code || ''}"`,
-      `"${s.destination_station_name || s.destination_station_code || ''}"`,
+      `"${s.name_name || s.name_code || ''}"`,
+      `"${s.origin_name || s.origin_code || ''}"`,
+      `"${s.dest_name || s.dest_code || ''}"`,
       s.departure_time,
       s.arrival_time,
       s.is_next_day_arrival ? 'Ya' : 'Tidak',
@@ -339,9 +339,9 @@ export default function TransportSchedulesPage() {
       if (search.trim()) {
         const q = search.toLowerCase();
         const tripMatch = (s.trip_number || '').toLowerCase().includes(q);
-        const nameMatch = (s.transport_name_title || s.transport_name_code || '').toLowerCase().includes(q);
-        const originMatch = (s.origin_station_name || s.origin_station_code || '').toLowerCase().includes(q);
-        const destMatch = (s.destination_station_name || s.destination_station_code || '').toLowerCase().includes(q);
+        const nameMatch = (s.name_name || s.name_code || '').toLowerCase().includes(q);
+        const originMatch = (s.origin_name || s.origin_code || '').toLowerCase().includes(q);
+        const destMatch = (s.dest_name || s.dest_code || '').toLowerCase().includes(q);
         return tripMatch || nameMatch || originMatch || destMatch;
       }
       return true;
@@ -538,7 +538,7 @@ export default function TransportSchedulesPage() {
                       </td>
                       <td>
                         <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>
-                          {item.transport_name_title || item.transport_name_code}
+                          {item.name_name || item.name_code}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                           <span className={`chip ${item.operator_type === 'INTERNAL' ? 'chip-info' : 'chip-purple'}`} style={{ fontSize: 10 }}>
@@ -554,15 +554,15 @@ export default function TransportSchedulesPage() {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                            {item.origin_station_code || 'Asal'}
+                            {item.origin_code || 'Asal'}
                           </span>
                           <ArrowRight size={12} color="var(--brand)" />
                           <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                            {item.destination_station_code || 'Tujuan'}
+                            {item.dest_code || 'Tujuan'}
                           </span>
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2 }}>
-                          {item.origin_station_name} &rarr; {item.destination_station_name}
+                          {item.origin_name} &rarr; {item.dest_name}
                         </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -589,7 +589,7 @@ export default function TransportSchedulesPage() {
                             color: 'var(--text-main)',
                           }}
                         >
-                          <Timer size={12} /> {item.duration_formatted || `${item.transit_duration_minutes}m`}
+                          <Timer size={12} /> {item.duration_formatted || `${item.estimated_duration_minutes}m`}
                         </span>
                       </td>
                       <td>
@@ -933,7 +933,7 @@ export default function TransportSchedulesPage() {
                       type="number"
                       className="erp-input"
                       min={0}
-                      step={5000}
+                      step={1}
                       placeholder="0 (Gratis untuk tamu in-house)"
                       value={form.fare}
                       onChange={e => setForm({ ...form, fare: parseFloat(e.target.value) || 0 })}

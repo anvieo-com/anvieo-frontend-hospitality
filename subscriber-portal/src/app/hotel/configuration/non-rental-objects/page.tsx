@@ -7,7 +7,7 @@ import {
   Maximize2, Eye, Palette, Type, MapPin, Sliders,
   DollarSign, UserCheck, Save, Check, HelpCircle, Utensils
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface NonRentalObject {
@@ -182,7 +182,7 @@ export default function NonRentalObjectsPage() {
       const list = Array.isArray(res) ? res : (res?.data || []);
       setItems(list);
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat daftar Non-Rental Objects', false);
+      notify(apiErrorMessage(err, 'Gagal memuat daftar Non-Rental Objects'), false);
     } finally {
       setLoading(false);
     }
@@ -358,7 +358,7 @@ export default function NonRentalObjectsPage() {
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan objek non-rental', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan objek non-rental'), false);
     } finally {
       setIsSaving(false);
     }
@@ -375,7 +375,7 @@ export default function NonRentalObjectsPage() {
       notify(`Objek '${item.name}' berhasil dihapus!`, true);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus objek', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus objek'), false);
       setLoading(false);
     }
   };
@@ -388,7 +388,7 @@ export default function NonRentalObjectsPage() {
       notify(`Status objek '${item.alias}' diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status'), false);
     }
   };
 
@@ -399,10 +399,10 @@ export default function NonRentalObjectsPage() {
     try {
       setLoading(true);
       const res = await api.post('/hotel-config/non-rental-objects/seed-default', {});
-      notify(res?.message || 'Data baseline berhasil dimuat!', true);
+      notify(apiErrorMessage(res, 'Data baseline berhasil dimuat!'), true);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat template standar', false);
+      notify(apiErrorMessage(err, 'Gagal memuat template standar'), false);
       setLoading(false);
     }
   };

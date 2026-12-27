@@ -15,9 +15,10 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { defaultBusinessSource } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { splitNights, useStayOptions, useTariffQuotes } from '@/lib/useStayTariff';
 import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { paymentMethodOf } from '@/lib/hotelPayment';
-import { DEFAULT_TAX_RATES, priceStay, taxRatesFromConfig } from '@/lib/stayRules';
+import { DEFAULT_TAX_RATES, nightlyRatesPayload, priceNights, ratesPerNight, taxRatesFromConfig, type NightRates } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -58,6 +59,9 @@ export interface BookingWizardProps {
 }
 
 export type ToastType = 'success' | 'warning' | 'info' | 'error';
+
+/** Jumlah tamu dewasa per kamar grup, dikirim ke server dan dipakai menghitung tarifnya */
+const GROUP_ROOM_ADULTS = 2;
 
 interface RateTypeItem {
   id: string;
@@ -488,6 +492,17 @@ export default function BookingWizard({
   // ─────────────────────────────────────────────────────────────
   // ROOM MATRIX & OVERBOOKING CALCULATIONS (SCREEN 4)
   // ─────────────────────────────────────────────────────────────
+  const stayOptions = useStayOptions(isOpen);
+  useEffect(() => {
+    if (!stayOptions) return;
+    setApplySourceRate(stayOptions.apply_source_rate);
+    setRateMode(stayOptions.default_inclusive ? 'inclusive' : 'exclusive');
+  }, [stayOptions]);
+  // Tarif tiap tipe kamar dari matriks, akhir pekan, dan musim. Tarif yang diketik menggantikannya.
+  const { quotes, failed: quotesFailed } = useTariffQuotes(!isOpen || isCompRate ? null : {
+    checkIn: checkInDate, checkOut: checkOutDate, rateTypeId, sourceId: selectedBusinessSourceId, applySourceRate,
+    adults: GROUP_ROOM_ADULTS, mode: rateMode
+  });
   const roomInventoryMatrix = useMemo(() => {
     return roomTypes.map(rt => {
       // Configured rooms of this type
@@ -510,7 +525,13 @@ export default function BookingWizard({
       const overbookingRoomsCount = Math.floor(totalRoomsCount * (obPercent / 100));
       const effectiveCapacity = availableCount + overbookingRoomsCount;
 
-      const ratePerNight = isCompRate ? 0 : (applySourceRate && baseOfferedRate > 0 ? baseOfferedRate : Number(rt.base_rate || baseOfferedRate));
+      const quoted = quotes?.[rt.id]?.nights;
+      const offer = isCompRate || baseOfferedRate > 0 || !quoted?.some(n => n.rate > 0)
+        ? { rate: isCompRate ? 0 : baseOfferedRate || Number(rt.base_rate || 0), nightRates: {} }
+        : splitNights(quoted);
+      const nightly = ratesPerNight(checkInDate, nights, offer.rate, offer.nightRates).map(n => n.rate);
+      const stayTotal = nightly.reduce((sum, rate) => sum + rate, 0);
+      const ratePerNight = stayTotal / nightly.length;
       const requestedQty = roomQuantities[rt.id] || 0;
 
       return {
@@ -523,13 +544,14 @@ export default function BookingWizard({
         overbooking_rooms: overbookingRoomsCount,
         effective_capacity: effectiveCapacity,
         rate: ratePerNight,
+        offer,
         qty: requestedQty,
         is_overbooked: requestedQty > availableCount,
         subtotal_nightly: requestedQty * ratePerNight,
-        subtotal_stay: requestedQty * ratePerNight * nights
+        subtotal_stay: requestedQty * stayTotal
       };
     });
-  }, [roomTypes, allRooms, timelineReservations, conflictOf, checkInDate, checkOutDate, nights, isCompRate, applySourceRate, baseOfferedRate, roomQuantities]);
+  }, [roomTypes, allRooms, timelineReservations, conflictOf, checkInDate, checkOutDate, nights, isCompRate, quotes, baseOfferedRate, roomQuantities]);
 
   const totalRoomsBooked = useMemo(() => {
     return Object.values(roomQuantities).reduce((acc, q) => acc + (q || 0), 0);
@@ -554,13 +576,17 @@ export default function BookingWizard({
     const cut = discountType === 'percent' ? (rate * discountValue) / 100 : discountValue / nights;
     return Math.max(0, Math.round((rate - cut) * 100) / 100);
   };
+  const discounted = (offer: { rate: number; nightRates: NightRates }) => ({
+    rate: offeredRate(offer.rate),
+    nightRates: Object.fromEntries(Object.entries(offer.nightRates).map(([date, rate]) => [date, offeredRate(rate)]))
+  });
 
   const groupPrice = roomInventoryMatrix.reduce(
     (sum, row) => {
       if (row.qty <= 0) return sum;
-      const price = priceStay({
-        rate: offeredRate(row.rate),
-        nights,
+      const { rate, nightRates } = discounted(row.offer);
+      const price = priceNights({
+        nightly: ratesPerNight(checkInDate, nights, rate, nightRates),
         rates: taxRates,
         inclusive: rateMode === 'inclusive',
         exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury }
@@ -600,16 +626,18 @@ export default function BookingWizard({
 
     setSubmitting(true);
     try {
-      const rooms = roomInventoryMatrix.flatMap(row =>
-        Array.from({ length: row.qty }, (_, i) => ({
+      const rooms = roomInventoryMatrix.flatMap(row => {
+        const { rate, nightRates } = discounted(row.offer);
+        return Array.from({ length: row.qty }, (_, i) => ({
           room_type_id: row.room_type_id,
           // Kelebihan dari kamar kosong disimpan tanpa nomor kamar (overbooking)
           room_id: i < row.available_rooms ? row.free_rooms[i]?.id || null : null,
-          nightly_rate: offeredRate(row.rate),
-          num_adults: 2,
+          nightly_rate: rate,
+          nightly_rates: nightlyRatesPayload(checkInDate, nights, rate, nightRates),
+          num_adults: GROUP_ROOM_ADULTS,
           num_children: 0
-        }))
-      );
+        }));
+      });
       const res = await api.post<{ group_no: string; grand_total: number; reservations: any[] }>('/hotel/reservations/group', {
         guest_name: bookedBy.trim(),
         guest_phone: contactPhone || '-',
@@ -1410,7 +1438,9 @@ export default function BookingWizard({
                                     paddingLeft: 30,
                                     background: isCompRate ? 'var(--surface-hover)' : undefined
                                   }}
-                                  value={baseOfferedRate}
+                                  value={baseOfferedRate || ''}
+                                  placeholder="Tarif hotel per tipe kamar"
+                                  title="Kosongkan untuk memakai tarif hotel; isi untuk satu tarif bagi semua kamar"
                                   onChange={e => setBaseOfferedRate(Math.max(0, parseInt(e.target.value) || 0))}
                                 />
                               </div>
@@ -1772,6 +1802,13 @@ export default function BookingWizard({
                         <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                           Key in the number of rooms you wish to book against each room type. Overbooking percentage yields optimal occupancy.
                         </div>
+                        {(quotesFailed || Object.values(quotes || {}).some(q => q.seasons.length > 0)) && (
+                          <div style={{ fontSize: 11, color: quotesFailed ? '#b45309' : 'var(--text-sub)' }}>
+                            {quotesFailed
+                              ? 'Tarif hotel gagal dimuat; dipakai harga dasar tipe kamar. Periksa tarifnya sebelum menyimpan.'
+                              : `Tarif sudah memperhitungkan musim ${[...new Set(Object.values(quotes || {}).flatMap(q => q.seasons))].join(', ')}. Angkanya rata-rata per malam.`}
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>

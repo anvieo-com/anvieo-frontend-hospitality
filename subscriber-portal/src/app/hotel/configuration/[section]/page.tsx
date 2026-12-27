@@ -14,6 +14,7 @@ import {
 import { dataApi as api } from '@/lib/dataApi';
 import { loadHotelIdentity } from '@/lib/hotelIdentity';
 import { cookieHelper } from '@/lib/cookieHelper';
+import { apiErrorMessage } from '@/lib/api';
 
 // Reusable PMS Stepper Component for Sort Key and numeric order counters
 const StepperInput = ({
@@ -380,7 +381,7 @@ export default function DedicatedConfigurationSectionPage() {
       await fetchBranches();
       loadHotelIdentity().catch((e) => console.error('Gagal memuat identitas hotel:', e));
     } catch (err: any) {
-      notify('Gagal menyimpan properti: ' + (err?.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan properti'), false);
     } finally {
       setIsSavingProperty(false);
     }
@@ -414,7 +415,7 @@ export default function DedicatedConfigurationSectionPage() {
         applyBranchToForm(res);
       }
     } catch (err: any) {
-      notify('Gagal menambahkan properti: ' + (err?.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan properti'), false);
     }
   };
 
@@ -542,15 +543,11 @@ export default function DedicatedConfigurationSectionPage() {
   }, []);
 
   // Towers Master Data State (PMS Standard)
-  const [towersData, setTowersData] = useState<any[]>([
-    { id: '1', alias: 'MRT', name: 'Main Resort Tower (Tower A)', tower_type: 'Main Building', total_floors: 3, sort_key: 0, sort_order: 0, description: 'Gedung utama 3 lantai hotel, Grand Lobby, all-day dining & 60 kamar (Lantai 1-3)', floors_count: 3, is_active: true },
-    { id: '2', alias: 'SKY', name: 'Skyline Executive Wing (Tower B)', tower_type: 'Executive Wing', total_floors: 1, sort_key: 1, sort_order: 1, description: 'Sayap eksekutif lantai 4 dengan view panorama laut lepas & 20 kamar Deluxe Premier (Lantai 4)', floors_count: 1, is_active: true },
-    { id: '3', alias: 'LAG', name: 'Lagoon Suites & Penthouse (Tower C)', tower_type: 'Luxury Suites & Penthouse', total_floors: 1, sort_key: 2, sort_order: 2, description: 'Lantai 5 VIP Suites & Penthouse dengan private pool/jacuzzi & butler 24 jam (Lantai 5)', floors_count: 1, is_active: true }
-  ]);
+  const [towersData, setTowersData] = useState<any[]>([]);
 
   const [towerSearch, setTowerSearch] = useState('');
   const [towerShowInactive, setTowerShowInactive] = useState(false);
-  const [selectedTowerId, setSelectedTowerId] = useState<string | null>('1');
+  const [selectedTowerId, setSelectedTowerId] = useState<string | null>(null);
   const [isTowerModalOpen, setIsTowerModalOpen] = useState(false);
   const [towerEditId, setTowerEditId] = useState<string | null>(null);
   const [towerForm, setTowerForm] = useState({
@@ -569,17 +566,16 @@ export default function DedicatedConfigurationSectionPage() {
   const fetchTowers = useCallback(async () => {
     try {
       const res = await api.get('/hotel/towers');
-      if (Array.isArray(res) && res.length > 0) {
-        setTowersData(res);
-        setSelectedTowerId(prev => (res.some((t: any) => t.id === prev) ? prev : res[0].id));
-      }
+      const list = Array.isArray(res) ? res : [];
+      setTowersData(list);
+      setSelectedTowerId(prev => (list.some((t: any) => t.id === prev) ? prev : list[0]?.id ?? null));
     } catch (e) {
-      console.error('Error loading towers:', e);
+      notify(apiErrorMessage(e, 'Gagal memuat daftar tower'), false);
     }
   }, []);
 
   useEffect(() => {
-    if (section === 'towers') {
+    if (section === 'towers' || section === 'floors') {
       fetchTowers();
     }
   }, [section, fetchTowers]);
@@ -661,7 +657,7 @@ export default function DedicatedConfigurationSectionPage() {
       notify('Tower berhasil dihapus');
       fetchTowers();
     } catch (e: any) {
-      notify(e?.message || 'Gagal menghapus tower', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus tower'), false);
     }
   };
 
@@ -731,7 +727,7 @@ export default function DedicatedConfigurationSectionPage() {
       fetchTowers();
       if (fetchFloors) fetchFloors();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan tower', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan tower'), false);
     } finally {
       setIsTowerSaving(false);
     }
@@ -805,23 +801,17 @@ export default function DedicatedConfigurationSectionPage() {
       fetchTowers();
       if (fetchFloors) fetchFloors();
     } catch (e: any) {
-      notify(e?.message || 'Gagal memperbarui status tower', false);
+      notify(apiErrorMessage(e, 'Gagal memperbarui status tower'), false);
     }
     setIsTowerOptionsOpen(false);
   };
 
   // Floors Master Data State (PMS Standard)
-  const [floorsData, setFloorsData] = useState<any[]>([
-    { id: '1', alias: 'A-01', name: 'Lantai 1 - Garden & Courtyard', floor_name: 'Lantai 1 - Garden & Courtyard', floor_number: 1, sort_key: 1, sort_order: 1, description: 'Lantai 1 dekat Lobby & Taman (Kamar 101 - 120)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
-    { id: '2', alias: 'A-02', name: 'Lantai 2 - Superior Wing', floor_name: 'Lantai 2 - Superior Wing', floor_number: 2, sort_key: 2, sort_order: 2, description: 'Lantai 2 Superior Wing (Kamar 201 - 220)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
-    { id: '3', alias: 'A-03', name: 'Lantai 3 - Premier Wing', floor_name: 'Lantai 3 - Premier Wing', floor_number: 3, sort_key: 3, sort_order: 3, description: 'Lantai 3 Premier Wing (Kamar 301 - 320)', building_name: 'Main Resort Tower (Tower A)', rooms_count: 20, is_active: true },
-    { id: '4', alias: 'B-04', name: 'Lantai 4 - Executive Wing', floor_name: 'Lantai 4 - Executive Wing', floor_number: 4, sort_key: 4, sort_order: 4, description: 'Lantai 4 Deluxe Executive Wing (Kamar 401 - 420)', building_name: 'Skyline Executive Wing (Tower B)', rooms_count: 20, is_active: true },
-    { id: '5', alias: 'C-05', name: 'Lantai 5 - Suites & Penthouse', floor_name: 'Lantai 5 - Suites & Penthouse', floor_number: 5, sort_key: 5, sort_order: 5, description: 'Lantai 5 VIP Suites & Penthouse (Kamar 501 - 520)', building_name: 'Lagoon Suites & Penthouse (Tower C)', rooms_count: 20, is_active: true }
-  ]);
+  const [floorsData, setFloorsData] = useState<any[]>([]);
 
   const [floorSearch, setFloorSearch] = useState('');
   const [floorShowInactive, setFloorShowInactive] = useState(false);
-  const [selectedFloorId, setSelectedFloorId] = useState<string | null>('1');
+  const [selectedFloorId, setSelectedFloorId] = useState<string | null>(null);
   const [isFloorModalOpen, setIsFloorModalOpen] = useState(false);
   const [floorEditId, setFloorEditId] = useState<string | null>(null);
   const [floorForm, setFloorForm] = useState({
@@ -829,7 +819,7 @@ export default function DedicatedConfigurationSectionPage() {
     name: '',
     description: '',
     sort_key: 0,
-    building_name: 'Main Resort Tower',
+    building_name: '',
     is_active: true
   });
   const [isFloorSaving, setIsFloorSaving] = useState(false);
@@ -843,17 +833,16 @@ export default function DedicatedConfigurationSectionPage() {
   const fetchFloors = useCallback(async () => {
     try {
       const res = await api.get('/hotel/floors');
-      if (Array.isArray(res) && res.length > 0) {
-        setFloorsData(res);
-        setSelectedFloorId(prev => (res.some((f: any) => f.id === prev) ? prev : res[0].id));
-      }
+      const list = Array.isArray(res) ? res : [];
+      setFloorsData(list);
+      setSelectedFloorId(prev => (list.some((f: any) => f.id === prev) ? prev : list[0]?.id ?? null));
     } catch (e) {
-      console.error('Error loading floors:', e);
+      notify(apiErrorMessage(e, 'Gagal memuat daftar lantai'), false);
     }
   }, []);
 
   useEffect(() => {
-    if (section === 'floors') {
+    if (section === 'floors' || section === 'towers') {
       fetchFloors();
     }
   }, [section, fetchFloors]);
@@ -896,7 +885,7 @@ export default function DedicatedConfigurationSectionPage() {
       name: '',
       description: '',
       sort_key: floorsData.length,
-      building_name: 'Main Resort Tower',
+      building_name: towersData.find(tw => tw.is_active !== false)?.name || '',
       is_active: true
     });
     setIsFloorModalOpen(true);
@@ -914,7 +903,7 @@ export default function DedicatedConfigurationSectionPage() {
       name: target.name || target.floor_name || '',
       description: target.description || '',
       sort_key: target.sort_key ?? target.sort_order ?? 0,
-      building_name: target.building_name || 'Main Resort Tower',
+      building_name: target.building_name || '',
       is_active: target.is_active ?? true
     });
     setIsFloorModalOpen(true);
@@ -935,7 +924,7 @@ export default function DedicatedConfigurationSectionPage() {
       notify('Lantai berhasil dihapus');
       fetchFloors();
     } catch (e: any) {
-      notify(e?.message || 'Gagal menghapus lantai', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus lantai'), false);
     }
   };
 
@@ -966,7 +955,7 @@ export default function DedicatedConfigurationSectionPage() {
         sort_key: Number(floorForm.sort_key) || 0,
         sort_order: Number(floorForm.sort_key) || 0,
         floor_number: Number(floorForm.sort_key) || 0,
-        building_name: floorForm.building_name || 'Main Resort Tower',
+        building_name: floorForm.building_name || null,
         is_active: floorForm.is_active
       };
 
@@ -979,7 +968,7 @@ export default function DedicatedConfigurationSectionPage() {
       setIsFloorModalOpen(false);
       fetchFloors();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan lantai', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan lantai'), false);
     } finally {
       setIsFloorSaving(false);
     }
@@ -1022,75 +1011,10 @@ export default function DedicatedConfigurationSectionPage() {
       notify(`Status lantai "${selectedFloorItem.name || selectedFloorItem.floor_name}" diubah`);
       fetchFloors();
     } catch (e: any) {
-      notify(e?.message || 'Gagal memperbarui status', false);
+      notify(apiErrorMessage(e, 'Gagal memperbarui status'), false);
     }
     setIsFloorOptionsOpen(false);
   };
-
-  // Floor Canvasing State
-  const [selectedCanvasFloor, setSelectedCanvasFloor] = useState('Lt. 1');
-  const [canvasRooms, setCanvasRooms] = useState<any[]>(() => {
-    const list: any[] = [];
-    for (let fl = 1; fl <= 5; fl++) {
-      for (let i = 1; i <= 20; i++) {
-        const num = `${fl * 100 + i}`;
-        let type = 'Standard Room';
-        let size = 24;
-        let bed = 'Queen Bed';
-        let wing = 'Main Resort Tower (Tower A)';
-        if (fl === 1) {
-          type = i <= 15 ? 'Standard Room' : 'Superior Room';
-          size = i <= 15 ? 24 : 30;
-          bed = i <= 15 ? 'Queen Bed' : 'King Bed';
-          wing = 'Tower A (Lantai 1)';
-        } else if (fl === 2) {
-          type = i <= 10 ? 'Standard Room' : 'Superior Room';
-          size = i <= 10 ? 24 : 30;
-          bed = i <= 10 ? 'Queen Bed' : 'King Bed';
-          wing = 'Tower A (Lantai 2)';
-        } else if (fl === 3) {
-          type = i <= 10 ? 'Standard Room' : 'Superior Room';
-          size = i <= 10 ? 24 : 30;
-          bed = i <= 10 ? 'Queen Bed' : 'King Bed';
-          wing = 'Tower A (Lantai 3)';
-        } else if (fl === 4) {
-          type = 'Deluxe Premier Room';
-          size = 38;
-          bed = 'King Bed';
-          wing = 'Skyline Executive Wing (Tower B)';
-        } else if (fl === 5) {
-          if (i <= 5) {
-            type = 'Deluxe Premier Room';
-            size = 38;
-            bed = 'King Bed';
-          } else if (i <= 15) {
-            type = 'Executive Suite';
-            size = 58;
-            bed = 'Super King Bed';
-          } else {
-            type = 'Presidential Suite';
-            size = 110;
-            bed = '2 King Beds';
-          }
-          wing = 'Lagoon Suites & Penthouse (Tower C)';
-        }
-        list.push({
-          id: num,
-          number: num,
-          type,
-          size,
-          bed,
-          floor: `Lt. ${fl}`,
-          wing,
-          status: 'clean',
-          amenities: ['WiFi', 'AC', 'TV', 'Safe']
-        });
-      }
-    }
-    return list;
-  });
-
-  const [selectedRoomForEdit, setSelectedRoomForEdit] = useState<any>(null);
 
   // Drawer / Modal States for Generic CRUD
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -1256,7 +1180,7 @@ export default function DedicatedConfigurationSectionPage() {
         }
       }
     } catch (e) {
-      console.error('Error fetching seasons:', e);
+      notify(apiErrorMessage(e, 'Gagal memuat daftar season'), false);
     } finally {
       setIsSeasonLoading(false);
     }
@@ -1365,7 +1289,7 @@ export default function DedicatedConfigurationSectionPage() {
       fetchSeasons();
     } catch (e: any) {
       console.error(e);
-      notify(e?.message || 'Gagal menyimpan season', false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan season'), false);
     } finally {
       setIsSeasonSaving(false);
     }
@@ -1379,18 +1303,7 @@ export default function DedicatedConfigurationSectionPage() {
       fetchSeasons();
     } catch (e: any) {
       console.error(e);
-      notify(e?.message || 'Gagal menghapus season', false);
-    }
-  };
-
-  const handleSeedSampleSeasons = async () => {
-    try {
-      await api.post('/hotel-config/seasons/seed-samples', {});
-      notify('Sampel season (XMAS, NEWYR, WNTR) berhasil ditambahkan!');
-      fetchSeasons();
-    } catch (e: any) {
-      console.error(e);
-      notify('Gagal memuat sampel season', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus season'), false);
     }
   };
 
@@ -1826,17 +1739,6 @@ export default function DedicatedConfigurationSectionPage() {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {/* Seed Contoh */}
-              <button
-                type="button"
-                className="erp-btn"
-                onClick={handleSeedSampleSeasons}
-                title="Seed Data Season Indonesia (Mulai 2024 s/d Sekarang)"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 34 }}
-              >
-                <Shuffle size={13} />
-                <span>Seed Data Indonesia</span>
-              </button>
 
               {/* Tambah Season */}
               <button
@@ -3213,6 +3115,7 @@ export default function DedicatedConfigurationSectionPage() {
                                 });
                               }}
                             >
+                              {!floorForm.building_name && <option value="">Pilih tower</option>}
                               {towersData.map((tw: any) => (
                                 <option key={tw.id} value={tw.name}>
                                   {tw.name} ({tw.alias}) {tw.is_active === false ? ' — [TOWER NONAKTIF]' : ''}
@@ -3282,182 +3185,6 @@ export default function DedicatedConfigurationSectionPage() {
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {/* 3. ROOM OPERATION & CANVASING TIAP FLOOR */}
-        {section === 'room-operation' && (
-          <div className="erp-card">
-            <div className="erp-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Room Operation — Peta Canvasing & Denah Kamar Tiap Floor
-                </h2>
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Visualisasi tata letak kamar per lantai, pengaturan luas m², fasilitas, dan susunan koridor Front Desk
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button 
-                  className="erp-btn erp-btn-secondary"
-                  onClick={() => notify(`Auto arrange posisi kamar pada ${selectedCanvasFloor} selesai!`)}
-                >
-                  <Shuffle size={14} />
-                  <span>Auto Arrange Koridor</span>
-                </button>
-                <button 
-                  className="erp-btn erp-btn-primary"
-                  onClick={() => notify(`Posisi dan dimensi kamar ${selectedCanvasFloor} berhasil disimpan!`)}
-                >
-                  <Save size={14} />
-                  <span>Simpan Posisi Canvasing</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Floor Switcher Toolbar */}
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, background: 'var(--bg-secondary)' }}>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {['Lt. 1', 'Lt. 2', 'Lt. 3', 'Lt. 4', 'Lt. 5'].map((flr) => (
-                  <button
-                    key={flr}
-                    onClick={() => setSelectedCanvasFloor(flr)}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: selectedCanvasFloor === flr ? 700 : 500,
-                      background: selectedCanvasFloor === flr ? 'var(--accent-primary, #2563eb)' : 'var(--bg-primary)',
-                      color: selectedCanvasFloor === flr ? '#fff' : 'var(--text-primary)',
-                      border: '1px solid var(--border-color)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    🏢 {flr}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Canvas Area */}
-            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {/* Floor Metrics */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
-                <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Total Kamar di {selectedCanvasFloor}</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>
-                    {canvasRooms.filter(r => r.floor === selectedCanvasFloor).length} Unit
-                  </div>
-                </div>
-                <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Total Luas Kamar (m²)</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: '#8b5cf6' }}>
-                    {canvasRooms.filter(r => r.floor === selectedCanvasFloor).reduce((acc, curr) => acc + (curr.size || 0), 0)} m²
-                  </div>
-                </div>
-              </div>
-
-              {/* Architectural Canvas */}
-              <div style={{
-                padding: 20,
-                borderRadius: 12,
-                background: 'var(--bg-secondary)',
-                border: '2px dashed var(--border-color)',
-                position: 'relative'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, padding: '8px 12px', background: 'var(--bg-primary)', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#6366f1' }}></span>
-                      <b>🚪 Lift Tamu A & B</b> (Center Lobby)
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444' }}></span>
-                      <b>🚨 Tangga Darurat</b> (Emergency Exit)
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#06b6d4' }}></span>
-                      <b>🧹 Linen & Housekeeping Station</b>
-                    </span>
-                  </div>
-                  <span style={{ fontSize: 11, fontStyle: 'italic' }}>Klik salah satu kamar untuk mengatur ukuran (m²) & fasilitas</span>
-                </div>
-
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
-                  gap: 14
-                }}>
-                  {canvasRooms
-                    .filter(r => r.floor === selectedCanvasFloor)
-                    .map((room) => {
-                      const statusColors: Record<string, { bg: string; text: string; label: string }> = {
-                        clean: { bg: 'rgba(16, 185, 129, 0.1)', text: '#10b981', label: 'Clean / Ready' },
-                        occupied: { bg: 'rgba(59, 130, 246, 0.1)', text: '#3b82f6', label: 'Occupied' },
-                        dirty: { bg: 'rgba(239, 68, 68, 0.1)', text: '#ef4444', label: 'Dirty (VD)' },
-                        maintenance: { bg: 'rgba(245, 158, 11, 0.1)', text: '#f59e0b', label: 'Out of Order' }
-                      };
-                      const sc = statusColors[room.status] || statusColors.clean;
-
-                      return (
-                        <div
-                          key={room.id}
-                          onClick={() => setSelectedRoomForEdit(room)}
-                          style={{
-                            padding: 14,
-                            borderRadius: 10,
-                            background: 'var(--bg-primary)',
-                            border: `1.5px solid ${room.status === 'occupied' ? '#3b82f6' : 'var(--border-color)'}`,
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>{room.wing}</span>
-                            <span style={{
-                              fontSize: 10,
-                              fontWeight: 700,
-                              padding: '2px 6px',
-                              borderRadius: 6,
-                              background: sc.bg,
-                              color: sc.text
-                            }}>
-                              {sc.label}
-                            </span>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                            <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text-primary)' }}>
-                              {room.number}
-                            </div>
-                            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-primary, #2563eb)' }}>
-                              {room.size} m²
-                            </span>
-                          </div>
-
-                          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {room.type}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                            🛏️ {room.bed}
-                          </div>
-
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                            {room.amenities.slice(0, 3).map((am: string, aIdx: number) => (
-                              <span key={aIdx} style={{ fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
-                                {am}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
@@ -3647,15 +3374,6 @@ export default function DedicatedConfigurationSectionPage() {
                           Belum ada konfigurasi season yang cocok dengan filter atau kriteria yang dipilih.
                         </div>
                         <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-                          <button
-                            type="button"
-                            className="erp-btn erp-btn-primary"
-                            onClick={handleSeedSampleSeasons}
-                            style={{ fontSize: 12, height: 34 }}
-                          >
-                            <Shuffle size={13} />
-                            <span>Seed Data Season Indonesia (2024 - Sekarang)</span>
-                          </button>
                           <button
                             type="button"
                             className="erp-btn"
@@ -3982,94 +3700,6 @@ export default function DedicatedConfigurationSectionPage() {
         </div>
       )}
 
-      {/* ── MODAL EDIT SPESIFIKASI KAMAR ───────────────────────────── */}
-      {selectedRoomForEdit && (
-        <div className="erp-overlay" onClick={() => setSelectedRoomForEdit(null)}>
-          <div className="erp-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header">
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-                Spesifikasi & Dimensi Kamar {selectedRoomForEdit.number}
-              </h3>
-              <button onClick={() => setSelectedRoomForEdit(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18 }}>✕</button>
-            </div>
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              setCanvasRooms(prev => prev.map(r => r.id === selectedRoomForEdit.id ? selectedRoomForEdit : r));
-              notify(`Dimensi kamar ${selectedRoomForEdit.number} berhasil diperbarui!`);
-              setSelectedRoomForEdit(null);
-            }}>
-              <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="erp-field">
-                    <label className="erp-label">Nomor Kamar</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={selectedRoomForEdit.number}
-                      onChange={(e) => setSelectedRoomForEdit({ ...selectedRoomForEdit, number: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Luas Kamar (m²) *</label>
-                    <input
-                      type="number"
-                      className="erp-input"
-                      value={selectedRoomForEdit.size}
-                      onChange={(e) => setSelectedRoomForEdit({ ...selectedRoomForEdit, size: Number(e.target.value) })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="erp-field">
-                    <label className="erp-label">Tipe Kamar</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={selectedRoomForEdit.type}
-                      onChange={(e) => setSelectedRoomForEdit({ ...selectedRoomForEdit, type: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Tipe Tempat Tidur</label>
-                    <select
-                      className="erp-select"
-                      value={selectedRoomForEdit.bed}
-                      onChange={(e) => setSelectedRoomForEdit({ ...selectedRoomForEdit, bed: e.target.value })}
-                    >
-                      <option value="King Bed">King Bed</option>
-                      <option value="Twin Bed">Twin Bed</option>
-                      <option value="Super King">Super King</option>
-                      <option value="Grand King">Grand King</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="erp-field">
-                  <label className="erp-label">Status Kebersihan</label>
-                  <select
-                    className="erp-select"
-                    value={selectedRoomForEdit.status}
-                    onChange={(e) => setSelectedRoomForEdit({ ...selectedRoomForEdit, status: e.target.value })}
-                  >
-                    <option value="clean">Clean / Siap Jual</option>
-                    <option value="occupied">Occupied / Terisi</option>
-                    <option value="dirty">Dirty / Perlu Housekeeping</option>
-                    <option value="maintenance">Out of Order / Perbaikan</option>
-                  </select>
-                </div>
-              </div>
-              <div className="erp-modal-footer">
-                <button type="button" className="erp-btn erp-btn-secondary" onClick={() => setSelectedRoomForEdit(null)}>Batal</button>
-                <button type="submit" className="erp-btn erp-btn-primary">Simpan Dimensi</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ── SLIDER KANAN (DRAWER): TAMBAH / EDIT SEASON ───────────────── */}
       {isSeasonModalOpen && (
@@ -4380,7 +4010,7 @@ export default function DedicatedConfigurationSectionPage() {
                       <label className="erp-label">Flat Surcharge (Biaya Tetap Rp)</label>
                       <input
                         type="number"
-                        step="5000"
+                        step={1}
                         min="0"
                         className="erp-input"
                         value={seasonForm.flat_surcharge}

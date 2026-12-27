@@ -7,7 +7,7 @@ import {
   Train, Bus, Car, Ship, Truck, Shield, Layers,
   ExternalLink, ArrowUpDown, Sparkles
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import TransportNavTabs from '@/components/hotel/TransportNavTabs';
 
@@ -16,11 +16,11 @@ interface TransportMode {
   code: string;
   name: string;
   description?: string;
-  icon_name?: string;
+  icon_key?: string;
   sort_order: number;
   is_active: boolean;
   stations_count?: number;
-  transports_count?: number;
+  names_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -77,7 +77,7 @@ export default function TransportModePage() {
     code: '',
     name: '',
     description: '',
-    icon_name: 'car',
+    icon_key: 'car',
     sort_order: 0,
     is_active: true,
   });
@@ -97,7 +97,7 @@ export default function TransportModePage() {
       setItems(Array.isArray(modesRes) ? modesRes : modesRes?.items || []);
       if (summaryRes) setSummary(summaryRes);
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat master mode transportasi', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master mode transportasi'), false);
     } finally {
       setLoading(false);
     }
@@ -114,7 +114,7 @@ export default function TransportModePage() {
       code: '',
       name: '',
       description: '',
-      icon_name: 'car',
+      icon_key: 'car',
       sort_order: items.length + 1,
       is_active: true,
     });
@@ -128,7 +128,7 @@ export default function TransportModePage() {
       code: item.code,
       name: item.name,
       description: item.description || '',
-      icon_name: item.icon_name || 'car',
+      icon_key: item.icon_key?.toLowerCase() || 'car',
       sort_order: item.sort_order ?? 0,
       is_active: item.is_active,
     });
@@ -152,7 +152,7 @@ export default function TransportModePage() {
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         description: form.description.trim(),
-        icon_name: form.icon_name,
+        icon_key: form.icon_key,
         sort_order: Number(form.sort_order) || 0,
         is_active: form.is_active,
       };
@@ -167,7 +167,7 @@ export default function TransportModePage() {
       setShowModal(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan mode transportasi', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan mode transportasi'), false);
     } finally {
       setIsSaving(false);
     }
@@ -181,7 +181,7 @@ export default function TransportModePage() {
       notify(`Moda transportasi ${item.name} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus data', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus data'), false);
       setLoading(false);
     }
   };
@@ -194,7 +194,7 @@ export default function TransportModePage() {
       notify(`Status moda ${item.name} diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal memperbarui status', false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui status'), false);
     }
   };
 
@@ -206,7 +206,7 @@ export default function TransportModePage() {
       notify('Referensi data moda transportasi awal berhasil dimuat!');
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat data referensi', false);
+      notify(apiErrorMessage(err, 'Gagal memuat data referensi'), false);
       setLoading(false);
     }
   };
@@ -220,7 +220,7 @@ export default function TransportModePage() {
     const rows = filteredItems.map(m => [
       `"${m.code}"`,
       `"${m.name.replace(/"/g, '""')}"`,
-      `"${m.icon_name || ''}"`,
+      `"${m.icon_key || ''}"`,
       `"${(m.description || '').replace(/"/g, '""')}"`,
       m.sort_order,
       m.is_active ? 'Aktif' : 'Non-Aktif'
@@ -408,7 +408,7 @@ export default function TransportModePage() {
                             justifyContent: 'center',
                           }}
                         >
-                          {renderModeIcon(item.icon_name || item.code, 16)}
+                          {renderModeIcon(item.icon_key || item.code, 16)}
                         </div>
                       </td>
                       <td>
@@ -439,7 +439,7 @@ export default function TransportModePage() {
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 11 }}>
                           <span className="chip chip-info" title="Jumlah Armada">
-                            Armada: {item.transports_count ?? 0}
+                            Armada: {item.names_count ?? 0}
                           </span>
                           <span className="chip chip-purple" title="Jumlah Stasiun/Titik">
                             Titik: {item.stations_count ?? 0}
@@ -575,12 +575,12 @@ export default function TransportModePage() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginTop: 4 }}>
                     {ICON_OPTIONS.map(opt => {
                       const Icon = opt.icon;
-                      const isSelected = form.icon_name === opt.value;
+                      const isSelected = form.icon_key === opt.value;
                       return (
                         <button
                           key={opt.value}
                           type="button"
-                          onClick={() => setForm({ ...form, icon_name: opt.value })}
+                          onClick={() => setForm({ ...form, icon_key: opt.value })}
                           style={{
                             display: 'flex',
                             flexDirection: 'column',

@@ -8,7 +8,7 @@ import {
   Sparkles, User, Calendar, Star, Gift, Moon, Sun, Flag, Coffee,
   Award, Shield, Bell, Compass, Layers, Minus, ChevronLeft, ChevronRight, Eye, Play
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -196,7 +196,7 @@ export default function GRMMasterPage() {
       setMasters(Array.isArray(data) ? data : []);
     } catch (err: any) {
       console.error('Failed to load GRM masters:', err);
-      notify('Gagal memuat master GRM: ' + (err?.message || 'Koneksi error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat master GRM'), false);
     } finally {
       setLoading(false);
     }
@@ -315,7 +315,7 @@ export default function GRMMasterPage() {
       setIsModalOpen(false);
       fetchMasters();
     } catch (err: any) {
-      notify('Gagal menyimpan atribut: ' + (err?.message || 'Error server'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan atribut'), false);
     } finally {
       setSubmitting(false);
     }
@@ -331,7 +331,7 @@ export default function GRMMasterPage() {
       notify(`Atribut "${item.name}" berhasil dihapus.`);
       fetchMasters();
     } catch (err: any) {
-      notify('Gagal menghapus atribut: ' + (err?.message || 'Error server'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus atribut'), false);
     }
   };
 
@@ -377,7 +377,7 @@ export default function GRMMasterPage() {
       setIsReorderModalOpen(false);
       fetchMasters();
     } catch (err: any) {
-      notify('Gagal menyimpan urutan: ' + (err?.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan urutan'), false);
     } finally {
       setSavingReorder(false);
     }
@@ -445,7 +445,7 @@ export default function GRMMasterPage() {
       setSimulationResult(res);
       notify(`Profil CRM untuk ${res.profile.formal_name} berhasil disimulasikan!`);
     } catch (err: any) {
-      notify('Gagal simulasi CRM: ' + (err?.message || 'Error server'), false);
+      notify(apiErrorMessage(err, 'Gagal simulasi CRM'), false);
     } finally {
       setSimulating(false);
     }

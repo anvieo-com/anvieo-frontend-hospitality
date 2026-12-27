@@ -8,7 +8,9 @@ import {
   Eye, Send, ArrowUpRight, DollarSign, Sparkles, Tag,
   FileText, ShieldCheck, CheckSquare, Square, Info
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { loadHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
+import OpenFolioSelect from '@/components/hotel/OpenFolioSelect';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -138,8 +140,8 @@ export default function PackagesPage() {
   // Drawer: Folio Posting Simulator
   const [isPostingDrawerOpen, setIsPostingDrawerOpen] = useState(false);
   const [postingPackage, setPostingPackage] = useState<PackageItem | null>(null);
-  const [folioIdInput, setFolioIdInput] = useState('FOLIO-2026-0089');
-  const [postingDateInput, setPostingDateInput] = useState(new Date().toISOString().split('T')[0]);
+  const hotelToday = useHotelToday();
+  const [folioIdInput, setFolioIdInput] = useState('');
   const [postingNotesInput, setPostingNotesInput] = useState('Posting paket bundling layanan tamu');
   const [postingExecuting, setPostingExecuting] = useState(false);
   const [postingReport, setPostingReport] = useState<FolioPostReport | null>(null);
@@ -163,7 +165,7 @@ export default function PackagesPage() {
       setCatalogCharges(Array.isArray(catalogData) ? catalogData : []);
     } catch (err: any) {
       console.error('Failed to load packages:', err);
-      notify('Gagal memuat paket layanan: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat paket layanan'), false);
     } finally {
       setLoading(false);
     }
@@ -341,7 +343,7 @@ export default function PackagesPage() {
       setIsModalOpen(false);
       fetchAllData();
     } catch (err: any) {
-      notify('Gagal menyimpan paket: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan paket'), false);
     } finally {
       setSubmitting(false);
     }
@@ -354,7 +356,7 @@ export default function PackagesPage() {
       notify(`Paket '${pkg.name}' berhasil dihapus.`);
       fetchAllData();
     } catch (err: any) {
-      notify('Gagal menghapus paket: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus paket'), false);
     }
   };
 
@@ -367,7 +369,7 @@ export default function PackagesPage() {
       setPreviewData(data);
     } catch (err: any) {
       console.error('Failed to preview package:', err);
-      notify('Gagal kalkulasi rincian paket: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal kalkulasi rincian paket'), false);
       setPreviewModalOpen(false);
     } finally {
       setPreviewLoading(false);
@@ -378,16 +380,16 @@ export default function PackagesPage() {
   const handleOpenPostingDrawer = (pkg: PackageItem) => {
     setPostingPackage(pkg);
     setPostingReport(null);
-    setFolioIdInput('FOLIO-2026-0089');
-    setPostingDateInput(new Date().toISOString().split('T')[0]);
+    setFolioIdInput('');
     setPostingNotesInput(`Posting paket ${pkg.name} (${pkg.alias})`);
     setIsPostingDrawerOpen(true);
+    loadHotelToday().catch((err) => notify(apiErrorMessage(err, 'Tanggal bisnis belum bisa dimuat'), false));
   };
 
   const handleExecuteFolioPosting = async () => {
     if (!postingPackage) return;
     if (!folioIdInput.trim()) {
-      notify('Masukkan ID / Nomor Folio Tamu.', false);
+      notify('Pilih folio tamu dulu.', false);
       return;
     }
 
@@ -395,13 +397,12 @@ export default function PackagesPage() {
     try {
       const res = await api.post<FolioPostReport>(`/hotel-config/packages/${postingPackage.id}/post-folio`, {
         folio_id: folioIdInput.trim(),
-        posting_date: postingDateInput,
         notes: postingNotesInput,
       });
       setPostingReport(res);
       notify(`Berhasil memposting ${res.items_posted_count} layanan secara atomik ke ${res.folio_id}!`);
     } catch (err: any) {
-      notify('Gagal posting ke folio: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal posting ke folio'), false);
     } finally {
       setPostingExecuting(false);
     }
@@ -448,8 +449,8 @@ export default function PackagesPage() {
               className="erp-btn-icon"
               onClick={() => handleOpenPostingDrawer(packages[0])}
               style={{ color: 'var(--brand)' }}
-              title="Simulator Posting Folio"
-              aria-label="Simulator Posting Folio"
+              title="Posting Paket ke Folio"
+              aria-label="Posting Paket ke Folio"
             >
               <Send size={15} />
             </button>
@@ -1532,12 +1533,12 @@ export default function PackagesPage() {
             <div className="erp-modal-header">
               <div className="erp-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Send size={16} color="var(--brand)" />
-                <span>Simulator Eksekusi Posting Folio: {postingPackage?.name} ({postingPackage?.alias})</span>
+                <span>Posting Paket ke Folio: {postingPackage?.name} ({postingPackage?.alias})</span>
               </div>
               <button
                 className="erp-drawer-close"
                 onClick={() => setIsPostingDrawerOpen(false)}
-                title="Tutup Simulator"
+                title="Tutup"
               >
                 <X size={16} />
               </button>
@@ -1557,7 +1558,7 @@ export default function PackagesPage() {
                   Prinsip Atomic Multi-Item Folio Posting
                 </div>
                 <div style={{ color: 'var(--text-sub)', marginTop: 2 }}>
-                  Memposting paket ini akan otomatis mengeksekusi <strong>{postingPackage?.items_count || 0} transaksi individual</strong> ke folio tamu lengkap dengan nomor voucher dan perhitungan pajak per layanan dalam satu transaksi aman (*all-or-nothing*).
+                  Memposting paket ini akan otomatis mengeksekusi <strong>{postingPackage?.items_count || 0} transaksi individual</strong> ke folio tamu lengkap dengan nomor voucher dan perhitungan pajak per layanan sekaligus: semua layanan masuk, atau tidak satu pun.
                 </div>
               </div>
 
@@ -1586,36 +1587,11 @@ export default function PackagesPage() {
               <div className="erp-form-row">
                 <div className="erp-field">
                   <label className="erp-label">Nomor Folio Tamu *</label>
-                  <input
-                    className="erp-input"
-                    value={folioIdInput}
-                    onChange={e => setFolioIdInput(e.target.value)}
-                    placeholder="Misal: FOLIO-2026-0089"
-                    required
-                  />
-                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                    {['FOLIO-2026-0089', 'FOLIO-2026-0102', 'FOLIO-VILLA-04'].map(sample => (
-                      <button
-                        type="button"
-                        key={sample}
-                        className="erp-btn"
-                        style={{ height: 22, padding: '0 6px', fontSize: 10 }}
-                        onClick={() => setFolioIdInput(sample)}
-                      >
-                        {sample}
-                      </button>
-                    ))}
-                  </div>
+                  <OpenFolioSelect value={folioIdInput} onChange={setFolioIdInput} />
                 </div>
                 <div className="erp-field">
-                  <label className="erp-label">Tanggal Posting Folio *</label>
-                  <input
-                    className="erp-input"
-                    type="date"
-                    value={postingDateInput}
-                    onChange={e => setPostingDateInput(e.target.value)}
-                    required
-                  />
+                  <label className="erp-label">Tanggal Posting (Tanggal Bisnis)</label>
+                  <input className="erp-input" type="date" value={hotelToday} readOnly disabled />
                 </div>
               </div>
 

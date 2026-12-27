@@ -9,7 +9,7 @@ import {
   Phone, Mail, MapPin, Receipt, ShieldAlert, Sparkles, Filter,
   ChevronRight, ArrowUpDown, ChevronLeft, Calendar, UserCheck
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { hotelContactLine, hotelTitle } from '@/lib/hotelIdentity';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -248,7 +248,7 @@ export default function CityLedgerAccountsPage() {
       }
     } catch (err: any) {
       console.error('Error fetching accounts:', err);
-      showToast(err?.message || 'Gagal memuat daftar akun City Ledger.', false);
+      showToast(apiErrorMessage(err, 'Gagal memuat daftar akun City Ledger.'), false);
     } finally {
       setLoading(false);
     }
@@ -398,7 +398,7 @@ export default function CityLedgerAccountsPage() {
       setShowAccountModal(false);
       await fetchAccounts();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan akun City Ledger.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan akun City Ledger.'), false);
     } finally {
       setSavingAccount(false);
     }
@@ -420,7 +420,7 @@ export default function CityLedgerAccountsPage() {
       showToast(`Akun '${acct.account_name}' berhasil dihapus.`);
       await fetchAccounts();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menghapus akun City Ledger.', false);
+      showToast(apiErrorMessage(err, 'Gagal menghapus akun City Ledger.'), false);
     }
   };
 
@@ -466,7 +466,7 @@ export default function CityLedgerAccountsPage() {
       setShowPostingModal(false);
       await fetchAccounts();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal memproses pembayaran AR.', false);
+      showToast(apiErrorMessage(err, 'Gagal memproses pembayaran AR.'), false);
     } finally {
       setProcessingPayment(false);
     }
@@ -535,28 +535,13 @@ export default function CityLedgerAccountsPage() {
         master_account_id: mergeMasterId,
         secondary_account_id: mergeSecondaryId
       });
-      showToast(res?.message || 'Konsolidasi akun berhasil dilakukan.');
+      showToast(apiErrorMessage(res, 'Konsolidasi akun berhasil dilakukan.'));
       setShowMergeModal(false);
       await fetchAccounts();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal melakukan konsolidasi akun.', false);
+      showToast(apiErrorMessage(err, 'Gagal melakukan konsolidasi akun.'), false);
     } finally {
       setConsolidating(false);
-    }
-  };
-
-  // Seed Sample Accounts
-  const handleSeedSamples = async () => {
-    if (!confirm('Inisialisasi sampel akun City Ledger (Astra, Traveloka, Garuda, Mandiri) beserta transaksi folio terbuka?')) return;
-    setLoading(true);
-    try {
-      const res = await api.post('/city-ledger/accounts/seed-samples', {});
-      showToast(res?.message || 'Sampel akun City Ledger berhasil dibuat.');
-      await fetchAccounts();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menginisialisasi sampel.', false);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -616,9 +601,6 @@ export default function CityLedgerAccountsPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button className="erp-btn erp-btn-icon" onClick={fetchAccounts} title="Muat Ulang Data (Refresh)">
             <RefreshCw size={15} />
-          </button>
-          <button className="erp-btn erp-btn-icon" onClick={handleSeedSamples} title="Inisialisasi Sampel Akun & Tagihan Folio">
-            <Sparkles size={15} />
           </button>
           <button className="erp-btn" style={{ fontSize: 12, height: 32 }} onClick={handleOpenMergeModal} title="Konsolidasi / Gabungkan Profil Dua Akun">
             <ArrowRightLeft size={13} /> Merge Profile
@@ -1212,7 +1194,7 @@ export default function CityLedgerAccountsPage() {
                         <label className="erp-label">Credit Limit (Rp)</label>
                         <input
                           type="number"
-                          step="1000000"
+                          step={1}
                           className="erp-input"
                           value={accountFormData.credit_limit}
                           onChange={e => setAccountFormData({ ...accountFormData, credit_limit: parseFloat(e.target.value) || 0 })}
@@ -1222,7 +1204,7 @@ export default function CityLedgerAccountsPage() {
                         <label className="erp-label">Opening Balance (Rp)</label>
                         <input
                           type="number"
-                          step="100000"
+                          step={1}
                           className="erp-input"
                           value={accountFormData.opening_balance}
                           onChange={e => setAccountFormData({ ...accountFormData, opening_balance: parseFloat(e.target.value) || 0 })}
@@ -1506,7 +1488,7 @@ export default function CityLedgerAccountsPage() {
                     <label className="erp-label">Payment Amount (Rp) *</label>
                     <input
                       type="number"
-                      step="1000"
+                      step={1}
                       className="erp-input"
                       value={paymentAmount}
                       onChange={e => setPaymentAmount(parseFloat(e.target.value) || 0)}

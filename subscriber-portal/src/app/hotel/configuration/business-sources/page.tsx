@@ -9,6 +9,7 @@ import {
   Layers, Palette, Tag, Briefcase, Calendar, CreditCard, ChevronDown
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 interface BusinessSourceItem {
   id: string;
@@ -218,7 +219,7 @@ export default function BusinessSourcesPage() {
       }
     } catch (err: any) {
       console.error('Failed to fetch business sources:', err);
-      showToast(err.message || 'Failed to load business sources', 'error');
+      showToast(apiErrorMessage(err, 'Failed to load business sources'), 'error');
     } finally {
       setLoading(false);
     }
@@ -339,7 +340,7 @@ export default function BusinessSourcesPage() {
       fetchSources();
     } catch (err: any) {
       console.error('Save error:', err);
-      showToast(err.message || 'Failed to save business source', 'error');
+      showToast(apiErrorMessage(err, 'Failed to save business source'), 'error');
     } finally {
       setSaving(false);
     }
@@ -356,7 +357,7 @@ export default function BusinessSourcesPage() {
       fetchSources();
     } catch (err: any) {
       console.error('Delete error:', err);
-      showToast(err.message || 'Failed to delete business source', 'error');
+      showToast(apiErrorMessage(err, 'Failed to delete business source'), 'error');
     } finally {
       setDeleting(false);
     }

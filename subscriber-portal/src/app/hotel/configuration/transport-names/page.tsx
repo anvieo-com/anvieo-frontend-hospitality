@@ -7,15 +7,15 @@ import {
   Phone, Mail, Users, FileText, Check, ExternalLink,
   Sliders, Globe
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import TransportNavTabs from '@/components/hotel/TransportNavTabs';
 
 interface TransportName {
   id: string;
   transport_mode_id?: string;
-  transport_mode_code?: string;
-  transport_mode_name?: string;
+  mode_code?: string;
+  mode_name?: string;
   code: string;
   name: string;
   operator_type: 'INTERNAL' | 'PUBLIC';
@@ -85,7 +85,7 @@ export default function TransportNamesPage() {
       setModes(Array.isArray(modesRes) ? modesRes : modesRes?.items || []);
       if (summaryRes) setSummary(summaryRes);
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat daftar armada & operator', false);
+      notify(apiErrorMessage(err, 'Gagal memuat daftar armada & operator'), false);
     } finally {
       setLoading(false);
     }
@@ -159,9 +159,9 @@ export default function TransportNamesPage() {
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         operator_type: form.operator_type,
-        capacity: form.operator_type === 'INTERNAL' ? Number(form.capacity) || 0 : undefined,
-        license_plate: form.operator_type === 'INTERNAL' ? form.license_plate.trim().toUpperCase() : undefined,
-        carrier_name: form.operator_type === 'PUBLIC' ? (form.carrier_name.trim() || form.name.trim()) : undefined,
+        capacity: form.operator_type === 'INTERNAL' ? Number(form.capacity) || 0 : null,
+        license_plate: form.operator_type === 'INTERNAL' ? form.license_plate.trim().toUpperCase() : null,
+        carrier_name: form.operator_type === 'PUBLIC' ? (form.carrier_name.trim() || form.name.trim()) : null,
         contact_phone: form.contact_phone.trim(),
         contact_email: form.contact_email.trim(),
         notes: form.notes.trim(),
@@ -178,7 +178,7 @@ export default function TransportNamesPage() {
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan armada / operator', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan armada / operator'), false);
     } finally {
       setIsSaving(false);
     }
@@ -192,7 +192,7 @@ export default function TransportNamesPage() {
       notify(`Armada / operator ${item.name} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus armada', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus armada'), false);
       setLoading(false);
     }
   };
@@ -205,7 +205,7 @@ export default function TransportNamesPage() {
       notify(`Status ${item.name} diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status'), false);
     }
   };
 
@@ -218,7 +218,7 @@ export default function TransportNamesPage() {
     const rows = filteredTransports.map(t => [
       `"${t.code}"`,
       `"${t.name.replace(/"/g, '""')}"`,
-      `"${t.transport_mode_name || t.transport_mode_code || ''}"`,
+      `"${t.mode_name || t.mode_code || ''}"`,
       t.operator_type === 'INTERNAL' ? 'Armada Internal Hotel' : 'Operator Publik',
       t.capacity || '',
       `"${t.license_plate || ''}"`,
@@ -237,7 +237,7 @@ export default function TransportNamesPage() {
 
   const filteredTransports = useMemo(() => {
     return transports.filter(t => {
-      if (modeFilter !== 'ALL' && t.transport_mode_id !== modeFilter && t.transport_mode_code !== modeFilter) {
+      if (modeFilter !== 'ALL' && t.transport_mode_id !== modeFilter && t.mode_code !== modeFilter) {
         return false;
       }
       if (operatorFilter !== 'ALL' && t.operator_type !== operatorFilter) {
@@ -252,7 +252,7 @@ export default function TransportNamesPage() {
         const nameMatch = (t.name || '').toLowerCase().includes(q);
         const plateMatch = (t.license_plate || '').toLowerCase().includes(q);
         const carrierMatch = (t.carrier_name || '').toLowerCase().includes(q);
-        const modeMatch = (t.transport_mode_name || t.transport_mode_code || '').toLowerCase().includes(q);
+        const modeMatch = (t.mode_name || t.mode_code || '').toLowerCase().includes(q);
         return codeMatch || nameMatch || plateMatch || carrierMatch || modeMatch;
       }
       return true;
@@ -445,7 +445,7 @@ export default function TransportNamesPage() {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                           <span className="chip chip-info" style={{ fontSize: 10 }}>
-                            {item.transport_mode_name || item.transport_mode_code || 'Moda'}
+                            {item.mode_name || item.mode_code || 'Moda'}
                           </span>
                           {(item.schedules_count || 0) > 0 && (
                             <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>

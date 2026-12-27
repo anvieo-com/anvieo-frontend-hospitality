@@ -8,7 +8,7 @@ import {
   MoreVertical, ChevronDown, PieChart, Utensils, Coffee,
   HelpCircle, Check, AlertTriangle, Layers, Percent, Hash, Minus
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 
 interface RateTypeItem {
   id: string;
@@ -281,7 +281,7 @@ export default function MasterRatesPage() {
       }
     } catch (e: any) {
       console.error('Failed to fetch rate types:', e);
-      notify('Gagal memuat daftar tipe tarif: ' + (e.message || 'Error'), false);
+      notify(apiErrorMessage(e, 'Gagal memuat daftar tipe tarif'), false);
     } finally {
       setLoading(false);
     }
@@ -397,7 +397,7 @@ export default function MasterRatesPage() {
       fetchRates();
     } catch (err: any) {
       console.error(err);
-      notify('Gagal menyimpan: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan'), false);
     } finally {
       setSaving(false);
     }
@@ -412,7 +412,7 @@ export default function MasterRatesPage() {
       fetchRates();
     } catch (err: any) {
       console.error(err);
-      notify('Gagal menghapus: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     } finally {
       setDeletingId(null);
     }
@@ -433,7 +433,7 @@ export default function MasterRatesPage() {
       }
     } catch (e: any) {
       console.error('Failed to load revenue breakdown:', e);
-      notify('Gagal memuat breakdown: ' + (e.message || 'Error'), false);
+      notify(apiErrorMessage(e, 'Gagal memuat breakdown'), false);
     } finally {
       setLoadingBreakdown(false);
     }
@@ -516,7 +516,7 @@ export default function MasterRatesPage() {
       setBreakdownRate(null);
     } catch (e: any) {
       console.error(e);
-      notify('Gagal menyimpan breakdown: ' + (e.message || 'Error'), false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan breakdown'), false);
     } finally {
       setSavingBreakdown(false);
     }
@@ -537,7 +537,7 @@ export default function MasterRatesPage() {
       }
     } catch (e: any) {
       console.error('Failed to load meal plans:', e);
-      notify('Gagal memuat meal plans: ' + (e.message || 'Error'), false);
+      notify(apiErrorMessage(e, 'Gagal memuat meal plans'), false);
     } finally {
       setLoadingMealPlan(false);
     }
@@ -562,7 +562,7 @@ export default function MasterRatesPage() {
       setMealPlanRate(null);
     } catch (e: any) {
       console.error(e);
-      notify('Gagal menyimpan meal plan: ' + (e.message || 'Error'), false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan meal plan'), false);
     } finally {
       setSavingMealPlan(false);
     }

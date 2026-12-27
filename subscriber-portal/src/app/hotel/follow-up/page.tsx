@@ -429,15 +429,15 @@ export default function FollowUpOperationalPage() {
 
   // Seed default items
   const handleSeedDefaults = async () => {
-    if (!confirm('Muat ulang master tipe standar dan data sampel follow-up operasional?')) return;
+    if (!confirm('Lengkapi daftar tipe follow-up standar?')) return;
     try {
       await api.post('/hotel/follow-ups/seed-default', {});
-      notify('Data master & sampel follow-up operasional berhasil dimuat ulang!');
+      notify('Tipe follow-up standar sudah lengkap.');
       fetchStats();
       fetchQueue();
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal me-reset data default', false);
+      notify(err?.message || 'Gagal melengkapi tipe standar', false);
     }
   };
 
@@ -513,10 +513,10 @@ export default function FollowUpOperationalPage() {
             type="button" 
             className="erp-btn" 
             onClick={handleSeedDefaults} 
-            title="Muat Ulang Sampel Baseline"
+            title="Lengkapi tipe follow-up standar"
           >
             <Sparkles size={14} />
-            <span>Reset Baseline</span>
+            <span>Tipe Standar</span>
           </button>
 
           <button 

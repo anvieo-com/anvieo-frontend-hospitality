@@ -7,7 +7,7 @@ import {
   Building2, Phone, Mail, MapPin, DollarSign, BedDouble,
   FileText, Globe, Filter
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -130,7 +130,7 @@ export default function RoomOwnersPage() {
       }
     } catch (err: any) {
       console.error('Failed to load room owners:', err);
-      notify('Gagal memuat data room owners: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat data room owners'), false);
     } finally {
       setLoading(false);
     }
@@ -359,7 +359,7 @@ export default function RoomOwnersPage() {
       fetchOwners();
     } catch (err: any) {
       console.error('Save error:', err);
-      notify('Gagal menyimpan: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan'), false);
     } finally {
       setSaving(false);
     }
@@ -375,7 +375,7 @@ export default function RoomOwnersPage() {
       fetchOwners();
     } catch (err: any) {
       console.error('Delete error:', err);
-      notify('Gagal menghapus: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     } finally {
       setDeleting(false);
     }
