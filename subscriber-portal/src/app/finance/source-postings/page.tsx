@@ -77,7 +77,7 @@ export default function SourcePostingsPage() {
       <header className="erp-topbar">
         <div>
           <h1 className="erp-topbar-title">Jurnal Operasional</h1>
-          <p className="erp-topbar-sub">Jurnal otomatis dari minimarket, gudang, restoran, dan banquet.</p>
+          <p className="erp-topbar-sub">Jurnal otomatis dari minimarket, gudang, restoran, banquet, spa, laundry, minibar, dan rental.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="erp-btn" disabled={loading} onClick={() => void load()}>Muat ulang</button>

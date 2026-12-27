@@ -6,7 +6,8 @@ import {
   Sparkles, CheckCircle2, AlertCircle, Loader2, 
   Layers, ShieldAlert, ArrowRight, Building2
 } from 'lucide-react';
-import { dataApi as api } from '@/lib/dataApi';
+import { api, apiErrorMessage } from '@/lib/api';
+import RentalPaymentFields, { UNPAID, paymentPayload, paymentProblem } from './RentalPaymentFields';
 
 export interface RentalItemOption {
   id: string;
@@ -16,78 +17,26 @@ export interface RentalItemOption {
   type: string;
   rate_per_hour: number;
   rate_per_day: number;
+  rate_per_week: number;
+  rate_per_month: number;
   deposit_amount: number;
   status: string;
 }
 
-const FALLBACK_RENTAL_ITEMS: RentalItemOption[] = [
-  {
-    id: 'item-krk-01',
-    code: 'KRK-VIP-01',
-    name: 'Ruang Karaoke VIP 1 (Kapasitas 12 Pax)',
-    category_name: 'Karaoke',
-    type: 'property',
-    rate_per_hour: 250000,
-    rate_per_day: 2000000,
-    deposit_amount: 300000,
-    status: 'available',
-  },
-  {
-    id: 'item-krk-02',
-    code: 'KRK-STD-02',
-    name: 'Ruang Karaoke Standar 2 (Kapasitas 6 Pax)',
-    category_name: 'Karaoke',
-    type: 'property',
-    rate_per_hour: 150000,
-    rate_per_day: 1200000,
-    deposit_amount: 200000,
-    status: 'available',
-  },
-  {
-    id: 'item-gym-01',
-    code: 'GYM-STD-01',
-    name: 'Studio Gym & Yoga Private',
-    category_name: 'Gym & Fitness',
-    type: 'property',
-    rate_per_hour: 175000,
-    rate_per_day: 1400000,
-    deposit_amount: 250000,
-    status: 'available',
-  },
-  {
-    id: 'item-lkr-01',
-    code: 'LKR-EXC-01',
-    name: 'Loker Gym Premium A-01',
-    category_name: 'Gym & Fitness',
-    type: 'equipment',
-    rate_per_hour: 25000,
-    rate_per_day: 100000,
-    deposit_amount: 50000,
-    status: 'available',
-  },
-  {
-    id: 'item-eqp-01',
-    code: 'SND-JBL-01',
-    name: 'Sound System Portable JBL PartyBox 1000W',
-    category_name: 'Peralatan & Audio',
-    type: 'equipment',
-    rate_per_hour: 100000,
-    rate_per_day: 750000,
-    deposit_amount: 500000,
-    status: 'available',
-  },
-  {
-    id: 'item-eqp-02',
-    code: 'PRJ-EPS-01',
-    name: 'Proyektor Epson 4K + Screen 120 Inch',
-    category_name: 'Peralatan & Audio',
-    type: 'equipment',
-    rate_per_hour: 80000,
-    rate_per_day: 600000,
-    deposit_amount: 400000,
-    status: 'available',
-  },
-];
+interface RentalItemApi {
+  id: string;
+  code: string;
+  name: string;
+  category?: { name: string } | null;
+  category_name?: string;
+  type?: string;
+  hourly_rate?: number | string;
+  daily_rate?: number | string;
+  weekly_rate?: number | string;
+  monthly_rate?: number | string;
+  deposit_amount?: number | string;
+  status?: string;
+}
 
 interface ReservationModalProps {
   isOpen: boolean;
@@ -106,7 +55,7 @@ export default function ReservationModal({
   initialDate,
   initialStartTime,
 }: ReservationModalProps) {
-  const [items, setItems] = useState<RentalItemOption[]>(FALLBACK_RENTAL_ITEMS);
+  const [items, setItems] = useState<RentalItemOption[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -116,7 +65,7 @@ export default function ReservationModal({
   const [duration, setDuration] = useState<number>(2);
   const [ratePeriod, setRatePeriod] = useState<'hour' | 'day' | 'week' | 'month'>('hour');
   const [customDeposit, setCustomDeposit] = useState<number | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<string>('cash');
+  const [payment, setPayment] = useState(UNPAID);
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -132,36 +81,30 @@ export default function ReservationModal({
   useEffect(() => {
     async function loadItems() {
       try {
-        const res = await api.get('/rental/items');
-        const list = Array.isArray(res) ? res : res?.data || [];
-        if (list.length > 0) {
-          const mapped: RentalItemOption[] = list.map((it: any) => ({
-            id: it.id,
-            code: it.code,
-            name: it.name,
-            category_name: it.category?.name || it.category_name || 'Fasilitas',
-            type: it.type || 'property',
-            rate_per_hour: Number(it.rate_per_hour || 0),
-            rate_per_day: Number(it.rate_per_day || 0),
-            deposit_amount: Number(it.deposit_amount || 0),
-            status: it.status || 'available',
-          }));
-          setItems(mapped);
-          if (!selectedItemId) {
-            setSelectedItemId(initialItemId || mapped[0]?.id || '');
-          }
-        }
-      } catch {
-        // Fallback
-        if (!selectedItemId) {
-          setSelectedItemId(initialItemId || FALLBACK_RENTAL_ITEMS[0].id);
-        }
+        const res = await api.get<{ data: RentalItemApi[] }>('/rental/items');
+        const mapped = res.data.map((it): RentalItemOption => ({
+          id: it.id,
+          code: it.code,
+          name: it.name,
+          category_name: it.category?.name || it.category_name || 'Fasilitas',
+          type: it.type || 'property',
+          rate_per_hour: Number(it.hourly_rate || 0),
+          rate_per_day: Number(it.daily_rate || 0),
+          rate_per_week: Number(it.weekly_rate || 0),
+          rate_per_month: Number(it.monthly_rate || 0),
+          deposit_amount: Number(it.deposit_amount || 0),
+          status: it.status || 'available',
+        }));
+        setItems(mapped);
+        setSelectedItemId(current => current || initialItemId || mapped[0]?.id || '');
+      } catch (err) {
+        setErrorMessage(apiErrorMessage(err, 'Daftar fasilitas gagal dimuat.'));
       }
     }
     if (isOpen) {
       loadItems();
     }
-  }, [isOpen, initialItemId, selectedItemId]);
+  }, [isOpen, initialItemId]);
 
   const selectedItem = useMemo(() => {
     return items.find((i) => i.id === selectedItemId) || items[0];
@@ -171,17 +114,17 @@ export default function ReservationModal({
     if (!selectedItem) return 0;
     if (ratePeriod === 'hour') return selectedItem.rate_per_hour;
     if (ratePeriod === 'day') return selectedItem.rate_per_day;
-    if (ratePeriod === 'week') return selectedItem.rate_per_day * 6;
-    return selectedItem.rate_per_day * 25;
+    if (ratePeriod === 'week') return selectedItem.rate_per_week;
+    return selectedItem.rate_per_month;
   }, [selectedItem, ratePeriod]);
 
   const rentSubtotal = useMemo(() => {
     return unitRate * duration;
   }, [unitRate, duration]);
 
-  const taxRate = 0.10;
+  const taxRate = 10; // persen
   const taxAmount = useMemo(() => {
-    return Math.round(rentSubtotal * taxRate);
+    return Math.round(rentSubtotal * taxRate) / 100;
   }, [rentSubtotal, taxRate]);
 
   const depositAmount = useMemo(() => {
@@ -209,7 +152,7 @@ export default function ReservationModal({
     } else if (ratePeriod === 'week') {
       end.setDate(start.getDate() + duration * 7);
     } else {
-      end.setMonth(start.getMonth() + duration);
+      end.setDate(start.getDate() + duration * 30); // satu bulan sewa = 30 hari, sama dengan server
     }
 
     return {
@@ -229,11 +172,21 @@ export default function ReservationModal({
       return;
     }
 
+    if (unitRate <= 0) {
+      setErrorMessage('Fasilitas ini belum punya tarif untuk satuan waktu yang dipilih.');
+      return;
+    }
+    const problem = paymentProblem(payment);
+    if (problem) {
+      setErrorMessage(problem);
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
-      const payload = {
+      const res = await api.post<{ data: unknown; journal_pending: string | null }>('/rental/contracts', {
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim() || undefined,
         customer_id_card: customerIdCard.trim() || undefined,
@@ -241,46 +194,16 @@ export default function ReservationModal({
         end_date: endIso,
         rate_period: ratePeriod,
         deposit_amount: depositAmount,
+        tax_rate: taxRate,
         notes: notes.trim() || undefined,
-        items: [
-          {
-            rental_item_id: selectedItem.id,
-            quantity: 1,
-            rate: unitRate,
-          },
-        ],
-      };
-
-      const res = await api.post('/rental/reservations', payload);
-      onSuccess(res?.data || res);
+        items: [{ rental_item_id: selectedItem.id, quantity: 1, rate: unitRate }],
+        ...paymentPayload(payment),
+      });
+      setPayment(UNPAID);
+      onSuccess(res);
       onClose();
-    } catch {
-      try {
-        const contractPayload = {
-          customer_name: customerName.trim(),
-          customer_phone: customerPhone.trim() || undefined,
-          customer_id_card: customerIdCard.trim() || undefined,
-          start_date: startIso,
-          end_date: endIso,
-          rate_period: ratePeriod,
-          deposit_amount: depositAmount,
-          tax_rate: taxRate,
-          payment_method: paymentMethod,
-          notes: notes.trim() || undefined,
-          items: [
-            {
-              rental_item_id: selectedItem.id,
-              quantity: 1,
-              rate: unitRate,
-            },
-          ],
-        };
-        const contractRes = await api.post('/rental/contracts', contractPayload);
-        onSuccess(contractRes?.data || contractRes);
-        onClose();
-      } catch (innerErr: any) {
-        setErrorMessage(innerErr?.message || 'Gagal menyimpan reservasi sewa.');
-      }
+    } catch (err) {
+      setErrorMessage(apiErrorMessage(err, 'Gagal menyimpan kontrak sewa.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -303,7 +226,7 @@ export default function ReservationModal({
             </div>
             <div>
               <div className="erp-modal-title" style={{ fontSize: 15 }}>
-                Buat Reservasi Sewa & Fasilitas Baru
+                Buat Kontrak Sewa Baru
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
                 Karaoke, Studio Gym, Loker, atau Peralatan
@@ -385,21 +308,7 @@ export default function ReservationModal({
                 />
               </div>
 
-              <div className="erp-field">
-                <label className="erp-label">
-                  Metode Pembayaran
-                </label>
-                <select
-                  className="erp-select"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                >
-                  <option value="cash">Tunai (Cash)</option>
-                  <option value="qris">QRIS</option>
-                  <option value="transfer">Transfer Bank</option>
-                  <option value="room_bill">Post to Room Folio</option>
-                </select>
-              </div>
+              <RentalPaymentFields value={payment} onChange={setPayment} deposit={depositAmount} optional />
             </div>
 
             <div className="erp-two-col-grid">
@@ -512,7 +421,7 @@ export default function ReservationModal({
               disabled={isSubmitting}
             >
               {isSubmitting ? <Loader2 size={14} className="erp-spin" /> : <Sparkles size={14} />}
-              <span>Konfirmasi & Simpan Reservasi</span>
+              <span>Simpan Kontrak</span>
             </button>
           </div>
         </form>

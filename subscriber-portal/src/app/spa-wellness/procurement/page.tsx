@@ -19,7 +19,7 @@ import { extractErrorMessage, formatDateTime } from '../components/spaTypes';
 
 interface SupplierRow { id: string; code: string; name: string; phone?: string | null; lead_time_days: number; }
 interface GrnRow { id: string; grn_number: string; received_at?: string | null; }
-interface InvItem { id: string; name: string; unit_of_purchase: string; }
+interface InvItem { id: string; name: string; unit_of_purchase: string; in_warehouse: boolean; track_batch_expiry: boolean; }
 
 export default function SpaProcurementPage() {
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
@@ -29,7 +29,7 @@ export default function SpaProcurementPage() {
   const [loading, setLoading] = useState(false);
   const [modal, setModal] = useState<'sup' | 'grn' | null>(null);
   const [sForm, setSForm] = useState({ code: '', name: '', phone: '', lead_time_days: 3 });
-  const [gForm, setGForm] = useState({ supplier_id: '', grn_number: `GRN-${Date.now().toString().slice(-6)}`, item_id: '', batch_number: 'B-001', qty_purchase: '2', unit_cost_purchase: '150000' });
+  const [gForm, setGForm] = useState({ supplier_id: '', grn_number: `GRN-${Date.now().toString().slice(-6)}`, item_id: '', batch_number: 'B-001', expiry_date: '', qty_purchase: '2', unit_cost_purchase: '150000' });
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -50,6 +50,8 @@ export default function SpaProcurementPage() {
   }, [selectedOutletId]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  const own = items.filter((i) => !i.in_warehouse);
 
   return (
     <SpaShell
@@ -132,7 +134,7 @@ export default function SpaProcurementPage() {
               outlet_id: selectedOutletId,
               supplier_id: gForm.supplier_id,
               grn_number: gForm.grn_number,
-              lines: [{ item_id: gForm.item_id, batch_number: gForm.batch_number, received_qty_purchase_unit: Number(gForm.qty_purchase), unit_cost_purchase_unit: Number(gForm.unit_cost_purchase) }],
+              lines: [{ item_id: gForm.item_id, batch_number: gForm.batch_number, expiry_date: gForm.expiry_date || null, received_qty_purchase_unit: Number(gForm.qty_purchase), unit_cost_purchase_unit: Number(gForm.unit_cost_purchase) }],
             });
             setModal(null); setSuccess('GRN berhasil diterima, batch & HPP weighted average diperbarui.'); await loadData();
           } catch (err) { setError(extractErrorMessage(err)); }
@@ -146,12 +148,16 @@ export default function SpaProcurementPage() {
           <ErpField label="Item Bahan *">
             <select required value={gForm.item_id} onChange={(e) => setGForm({ ...gForm, item_id: e.target.value })} className={selectCls}>
               <option value="">-- Pilih Item --</option>
-              {items.map((i) => <option key={i.id} value={i.id}>{i.name} (satuan: {i.unit_of_purchase})</option>)}
+              {own.map((i) => <option key={i.id} value={i.id}>{i.name} (satuan: {i.unit_of_purchase})</option>)}
             </select>
+            {own.length < items.length && <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 4 }}>{items.length - own.length} item lain tersambung ke gudang. Terima lewat Penerimaan Barang di Inventory.</div>}
           </ErpField>
           <ErpField label="No. GRN *"><input required value={gForm.grn_number} onChange={(e) => setGForm({ ...gForm, grn_number: e.target.value })} className={inputCls} /></ErpField>
           <div className="erp-form-row">
             <ErpField label="Batch No *"><input required value={gForm.batch_number} onChange={(e) => setGForm({ ...gForm, batch_number: e.target.value })} className={inputCls} /></ErpField>
+            <ErpField label="Kedaluwarsa"><input type="date" required={items.find((i) => i.id === gForm.item_id)?.track_batch_expiry} value={gForm.expiry_date} onChange={(e) => setGForm({ ...gForm, expiry_date: e.target.value })} className={inputCls} /></ErpField>
+          </div>
+          <div className="erp-form-row">
             <ErpField label="Qty Beli *"><input type="number" required value={gForm.qty_purchase} onChange={(e) => setGForm({ ...gForm, qty_purchase: e.target.value })} className={inputCls} /></ErpField>
             <ErpField label="Harga / Satuan *"><input type="number" required value={gForm.unit_cost_purchase} onChange={(e) => setGForm({ ...gForm, unit_cost_purchase: e.target.value })} className={inputCls} /></ErpField>
           </div>

@@ -8,8 +8,10 @@ import {
   CreditCard, Printer, Eye, X, Slash, ShieldAlert,
   Send, User, BedDouble, ArrowRight, DollarSign, Clock, Layers
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { journalNotice } from '@/lib/journalNotice';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { supplyNotice } from '@/components/hotel/LaundrySupplies';
 import GuestLaundryDrawer from '@/components/hotel/laundry/GuestLaundryDrawer';
 
 interface GuestOrderItem {
@@ -89,7 +91,7 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), ok ? 4000 : 8000);
   };
 
   const fetchOrders = async () => {
@@ -124,8 +126,8 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
   // Handle Mark Delivered
   const handleDeliver = async (orderId: string) => {
     try {
-      await api.post(`/hotel/laundry/guest-orders/${orderId}/deliver`, {});
-      notify('Pesanan berhasil ditandai telah diantar ke kamar tamu.');
+      const res = await api.post(`/hotel/laundry/guest-orders/${orderId}/deliver`, {});
+      notify(('Pesanan berhasil ditandai telah diantar ke kamar tamu.') + supplyNotice(res), !supplyNotice(res));
       fetchOrders();
     } catch (err: any) {
       notify(err?.message || 'Gagal mengubah status pengantaran.', false);
@@ -135,8 +137,8 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
   // Handle Mark Ready
   const handleMarkReady = async (orderId: string) => {
     try {
-      await api.post(`/hotel/laundry/guest-orders/${orderId}/ready`, {});
-      notify('Pesanan ditandai SELESAI (Siap Diantar).');
+      const res = await api.post(`/hotel/laundry/guest-orders/${orderId}/ready`, {});
+      notify(('Pesanan ditandai SELESAI (Siap Diantar).') + supplyNotice(res), !supplyNotice(res));
       fetchOrders();
     } catch (err: any) {
       notify(err?.message || 'Gagal mengubah status.', false);
@@ -156,16 +158,16 @@ function GuestLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
           payment_method: directMethod,
           amount_paid: paymentModalOrder.grand_total
         });
-        notify(res?.message || 'Pembayaran langsung berhasil dicatat!');
+        notify((res?.message || 'Pembayaran langsung berhasil dicatat!') + journalNotice(res), !res?.journal_pending);
       } else if (paymentType === 'CITY_LEDGER') {
         const res = await api.post(`/hotel/laundry/guest-orders/${paymentModalOrder.id}/city-ledger`, {});
-        notify(res?.message || 'Tagihan laundry dibebankan ke City Ledger!');
+        notify((res?.message || 'Tagihan laundry dibebankan ke City Ledger!') + journalNotice(res), !res?.journal_pending);
       }
       setPaymentModalOrder(null);
       fetchOrders();
     } catch (err: any) {
       console.error('Payment error:', err);
-      notify(err?.message || 'Gagal memproses pembayaran.', false);
+      notify(apiErrorMessage(err, 'Gagal memproses pembayaran.'), false);
     } finally {
       setProcessingPayment(false);
     }

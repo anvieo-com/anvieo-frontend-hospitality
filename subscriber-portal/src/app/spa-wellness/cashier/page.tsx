@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, CreditCard, Plus, Receipt, Save } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { journalNotice } from '@/lib/journalNotice';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import {
   EmptyState,
@@ -80,7 +81,7 @@ export default function SpaCashierPage() {
     if (Number(form.qris_amount) > 0) lines.push({ method: 'QRIS', amount: Number(form.qris_amount), gateway_ref: `QRIS-${Date.now()}`, webhook_verified: true });
     if (lines.length === 0) { setError('Masukkan nominal CASH atau QRIS minimal > 0.'); return; }
     try {
-      const res = await api.post<{ payment_number: string; invoice_number?: string }>('/spa-wellness/payments', {
+      const res = await api.post<{ payment_number: string; invoice_number?: string; journal_pending: string | null }>('/spa-wellness/payments', {
         outlet_id: selectedOutletId,
         booking_id: form.booking_id || null,
         cash_shift_id: form.cash_shift_id || null,
@@ -90,7 +91,7 @@ export default function SpaCashierPage() {
         allow_partial: form.allow_partial,
       });
       setOpenPay(false);
-      setSuccess(`Pembayaran ${res.payment_number} berhasil (Invoice: ${res.invoice_number || '-'}).`);
+      setSuccess(`Pembayaran ${res.payment_number} berhasil (Invoice: ${res.invoice_number || '-'}).${journalNotice(res)}`);
       await loadData();
     } catch (err) { setError(extractErrorMessage(err)); }
   };

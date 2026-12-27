@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { supplyNotice } from '@/components/hotel/LaundrySupplies';
 import DailyLinenDrawer from '@/components/hotel/laundry/DailyLinenDrawer';
 
 interface DailyLinenRecord {
@@ -63,7 +64,7 @@ function DailyLinenListContent({ defaultCreateOpen }: { defaultCreateOpen?: bool
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), ok ? 4000 : 8000);
   };
 
   const fetchLinens = async () => {
@@ -97,7 +98,7 @@ function DailyLinenListContent({ defaultCreateOpen }: { defaultCreateOpen?: bool
   const handleReceiveAllSheet = async (record: DailyLinenRecord) => {
     try {
       const res = await api.post(`/hotel/laundry/daily-linen/${record.id}/receive-all`, {});
-      notify(res?.message || 'Seluruh linen pada lembar ini berhasil diterima bersih (Receive All)!');
+      notify((res?.message || 'Seluruh linen pada lembar ini berhasil diterima bersih (Receive All)!') + supplyNotice(res), !supplyNotice(res));
       fetchLinens();
     } catch (err: any) {
       notify(err?.message || 'Gagal memproses Receive All.', false);
@@ -122,7 +123,7 @@ function DailyLinenListContent({ defaultCreateOpen }: { defaultCreateOpen?: bool
         damaged_quantity: damagedQty,
         remarks: receiveRemarks
       });
-      notify(res?.message || 'Penerimaan linen berhasil diperbarui.');
+      notify((res?.message || 'Penerimaan linen berhasil diperbarui.') + supplyNotice(res), !supplyNotice(res));
       setReceiveModalRecord(null);
       fetchLinens();
     } catch (err: any) {

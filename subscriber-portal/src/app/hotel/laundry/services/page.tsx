@@ -5,8 +5,9 @@ import {
   Sparkles, Plus, RefreshCw, Search, Edit2, Trash2, CheckCircle,
   AlertCircle, X, Save, Check, Eye
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { LaundrySupplies, LaundrySupply, supplyError, supplyText } from '@/components/hotel/LaundrySupplies';
 
 interface LaundryService {
   id: string;
@@ -16,6 +17,7 @@ interface LaundryService {
   is_default: boolean;
   is_active: boolean;
   sort_order: number;
+  supplies?: LaundrySupply[] | null;
 }
 
 export default function LaundryServicesPage() {
@@ -34,6 +36,7 @@ export default function LaundryServicesPage() {
   const [description, setDescription] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [sortOrder, setSortOrder] = useState(0);
+  const [supplies, setSupplies] = useState<LaundrySupply[]>([]);
   const [viewService, setViewService] = useState<LaundryService | null>(null);
 
   const notify = (msg: string, ok = true) => {
@@ -73,6 +76,7 @@ export default function LaundryServicesPage() {
     setDescription('');
     setIsDefault(false);
     setSortOrder(services.length + 1);
+    setSupplies([]);
     setShowModal(true);
   };
 
@@ -83,6 +87,7 @@ export default function LaundryServicesPage() {
     setDescription(s.description || '');
     setIsDefault(s.is_default);
     setSortOrder(s.sort_order);
+    setSupplies(s.supplies || []);
     setShowModal(true);
   };
 
@@ -90,6 +95,10 @@ export default function LaundryServicesPage() {
     e.preventDefault();
     if (!alias.trim() || !name.trim()) {
       notify('Alias dan Nama Jasa wajib diisi.', false);
+      return;
+    }
+    if (supplyError(supplies)) {
+      notify(supplyError(supplies), false);
       return;
     }
     setSaving(true);
@@ -100,7 +109,8 @@ export default function LaundryServicesPage() {
         description: description.trim() || null,
         is_default: isDefault,
         is_active: true,
-        sort_order: sortOrder
+        sort_order: sortOrder,
+        supplies
       };
 
       if (editingId) {
@@ -113,7 +123,7 @@ export default function LaundryServicesPage() {
       setShowModal(false);
       fetchServices();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan jasa laundry.', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan jasa laundry.'), false);
     } finally {
       setSaving(false);
     }
@@ -230,6 +240,7 @@ export default function LaundryServicesPage() {
                       </td>
                       <td style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
                         {s.description || '-'}
+                        {!!s.supplies?.length && <div style={{ color: 'var(--text-main)', marginTop: 2 }}>Bahan: {s.supplies.map(supplyText).join(', ')}</div>}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         {s.is_default ? (
@@ -339,9 +350,10 @@ export default function LaundryServicesPage() {
                       checked={isDefault}
                       onChange={e => setIsDefault(e.target.checked)}
                     />
-                    <span><strong>Tandai sebagai Default Service</strong> (otomatis terpilih saat input pesanan baru)</span>
+                    <span><strong>Tandai sebagai Default Service</strong> (otomatis terpilih saat input pesanan baru, dan takarannya dipakai untuk linen harian)</span>
                   </label>
                 </div>
+                <LaundrySupplies rows={supplies} onChange={setSupplies} defaultBasis="KG" />
               </div>
               <div className="erp-drawer-footer">
                 <button type="button" className="erp-btn" onClick={() => setShowModal(false)}>Batal</button>
@@ -390,6 +402,11 @@ export default function LaundryServicesPage() {
               <div>
                 <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Keterangan / Deskripsi Operasional</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-sub)', marginTop: 2 }}>{viewService.description || 'Tidak ada catatan.'}</div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Bahan dari gudang</div>
+                <div style={{ fontSize: 12.5, marginTop: 2 }}>{viewService.supplies?.length ? viewService.supplies.map((s, i) => <div key={i}>{supplyText(s)}</div>) : 'Belum ada takaran.'}</div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, background: 'var(--bg-card-subtle, rgba(0,0,0,0.02))', padding: 10, borderRadius: 6 }}>

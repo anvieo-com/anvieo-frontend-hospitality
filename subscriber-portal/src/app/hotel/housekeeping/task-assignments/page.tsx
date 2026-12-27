@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Select2 } from '@/components/Select2';
 
 interface TaskAssignmentItem {
   id: string;
@@ -20,8 +21,18 @@ interface TaskAssignmentItem {
   alias: string;
   target_minutes: number;
   cost: number;
-  amenities_deduct_info: { item: string; qty: number; unit?: string }[];
+  amenities_deduct_info: Amenity[];
 }
+
+interface Amenity {
+  item: string;
+  qty: number;
+  unit?: string;
+  product_id?: string | null;
+  units_per_stock?: number; // berapa satuan pakai dalam satu satuan gudang
+}
+
+interface StockItem { id: string; name: string; sku?: string; uom?: string; qty_on_hand: number }
 
 interface RoomType {
   id: string;
@@ -60,13 +71,9 @@ export default function TaskAssignmentsPage() {
     task_id: '',
     target_minutes: 30,
     cost: 25000,
-    amenities: [
-      { item: 'Soap Bar 30g', qty: 2, unit: 'pcs' },
-      { item: 'Shampoo Bottle 35ml', qty: 2, unit: 'pcs' },
-      { item: 'Dental Kit', qty: 2, unit: 'set' },
-      { item: 'Slippers', qty: 2, unit: 'pair' }
-    ]
+    amenities: [] as Amenity[]
   });
+  const [stock, setStock] = useState<{ connected: boolean; items: StockItem[] }>({ connected: false, items: [] });
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
@@ -76,14 +83,16 @@ export default function TaskAssignmentsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [assignData, rtData, taskData] = await Promise.all([
+      const [assignData, rtData, taskData, stockData] = await Promise.all([
         api.get('/hotel/housekeeping/task-assignments'),
         api.get('/hotel/room-types').catch(() => []),
-        api.get('/hotel/housekeeping/tasks').catch(() => [])
+        api.get('/hotel/housekeeping/tasks').catch(() => []),
+        api.get('/hotel/housekeeping/stock-items').catch(() => null)
       ]);
       setAssignments(assignData || []);
       setRoomTypes(rtData || []);
       setTasks(taskData || []);
+      if (stockData) setStock(stockData);
 
       if (rtData && rtData.length > 0 && !formData.room_type_id) {
         setFormData(prev => ({
@@ -120,11 +129,7 @@ export default function TaskAssignmentsPage() {
       task_id: tasks[0]?.id || '',
       target_minutes: 30,
       cost: 25000,
-      amenities: [
-        { item: 'Soap Bar 30g', qty: 2, unit: 'pcs' },
-        { item: 'Shampoo Bottle 35ml', qty: 2, unit: 'pcs' },
-        { item: 'Dental Kit', qty: 2, unit: 'set' }
-      ]
+      amenities: []
     });
     setIsModalOpen(true);
   };
@@ -140,9 +145,7 @@ export default function TaskAssignmentsPage() {
       task_id: a.task_id,
       target_minutes: a.target_minutes,
       cost: a.cost,
-      amenities: a.amenities_deduct_info && a.amenities_deduct_info.length > 0
-        ? a.amenities_deduct_info.map(m => ({ item: m.item, qty: m.qty, unit: m.unit || 'pcs' }))
-        : [{ item: 'Soap Bar 30g', qty: 1, unit: 'pcs' }]
+      amenities: (a.amenities_deduct_info || []).map(m => ({ ...m, unit: m.unit || 'pcs', units_per_stock: m.units_per_stock || 1 }))
     });
     setIsModalOpen(true);
   };
@@ -151,6 +154,11 @@ export default function TaskAssignmentsPage() {
     e.preventDefault();
     if (!formData.task_id) {
       notify('Tugas wajib dipilih', false);
+      return;
+    }
+    const amenities = formData.amenities.filter(row => row.item.trim());
+    if (amenities.some(row => !(row.qty > 0) || (row.product_id && !(Number(row.units_per_stock) > 0)))) {
+      notify('Jumlah pakai dan isi per satuan gudang harus lebih dari nol', false);
       return;
     }
 
@@ -164,7 +172,7 @@ export default function TaskAssignmentsPage() {
       task_id: formData.task_id,
       target_minutes: formData.target_minutes,
       cost: formData.cost,
-      amenities_deduct_info: formData.amenities
+      amenities_deduct_info: amenities
     };
 
     try {
@@ -196,7 +204,7 @@ export default function TaskAssignmentsPage() {
   const addAmenityRow = () => {
     setFormData(prev => ({
       ...prev,
-      amenities: [...prev.amenities, { item: '', qty: 1, unit: 'pcs' }]
+      amenities: [...prev.amenities, { item: '', qty: 1, unit: 'pcs', product_id: null, units_per_stock: 1 }]
     }));
   };
 
@@ -207,12 +215,16 @@ export default function TaskAssignmentsPage() {
     }));
   };
 
-  const updateAmenityRow = (idx: number, field: string, value: any) => {
-    setFormData(prev => {
-      const updated = [...prev.amenities];
-      updated[idx] = { ...updated[idx], [field]: value };
-      return { ...prev, amenities: updated };
-    });
+  const updateAmenityRow = (idx: number, change: Partial<Amenity>) => {
+    setFormData(prev => ({ ...prev, amenities: prev.amenities.map((row, i) => (i === idx ? { ...row, ...change } : row)) }));
+  };
+
+  const stockOptions = stock.items.map(p => ({ value: p.id, label: p.name, subLabel: [p.sku, `stok ${p.qty_on_hand.toLocaleString('id-ID')} ${p.uom || ''}`].filter(Boolean).join(' · ') }));
+  const pickStockItem = (idx: number, id: string) => {
+    const product = stock.items.find(p => p.id === id);
+    updateAmenityRow(idx, product
+      ? { product_id: product.id, ...(formData.amenities[idx].item.trim() ? {} : { item: product.name }) }
+      : { product_id: null });
   };
 
   const filtered = assignments.filter(a => {
@@ -445,7 +457,7 @@ export default function TaskAssignmentsPage() {
                               borderRadius: 4,
                             }}
                           >
-                            {item.item} &times; {item.qty} {item.unit || ''}
+                            {item.item} &times; {item.qty} {item.unit || ''}{a.area_type === 'GUEST_ROOM' && !item.product_id ? ' (tidak memotong stok)' : ''}
                           </span>
                         ))}
                       </div>
@@ -681,59 +693,95 @@ export default function TaskAssignmentsPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <div>
                     <span style={{ fontWeight: 700, fontSize: 11.5, color: '#334155' }}>
-                      3. Advance Configuration (Item Digunakan / Deduct Inventory)
+                      3. Barang yang dipakai
                     </span>
                     <div style={{ fontSize: 10.5, color: '#64748b' }}>
-                      Item yang akan otomatis dipotong dari stok gudang/outlet saat tugas selesai.
+                      {formData.area_type !== 'GUEST_ROOM'
+                        ? 'Catatan standar bahan. Area umum belum memotong stok gudang.'
+                        : stock.connected
+                          ? 'Dipotong dari gudang housekeeping saat kamar ditandai selesai. Pilih barang gudangnya.'
+                          : 'Gudang housekeeping belum dipilih, jadi stok belum terpotong. Pilih di Inventory → Pemakaian Outlet.'}
                     </div>
                   </div>
                   <button
                     type="button"
                     className="erp-btn erp-btn-secondary"
                     onClick={addAmenityRow}
-                    style={{ padding: '2px 8px', fontSize: 10.5 }}
+                    style={{ padding: '2px 8px', fontSize: 10.5, whiteSpace: 'nowrap', flexShrink: 0 }}
                   >
                     + Item
                   </button>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {formData.amenities.map((row, idx) => (
-                    <div key={idx} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        className="erp-input"
-                        placeholder="Nama Item (e.g. Sabun, Handuk, Spray)"
-                        value={row.item}
-                        onChange={e => updateAmenityRow(idx, 'item', e.target.value)}
-                        style={{ flex: 1, height: 25, fontSize: 11 }}
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        placeholder="Qty"
-                        value={row.qty}
-                        onChange={e => updateAmenityRow(idx, 'qty', Number(e.target.value))}
-                        style={{ width: 60, height: 25, fontSize: 11 }}
-                        className="erp-input"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Unit"
-                        value={row.unit || 'pcs'}
-                        onChange={e => updateAmenityRow(idx, 'unit', e.target.value)}
-                        style={{ width: 60, height: 25, fontSize: 11 }}
-                        className="erp-input"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeAmenityRow(idx)}
-                        style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 2 }}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
+                  {formData.amenities.length === 0 && (
+                    <div style={{ fontSize: 11, color: '#64748b' }}>Belum ada barang. Klik &quot;+ Item&quot; untuk menambah sabun, sikat gigi, dan lainnya.</div>
+                  )}
+                  {formData.amenities.map((row, idx) => {
+                    const product = stock.items.find(p => p.id === row.product_id);
+                    return (
+                      <div key={idx} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          aria-label={`Nama barang ${idx + 1}`}
+                          placeholder="Nama barang, misalnya Sabun"
+                          value={row.item}
+                          onChange={e => updateAmenityRow(idx, { item: e.target.value })}
+                          style={{ flex: '1 1 150px', height: 28, fontSize: 11.5 }}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          aria-label={`Jumlah pakai ${idx + 1}`}
+                          value={row.qty}
+                          onChange={e => updateAmenityRow(idx, { qty: Number(e.target.value) })}
+                          style={{ width: 60, height: 28, fontSize: 11.5 }}
+                          className="erp-input"
+                        />
+                        <input
+                          type="text"
+                          aria-label={`Satuan pakai ${idx + 1}`}
+                          value={row.unit || ''}
+                          onChange={e => updateAmenityRow(idx, { unit: e.target.value })}
+                          style={{ width: 60, height: 28, fontSize: 11.5 }}
+                          className="erp-input"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Hapus barang ${idx + 1}`}
+                          onClick={() => removeAmenityRow(idx)}
+                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 2 }}
+                        >
+                          <X size={14} />
+                        </button>
+                        {formData.area_type === 'GUEST_ROOM' && (
+                          <div style={{ flexBasis: '100%', display: 'flex', gap: 6, alignItems: 'center', fontSize: 11 }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <Select2 size="sm" value={row.product_id || ''} onChange={v => pickStockItem(idx, v)} options={stockOptions} allowClear placeholder="Pilih barang gudang" searchPlaceholder="Cari barang gudang..." minWidth={320} />
+                            </div>
+                            {product && (
+                              <>
+                                <span>1 {product.uom || 'satuan'} =</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  aria-label={`Isi per satuan gudang ${idx + 1}`}
+                                  value={row.units_per_stock ?? 1}
+                                  onChange={e => updateAmenityRow(idx, { units_per_stock: Number(e.target.value) })}
+                                  style={{ width: 64, height: 28, fontSize: 11.5 }}
+                                  className="erp-input"
+                                />
+                                <span>{row.unit || 'pcs'}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

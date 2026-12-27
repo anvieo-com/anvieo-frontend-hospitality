@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { supplyNotice } from '@/components/hotel/LaundrySupplies';
 import HotelLaundryDrawer from '@/components/hotel/laundry/HotelLaundryDrawer';
 
 interface HotelOrder {
@@ -55,7 +56,7 @@ function HotelLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), ok ? 4000 : 8000);
   };
 
   const fetchOrders = async () => {
@@ -90,7 +91,7 @@ function HotelLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
   const handleReceiveAll = async () => {
     try {
       const res = await api.post('/hotel/laundry/hotel-orders/batch-receive', {});
-      notify(res?.message || 'Seluruh cucian internal berhasil ditandai SELESAI / SIAP DIAMBIL (Receive All).');
+      notify((res?.message || 'Seluruh cucian internal berhasil ditandai SELESAI / SIAP DIAMBIL (Receive All).') + supplyNotice(res), !supplyNotice(res));
       fetchOrders();
     } catch (err: any) {
       notify(err?.message || 'Gagal memproses Receive All.', false);
@@ -101,7 +102,7 @@ function HotelLaundryListContent({ defaultCreateOpen }: { defaultCreateOpen?: bo
   const handleReceiveSingle = async (orderId: string) => {
     try {
       const res = await api.post(`/hotel/laundry/hotel-orders/${orderId}/receive`, {});
-      notify(res?.message || 'Pesanan cucian ditandai SELESAI / SIAP DIAMBIL.');
+      notify((res?.message || 'Pesanan cucian ditandai SELESAI / SIAP DIAMBIL.') + supplyNotice(res), !supplyNotice(res));
       fetchOrders();
     } catch (err: any) {
       notify(err?.message || 'Gagal memproses penerimaan.', false);

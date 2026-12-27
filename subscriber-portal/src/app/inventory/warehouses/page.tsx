@@ -8,7 +8,14 @@ import {
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
+const TYPES: Record<string, string> = {
+  Main: 'Gudang utama', Central: 'Gudang utama', Branch: 'Gudang cabang', Transit: 'Hub / depo', Retail: 'Outlet', Store: 'Toko', Quarantine: 'Karantina',
+  In_Transit: 'Sistem: di perjalanan', In_Room: 'Sistem: minibar kamar',
+};
+const isSystem = (w: any) => w.type === 'In_Transit' || w.type === 'In_Room';
+
 export default function MasterWarehousePage() {
+  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -32,6 +39,7 @@ export default function MasterWarehousePage() {
     code: '',
     name: '',
     type: 'Central',
+    branch_id: '',
     capacity_cbm: 1000,
     address: '',
     manager_name: '',
@@ -69,6 +77,7 @@ export default function MasterWarehousePage() {
 
   useEffect(() => {
     loadWarehouses();
+    api.get('/inventory/warehouse-locations').then((res: any) => setLocations(res?.data || [])).catch(() => setLocations([]));
   }, [loadWarehouses]);
 
   const loadBins = async (whId: string) => {
@@ -105,6 +114,7 @@ export default function MasterWarehousePage() {
       code: `GDG-${Date.now().toString().slice(-4)}`,
       name: '',
       type: 'Central',
+      branch_id: '',
       capacity_cbm: 1000,
       address: '',
       manager_name: '',
@@ -120,6 +130,7 @@ export default function MasterWarehousePage() {
       code: w.code || '',
       name: w.name || '',
       type: w.type || 'Central',
+      branch_id: w.branch_id || '',
       capacity_cbm: w.capacity_cbm || 1000,
       address: w.address || '',
       manager_name: w.manager_name || '',
@@ -137,12 +148,13 @@ export default function MasterWarehousePage() {
     }
 
     setSubmitting(true);
+    const payload = { ...whForm, branch_id: whForm.branch_id || null };
     try {
       if (editingWh) {
-        await api.put(`/inventory/warehouses/${editingWh.id}`, whForm);
+        await api.put(`/inventory/warehouses/${editingWh.id}`, payload);
         notify('Gudang berhasil diperbarui');
       } else {
-        await api.post('/inventory/warehouses', whForm);
+        await api.post('/inventory/warehouses', payload);
         notify('Gudang baru berhasil ditambahkan');
       }
       setIsWhModalOpen(false);
@@ -218,10 +230,10 @@ export default function MasterWarehousePage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Master Gudang & Rak/Bin Lokasi</div>
-          <div className="erp-topbar-sub">Kelola multi-gudang (Pusat, Cabang, Transit, Karantina) dan tata letak rak bin</div>
+          <div className="erp-topbar-sub">Gudang di satu lokasi maupun beda lokasi, beserta rak penyimpanannya</div>
         </div>
         <div>
-          <button className="erp-btn primary" onClick={handleOpenAddWh}>
+          <button className="erp-btn erp-btn-primary" onClick={handleOpenAddWh}>
             <Plus size={14} /> Tambah Gudang
           </button>
         </div>
@@ -282,7 +294,7 @@ export default function MasterWarehousePage() {
                           <td>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>{w.name}</div>
                             <div style={{ fontSize: 11, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                              <MapPin size={10} /> {w.address || '-'}
+                              <MapPin size={10} /> {[w.branch_name || 'Lokasi belum dipilih', w.address].filter(Boolean).join(' · ')}
                             </div>
                           </td>
                           <td>
@@ -291,10 +303,10 @@ export default function MasterWarehousePage() {
                               borderRadius: 10,
                               fontSize: 10,
                               fontWeight: 700,
-                              background: w.type === 'Central' ? '#dbeafe' : w.type === 'Branch' ? '#fef3c7' : '#fee2e2',
-                              color: w.type === 'Central' ? '#1d4ed8' : w.type === 'Branch' ? '#b45309' : '#b91c1c',
+                              background: w.type === 'Central' || w.type === 'Main' ? '#dbeafe' : w.type === 'Branch' ? '#fef3c7' : '#fee2e2',
+                              color: w.type === 'Central' || w.type === 'Main' ? '#1d4ed8' : w.type === 'Branch' ? '#b45309' : '#b91c1c',
                             }}>
-                              {w.type || 'Central'}
+                              {TYPES[w.type] || w.type || 'Gudang utama'}
                             </span>
                           </td>
                           <td>
@@ -317,7 +329,7 @@ export default function MasterWarehousePage() {
                             </span>
                           </td>
                           <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div style={{ display: isSystem(w) ? 'none' : 'flex', gap: 4, justifyContent: 'center' }}>
                               <button className="erp-btn icon-only" style={{ padding: 5 }} onClick={() => handleOpenEditWh(w)} title="Edit Gudang">
                                 <Edit size={13} />
                               </button>
@@ -349,7 +361,7 @@ export default function MasterWarehousePage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="erp-btn primary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={handleOpenAddBin}>
+                  <button className="erp-btn erp-btn-primary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={handleOpenAddBin}>
                     <Plus size={12} /> Tambah Bin
                   </button>
                   <button className="erp-btn icon-only" onClick={() => setSelectedWarehouse(null)} title="Tutup Detail">
@@ -446,12 +458,23 @@ export default function MasterWarehousePage() {
                       value={whForm.type}
                       onChange={(e) => setWhForm({ ...whForm, type: e.target.value })}
                     >
-                      <option value="Central">Central (Gudang Utama)</option>
-                      <option value="Branch">Branch (Gudang Cabang)</option>
-                      <option value="Transit">Transit (Hub / Depo)</option>
-                      <option value="Quarantine">Quarantine (Karantina / QC)</option>
+                      <option value={whForm.type === 'Main' ? 'Main' : 'Central'}>Gudang utama</option>
+                      <option value="Branch">Gudang cabang / bagian</option>
+                      <option value="Retail">Outlet</option>
+                      <option value="Store">Toko</option>
+                      <option value="Transit">Hub / depo</option>
+                      <option value="Quarantine">Karantina / QC</option>
                     </select>
                   </div>
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                  <label className="erp-label" htmlFor="wh-branch">Lokasi (cabang)</label>
+                  <select id="wh-branch" className="erp-input" style={{ width: '100%' }} value={whForm.branch_id} onChange={(e) => setWhForm({ ...whForm, branch_id: e.target.value })}>
+                    <option value="">Belum dipilih</option>
+                    {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                  <div className="erp-field-desc">Transfer ke gudang di lokasi lain harus dikirim dulu, lalu diterima di tujuan.</div>
                 </div>
 
                 <div style={{ marginBottom: 14 }}>
@@ -527,7 +550,7 @@ export default function MasterWarehousePage() {
                 <button type="button" className="erp-btn secondary" onClick={() => setIsWhModalOpen(false)}>
                   Batal
                 </button>
-                <button type="submit" className="erp-btn primary" disabled={submitting}>
+                <button type="submit" className="erp-btn erp-btn-primary" disabled={submitting}>
                   {submitting ? 'Menyimpan...' : 'Simpan Gudang'}
                 </button>
               </div>
@@ -621,7 +644,7 @@ export default function MasterWarehousePage() {
                 <button type="button" className="erp-btn secondary" onClick={() => setIsBinModalOpen(false)}>
                   Batal
                 </button>
-                <button type="submit" className="erp-btn primary" disabled={submitting}>
+                <button type="submit" className="erp-btn erp-btn-primary" disabled={submitting}>
                   {submitting ? 'Menyimpan...' : 'Simpan Bin'}
                 </button>
               </div>

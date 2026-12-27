@@ -7,7 +7,8 @@ import {
   Eye, X, Check, DollarSign, BedDouble, AlertTriangle, ShieldCheck,
   RotateCcw, ShieldAlert, FileText, ArrowRight, Receipt, User, Sparkles
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import { journalNotice } from '@/lib/journalNotice';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface MinibarItem {
@@ -40,6 +41,7 @@ interface MinibarAudit {
   room_number: string;
   reservation_id?: string;
   folio_id?: string;
+  payment_method?: string | null;
   audited_by_user?: string;
   status: 'POSTED' | 'DISPUTED' | 'REVERSED';
   total_consumption_amount: number;
@@ -102,6 +104,10 @@ export default function MinibarAuditsPage() {
   // Room status & occupant info
   const [roomStatusInfo, setRoomStatusInfo] = useState<RoomStatusInfo | null>(null);
   const [loadingRoomStatus, setLoadingRoomStatus] = useState(false);
+
+  const [payingAudit, setPayingAudit] = useState<MinibarAudit | null>(null);
+  const [payMethod, setPayMethod] = useState('Cash');
+  const [paymentBusy, setPaymentBusy] = useState(false);
 
   const notify = (msg: string, ok = true) => {
     setToast({ ok, msg });
@@ -256,6 +262,23 @@ export default function MinibarAuditsPage() {
       loadData();
     } catch (err: any) {
       notify(err.message || 'Gagal mengubah status', false);
+    }
+  };
+
+  const handlePay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payingAudit) return;
+    setPaymentBusy(true);
+    try {
+      const res = await api.post<{ message: string; journal_pending: string | null }>(
+        `/hotel/minibar/audits/${payingAudit.id}/direct-payment`, { payment_method: payMethod });
+      notify(res.message + journalNotice(res), !res.journal_pending);
+      setPayingAudit(null);
+      loadData();
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Pembayaran minibar gagal disimpan.'), false);
+    } finally {
+      setPaymentBusy(false);
     }
   };
 
@@ -433,8 +456,8 @@ export default function MinibarAuditsPage() {
                             <span>Folio Aktif</span>
                           </Link>
                         ) : (
-                          <span className="chip chip-neutral" style={{ fontSize: 10 }}>
-                            Non-Folio (Vacant)
+                          <span className={`chip ${a.payment_method ? 'chip-success' : 'chip-neutral'}`} style={{ fontSize: 10 }}>
+                            {a.payment_method ? `Dibayar ${a.payment_method}` : 'Tanpa folio'}
                           </span>
                         )}
                       </td>
@@ -476,6 +499,11 @@ export default function MinibarAuditsPage() {
                               <Receipt size={13} />
                             </Link>
                           )}
+                          {a.status === 'POSTED' && !a.folio_id && !a.payment_method && Number(a.grand_total_billed) > 0 && (
+                            <button type="button" className="erp-btn erp-btn-sm erp-btn-primary" onClick={() => setPayingAudit(a)}>
+                              Bayar
+                            </button>
+                          )}
                           {a.status === 'POSTED' && Number(a.grand_total_billed) > 0 && (
                             <>
                               <button
@@ -509,6 +537,36 @@ export default function MinibarAuditsPage() {
           </div>
         </div>
       </div>
+
+      {payingAudit && (
+        <div className="erp-modal-overlay" onClick={() => setPayingAudit(null)}>
+          <form className="erp-modal" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()} onSubmit={handlePay}>
+            <div className="erp-modal-header">
+              <div className="erp-modal-title">Bayar minibar kamar {payingAudit.room_number}</div>
+              <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setPayingAudit(null)}><X size={16} /></button>
+            </div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ fontSize: 13 }}>
+                {payingAudit.audit_number}: Rp {Number(payingAudit.grand_total_billed).toLocaleString('id-ID')} termasuk service dan pajak.
+              </div>
+              <div className="erp-field">
+                <label className="erp-label" htmlFor="minibar-method">Cara bayar</label>
+                <select id="minibar-method" className="erp-select" value={payMethod} onChange={e => setPayMethod(e.target.value)}>
+                  <option value="Cash">Tunai</option>
+                  <option value="EDC Debit">Kartu debit</option>
+                  <option value="EDC Kredit">Kartu kredit</option>
+                  <option value="QRIS">QRIS</option>
+                  <option value="Bank Transfer">Transfer bank</option>
+                </select>
+              </div>
+            </div>
+            <div className="erp-modal-footer">
+              <button type="button" className="erp-btn erp-btn-secondary" disabled={paymentBusy} onClick={() => setPayingAudit(null)}>Batal</button>
+              <button type="submit" className="erp-btn erp-btn-primary" disabled={paymentBusy}>{paymentBusy ? 'Menyimpan…' : 'Simpan pembayaran'}</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* 95% RIGHT SLIDER DRAWER FOR CREATE & VIEW AUDIT */}
       {isDrawerOpen && (

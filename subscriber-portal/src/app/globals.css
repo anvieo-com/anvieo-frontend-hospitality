@@ -811,6 +811,7 @@ button { background: none; border: none; cursor: pointer; font-family: inherit; 
 .erp-btn-primary:hover { background: var(--brand-hover); }
 .erp-btn-primary:disabled { background: var(--text-faint); cursor: not-allowed; }
 .erp-btn-secondary { background: var(--surface); border: 1px solid var(--border); color: var(--text-main); }
+.erp-btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
 .erp-btn-secondary:hover { background: var(--surface-hover); border-color: var(--border-hover, var(--border)); }
 .erp-btn-danger { background: #ef4444; color: #ffffff; }
 .erp-btn-danger:hover { background: #dc2626; }
