@@ -11,11 +11,14 @@ import {
   Tv, Wifi, Bath, Shield, CornerRightDown, Copy, CheckSquare,
   Crosshair, HelpCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { useLayout } from '@/components/LayoutProvider';
 import {
+  CATALOG_UPDATED_EVENT,
+  floorLandmarks,
   getAllLandmarkCatalog,
+  loadLandmarkCatalog,
   getFloorViewport,
   saveFloorViewport,
   BUILTIN_LANDMARK_CATALOG,
@@ -167,8 +170,9 @@ export default function RoomOperationDrawingPage() {
     const handleCatalogUpdate = () => {
       setLandmarkCatalog(getAllLandmarkCatalog());
     };
-    window.addEventListener('hotel:floorplan:catalog_updated', handleCatalogUpdate);
-    return () => window.removeEventListener('hotel:floorplan:catalog_updated', handleCatalogUpdate);
+    window.addEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdate);
+    loadLandmarkCatalog().catch((err) => console.warn('Elemen denah buatan hotel belum bisa dimuat:', err));
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdate);
   }, []);
 
   // ── Add Landmark Dropdown Menu ─────────────────────────────
@@ -299,19 +303,11 @@ export default function RoomOperationDrawingPage() {
         setSelectedFloorId(prev => (prev === 'all' ? floorWithRooms.id : prev));
       }
 
-      // Load saved landmarks from localStorage
-      try {
-        const savedLandmarks = localStorage.getItem('hotel_floorplan_landmarks');
-        if (savedLandmarks) {
-          setLandmarks(JSON.parse(savedLandmarks));
-        }
-      } catch {
-        // ignore
-      }
+      setLandmarks(await floorLandmarks.load());
 
     } catch (err: any) {
       console.error('Failed to load room operation data:', err);
-      notify('Gagal memuat data dari server: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat data dari server'), false);
     } finally {
       setLoading(false);
       setHasUnsavedChanges(false);
@@ -605,12 +601,7 @@ export default function RoomOperationDrawingPage() {
 
       await api.post('/hotel/rooms/canvasing/positions', { positions: payloadPositions });
 
-      // Save landmarks locally per floor
-      try {
-        localStorage.setItem('hotel_floorplan_landmarks', JSON.stringify(landmarks));
-      } catch {
-        // ignore
-      }
+      await floorLandmarks.update(() => landmarks);
 
       // Save current floor viewport (zoom & pan) to localStorage
       saveFloorViewport(selectedFloorId, {
@@ -624,7 +615,7 @@ export default function RoomOperationDrawingPage() {
       notify(`Tata letak denah kamar & posisi layout framing (${floorLabel}) berhasil disimpan!`, true);
     } catch (err: any) {
       console.error('Error saving canvasing positions:', err);
-      notify('Gagal menyimpan posisi denah: ' + (err?.message || 'Error server'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan posisi denah'), false);
     } finally {
       setSavingPositions(false);
     }
@@ -1424,7 +1415,7 @@ export default function RoomOperationDrawingPage() {
       notify(`Data kamar ${payload.room_number} berhasil diperbarui!`, true);
       setIsEditModalOpen(false);
     } catch (err: any) {
-      notify('Gagal menyimpan detail kamar: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan detail kamar'), false);
     } finally {
       setSavingRoomEdit(false);
     }

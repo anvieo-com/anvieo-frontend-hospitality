@@ -9,7 +9,7 @@ import {
   Waves, Sun, Briefcase, Shirt, Footprints, Utensils, Smartphone,
   ExternalLink, Filter, Building2
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { Select2 } from '@/components/Select2';
 
 export interface AmenityMasterItem {
@@ -141,6 +141,7 @@ export default function MasterRoomsPage() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
   const [floors, setFloors] = useState<any[]>([]);
+  const [towers, setTowers] = useState<{ id: string; name: string }[]>([]);
   const [masterAmenities, setMasterAmenities] = useState<AmenityMasterItem[]>([]);
   const [roomOwners, setRoomOwners] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -202,7 +203,7 @@ export default function MasterRoomsPage() {
   const [newFloor, setNewFloor] = useState({
     floor_number: 2,
     floor_name: '',
-    building_name: 'Main Tower',
+    building_name: '',
     alias: '',
     description: ''
   });
@@ -274,7 +275,7 @@ export default function MasterRoomsPage() {
       setIsAddAmenityModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menambahkan fasilitas kamar', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan fasilitas kamar'), false);
     } finally {
       setSavingAmenity(false);
     }
@@ -319,7 +320,7 @@ export default function MasterRoomsPage() {
       setIsAddRoomTypeModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menambahkan tipe kamar', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan tipe kamar'), false);
     } finally {
       setSavingRoomType(false);
     }
@@ -338,7 +339,7 @@ export default function MasterRoomsPage() {
       const payload = {
         floor_number: floorNum,
         floor_name: floorName,
-        building_name: newFloor.building_name.trim() || 'Main Tower',
+        building_name: newFloor.building_name || (towers.length === 1 ? towers[0].name : null),
         alias: newFloor.alias.trim() || `L-${floorNum}`,
         description: newFloor.description.trim() || undefined,
         is_active: true
@@ -355,14 +356,14 @@ export default function MasterRoomsPage() {
       setNewFloor({
         floor_number: (floors.length > 0 ? Math.max(...floors.map(f => f.floor_number || 1)) + 1 : 2),
         floor_name: '',
-        building_name: 'Main Tower',
+        building_name: '',
         alias: '',
         description: ''
       });
       setIsAddFloorModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menambahkan lantai', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan lantai'), false);
     } finally {
       setSavingFloor(false);
     }
@@ -404,7 +405,7 @@ export default function MasterRoomsPage() {
       setIsAddOwnerModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      notify(err?.response?.data?.detail || err?.message || 'Gagal menambahkan pemilik kamar', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan pemilik kamar'), false);
     } finally {
       setSavingOwner(false);
     }
@@ -429,16 +430,18 @@ export default function MasterRoomsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [roomsRes, typesRes, floorsRes, amenitiesRes, ownersRes] = await Promise.all([
+      const [roomsRes, typesRes, floorsRes, amenitiesRes, ownersRes, towersRes] = await Promise.all([
         api.get(`/hotel/rooms?show_inactive=${showInactive ? 'true' : 'false'}`),
         api.get('/hotel/room-types').catch(() => []),
         api.get('/hotel/floors').catch(() => []),
         api.get('/hotel-config/amenities?include_inactive=false').catch(() => []),
-        api.get('/hotel-config/room-owners?include_inactive=false').catch(() => [])
+        api.get('/hotel-config/room-owners?include_inactive=false').catch(() => []),
+        api.get('/hotel/towers').catch(() => [])
       ]);
       setRooms(Array.isArray(roomsRes) ? roomsRes : []);
       setRoomTypes(Array.isArray(typesRes) ? typesRes : []);
       setFloors(Array.isArray(floorsRes) ? floorsRes : []);
+      setTowers(Array.isArray(towersRes) ? towersRes : []);
       setMasterAmenities(Array.isArray(amenitiesRes) ? amenitiesRes : []);
       setRoomOwners(Array.isArray(ownersRes) ? ownersRes : []);
     } catch (e) {
@@ -698,7 +701,7 @@ export default function MasterRoomsPage() {
       setIsDrawerOpen(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan data kamar', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan data kamar'), false);
     } finally {
       setSaving(false);
     }
@@ -716,7 +719,7 @@ export default function MasterRoomsPage() {
       );
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status kamar', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status kamar'), false);
     }
   };
 
@@ -741,7 +744,7 @@ export default function MasterRoomsPage() {
       setStatusModalRoom(null);
       fetchData();
     } catch (e: any) {
-      notify(e?.message || 'Gagal mengubah status', false);
+      notify(apiErrorMessage(e, 'Gagal mengubah status'), false);
     } finally {
       setSaving(false);
     }
@@ -2184,7 +2187,7 @@ export default function MasterRoomsPage() {
                       type="number"
                       className="erp-input"
                       min={0}
-                      step={10000}
+                      step={1}
                       placeholder="500000"
                       value={newRoomType.base_rate}
                       onChange={e => setNewRoomType({ ...newRoomType, base_rate: Number(e.target.value) })}
@@ -2294,12 +2297,14 @@ export default function MasterRoomsPage() {
                 <div className="erp-form-row">
                   <div className="erp-field">
                     <label className="erp-label">Gedung / Tower</label>
-                    <input
-                      className="erp-input"
-                      placeholder="Main Tower, Tower A, Sayap Timur"
+                    <select
+                      className="erp-select"
                       value={newFloor.building_name}
                       onChange={e => setNewFloor({ ...newFloor, building_name: e.target.value })}
-                    />
+                    >
+                      <option value="">{towers.length ? 'Pilih tower' : 'Belum ada tower'}</option>
+                      {towers.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                    </select>
                   </div>
                   <div className="erp-field">
                     <label className="erp-label">Alias / Kode</label>

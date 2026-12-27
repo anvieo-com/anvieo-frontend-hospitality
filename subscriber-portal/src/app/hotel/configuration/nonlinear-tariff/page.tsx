@@ -8,6 +8,7 @@ import {
   ArrowRightLeft, FileSpreadsheet, FileText,
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,58 +55,6 @@ const OCCUPANCY_COLS: { field: OccupancyField; label: string; group: 'adult' | '
   { field: 'extra_adult', label: 'Extra Adult', group: 'extra' },
   { field: 'extra_child',  label: 'Extra Child',  group: 'extra' },
 ];
-
-// ── Default Fallback Matrix ────────────────────────────────────────────────────
-
-function buildFallbackMatrix(dayCategory: 'WEEKDAY' | 'WEEKEND'): ChargeRow[] {
-  const rooms: SelectOption[] = [
-    { id: '1', name: 'Twins',        code: 'TWN' },
-    { id: '2', name: 'Super Deluxe', code: 'SDX' },
-    { id: '3', name: 'Presidential', code: 'PRE' },
-    { id: '4', name: 'King Suite',   code: 'KNG' },
-  ];
-  const rates: SelectOption[] = [
-    { id: '1', name: 'Daily'         },
-    { id: '2', name: 'Weekend'       },
-    { id: '3', name: 'American Plan' },
-  ];
-  const extras: Record<string, [number, number]> = {
-    'Twins':        [79.5000,  15.9000],
-    'Super Deluxe': [95.4000,  21.2000],
-    'Presidential': [106.0000, 26.5000],
-    'King Suite':   [132.5000, 42.4000],
-  };
-  const mult = dayCategory === 'WEEKEND' ? 1.08 : 1.0;
-  const rows: ChargeRow[] = [];
-  rates.forEach(rate => {
-    rooms.forEach(room => {
-      const [ea, ec] = extras[room.name] ?? [80, 20];
-      rows.push({
-        day_category: dayCategory,
-        room_type_id: room.id,
-        room_type_name: room.name,
-        rate_type_id: rate.id,
-        rate_type_name: rate.name,
-        business_source_id: null,
-        business_source_name: '',
-        season_id: null,
-        season_name: '',
-        rate_1_adult:   0,
-        rate_2_adults:  0,
-        rate_3_adults:  0,
-        rate_4_adults:  0,
-        rate_1_child:    0,
-        rate_2_children: 0,
-        rate_3_children: 0,
-        rate_4_children: 0,
-        extra_adult: Number((ea * mult).toFixed(4)),
-        extra_child:  Number((ec  * mult).toFixed(4)),
-        is_inclusive_tax: false,
-      });
-    });
-  });
-  return rows;
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -193,11 +142,8 @@ export default function NonLinearTariffPage() {
         if (res.seasons?.length)    setSeasons(res.seasons);
         if (res.is_inclusive_tax !== undefined) setIsInclusiveTax(Boolean(res.is_inclusive_tax));
       }
-    } catch {
-      // Fallback
-      const rows = buildFallbackMatrix(dayCategory);
-      if (dayCategory === 'WEEKDAY') setWeekdayCharges(rows);
-      else setWeekendCharges(rows);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal memuat matriks tarif'), false);
     } finally {
       setLoading(false);
     }
@@ -249,12 +195,8 @@ export default function NonLinearTariffPage() {
       await api.post('/hotel/nonlinear-charges/copy', { from_day_category: fromTab, to_day_category: toTab });
       notify(`Tarif berhasil disalin dari ${fromTab === 'WEEKEND' ? 'Weekend' : 'Weekday'} ke ${toTab === 'WEEKDAY' ? 'Weekday' : 'Weekend'}!`);
       loadCharges(toTab);
-    } catch {
-      const sourceList = fromTab === 'WEEKDAY' ? weekdayCharges : weekendCharges;
-      const copied = sourceList.map(item => ({ ...item, day_category: toTab as 'WEEKDAY' | 'WEEKEND' }));
-      if (toTab === 'WEEKDAY') setWeekdayCharges(copied);
-      else setWeekendCharges(copied);
-      notify(`Tarif disalin dari ${fromTab} ke ${toTab}!`);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyalin tarif'), false);
     }
   };
 
@@ -272,7 +214,7 @@ export default function NonLinearTariffPage() {
       notify(`Konfigurasi Non-Linear Charge (${activeTab === 'WEEKDAY' ? 'Weekday' : 'Weekend'}) berhasil disimpan!`);
       loadCharges(activeTab);
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan konfigurasi', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan konfigurasi'), false);
     } finally {
       setSaving(false);
     }
@@ -296,7 +238,7 @@ export default function NonLinearTariffPage() {
           : ['extra_adult', 'extra_child'];
 
     const updated = currentCharges.map(row => {
-      const rowKey = `${row.room_type_id}-${row.rate_type_id}`;
+      const rowKey = [row.room_type_id, row.rate_type_id, row.business_source_id, row.season_id].join('|');
       const isSelected = selectedRowKey === rowKey;
       const isFiltered = filteredCharges.some(f => f.room_type_id === row.room_type_id && f.rate_type_id === row.rate_type_id);
       let shouldModify = bulkScope === 'all' || (bulkScope === 'selected' && isSelected) || (bulkScope === 'filtered' && isFiltered);
@@ -615,7 +557,7 @@ export default function NonLinearTariffPage() {
                 </tr>
               ) : (
                 filteredCharges.map((row, idx) => {
-                  const rowKey = `${row.room_type_id}-${row.rate_type_id}`;
+                  const rowKey = [row.room_type_id, row.rate_type_id, row.business_source_id, row.season_id].join('|');
                   const isSelected = selectedRowKey === rowKey;
                   const isZebra = idx % 2 === 1;
                   const rowBg = isSelected

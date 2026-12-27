@@ -8,7 +8,7 @@ import {
   Bed, Sun, Briefcase, Shirt, Footprints, Utensils,
   Smartphone, Shuffle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -124,7 +124,7 @@ export default function AmenitiesPage() {
       setAmenities(Array.isArray(res) ? res : []);
     } catch (err: any) {
       console.error('Failed to load amenities:', err);
-      notify('Gagal memuat data room amenities: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat data room amenities'), false);
     } finally {
       setLoading(false);
     }
@@ -190,7 +190,7 @@ export default function AmenitiesPage() {
       fetchAmenities();
     } catch (err: any) {
       console.error('Save error:', err);
-      notify('Gagal menyimpan: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan'), false);
     } finally {
       setSaving(false);
     }
@@ -206,7 +206,7 @@ export default function AmenitiesPage() {
       fetchAmenities();
     } catch (err: any) {
       console.error('Delete error:', err);
-      notify('Gagal menghapus: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     } finally {
       setDeleting(false);
     }
@@ -220,7 +220,7 @@ export default function AmenitiesPage() {
       fetchAmenities();
     } catch (err: any) {
       console.error('Seed error:', err);
-      notify('Gagal membuat contoh: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal membuat contoh'), false);
       setLoading(false);
     }
   };

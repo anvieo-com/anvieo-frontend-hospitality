@@ -9,6 +9,7 @@ import {
   Layers, Clock, Copy
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 interface FollowUpType {
   id: string;
@@ -62,7 +63,7 @@ export default function FollowupTypesConfigurationPage() {
         setTypes(res);
       }
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat master tipe follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master tipe follow-up'), false);
     } finally {
       setLoading(false);
     }
@@ -132,7 +133,7 @@ export default function FollowupTypesConfigurationPage() {
       setShowModal(false);
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan tipe follow-up', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan tipe follow-up'), false);
     }
   };
 
@@ -143,7 +144,7 @@ export default function FollowupTypesConfigurationPage() {
       notify(`Tipe "${t.name}" berhasil dihapus.`);
       fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus tipe', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus tipe'), false);
     }
   };
 

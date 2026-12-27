@@ -8,7 +8,7 @@ import {
   UserX, ShieldCheck, FileText, Lock, Unlock,
   Sparkles, AlertCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface DNRReasonItem {
@@ -259,7 +259,7 @@ export default function DNRManagementPage() {
       fetchReasons();
     } catch (err: any) {
       console.error('Error saving reason:', err);
-      showNotification(err.response?.data?.detail || err.message || 'Gagal menyimpan data', false);
+      showNotification(apiErrorMessage(err, 'Gagal menyimpan data'), false);
     } finally {
       setSavingReason(false);
     }
@@ -273,7 +273,7 @@ export default function DNRManagementPage() {
       showNotification(`Alasan '${name}' berhasil dihapus.`);
       fetchReasons();
     } catch (err: any) {
-      showNotification(err.response?.data?.detail || err.message || 'Gagal menghapus alasan', false);
+      showNotification(apiErrorMessage(err, 'Gagal menghapus alasan'), false);
     }
   };
 
@@ -293,7 +293,7 @@ export default function DNRManagementPage() {
       fetchAllData();
     } catch (err: any) {
       console.error('Error blacklisting guest:', err);
-      showNotification(err.response?.data?.detail || err.message || 'Gagal menambahkan tamu ke blacklist', false);
+      showNotification(apiErrorMessage(err, 'Gagal menambahkan tamu ke blacklist'), false);
     } finally {
       setSavingGuest(false);
     }
@@ -319,7 +319,7 @@ export default function DNRManagementPage() {
       setClearReasonText('');
       fetchAllData();
     } catch (err: any) {
-      showNotification(err.response?.data?.detail || err.message || 'Gagal memutihkan tamu', false);
+      showNotification(apiErrorMessage(err, 'Gagal memutihkan tamu'), false);
     } finally {
       setClearingGuest(false);
     }
@@ -334,7 +334,7 @@ export default function DNRManagementPage() {
       fetchGuests();
       fetchReasons();
     } catch (err: any) {
-      showNotification(err.response?.data?.detail || err.message || 'Gagal menghapus data', false);
+      showNotification(apiErrorMessage(err, 'Gagal menghapus data'), false);
     }
   };
 
@@ -359,7 +359,7 @@ export default function DNRManagementPage() {
       setEvalResult(res);
       showNotification('Evaluasi interceptor selesai.');
     } catch (err: any) {
-      showNotification(err.response?.data?.detail || err.message || 'Gagal evaluasi tamu', false);
+      showNotification(apiErrorMessage(err, 'Gagal evaluasi tamu'), false);
     } finally {
       setSimEvaluating(false);
     }
@@ -390,14 +390,14 @@ export default function DNRManagementPage() {
 
   // Seed Default
   const handleSeedDefault = async () => {
-    if (!confirm('Muat dan tambahkan daftar alasan DNR baseline serta sampel rekam jejak tamu blacklist?')) return;
+    if (!confirm('Tambahkan daftar alasan DNR standar?')) return;
     setLoading(true);
     try {
       const res = await api.post('/hotel-config/dnr-reasons/seed-default', {});
-      showNotification(res.message || 'Data baseline DNR berhasil disemai!');
+      showNotification(apiErrorMessage(res, 'Alasan DNR standar ditambahkan.'));
       fetchAllData();
     } catch (err: any) {
-      showNotification('Gagal menyemai data: ' + err.message, false);
+      showNotification(apiErrorMessage(err, 'Gagal menambahkan alasan DNR standar'), false);
     } finally {
       setLoading(false);
     }
@@ -492,8 +492,8 @@ export default function DNRManagementPage() {
               type="button"
               className="erp-btn-icon"
               onClick={handleSeedDefault}
-              title="Seed Default Data"
-              aria-label="Seed Default Data"
+              title="Tambahkan alasan DNR standar"
+              aria-label="Tambahkan alasan DNR standar"
             >
               <Sparkles size={15} />
             </button>

@@ -1,8 +1,10 @@
 /**
  * Indonesian National Holidays Master Service
- * Handles persistence (localStorage + API sync), 2026 seed data based on SKB 3 Menteri,
- * and categorization into season levels: 'high' (Red + Radar), 'medium' (Orange), 'normal' (Blue).
+ * Disimpan di server (`/hotel-config/national-holidays`) dan dipakai bersama semua komputer hotel.
+ * Hotel yang belum pernah menyimpan memakai kalender 2026 (SKB 3 Menteri) di bawah.
+ * Tingkat musim: 'high' (Red + Radar), 'medium' (Orange), 'normal' (Blue).
  */
+import { createSharedList } from './sharedList';
 
 export type SeasonLevel = 'high' | 'medium' | 'normal';
 
@@ -262,84 +264,65 @@ export const SEED_HOLIDAYS_2026: NationalHolidayItem[] = [
   },
 ];
 
-const STORAGE_KEY = 'anvieo_hotel_national_holidays';
 const EVENT_NAME = 'anvieo_holidays_updated';
 
+const holidayList = createSharedList<NationalHolidayItem>({
+  path: '/hotel-config/national-holidays',
+  legacyKey: 'anvieo_hotel_national_holidays',
+  eventName: EVENT_NAME,
+  defaults: SEED_HOLIDAYS_2026,
+});
+
+const byDate = (a: NationalHolidayItem, b: NationalHolidayItem) => a.date.localeCompare(b.date);
+
 export const holidayMasterService = {
-  /**
-   * Get all holidays from storage or fallback to 2026 seed
-   */
-  getHolidays(): NationalHolidayItem[] {
-    if (typeof window === 'undefined') return SEED_HOLIDAYS_2026;
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.error('Error reading holidays from localStorage:', e);
-    }
-    // Seed on first access
-    this.saveHolidays(SEED_HOLIDAYS_2026);
-    return SEED_HOLIDAYS_2026;
-  },
+  /** Kalender terakhir yang diketahui, tanpa menunggu server */
+  getHolidays: (): NationalHolidayItem[] => holidayList.current(),
 
-  /**
-   * Save holiday items and broadcast update event
-   */
-  saveHolidays(items: NationalHolidayItem[]): void {
-    if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-      window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: items }));
-    } catch (e) {
-      console.error('Error saving holidays to localStorage:', e);
-    }
-  },
+  /** Ambil kalender terbaru dari server */
+  load: (): Promise<NationalHolidayItem[]> => holidayList.load(),
 
-  /**
-   * Reset data back to 2026 seed defaults
-   */
-  resetToSeed(): NationalHolidayItem[] {
-    this.saveHolidays(SEED_HOLIDAYS_2026);
-    return SEED_HOLIDAYS_2026;
-  },
+  /** Kembalikan ke kalender resmi 2026 */
+  resetToSeed: (): Promise<NationalHolidayItem[]> => holidayList.update(() => [...SEED_HOLIDAYS_2026]),
 
-  /**
-   * Add or update a single holiday item
-   */
-  upsertHoliday(item: Omit<NationalHolidayItem, 'id'> & { id?: string }): NationalHolidayItem {
-    const list = this.getHolidays();
+  /** Tambah atau ubah satu hari libur. Satu tanggal hanya memuat satu hari libur. */
+  async upsertHoliday(item: Omit<NationalHolidayItem, 'id'> & { id?: string }): Promise<NationalHolidayItem> {
     const id = item.id || `hol-${item.date}-${Date.now().toString(36)}`;
-    const newItem: NationalHolidayItem = {
-      ...item,
-      id,
-      updated_at: new Date().toISOString(),
-    };
-
-    const idx = list.findIndex((h) => h.id === id || h.date === item.date);
-    if (idx >= 0) {
-      list[idx] = newItem;
-    } else {
-      list.push(newItem);
-    }
-
-    // Sort by date ascending
-    list.sort((a, b) => a.date.localeCompare(b.date));
-    this.saveHolidays(list);
-    return newItem;
+    const saved: NationalHolidayItem = { ...item, id, updated_at: new Date().toISOString() };
+    await holidayList.update((list) => {
+      const clash = list.find((h) => h.date === item.date && h.id !== id);
+      if (clash) {
+        throw new Error(`Tanggal ${item.date} sudah dipakai "${clash.title}". Ubah hari libur itu atau pilih tanggal lain.`);
+      }
+      return [...list.filter((h) => h.id !== id), saved].sort(byDate);
+    });
+    return saved;
   },
 
-  /**
-   * Delete a holiday by ID
-   */
-  deleteHoliday(id: string): void {
-    const list = this.getHolidays().filter((h) => h.id !== id);
-    this.saveHolidays(list);
-  },
+  deleteHoliday: (id: string): Promise<NationalHolidayItem[]> =>
+    holidayList.update((list) => list.filter((h) => h.id !== id)),
+
+  /** Gabungkan hasil sinkronisasi; `replace` membuang dulu semua libur di tahun itu. */
+  applySync: (incoming: NationalHolidayItem[], year: number, mode: 'merge' | 'replace') =>
+    holidayList.update((list) => {
+      const result = mode === 'replace' ? list.filter((h) => !h.date.startsWith(String(year))) : [...list];
+      incoming.forEach((item) => {
+        const idx = result.findIndex((h) => h.date === item.date);
+        if (idx < 0) {
+          result.push(item);
+          return;
+        }
+        result[idx] = {
+          ...result[idx],
+          title: item.title,
+          category: item.category,
+          season_level: item.season_level,
+          source: 'api_sync',
+          updated_at: new Date().toISOString(),
+        };
+      });
+      return result.sort(byDate);
+    }),
 
   /**
    * Fetch Indonesian national holidays from public API
@@ -393,7 +376,7 @@ export const holidayMasterService = {
   },
 
   /**
-   * Subscribe to updates across tabs/components
+   * Subscribe to updates across components
    */
   subscribe(callback: (items: NationalHolidayItem[]) => void): () => void {
     if (typeof window === 'undefined') return () => {};
@@ -401,11 +384,6 @@ export const holidayMasterService = {
       callback(e.detail || holidayMasterService.getHolidays());
     };
     window.addEventListener(EVENT_NAME, handler);
-    window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_KEY) {
-        callback(holidayMasterService.getHolidays());
-      }
-    });
     return () => {
       window.removeEventListener(EVENT_NAME, handler);
     };

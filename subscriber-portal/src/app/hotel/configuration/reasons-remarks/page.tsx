@@ -8,7 +8,7 @@ import {
   ArrowUpDown, ArrowDown, ArrowUp, AlertTriangle, Check,
   Tag, Filter, ShieldCheck, HelpCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── Interfaces ──────────────────────────────────────────────────
@@ -98,7 +98,7 @@ export default function ReasonsRemarksPage() {
       }
     } catch (err: any) {
       console.error('Fetch Reasons/Remarks error:', err);
-      notify(err?.message || 'Gagal memuat master reasons / remarks.', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master reasons / remarks.'), false);
     } finally {
       setLoading(false);
     }
@@ -113,11 +113,11 @@ export default function ReasonsRemarksPage() {
     setSeeding(true);
     try {
       const res = await api.post('/hotel-config/reasons-remarks/seed', {});
-      notify(res?.message || 'Baseline seeder Reasons/Remarks berhasil dimuat!');
+      notify(apiErrorMessage(res, 'Baseline seeder Reasons/Remarks berhasil dimuat!'));
       setShowSeedModal(false);
       await fetchReasons();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menginisialisasi seeder', false);
+      notify(apiErrorMessage(err, 'Gagal menginisialisasi seeder'), false);
     } finally {
       setSeeding(false);
     }
@@ -196,7 +196,7 @@ export default function ReasonsRemarksPage() {
       setShowModal(false);
       await fetchReasons();
     } catch (err: any) {
-      setFormError(err?.message || 'Terjadi kesalahan saat menyimpan data.');
+      setFormError(apiErrorMessage(err, 'Terjadi kesalahan saat menyimpan data.'));
     } finally {
       setSaving(false);
     }
@@ -212,7 +212,7 @@ export default function ReasonsRemarksPage() {
       setDeleteTarget(null);
       await fetchReasons();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus alasan.', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus alasan.'), false);
     } finally {
       setDeleting(false);
     }
@@ -225,7 +225,7 @@ export default function ReasonsRemarksPage() {
       notify(`Alasan '${item.alias}' berhasil ${!item.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`);
       setItems(prev => prev.map(x => x.id === item.id ? { ...x, is_active: !x.is_active } : x));
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status alasan.', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status alasan.'), false);
     }
   };
 

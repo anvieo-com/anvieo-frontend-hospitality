@@ -7,7 +7,7 @@ import {
   HelpCircle, Settings, Plus, Trash2, Sliders, Calendar,
   TrendingUp, Users, Info, ChevronRight, Eye, CheckSquare, Square
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -228,7 +228,7 @@ export default function RentalTaxPage() {
       }
     } catch (err: any) {
       console.error('Failed to load tax configuration:', err);
-      notify(err?.message || 'Gagal memuat konfigurasi pajak kamar', false);
+      notify(apiErrorMessage(err, 'Gagal memuat konfigurasi pajak kamar'), false);
     } finally {
       setLoading(false);
     }
@@ -308,12 +308,12 @@ export default function RentalTaxPage() {
       };
 
       const res = await api.post<{ status: string; message: string }>('/hotel-config/tax-info', payload);
-      notify(res?.message || 'Konfigurasi pajak berhasil disimpan', true);
+      notify(apiErrorMessage(res, 'Konfigurasi pajak berhasil disimpan'), true);
       setIsSaveModalOpen(false);
       fetchData();
     } catch (err: any) {
       console.error('Save error:', err);
-      notify(err?.message || 'Gagal menyimpan konfigurasi pajak', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan konfigurasi pajak'), false);
     } finally {
       setSaving(false);
     }
@@ -325,10 +325,10 @@ export default function RentalTaxPage() {
     setLoading(true);
     try {
       const res = await api.post<{ status: string; message: string }>('/hotel-config/tax-info/activate', {});
-      notify(res?.message || 'Konfigurasi pajak berhasil diaktifkan menjadi konfigurasi resmi.', true);
+      notify(apiErrorMessage(res, 'Konfigurasi pajak berhasil diaktifkan menjadi konfigurasi resmi.'), true);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengaktifkan konfigurasi pending', false);
+      notify(apiErrorMessage(err, 'Gagal mengaktifkan konfigurasi pending'), false);
     } finally {
       setLoading(false);
     }
@@ -361,7 +361,7 @@ export default function RentalTaxPage() {
       notify('Kalkulasi simulasi berhasil dieksekusi', true);
     } catch (err: any) {
       console.error('Simulation error:', err);
-      notify(err?.message || 'Gagal mengeksekusi simulasi', false);
+      notify(apiErrorMessage(err, 'Gagal mengeksekusi simulasi'), false);
     } finally {
       setSimulating(false);
     }

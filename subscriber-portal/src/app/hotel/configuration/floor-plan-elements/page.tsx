@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Maximize2,
@@ -20,13 +20,15 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
+import { apiErrorMessage } from '@/lib/api';
 import {
   LandmarkCatalogItem,
   LandmarkCategory,
   LANDMARK_CATEGORIES,
   BUILTIN_LANDMARK_CATALOG,
-  getCustomLandmarks,
+  CATALOG_UPDATED_EVENT,
   getAllLandmarkCatalog,
+  loadLandmarkCatalog,
   saveCustomLandmark,
   deleteCustomLandmark
 } from '@/lib/landmarkCatalog';
@@ -88,30 +90,24 @@ export default function FloorPlanElementsMasterPage() {
     setTimeout(() => setToast(null), 3500);
   };
 
-  const loadElements = () => {
+  const loadElements = useCallback(async () => {
     setLoading(true);
     try {
-      const all = getAllLandmarkCatalog();
-      setElements(all);
-    } catch (err: any) {
-      showToast('Gagal memuat katalog elemen denah', false);
+      setElements(await loadLandmarkCatalog());
+    } catch (err) {
+      setElements(getAllLandmarkCatalog());
+      showToast(apiErrorMessage(err, 'Gagal memuat elemen denah dari server'), false);
     } finally {
-      setTimeout(() => setLoading(false), 200);
+      setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadElements();
-
-    const handleCatalogUpdate = () => {
-      loadElements();
-    };
-
-    window.addEventListener('hotel:floorplan:catalog_updated', handleCatalogUpdate);
-    return () => {
-      window.removeEventListener('hotel:floorplan:catalog_updated', handleCatalogUpdate);
-    };
-  }, []);
+    const handleCatalogUpdate = () => setElements(getAllLandmarkCatalog());
+    window.addEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdate);
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdate);
+  }, [loadElements]);
 
   // Filtered Elements
   const filteredElements = useMemo(() => {
@@ -170,7 +166,7 @@ export default function FloorPlanElementsMasterPage() {
     setIsModalOpen(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     if (!deleteTarget.isCustom) {
       showToast('Elemen bawaan sistem tidak dapat dihapus', false);
@@ -178,17 +174,16 @@ export default function FloorPlanElementsMasterPage() {
       return;
     }
 
-    const ok = deleteCustomLandmark(deleteTarget.type);
-    if (ok) {
+    try {
+      await deleteCustomLandmark(deleteTarget.type);
       showToast(`Elemen "${deleteTarget.label}" berhasil dihapus.`);
       setDeleteTarget(null);
-      loadElements();
-    } else {
-      showToast('Gagal menghapus elemen.', false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menghapus elemen'), false);
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.label.trim()) {
       showToast('Nama elemen tidak boleh kosong', false);
@@ -210,10 +205,13 @@ export default function FloorPlanElementsMasterPage() {
       desc: formData.desc.trim() || `Elemen ${formData.label} pada denah lantai hotel.`
     };
 
-    saveCustomLandmark(payload);
-    showToast(`Elemen denah "${payload.label}" berhasil disimpan.`);
-    setIsModalOpen(false);
-    loadElements();
+    try {
+      await saveCustomLandmark(payload);
+      showToast(`Elemen denah "${payload.label}" berhasil disimpan.`);
+      setIsModalOpen(false);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Gagal menyimpan elemen denah'), false);
+    }
   };
 
   return (
@@ -869,7 +867,7 @@ export default function FloorPlanElementsMasterPage() {
                       className="erp-input"
                       min={40}
                       max={800}
-                      step={10}
+                      step={1}
                       value={formData.defaultWidth}
                       onChange={e => setFormData({ ...formData, defaultWidth: Number(e.target.value) })}
                     />
@@ -883,7 +881,7 @@ export default function FloorPlanElementsMasterPage() {
                       className="erp-input"
                       min={30}
                       max={600}
-                      step={10}
+                      step={1}
                       value={formData.defaultHeight}
                       onChange={e => setFormData({ ...formData, defaultHeight: Number(e.target.value) })}
                     />

@@ -7,7 +7,7 @@ import {
   Printer, Palette, Sliders, CalendarCheck,
   TrendingDown, Globe, MoreHorizontal, ShieldCheck, Tag, DollarSign
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 
 const StepperInput = ({
   value, onChange, min = 0, max = 9999, step = 1, disabled = false
@@ -108,7 +108,7 @@ export default function MasterRoomTypesPage() {
         setSelectedId(prev => (list.some((r: any) => r.id === prev) ? prev : list[0].id));
       } else { setSelectedId(null); }
     } catch (e: any) {
-      notify(e?.message || 'Gagal memuat data tipe kamar', false);
+      notify(apiErrorMessage(e, 'Gagal memuat data tipe kamar'), false);
     } finally { setLoading(false); }
   }, []);
 
@@ -176,7 +176,7 @@ export default function MasterRoomTypesPage() {
       await api.delete(`/hotel/room-types/${item.id}`);
       notify('Tipe kamar berhasil dihapus');
       fetchRoomTypes();
-    } catch (e: any) { notify(e?.message || 'Gagal menghapus tipe kamar', false); }
+    } catch (e: any) { notify(apiErrorMessage(e, 'Gagal menghapus tipe kamar'), false); }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -212,7 +212,7 @@ export default function MasterRoomTypesPage() {
       }
       setIsDrawerOpen(false);
       fetchRoomTypes();
-    } catch (err: any) { notify(err?.message || 'Gagal menyimpan tipe kamar', false); }
+    } catch (err: any) { notify(apiErrorMessage(err, 'Gagal menyimpan tipe kamar'), false); }
     finally { setSaving(false); }
   };
 
@@ -242,7 +242,7 @@ export default function MasterRoomTypesPage() {
       await api.put(`/hotel/room-types/${selectedItem.id}`, { is_active: !selectedItem.is_active });
       notify(`Status "${selectedItem.name}" diubah ke ${!selectedItem.is_active ? 'Aktif' : 'Nonaktif'}`);
       fetchRoomTypes();
-    } catch (e: any) { notify(e?.message || 'Gagal memperbarui status', false); }
+    } catch (e: any) { notify(apiErrorMessage(e, 'Gagal memperbarui status'), false); }
     setIsOptionsOpen(false);
   };
 

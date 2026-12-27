@@ -8,7 +8,7 @@ import {
   FileText, UserCheck, Calendar, Globe, Clock, Play, Eye, RotateCcw,
   Minus, Sparkles, HelpCircle, ArrowUpDown, ChevronRight, Lock
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -202,7 +202,7 @@ export default function IdentityTypesPage() {
       }
     } catch (err: any) {
       console.error('Failed to load identity types:', err);
-      notify('Gagal memuat tipe identitas: ' + (err?.message || 'Koneksi error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat tipe identitas'), false);
     } finally {
       setLoading(false);
     }
@@ -345,7 +345,7 @@ export default function IdentityTypesPage() {
       setIsModalOpen(false);
       fetchIdentityTypes();
     } catch (err: any) {
-      notify('Gagal menyimpan: ' + (err?.message || 'Kesalahan sistem'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan'), false);
     } finally {
       setSubmitting(false);
     }
@@ -361,7 +361,7 @@ export default function IdentityTypesPage() {
       notify(`Tipe identitas "${item.name}" berhasil dihapus.`);
       fetchIdentityTypes();
     } catch (err: any) {
-      notify('Gagal menghapus: ' + (err?.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     }
   };
 
@@ -391,7 +391,7 @@ export default function IdentityTypesPage() {
       setIsReorderModalOpen(false);
       fetchIdentityTypes();
     } catch (err: any) {
-      notify('Gagal menyimpan urutan: ' + (err?.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan urutan'), false);
     } finally {
       setSavingReorder(false);
     }
@@ -476,7 +476,7 @@ export default function IdentityTypesPage() {
         notify(res.error || 'Verifikasi dokumen gagal!', false);
       }
     } catch (err: any) {
-      notify('Gagal verifikasi: ' + (err?.message || 'Error server'), false);
+      notify(apiErrorMessage(err, 'Gagal verifikasi'), false);
     } finally {
       setVerifying(false);
     }

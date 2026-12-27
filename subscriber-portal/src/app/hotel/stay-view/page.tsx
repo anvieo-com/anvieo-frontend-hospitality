@@ -15,11 +15,12 @@ import {
   FolderTree, History, FileText, Trash2, Pencil, UserPlus, Mail, Save, Download,
   Camera, Upload, Image as ImageIcon, Fingerprint, Scan, PenTool, ShieldCheck, EyeOff
 } from 'lucide-react';
+import { useStayOptions } from '@/lib/useStayTariff';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { useLayout } from '@/components/LayoutProvider';
-import { getFloorViewport, saveFloorViewport } from '@/lib/landmarkCatalog';
+import { floorLandmarks, getFloorViewport, saveFloorViewport } from '@/lib/landmarkCatalog';
 import { enrollBiometric, probeBiometric, isDemoBiometricValue, type BiometricStatus } from '@/lib/biometricCapability';
 import Link from 'next/link';
 import styles from './stay-view.module.css';
@@ -437,6 +438,10 @@ export const formatFullDateIndo = (dateStr: string): string => {
 };
 
 /** Menunggu tanggal bisnis hotel supaya semua tanggal awal mengikuti tanggal audit, bukan komputer */
+const NO_TOWER = 'Tanpa Tower';
+/** Tower kamar persis seperti di master; tidak ditebak dari nomor kamar atau lantai */
+const towerOf = (name?: string | null) => (name || '').trim() || NO_TOWER;
+
 export default function StayViewPage() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -553,7 +558,7 @@ function StayView() {
 
   // Search & Filters state
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterTower, setFilterTower] = useState<string>('MRT');
+  const [filterTower, setFilterTower] = useState<string>('all');
   const [filterFloor, setFilterFloor] = useState<string>('all');
   const [filterRoomType, setFilterRoomType] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -580,17 +585,6 @@ function StayView() {
       return key;
     });
   }, []);
-
-  // Active filter counter for filter trigger button badge (including grouping)
-  const activeFilterCount = useMemo(() => {
-    let count = 0;
-    if (filterTower !== 'MRT' && filterTower !== 'all' && filterTower !== '') count++;
-    if (filterFloor !== 'all' && filterFloor !== '') count++;
-    if (filterRoomType !== 'all' && filterRoomType !== '') count++;
-    if (filterStatus !== 'all' && filterStatus !== '') count++;
-    if (tableGrouping !== 'floor') count++;
-    return count;
-  }, [filterTower, filterFloor, filterRoomType, filterStatus, tableGrouping]);
 
   // Floors & Landmarks state for Floor Plan View
   const [floors, setFloors] = useState<FloorItem[]>([]);
@@ -716,13 +710,10 @@ function StayView() {
   const [legendActiveCategory, setLegendActiveCategory] = useState<string>('all');
 
   useEffect(() => {
-    // Initial fetch from holidayMasterService
-    setMasterHolidays(holidayMasterService.getHolidays());
-
-    // Subscribe to real-time updates (from Hotel Configuration or other tabs)
     const unsubscribe = holidayMasterService.subscribe((updated) => {
       setMasterHolidays(updated);
     });
+    holidayMasterService.load().catch((err) => console.warn('Libur nasional belum bisa dimuat:', err));
 
     return () => {
       unsubscribe();
@@ -1878,14 +1869,7 @@ function StayView() {
     };
     fetchFloors();
 
-    try {
-      const saved = localStorage.getItem('hotel_floorplan_landmarks');
-      if (saved) {
-        setLandmarks(JSON.parse(saved));
-      }
-    } catch (e) {
-      console.warn('Error reading landmarks:', e);
-    }
+    floorLandmarks.load().then(setLandmarks).catch((err) => console.warn('Elemen denah belum bisa dimuat:', err));
   }, []);
 
   // Helper: Daily Room Status & Theme on Target Date
@@ -2112,15 +2096,7 @@ function StayView() {
 
       // Tower / Building
       if (filterTower !== 'all' && filterTower !== '') {
-        const b = (room.building_name || '').toLowerCase();
-        const rNo = (room.room_number || '').toUpperCase();
-        const fl = room.floor_number;
-        const matchTower =
-          b.includes(filterTower.toLowerCase()) ||
-          (filterTower === 'MRT' && (b.includes('tower a') || b.includes('main resort') || fl <= 3 || rNo.startsWith('A-') || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320))) ||
-          (filterTower === 'SKY' && (b.includes('tower b') || b.includes('skyline') || fl === 4 || rNo.startsWith('B-') || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420))) ||
-          (filterTower === 'LAG' && (b.includes('tower c') || b.includes('lagoon') || fl === 5 || rNo.startsWith('C-') || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)));
-        if (!matchTower) return false;
+        if (towerOf(room.building_name) !== filterTower) return false;
       }
 
       // Room Type
@@ -2181,40 +2157,22 @@ function StayView() {
 
   // Memoized Select2 Options with rich search & badges (Tanpa opsi 'Semua Tower / Gedung')
   const towerOptions: Select2Option[] = useMemo(() => {
-    const buildingMap = new Map<string, { count: number; floors: Set<number> }>();
+    const towers = new Map<string, { count: number; floors: Set<number> }>();
     timelineData.rooms.forEach((r) => {
-      const bName = (r.building_name || '').trim();
-      if (bName) {
-        if (!buildingMap.has(bName)) {
-          buildingMap.set(bName, { count: 0, floors: new Set<number>() });
-        }
-        const b = buildingMap.get(bName)!;
-        b.count++;
-        if (r.floor_number) b.floors.add(r.floor_number);
-      }
+      const key = towerOf(r.building_name);
+      const tower = towers.get(key) || { count: 0, floors: new Set<number>() };
+      tower.count++;
+      if (r.floor_number) tower.floors.add(r.floor_number);
+      towers.set(key, tower);
     });
-
-    if (buildingMap.size > 0) {
-      return Array.from(buildingMap.entries()).map(([name, data]) => {
-        let val = name;
-        if (name.includes('Tower A') || name.includes('Main Resort')) val = 'MRT';
-        else if (name.includes('Tower B') || name.includes('Skyline')) val = 'SKY';
-        else if (name.includes('Tower C') || name.includes('Lagoon')) val = 'LAG';
-
-        return {
-          value: val,
-          label: name,
-          subLabel: `${data.count} Kamar • ${data.floors.size} Lantai`,
-          badge: `${data.count} rm`
-        };
-      });
-    }
-
-    return [
-      { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '60 Kamar • 3 Lantai (101 s/d 320)', badge: '60 rm' },
-      { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '20 Kamar • Lantai 4 (401 s/d 420)', badge: '20 rm' },
-      { value: 'LAG', label: 'Lagoon Suites & Penthouse (Tower C)', subLabel: '20 Kamar • Lantai 5 (501 s/d 520)', badge: '20 rm' },
-    ];
+    return Array.from(towers.entries())
+      .sort(([a], [b]) => Number(a === NO_TOWER) - Number(b === NO_TOWER) || a.localeCompare(b, undefined, { numeric: true }))
+      .map(([name, data]) => ({
+        value: name,
+        label: name,
+        subLabel: `${data.count} Kamar • ${data.floors.size} Lantai`,
+        badge: `${data.count} rm`
+      }));
   }, [timelineData.rooms]);
 
   // Pastikan Tower / Gedung selalu terpilih secara default dan tidak boleh kosong
@@ -2227,18 +2185,21 @@ function StayView() {
     }
   }, [towerOptions, filterTower]);
 
+  // Active filter counter for filter trigger button badge (including grouping)
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filterTower !== String(towerOptions[0]?.value ?? 'all')) count++;
+    if (filterFloor !== 'all' && filterFloor !== '') count++;
+    if (filterRoomType !== 'all' && filterRoomType !== '') count++;
+    if (filterStatus !== 'all' && filterStatus !== '') count++;
+    if (tableGrouping !== 'floor') count++;
+    return count;
+  }, [filterTower, filterFloor, filterRoomType, filterStatus, tableGrouping, towerOptions]);
+
   const floorOptions: Select2Option[] = useMemo(() => {
     let targetFloors = allFloors;
     if (filterTower !== 'all' && filterTower !== '') {
-      targetFloors = allFloors.filter(f => {
-        const b = (f.building_name || '').toLowerCase();
-        const a = (f.alias || '').toUpperCase();
-        const flNum = f.floor_number;
-        if (filterTower === 'MRT') return b.includes('tower a') || b.includes('main resort') || a.startsWith('A-') || (flNum >= 1 && flNum <= 3);
-        if (filterTower === 'SKY') return b.includes('tower b') || b.includes('skyline') || a.startsWith('B-') || flNum === 4;
-        if (filterTower === 'LAG') return b.includes('tower c') || b.includes('lagoon') || a.startsWith('C-') || a.startsWith('LAG') || flNum === 5;
-        return b.includes(filterTower.toLowerCase());
-      });
+      targetFloors = allFloors.filter(f => towerOf(f.building_name) === filterTower);
     }
 
     return [
@@ -2319,19 +2280,15 @@ function StayView() {
       };
     }
     if (groupingMode === 'tower') {
-      const b = (room.building_name || '').toLowerCase();
-      const rNo = (room.room_number || '').toUpperCase();
-      const fl = room.floor_number;
-      if (b.includes('tower a') || b.includes('main resort') || rNo.startsWith('A-') || (fl >= 1 && fl <= 3) || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320)) {
-        return { key: 'tower_a', title: 'Main Resort Tower (Tower A)', subtitle: 'Resort Wing Utama (60 Kamar)', badge: 'Tower A', icon: Building2, order: 1 };
-      } else if (b.includes('tower b') || b.includes('skyline') || rNo.startsWith('B-') || fl === 4 || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420)) {
-        return { key: 'tower_b', title: 'Skyline Executive Wing (Tower B)', subtitle: 'Sayap Eksekutif Bisnis (20 Kamar)', badge: 'Tower B', icon: Building2, order: 2 };
-      } else if (b.includes('tower c') || b.includes('lagoon') || rNo.startsWith('C-') || rNo.startsWith('V-') || fl === 5 || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)) {
-        return { key: 'tower_c', title: 'Lagoon Suites & Penthouse (Tower C)', subtitle: 'Klaster Luxury Suites (20 Kamar)', badge: 'Tower C', icon: Building2, order: 3 };
-      } else {
-        const title = room.building_name || 'Gedung Utama';
-        return { key: 'general', title, subtitle: 'Area Kompleks Properti', badge: title, icon: Building2, order: 4 };
-      }
+      const tower = towerOf(room.building_name);
+      return {
+        key: `tower_${tower}`,
+        title: tower,
+        subtitle: tower === NO_TOWER ? 'Kamar yang belum ditempatkan di tower' : 'Tower / gedung',
+        badge: tower,
+        icon: Building2,
+        order: tower === NO_TOWER ? 2 : 1,
+      };
     }
     if (groupingMode === 'room_type') {
       const typeName = room.room_type_name || 'Standard Room';
@@ -4213,6 +4170,16 @@ function StayView() {
       return hotelToday;
     });
   }, [hotelToday, daysCount]);
+
+  // Jumlah hari bawaan dari Configuration Options > Display
+  const stayOptions = useStayOptions(true);
+  useEffect(() => {
+    if (!stayOptions) return;
+    setDaysCount(stayOptions.stay_view_days);
+    const end = parseLocalDate(getHotelToday());
+    end.setDate(end.getDate() + stayOptions.stay_view_days - 1);
+    setEndDate(getLocalDateIso(end));
+  }, [stayOptions]);
 
   useEffect(() => {
     const handleBDateChanged = () => {
@@ -11068,7 +11035,7 @@ function StayView() {
                 className="erp-btn erp-btn-outline"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 34 }}
                 onClick={() => {
-                  const defaultTower = towerOptions[0]?.value ? String(towerOptions[0].value) : 'MRT';
+                  const defaultTower = String(towerOptions[0]?.value ?? 'all');
                   setFilterTower(defaultTower);
                   setFilterFloor('all');
                   setSelectedFloorId('all');

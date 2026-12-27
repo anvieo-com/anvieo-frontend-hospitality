@@ -10,7 +10,7 @@ import {
   AlertTriangle, Home, Bed, Sliders, CheckSquare, Layers, HelpCircle,
   ChevronDown
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -403,7 +403,7 @@ export default function RoomStatusColorsPage() {
       setThresholds(Array.isArray(threshData) ? threshData : []);
     } catch (err: any) {
       console.error('Failed to load room status colors:', err);
-      notify('Gagal memuat status warna: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat status warna'), false);
     } finally {
       setLoading(false);
     }
@@ -477,7 +477,7 @@ export default function RoomStatusColorsPage() {
       setIsEditModalOpen(false);
       fetchData();
     } catch (err: any) {
-      notify('Gagal memperbarui status warna: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui status warna'), false);
     } finally {
       setSubmitting(false);
     }
@@ -517,7 +517,7 @@ export default function RoomStatusColorsPage() {
       });
       fetchData();
     } catch (err: any) {
-      notify('Gagal menambah status kustom: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menambah status kustom'), false);
     } finally {
       setSubmitting(false);
     }
@@ -538,7 +538,7 @@ export default function RoomStatusColorsPage() {
       notify(`Status kustom ${item.display_name} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify('Gagal menghapus status: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus status'), false);
     }
   };
 
@@ -553,7 +553,7 @@ export default function RoomStatusColorsPage() {
       notify('Palet warna status default sistem berhasil dipulihkan ke standar pabrik!');
       fetchData();
     } catch (err: any) {
-      notify('Gagal merestorasi default: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal merestorasi default'), false);
       setLoading(false);
     }
   };
@@ -589,7 +589,7 @@ export default function RoomStatusColorsPage() {
       setIsThresholdModalOpen(false);
       fetchData();
     } catch (err: any) {
-      notify('Gagal memperbarui threshold: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui threshold'), false);
     } finally {
       setSubmitting(false);
     }

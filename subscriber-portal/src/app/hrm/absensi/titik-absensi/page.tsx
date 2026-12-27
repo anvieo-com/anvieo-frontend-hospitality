@@ -210,10 +210,6 @@ export default function TitikAbsensiPage() {
           if (empRes?.id) payload.employee_id = empRes.id;
         } catch {}
         if (!payload.employee_id) {
-          const empList = await apiRequest('/hrm/employees?limit=1');
-          if (empList?.items?.[0]?.id) payload.employee_id = empList.items[0].id;
-        }
-        if (!payload.employee_id) {
           setToast({ message: 'Tidak dapat menemukan data karyawan. Pastikan Anda sudah terdaftar.', type: 'error' });
           setSaving(false);
           return;

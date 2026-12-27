@@ -8,7 +8,7 @@ import {
   AlertCircle, X, Check, Search, Sliders, Play, Info,
   Layers, ChevronRight, ShieldAlert, FileText, ArrowUpDown
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -146,7 +146,7 @@ export default function SettlementTypesPage() {
       setItems(data || []);
     } catch (err: any) {
       console.error('Failed to fetch settlement types:', err);
-      notify(err?.message || 'Gagal memuat metode pembayaran', false);
+      notify(apiErrorMessage(err, 'Gagal memuat metode pembayaran'), false);
     } finally {
       setLoading(false);
     }
@@ -253,7 +253,7 @@ export default function SettlementTypesPage() {
       fetchItems();
     } catch (err: any) {
       console.error('Save error:', err);
-      notify(err?.message || 'Gagal menyimpan metode pembayaran', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan metode pembayaran'), false);
     } finally {
       setSaving(false);
     }
@@ -269,7 +269,7 @@ export default function SettlementTypesPage() {
       setDeleteTarget(null);
       fetchItems();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus metode pembayaran', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus metode pembayaran'), false);
     } finally {
       setDeleting(false);
     }
@@ -307,7 +307,7 @@ export default function SettlementTypesPage() {
       notify('Simulasi settlement kasir berhasil dihitung');
     } catch (err: any) {
       console.error('Simulation error:', err);
-      notify(err?.message || 'Gagal mengeksekusi simulasi settlement', false);
+      notify(apiErrorMessage(err, 'Gagal mengeksekusi simulasi settlement'), false);
     } finally {
       setSimulating(false);
     }
@@ -1144,7 +1144,7 @@ export default function SettlementTypesPage() {
                   <input
                     type="number"
                     min="0"
-                    step="1000"
+                    step={1}
                     className="erp-input"
                     value={simBillBalance}
                     onChange={e => {
@@ -1162,7 +1162,7 @@ export default function SettlementTypesPage() {
                   <input
                     type="number"
                     min="0"
-                    step="1000"
+                    step={1}
                     className="erp-input"
                     value={simCashTendered}
                     onChange={e => setSimCashTendered(parseFloat(e.target.value) || 0)}

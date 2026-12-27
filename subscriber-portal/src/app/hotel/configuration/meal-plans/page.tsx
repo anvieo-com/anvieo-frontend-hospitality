@@ -10,7 +10,7 @@ import {
   Calendar, Users, Clock, Utensils, Printer, Eye,
   ArrowRight, ShieldCheck, CheckSquare, Palette
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface MealPlanCharge {
@@ -320,7 +320,7 @@ export default function MealPlansPage() {
       setShowPlanModal(false);
       await fetchPlans();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan meal plan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan meal plan.'), false);
     } finally {
       setSavingPlan(false);
     }
@@ -336,7 +336,7 @@ export default function MealPlansPage() {
       showToast(`Meal plan '${plan.name}' berhasil dihapus.`);
       await fetchPlans();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menghapus meal plan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menghapus meal plan.'), false);
     }
   };
 
@@ -399,7 +399,7 @@ export default function MealPlansPage() {
       setShowChargeModal(false);
       await fetchPlans();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan aturan biaya.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan aturan biaya.'), false);
     } finally {
       setSavingCharge(false);
     }
@@ -413,7 +413,7 @@ export default function MealPlansPage() {
       showToast('Aturan biaya berhasil dihapus.');
       await fetchPlans();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menghapus aturan biaya.', false);
+      showToast(apiErrorMessage(err, 'Gagal menghapus aturan biaya.'), false);
     }
   };
 
@@ -423,11 +423,11 @@ export default function MealPlansPage() {
     setIssuingCoupons(true);
     try {
       const res = await api.post('/hotel-config/meal-coupons/issue', issueFormData);
-      showToast(res?.message || 'Kupon berhasil diterbitkan.');
+      showToast(apiErrorMessage(res, 'Kupon berhasil diterbitkan.'));
       setShowIssueModal(false);
       await Promise.all([fetchCoupons(), fetchPlans()]);
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menerbitkan kupon.', false);
+      showToast(apiErrorMessage(err, 'Gagal menerbitkan kupon.'), false);
     } finally {
       setIssuingCoupons(false);
     }
@@ -443,11 +443,11 @@ export default function MealPlansPage() {
       const res = await api.post(`/hotel-config/meal-coupons/${selectedCouponForRedeem.coupon_no}/redeem`, {
         staff_name: redeemStaff
       });
-      showToast(res?.message || 'Kupon berhasil ditebus.');
+      showToast(apiErrorMessage(res, 'Kupon berhasil ditebus.'));
       setShowRedeemModal(false);
       await fetchCoupons();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menebus kupon.', false);
+      showToast(apiErrorMessage(err, 'Gagal menebus kupon.'), false);
     } finally {
       setRedeeming(false);
     }
@@ -470,7 +470,7 @@ export default function MealPlansPage() {
       showToast('Desain template voucher berhasil disimpan.');
       await fetchTemplates();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan template voucher.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan template voucher.'), false);
     } finally {
       setSavingTemplate(false);
     }
@@ -478,14 +478,14 @@ export default function MealPlansPage() {
 
   // Seed / Reset Default Baseline
   const handleSeedDefault = async () => {
-    if (!confirm('Inisialisasi ulang master meal plans baseline (AP, MAP, CP, EP), template voucher, dan sampel kupon?')) return;
+    if (!confirm('Inisialisasi ulang master meal plans baseline (AP, MAP, CP, EP) dan template voucher?')) return;
     setLoading(true);
     try {
       const res = await api.post('/hotel-config/meal-plans/seed-default', {});
-      showToast(res?.message || 'Master Meal Plan berhasil diinisialisasi.');
+      showToast(apiErrorMessage(res, 'Master Meal Plan berhasil diinisialisasi.'));
       await reloadAll();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menginisialisasi Meal Plan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menginisialisasi Meal Plan.'), false);
       setLoading(false);
     }
   };
@@ -1589,7 +1589,7 @@ export default function MealPlansPage() {
                     <label className="erp-label">Cost / Dewasa (Rp) *</label>
                     <input
                       type="number"
-                      step="1000"
+                      step={1}
                       className="erp-input"
                       value={chargeFormData.cost_adult}
                       onChange={e => setChargeFormData({ ...chargeFormData, cost_adult: parseFloat(e.target.value) || 0 })}
@@ -1600,7 +1600,7 @@ export default function MealPlansPage() {
                     <label className="erp-label">Cost / Anak (Rp) *</label>
                     <input
                       type="number"
-                      step="1000"
+                      step={1}
                       className="erp-input"
                       value={chargeFormData.cost_child}
                       onChange={e => setChargeFormData({ ...chargeFormData, cost_child: parseFloat(e.target.value) || 0 })}
@@ -1614,7 +1614,7 @@ export default function MealPlansPage() {
                     <label className="erp-label">Cost / Extra Dewasa (Rp)</label>
                     <input
                       type="number"
-                      step="1000"
+                      step={1}
                       className="erp-input"
                       value={chargeFormData.cost_extra_adult}
                       onChange={e => setChargeFormData({ ...chargeFormData, cost_extra_adult: parseFloat(e.target.value) || 0 })}
@@ -1624,7 +1624,7 @@ export default function MealPlansPage() {
                     <label className="erp-label">Cost / Extra Anak (Rp)</label>
                     <input
                       type="number"
-                      step="1000"
+                      step={1}
                       className="erp-input"
                       value={chargeFormData.cost_extra_child}
                       onChange={e => setChargeFormData({ ...chargeFormData, cost_extra_child: parseFloat(e.target.value) || 0 })}

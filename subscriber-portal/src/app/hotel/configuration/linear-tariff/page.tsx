@@ -8,6 +8,7 @@ import {
   ArrowRightLeft, FileSpreadsheet, FileText, Check
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 interface TariffRow {
   id?: string | null;
@@ -135,92 +136,9 @@ export default function LinearTariffPage() {
         }
       }
     } catch (err: any) {
-      console.warn('Could not fetch from /hotel/linear-tariffs, using fallback master data:', err);
-      // Fallback baseline generator matching reference
-      generateFallbackMatrix(dayCategory);
+      notify(apiErrorMessage(err, 'Gagal memuat matriks tarif'), false);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const generateFallbackMatrix = (dayCategory: 'WEEKDAY' | 'WEEKEND') => {
-    const fallbackRooms: SelectOption[] = [
-      { id: '1', name: 'Twins', code: 'TWN' },
-      { id: '2', name: 'Super Deluxe', code: 'SDX' },
-      { id: '3', name: 'Presidential', code: 'PRE' },
-      { id: '4', name: 'King Suite', code: 'KNG' },
-    ];
-    const fallbackRates: SelectOption[] = [
-      { id: '1', name: 'Daily', code: 'DLY' },
-      { id: '2', name: 'Weekend', code: 'WKND' },
-      { id: '3', name: 'American Plan', code: 'AP' },
-    ];
-    const fallbackSources: SelectOption[] = [
-      { id: '1', name: 'OTA Marketplace' },
-      { id: '2', name: 'Corporate Account' },
-      { id: '3', name: 'Direct Guest' }
-    ];
-    const fallbackSeasons: SelectOption[] = [
-      { id: '1', name: 'Regular Season' },
-      { id: '2', name: 'Peak Season' },
-      { id: '3', name: 'Low Season' }
-    ];
-
-    setRoomTypes(fallbackRooms);
-    setRateTypes(fallbackRates);
-    setSources(fallbackSources);
-    setSeasons(fallbackSeasons);
-
-    const baseTable: Record<string, Record<string, [number, number, number]>> = {
-      'Twins': {
-        'Daily': [212.0000, 79.5000, 15.9000],
-        'Weekend': [238.5000, 84.8000, 21.2000],
-        'American Plan': [275.6000, 84.8000, 21.2000],
-      },
-      'Super Deluxe': {
-        'Daily': [291.5000, 95.4000, 21.2000],
-        'Weekend': [296.8000, 95.4000, 21.2000],
-        'American Plan': [339.2000, 106.0000, 31.8000],
-      },
-      'Presidential': {
-        'Daily': [344.5000, 106.0000, 26.5000],
-        'Weekend': [360.4000, 116.6000, 31.8000],
-        'American Plan': [402.8000, 132.5000, 42.4000],
-      },
-      'King Suite': {
-        'Daily': [503.5000, 132.5000, 42.4000],
-        'Weekend': [514.1000, 137.8000, 53.0000],
-        'American Plan': [556.5000, 148.4000, 63.6000],
-      },
-    };
-
-    const rows: TariffRow[] = [];
-    fallbackRates.forEach(rate => {
-      fallbackRooms.forEach(room => {
-        const [baseT, baseA, baseC] = baseTable[room.name]?.[rate.name] || [250.0000, 80.0000, 20.0000];
-        const mult = dayCategory === 'WEEKEND' ? 1.08 : 1.0;
-        rows.push({
-          day_category: dayCategory,
-          room_type_id: room.id,
-          room_type_name: room.name,
-          rate_type_id: rate.id,
-          rate_type_name: rate.name,
-          business_source_id: null,
-          business_source_name: '',
-          season_id: null,
-          season_name: '',
-          tariff: Number((baseT * mult).toFixed(4)),
-          extra_adult: Number((baseA * mult).toFixed(4)),
-          extra_child: Number((baseC * mult).toFixed(4)),
-          is_inclusive_tax: true,
-        });
-      });
-    });
-
-    if (dayCategory === 'WEEKDAY') {
-      setWeekdayTariffs(rows);
-    } else {
-      setWeekendTariffs(rows);
     }
   };
 
@@ -294,20 +212,8 @@ export default function LinearTariffPage() {
       });
       notify(`Tarif berhasil disalin dari ${fromTab === 'WEEKEND' ? 'Weekend' : 'Weekday'} ke ${toTab === 'WEEKDAY' ? 'Weekday' : 'Weekend'}!`);
       loadTariffs(toTab);
-    } catch (e: any) {
-      // Local copy fallback
-      const sourceList = fromTab === 'WEEKDAY' ? weekdayTariffs : weekendTariffs;
-      const copied = sourceList.map(item => ({
-        ...item,
-        day_category: toTab,
-      }));
-
-      if (toTab === 'WEEKDAY') {
-        setWeekdayTariffs(copied);
-      } else {
-        setWeekendTariffs(copied);
-      }
-      notify(`Tarif disalin dari ${fromTab} ke ${toTab}!`);
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Gagal menyalin tarif'), false);
     }
   };
 
@@ -328,7 +234,7 @@ export default function LinearTariffPage() {
       notify(`Konfigurasi Room Tariff (${activeTab === 'WEEKDAY' ? 'Weekday' : 'Weekend'}) berhasil disimpan ke database!`);
       loadTariffs(activeTab);
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan konfigurasi tarif', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan konfigurasi tarif'), false);
     } finally {
       setSaving(false);
     }
@@ -348,7 +254,7 @@ export default function LinearTariffPage() {
     };
 
     const updated = currentTariffs.map(row => {
-      const rowKey = `${row.room_type_id}-${row.rate_type_id}`;
+      const rowKey = [row.room_type_id, row.rate_type_id, row.business_source_id, row.season_id].join('|');
       const isSelected = selectedRowKey === rowKey;
       const isFiltered = filteredTariffs.some(
         f => f.room_type_id === row.room_type_id && f.rate_type_id === row.rate_type_id
@@ -763,7 +669,7 @@ export default function LinearTariffPage() {
                 </tr>
               ) : (
                 filteredTariffs.map((row, idx) => {
-                  const rowKey = `${row.room_type_id}-${row.rate_type_id}`;
+                  const rowKey = [row.room_type_id, row.rate_type_id, row.business_source_id, row.season_id].join('|');
                   const isSelected = selectedRowKey === rowKey;
                   const isZebra = idx % 2 === 1;
 

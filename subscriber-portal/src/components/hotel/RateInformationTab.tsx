@@ -76,6 +76,8 @@ export interface RateInformationTabProps {
   onNightRatesChange?: (rates: NightRates) => void;
   /** Malam sebelum tanggal ini sudah ditagih dan tidak bisa diubah (tamu in-house) */
   lockedBefore?: string;
+  /** Nama musim menurut tanggal malam */
+  seasonOf?: Record<string, string>;
   onRateChange?: (newNightlyRate: number) => void;
   onRateTypeChange?: (newRateTypeId: string) => void;
   onTaxExemptChange?: (exempts: { luxury: boolean; vat: boolean; service: boolean }) => void;
@@ -156,6 +158,7 @@ export default function RateInformationTab({
   nightRates,
   onNightRatesChange,
   lockedBefore,
+  seasonOf,
   onRateChange,
   onRateTypeChange,
   onTaxExemptChange,
@@ -193,7 +196,7 @@ export default function RateInformationTab({
       return {
         rateTypeId: rateTypeId || 'rt-ap',
         rateTypeName: currentRateTypeName,
-        season: 'Regular',
+        season: seasonOf?.[date] || '-',
         adults: adults || 1,
         children: numChildren || 0,
         isChecked: false,
@@ -215,7 +218,7 @@ export default function RateInformationTab({
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- nightTotals hanya bergantung pada pajak dan mode tarif di bawah
   }, [
-    checkInDate, nights, baseNightlyRate, nightRates, rowExtras, roomNumber, rateTypeId, currentRateTypeName, adults, numChildren,
+    checkInDate, nights, baseNightlyRate, nightRates, rowExtras, seasonOf, roomNumber, rateTypeId, currentRateTypeName, adults, numChildren,
     taxExemptLuxury, taxExemptVat, taxExemptService, luxuryRatePercent, vatRatePercent, serviceRatePercent, rateMode
   ]);
 

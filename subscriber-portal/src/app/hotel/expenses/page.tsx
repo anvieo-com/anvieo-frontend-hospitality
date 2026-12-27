@@ -2170,7 +2170,7 @@ export default function HotelExpensesPage() {
                       value={formCityLedger.credit_limit}
                       onChange={(e) => setFormCityLedger({ ...formCityLedger, credit_limit: Number(e.target.value) })}
                       min={0}
-                      step={1000000}
+                      step={1}
                       required
                     />
                   </div>
@@ -2270,8 +2270,8 @@ export default function HotelExpensesPage() {
                       style={{ fontSize: 14, fontWeight: 700, color: '#dc2626' }}
                       value={formProperty.amount}
                       onChange={(e) => setFormProperty({ ...formProperty, amount: Number(e.target.value) })}
-                      min={1000}
-                      step={1000}
+                      min={1}
+                      step={1}
                       required
                     />
                   </div>
@@ -2381,8 +2381,8 @@ export default function HotelExpensesPage() {
                       style={{ fontSize: 14, fontWeight: 700, color: '#2563eb' }}
                       value={formGuest.amount}
                       onChange={(e) => setFormGuest({ ...formGuest, amount: Number(e.target.value) })}
-                      min={1000}
-                      step={1000}
+                      min={1}
+                      step={1}
                       required
                     />
                   </div>
@@ -2492,8 +2492,8 @@ export default function HotelExpensesPage() {
                       style={{ fontSize: 14, fontWeight: 700, color: '#059669' }}
                       value={formMisc.amount}
                       onChange={(e) => setFormMisc({ ...formMisc, amount: Number(e.target.value) })}
-                      min={1000}
-                      step={1000}
+                      min={1}
+                      step={1}
                       required
                     />
                   </div>

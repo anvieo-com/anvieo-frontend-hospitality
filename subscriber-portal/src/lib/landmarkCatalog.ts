@@ -1,5 +1,7 @@
 'use client';
 
+import { createSharedList } from './sharedList';
+
 export type LandmarkCategory =
   | 'navigasi'
   | 'olahraga'
@@ -238,68 +240,44 @@ export const BUILTIN_LANDMARK_CATALOG: LandmarkCatalogItem[] = [
   }
 ];
 
-export const STORAGE_KEY_CUSTOM_LANDMARKS = 'hotel_custom_floorplan_elements';
 export const STORAGE_KEY_VIEWPORTS = 'hotel_floorplan_viewports';
+export const CATALOG_UPDATED_EVENT = 'hotel:floorplan:catalog_updated';
 
-export function getCustomLandmarks(): LandmarkCatalogItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_CUSTOM_LANDMARKS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    console.error('Failed to parse custom landmarks:', e);
-    return [];
-  }
-}
+/** Elemen denah buatan hotel, disimpan di server */
+const customLandmarks = createSharedList<LandmarkCatalogItem>({
+  path: '/hotel-config/floor-plan-elements',
+  legacyKey: 'hotel_custom_floorplan_elements',
+  eventName: CATALOG_UPDATED_EVENT,
+});
 
-export function getAllLandmarkCatalog(): LandmarkCatalogItem[] {
-  const custom = getCustomLandmarks();
-  return [...BUILTIN_LANDMARK_CATALOG, ...custom];
-}
+/** Elemen yang sudah diletakkan di denah tiap lantai, disimpan di server */
+export const floorLandmarks = createSharedList<any>({
+  path: '/hotel-config/floor-plan-landmarks',
+  legacyKey: 'hotel_floorplan_landmarks',
+  eventName: 'hotel:floorplan:landmarks_updated',
+});
 
-export function saveCustomLandmark(item: Omit<LandmarkCatalogItem, 'isCustom'>): LandmarkCatalogItem {
-  if (typeof window === 'undefined') {
-    return { ...item, isCustom: true };
-  }
-  const current = getCustomLandmarks();
-  const existingIdx = current.findIndex(c => c.type === item.type);
-  const updatedItem: LandmarkCatalogItem = {
-    ...item,
-    isCustom: true,
-    createdAt: item.createdAt || new Date().toISOString()
-  };
+export const getAllLandmarkCatalog = (): LandmarkCatalogItem[] => [
+  ...BUILTIN_LANDMARK_CATALOG,
+  ...customLandmarks.current(),
+];
 
-  if (existingIdx >= 0) {
-    current[existingIdx] = updatedItem;
-  } else {
-    current.push(updatedItem);
-  }
+/** Ambil elemen buatan hotel dari server. Pendengar CATALOG_UPDATED_EVENT ikut diberi tahu. */
+export const loadLandmarkCatalog = async (): Promise<LandmarkCatalogItem[]> => {
+  await customLandmarks.load();
+  return getAllLandmarkCatalog();
+};
 
-  try {
-    localStorage.setItem(STORAGE_KEY_CUSTOM_LANDMARKS, JSON.stringify(current));
-    window.dispatchEvent(new CustomEvent('hotel:floorplan:catalog_updated'));
-  } catch (e) {
-    console.error('Failed to save custom landmark:', e);
-  }
+export const saveCustomLandmark = (item: Omit<LandmarkCatalogItem, 'isCustom'>) =>
+  customLandmarks.update((list) => {
+    const saved = { ...item, isCustom: true, createdAt: item.createdAt || new Date().toISOString() };
+    return list.some((c) => c.type === item.type)
+      ? list.map((c) => (c.type === item.type ? saved : c))
+      : [...list, saved];
+  });
 
-  return updatedItem;
-}
-
-export function deleteCustomLandmark(type: string): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    const current = getCustomLandmarks();
-    const filtered = current.filter(c => c.type !== type);
-    localStorage.setItem(STORAGE_KEY_CUSTOM_LANDMARKS, JSON.stringify(filtered));
-    window.dispatchEvent(new CustomEvent('hotel:floorplan:catalog_updated'));
-    return true;
-  } catch (e) {
-    console.error('Failed to delete custom landmark:', e);
-    return false;
-  }
-}
+export const deleteCustomLandmark = (type: string) =>
+  customLandmarks.update((list) => list.filter((c) => c.type !== type));
 
 export interface FloorViewport {
   zoom: number;

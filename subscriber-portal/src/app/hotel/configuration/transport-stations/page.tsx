@@ -7,15 +7,15 @@ import {
   Car, Ship, Layers, Star, Navigation, ExternalLink,
   Map, Check
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import TransportNavTabs from '@/components/hotel/TransportNavTabs';
 
 interface TransportStation {
   id: string;
   transport_mode_id?: string;
-  transport_mode_code?: string;
-  transport_mode_name?: string;
+  mode_code?: string;
+  mode_name?: string;
   code: string;
   name: string;
   city?: string;
@@ -24,8 +24,7 @@ interface TransportStation {
   address?: string;
   is_hub: boolean;
   is_active: boolean;
-  origin_schedules_count?: number;
-  destination_schedules_count?: number;
+  schedules_count?: number;
   created_at?: string;
 }
 
@@ -82,7 +81,7 @@ export default function TransportStationsPage() {
       setModes(Array.isArray(modesRes) ? modesRes : modesRes?.items || []);
       if (summaryRes) setSummary(summaryRes);
     } catch (err: any) {
-      notify(err?.message || 'Gagal memuat master titik transit & stasiun', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master titik transit & stasiun'), false);
     } finally {
       setLoading(false);
     }
@@ -148,8 +147,8 @@ export default function TransportStationsPage() {
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         city: form.city.trim(),
-        latitude: form.latitude ? parseFloat(form.latitude) : undefined,
-        longitude: form.longitude ? parseFloat(form.longitude) : undefined,
+        latitude: form.latitude ? parseFloat(form.latitude) : null,
+        longitude: form.longitude ? parseFloat(form.longitude) : null,
         address: form.address.trim(),
         is_hub: form.is_hub,
         is_active: form.is_active,
@@ -165,7 +164,7 @@ export default function TransportStationsPage() {
       setShowDrawer(false);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan data stasiun', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan data stasiun'), false);
     } finally {
       setIsSaving(false);
     }
@@ -179,7 +178,7 @@ export default function TransportStationsPage() {
       notify(`Titik transit ${item.name} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus data', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus data'), false);
       setLoading(false);
     }
   };
@@ -192,7 +191,7 @@ export default function TransportStationsPage() {
       notify(`Status ${item.name} diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}.`);
       fetchData();
     } catch (err: any) {
-      notify(err?.message || 'Gagal memperbarui status', false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui status'), false);
     }
   };
 
@@ -205,7 +204,7 @@ export default function TransportStationsPage() {
     const rows = filteredStations.map(s => [
       `"${s.code}"`,
       `"${s.name.replace(/"/g, '""')}"`,
-      `"${s.transport_mode_name || s.transport_mode_code || ''}"`,
+      `"${s.mode_name || s.mode_code || ''}"`,
       `"${(s.city || '').replace(/"/g, '""')}"`,
       s.is_hub ? 'Ya (Hub)' : 'Bukan',
       s.latitude || '',
@@ -225,7 +224,7 @@ export default function TransportStationsPage() {
 
   const filteredStations = useMemo(() => {
     return stations.filter(s => {
-      if (selectedModeFilter !== 'ALL' && s.transport_mode_id !== selectedModeFilter && s.transport_mode_code !== selectedModeFilter) {
+      if (selectedModeFilter !== 'ALL' && s.transport_mode_id !== selectedModeFilter && s.mode_code !== selectedModeFilter) {
         return false;
       }
       if (hubFilter === 'HUB_ONLY' && !s.is_hub) return false;
@@ -239,7 +238,7 @@ export default function TransportStationsPage() {
         const nameMatch = (s.name || '').toLowerCase().includes(q);
         const cityMatch = (s.city || '').toLowerCase().includes(q);
         const addressMatch = (s.address || '').toLowerCase().includes(q);
-        const modeMatch = (s.transport_mode_name || s.transport_mode_code || '').toLowerCase().includes(q);
+        const modeMatch = (s.mode_name || s.mode_code || '').toLowerCase().includes(q);
         return codeMatch || nameMatch || cityMatch || addressMatch || modeMatch;
       }
       return true;
@@ -433,11 +432,11 @@ export default function TransportStationsPage() {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                           <span className="chip chip-info" style={{ fontSize: 10 }}>
-                            {item.transport_mode_name || item.transport_mode_code || 'Moda'}
+                            {item.mode_name || item.mode_code || 'Moda'}
                           </span>
-                          {(item.origin_schedules_count || 0) + (item.destination_schedules_count || 0) > 0 && (
+                          {(item.schedules_count || 0) > 0 && (
                             <span style={{ fontSize: 10, color: 'var(--text-sub)' }}>
-                              {(item.origin_schedules_count || 0) + (item.destination_schedules_count || 0)} Rute Aktif
+                              {item.schedules_count} Rute Aktif
                             </span>
                           )}
                         </div>

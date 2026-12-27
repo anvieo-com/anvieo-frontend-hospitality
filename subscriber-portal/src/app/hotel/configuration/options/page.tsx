@@ -10,6 +10,7 @@ import {
   Send, ExternalLink, HelpCircle, ArrowRight
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 // ── Stepper Component ────────────────────────────────────────────────────────
 const StepperInput = ({
@@ -82,6 +83,17 @@ const CONFIG_TABS = [
 ];
 
 // ── Default Settings Structure (Derived from 32 Screenshots) ─────────────────
+/**
+ * Pengaturan yang benar-benar dibaca aplikasi (`modules/hotel/stay_options.py`). Tambahkan di sini
+ * bila pengaturan lain sudah disambungkan.
+ */
+const ACTIVE_OPTIONS: Record<string, string> = {
+  rental:
+    'Default Inclusive Rate, Linear Rate Setting, Apply Defined Rates on Business Source, Over write Seasonal by Weekend, '
+    + 'hari akhir pekan, identitas wajib saat check-in, serta kolom wajib Business Source, Phone, dan Email',
+  display: 'jumlah hari di Stay View',
+};
+
 const DEFAULT_CONFIG = {
   general: {
     export_report_path: 'Zee FrontDesk NextGen\\Data\\Report',
@@ -152,7 +164,7 @@ const DEFAULT_CONFIG = {
       saturday: true, sunday: true
     },
     identity: {
-      checkin_only_when_identity_exists: true,
+      checkin_only_when_identity_exists: false,
     },
     credit_limit: {
       extra_charge_posting_type: 'Unlimited',
@@ -487,18 +499,15 @@ function ConfigurationOptionsContent() {
       if (res && typeof res === 'object') {
         setConfig((prev: any) => {
           const merged = { ...prev };
-          Object.keys(res).forEach(k => {
-            if (merged[k]) {
-              merged[k] = { ...merged[k], ...res[k] };
-            } else {
-              merged[k] = res[k];
-            }
+          Object.keys(res).forEach(key => {
+            const k = OPTION_STATE_KEYS[key] || key;
+            merged[k] = merged[k] ? { ...merged[k], ...res[key] } : res[key];
           });
           return merged;
         });
       }
     } catch (e) {
-      console.warn('Backend options not loaded yet, using comprehensive defaults:', e);
+      notify(apiErrorMessage(e, 'Pengaturan tersimpan belum bisa dimuat; yang tampil adalah nilai bawaan'), false);
     } finally {
       setLoading(false);
     }
@@ -519,12 +528,12 @@ function ConfigurationOptionsContent() {
       await api.post('/hotel/configuration/options', {
         category: target,
         key: target,
-        value_json: config[target] || {},
+        value_json: config[OPTION_STATE_KEYS[target] || target] || {},
         description: `Hotel Configuration: ${target.toUpperCase()}`
       });
       notify(`Pengaturan [${target.toUpperCase()}] berhasil disimpan ke database!`, true);
     } catch (err: any) {
-      notify(`Gagal menyimpan pengaturan: ${err?.message || 'Error'}`, false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan pengaturan'), false);
     } finally {
       setSaving(false);
     }
@@ -703,6 +712,22 @@ function ConfigurationOptionsContent() {
 
         {/* ── RIGHT SCROLLABLE CONTENT AREA ───────────────────────────────── */}
         <main className="erp-scroll" style={{ flex: 1, padding: 20, overflowY: 'auto' }}>
+          <div
+            role="note"
+            style={{
+              display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 16, padding: '10px 14px', borderRadius: 6,
+              fontSize: 12, lineHeight: 1.5, color: 'var(--text-main)',
+              background: 'rgba(234, 179, 8, 0.12)', border: '1px solid rgba(234, 179, 8, 0.35)'
+            }}
+          >
+            <AlertCircle size={15} color="#b45309" style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              {ACTIVE_OPTIONS[activeTab]
+                ? <>Yang sudah berlaku di tab ini: <strong>{ACTIVE_OPTIONS[activeTab]}</strong>. Pengaturan lainnya tersimpan, tetapi belum memengaruhi aplikasi.</>
+                : 'Pengaturan di tab ini tersimpan, tetapi belum memengaruhi aplikasi.'}
+              {activeTab === 'rental' && ' Jam check-in dan check-out diatur di Property Information.'}
+            </span>
+          </div>
 
           {/* ══════════════════════════════════════════════════════════════════
               TAB 1: GENERAL (Screenshots: 09.48.13, 09.49.02)
@@ -3130,6 +3155,9 @@ function ConfigurationOptionsContent() {
     </div>
   );
 }
+
+/** Tab yang nama kuncinya di state berbeda dari id tabnya */
+const OPTION_STATE_KEYS: Record<string, string> = { 'credit-card': 'credit_card', 'print-option': 'print_option' };
 
 export default function HotelConfigurationOptionsPage() {
   return (

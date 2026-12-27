@@ -9,7 +9,7 @@ import {
   ChevronRight, Tag, ShieldCheck, Briefcase, Compass, Store,
   ArrowUpDown, Filter, Eye
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── Interfaces ──────────────────────────────────────────────────
@@ -93,7 +93,7 @@ export default function MarketplaceConfigurationPage() {
         } catch {}
       }
     } catch (e: any) {
-      notify(e?.message || 'Gagal memuat daftar Market Code Types', false);
+      notify(apiErrorMessage(e, 'Gagal memuat daftar Market Code Types'), false);
     } finally {
       setLoading(false);
     }
@@ -168,7 +168,7 @@ export default function MarketplaceConfigurationPage() {
       resetForm();
       fetchData();
     } catch (e: any) {
-      notify(e?.message || 'Gagal menyimpan Market Code Type', false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan Market Code Type'), false);
     } finally {
       setIsSubmitting(false);
     }
@@ -203,7 +203,7 @@ export default function MarketplaceConfigurationPage() {
       resetForm();
       fetchData();
     } catch (e: any) {
-      notify(e?.message || 'Gagal memperbarui Market Code Type', false);
+      notify(apiErrorMessage(e, 'Gagal memperbarui Market Code Type'), false);
     } finally {
       setIsSubmitting(false);
     }
@@ -222,7 +222,7 @@ export default function MarketplaceConfigurationPage() {
       setDeleteTarget(null);
       fetchData();
     } catch (e: any) {
-      notify(e?.message || 'Gagal menghapus data. Periksa integritas data.', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus data. Periksa integritas data.'), false);
     } finally {
       setIsDeleting(false);
     }
@@ -236,7 +236,7 @@ export default function MarketplaceConfigurationPage() {
       notify('Berhasil menginisialisasi default baseline Market Code Types.');
       fetchData();
     } catch (e: any) {
-      notify(e?.message || 'Gagal menginisialisasi baseline', false);
+      notify(apiErrorMessage(e, 'Gagal menginisialisasi baseline'), false);
     } finally {
       setLoading(false);
     }

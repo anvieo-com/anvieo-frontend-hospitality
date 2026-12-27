@@ -8,7 +8,7 @@ import {
   ArrowUpDown, ArrowDown, ArrowUp, DollarSign, Wallet,
   ShieldAlert, Eye, Check, AlertTriangle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── Interfaces ──────────────────────────────────────────────────
@@ -109,7 +109,7 @@ export default function CashDrawerDenominationsPage() {
       }
     } catch (err: any) {
       console.error('Fetch Cash Drawer Denominations error:', err);
-      notify(err?.message || 'Gagal memuat master pecahan kasir.', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master pecahan kasir.'), false);
     } finally {
       setLoading(false);
     }
@@ -136,11 +136,11 @@ export default function CashDrawerDenominationsPage() {
     setSeeding(true);
     try {
       const res = await api.post('/hotel-config/cash-drawer/denominations/seed', {});
-      notify(res?.message || 'Baseline seeder USD, IDR, GBP, INR berhasil dimuat!');
+      notify(apiErrorMessage(res, 'Baseline seeder USD, IDR, GBP, INR berhasil dimuat!'));
       setShowSeedModal(false);
       await fetchDenominations();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menginisialisasi seeder', false);
+      notify(apiErrorMessage(err, 'Gagal menginisialisasi seeder'), false);
     } finally {
       setSeeding(false);
     }
@@ -235,7 +235,7 @@ export default function CashDrawerDenominationsPage() {
       setShowModal(false);
       await fetchDenominations();
     } catch (err: any) {
-      setFormError(err?.message || 'Terjadi kesalahan saat menyimpan data.');
+      setFormError(apiErrorMessage(err, 'Terjadi kesalahan saat menyimpan data.'));
     } finally {
       setSaving(false);
     }
@@ -251,7 +251,7 @@ export default function CashDrawerDenominationsPage() {
       setDeleteTarget(null);
       await fetchDenominations();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus pecahan.', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus pecahan.'), false);
     } finally {
       setDeleting(false);
     }
@@ -264,7 +264,7 @@ export default function CashDrawerDenominationsPage() {
       notify(`Pecahan ${item.currency_sign} ${item.denomination_value} berhasil ${!item.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`);
       setItems(prev => prev.map(x => x.id === item.id ? { ...x, is_active: !x.is_active } : x));
     } catch (err: any) {
-      notify(err?.message || 'Gagal mengubah status pecahan.', false);
+      notify(apiErrorMessage(err, 'Gagal mengubah status pecahan.'), false);
     }
   };
 

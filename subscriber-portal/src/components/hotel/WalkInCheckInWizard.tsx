@@ -19,13 +19,15 @@ import { cookieHelper } from '@/lib/cookieHelper';
 import { getHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
+import { roomTariff, useStayOptions, useStayTariff } from '@/lib/useStayTariff';
 import { isVvipGuest, normalizeVipTier, vipTierLabel } from '@/lib/guestVip';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
 import {
-  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, savedNightRates, taxRatesFromConfig, type NightRates, type NightlyRate
+  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, ratesPerNight, savedNightRates, taxRatesFromConfig, type NightRates, type NightlyRate
 } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import TariffNote from './TariffNote';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
@@ -323,6 +325,9 @@ interface RateMatrixRow {
   isWeekend: boolean;
 }
 
+const DAY_CATEGORIES = ['WEEKDAY', 'WEEKEND'];
+const DAY_LABELS: Record<string, string> = { WEEKDAY: 'Hari kerja', WEEKEND: 'Akhir pekan', ALL: 'Semua hari' };
+
 const COMMISSION_PLAN_OPTIONS = [
   { value: '% of all Nights', label: '% of all Nights (Persentase seluruh malam)' },
   { value: '% of First Night', label: '% of First Night (Persentase malam pertama)' },
@@ -589,7 +594,6 @@ export default function WalkInCheckInWizard({
   useEffect(() => {
     isCompRateRef.current = isCompRate;
   }, [isCompRate]);
-  const [overrideRateWholeStay, setOverrideRateWholeStay] = useState<boolean>(true);
   const [taxRates, setTaxRates] = useState(DEFAULT_TAX_RATES);
 
   // ----------------------------------------------------
@@ -644,6 +648,28 @@ export default function WalkInCheckInWizard({
   const [commissionPlan, setCommissionPlan] = useState<string>('% of all Nights');
   const [commissionValue, setCommissionValue] = useState<number>(0);
   const [applySourceRate, setApplySourceRate] = useState<boolean>(false);
+  // Tarif dari matriks, akhir pekan, dan musim; reservasi lama tetap memakai tarif tersimpannya
+  const tariff = useStayTariff(!isOpen || !selectedRoom?.room_type_id ? null : {
+    checkIn: checkInDate, checkOut: checkOutDate, roomTypeId: selectedRoom.room_type_id, rateTypeId,
+    sourceId: selectedBusinessSourceId, applySourceRate,
+    adults, children
+  }, ({ rate, nightRates: special, mode }) => {
+    setNightlyRate(rate);
+    setNightRates(special);
+    setRateMode(mode);
+  }, !initialReservation && !isCompRate);
+  const resetTariff = tariff.reset;
+  const stayOptions = useStayOptions(isOpen);
+  useEffect(() => {
+    if (stayOptions) setApplySourceRate(stayOptions.apply_source_rate);
+  }, [stayOptions]);
+  /** Tarif yang diketik berlaku untuk semua malam dan tidak lagi mengikuti tarif hotel */
+  const typeRate = (rate: number) => {
+    if (tariff.active && !tariff.typed) setNightRates({});
+    tariff.markTyped();
+    setNightlyRate(rate);
+  };
+
   const [suiteWith, setSuiteWith] = useState<boolean>(false);
   const [showScanCardModal, setShowScanCardModal] = useState<boolean>(false);
   const [scanningEffect, setScanningEffect] = useState<boolean>(false);
@@ -794,12 +820,24 @@ export default function WalkInCheckInWizard({
   }, [displayBusinessSources, bsFilterQuery]);
 
   // Rate Matrix — dari API (linear-tariffs / nonlinear-charges); kosong bila tarif belum diatur.
-  const [rateMatrixApiRows, setRateMatrixRows] = useState<RateMatrixRow[]>([]);
-  const [rateMatrixFromApi, setRateMatrixFromApi] = useState<boolean>(false);
+  const [tariffTable, setTariffTable] = useState<{ linear: any[]; occupancy: any[] }>({ linear: [], occupancy: [] });
 
   const rateMatrixRows = useMemo<RateMatrixRow[]>(() => {
-    return rateMatrixApiRows;
-  }, [rateMatrixApiRows]);
+    const mine = (row: any) => row.id && row.room_type_id === selectedRoom?.room_type_id && row.rate_type_id === rateTypeId;
+    const labelOf = (row: any, detail = '') =>
+      [DAY_LABELS[row.day_category] || row.day_category, detail, row.season_name, row.business_source_name].filter(Boolean).join(' · ');
+    const extra = (row: any) => ({
+      extraAdult: Number(row.extra_adult || 0), extraChild: Number(row.extra_child || 0), isWeekend: row.day_category === 'WEEKEND'
+    });
+    return [
+      ...tariffTable.linear.filter(mine).map((row) => ({ type: labelOf(row), rate: Number(row.tariff || 0), ...extra(row) })),
+      ...tariffTable.occupancy.filter(mine).flatMap((row) =>
+        ['rate_1_adult', 'rate_2_adults', 'rate_3_adults', 'rate_4_adults'].map((column, i) => ({
+          type: labelOf(row, `${i + 1} dewasa`), rate: Number(row[column] || 0), ...extra(row)
+        }))
+      )
+    ].filter((row) => row.rate > 0);
+  }, [tariffTable, selectedRoom?.room_type_id, rateTypeId]);
 
   // ----------------------------------------------------
   // MAIN CHECK-IN PAGE (SLIDER DRAWER 95%) STATE
@@ -917,17 +955,15 @@ export default function WalkInCheckInWizard({
 
   const resolvedAuditTrail = useMemo(() => {
     const auditFromOther = (otherInfo?.audit_trail || initialReservation?.other_information?.audit_trail || {}) as any;
-    const isCheckedIn = initialReservation?.status === 'in_house' || initialReservation?.status === 'checked_out';
-    const isCheckedOut = initialReservation?.status === 'checked_out';
 
     const nowIso = new Date().toISOString();
     const createdTime = initialReservation?.created_at ? new Date(initialReservation.created_at).toISOString() : nowIso;
 
-    // Booked By
+    // Reservasi lama tanpa catatan petugas dibiarkan kosong, bukan diisi nama yang sedang membuka layar
     const bookedBy = auditFromOther.booked_by?.name ? {
       ...currentUserStaff,
       ...auditFromOther.booked_by
-    } : {
+    } : initialReservation ? null : {
       ...currentUserStaff,
       timestamp: createdTime
     };
@@ -936,24 +972,16 @@ export default function WalkInCheckInWizard({
     const reservedBy = auditFromOther.reserved_by?.name ? {
       ...currentUserStaff,
       ...auditFromOther.reserved_by
-    } : {
+    } : initialReservation ? null : {
       ...currentUserStaff,
       timestamp: createdTime
     };
 
     // Check In By
-    const checkInBy = (isCheckedIn || auditFromOther.check_in_by?.name) ? {
-      ...currentUserStaff,
-      ...(auditFromOther.check_in_by || {}),
-      timestamp: auditFromOther.check_in_by?.timestamp || nowIso
-    } : null;
+    const checkInBy = auditFromOther.check_in_by?.name ? auditFromOther.check_in_by : null;
 
     // Check Out By
-    const checkOutBy = (isCheckedOut || auditFromOther.check_out_by?.name) ? {
-      ...currentUserStaff,
-      ...(auditFromOther.check_out_by || {}),
-      timestamp: auditFromOther.check_out_by?.timestamp || nowIso
-    } : null;
+    const checkOutBy = auditFromOther.check_out_by?.name ? auditFromOther.check_out_by : null;
 
     return {
       booked_by: bookedBy,
@@ -1791,9 +1819,7 @@ export default function WalkInCheckInWizard({
         if (firstAvail) {
           setSelectedRoomId(firstAvail.id);
           setSelectedRoom(firstAvail);
-          if (!isCompRate && firstAvail.base_rate) {
-            setNightlyRate(firstAvail.base_rate);
-          }
+          if (!isCompRate) setNightlyRate(tariff.roomRate(nightlyRate, selectedRoom, firstAvail));
         }
       }
     }
@@ -1810,9 +1836,7 @@ export default function WalkInCheckInWizard({
     if (found.room_type_name) {
       setStayRoomTypeFilter(found.room_type_name);
     }
-    if (!isCompRate && found.base_rate) {
-      setNightlyRate(found.base_rate);
-    }
+    if (!isCompRate) setNightlyRate(tariff.roomRate(nightlyRate, selectedRoom, found));
   };
 
   // 4. Musim pada tanggal check-in, dari Hotel Configuration > Seasons
@@ -1831,7 +1855,7 @@ export default function WalkInCheckInWizard({
       active = false;
     };
   }, [isOpen]);
-  const detectedSeason = seasons.find(
+  const detectedSeason = tariff.quote?.nights[0]?.season || seasons.find(
     x => x.is_active !== false && x.start_date <= checkInDate && x.end_date >= checkInDate
   )?.name || '--N/A--';
 
@@ -2674,6 +2698,30 @@ export default function WalkInCheckInWizard({
     });
   };
 
+  /** Tarif hotel untuk kamar tujuan; tamu in-house hanya berubah mulai malam ini */
+  const targetRoomTariff = (target: RoomItem) => roomTariff({
+    checkIn: checkInDate, checkOut: checkOutDate, roomTypeId: target.room_type_id, rateTypeId,
+    sourceId: selectedBusinessSourceId, applySourceRate, adults, children, mode: rateMode
+  }, ratesPerNight(checkInDate, nights, nightlyRate, nightRates), initialReservation?.status === 'in_house' ? todayStr : undefined);
+
+  const saveRoomTariff = async ({ rate, nightRates: special }: { rate: number; nightRates: NightRates }, extra: Record<string, unknown> = {}) => {
+    const offer: RateOffer = {
+      rate,
+      mode: rateMode,
+      tax_exempt: { service: taxExemptService, vat: taxExemptVat, luxury: taxExemptLuxury },
+      room_discount: roomDiscount,
+      flat_discount: flatDiscount,
+      nightly_rates: nightlyRatesPayload(checkInDate, nights, rate, special)
+    };
+    await api.patch(`/hotel/reservations/${activeReservationId}`, {
+      ...extra, nightly_rate: offer.rate, nightly_rates: offer.nightly_rates, rate_mode: offer.mode,
+      tax_exempt: offer.tax_exempt, room_discount: offer.room_discount, flat_discount: offer.flat_discount
+    });
+    setNightlyRate(rate);
+    setNightRates(special);
+    loadedOfferRef.current = JSON.stringify(offer);
+  };
+
   // 2. Change Room (Pindah Kamar Kosong) → POST /hotel/rooms/{id}/move atau update alokasi
   const handleChangeRoom = () => {
     if (!guardPerm(canUpdate, 'memindahkan kamar')) return;
@@ -2696,13 +2744,12 @@ export default function WalkInCheckInWizard({
     if (!activeReservationId || initialReservation?.status !== 'in_house') {
       void runOp('change_room', async () => {
         if (activeReservationId) {
-          await api.patch(`/hotel/reservations/${activeReservationId}`, { room_id: target.id });
-        }
+          if (overrideRateChangeRoom && !isCompRate) await saveRoomTariff(await targetRoomTariff(target), { room_id: target.id });
+          else await api.patch(`/hotel/reservations/${activeReservationId}`, { room_id: target.id });
+        } else if (overrideRateChangeRoom) tariff.reset();
+        else tariff.markTyped();
         setSelectedRoom(target);
         setSelectedRoomId(target.id);
-        if (overrideRateChangeRoom && target.base_rate) {
-          setNightlyRate(target.base_rate);
-        }
         setShowChangeRoomModal(false);
         addAuditLog('CHANGE_ROOM', `Pindah alokasi kamar dari ${source.room_number || '-'} ke ${target.room_number}`);
         notify(`Kamar berhasil diubah ke ${target.room_number}!`);
@@ -2712,19 +2759,25 @@ export default function WalkInCheckInWizard({
 
     // Tamu sudah in-house di hotel: eksekusi pemindahan operasional kamar di server
     void runOp('change_room', async () => {
+      const newTariff = overrideRateChangeRoom && !isCompRate ? await targetRoomTariff(target) : null;
       await api.post(`/hotel/rooms/${source.id}/move`, {
         target_room_id: target.id,
         target_room_number: target.room_number,
         reason: overrideRateChangeRoom
-          ? `Pindah kamar, tarif mengikuti kamar tujuan (Rp ${target.base_rate || 0})`
+          ? 'Pindah kamar, tarif mengikuti kamar tujuan'
           : 'Pindah kamar atas permintaan tamu',
         staff_name: getCurrentUserLabel(),
         mode: 'move',
       });
       setSelectedRoom(target);
       setSelectedRoomId(target.id);
-      if (overrideRateChangeRoom && target.base_rate) setNightlyRate(target.base_rate);
       setShowChangeRoomModal(false);
+      try {
+        if (newTariff) await saveRoomTariff(newTariff);
+      } catch (e) {
+        notify(`Kamar sudah dipindah, tetapi tarifnya belum berubah: ${apiErrorMessage(e, 'gagal disimpan')}`, false);
+        return;
+      }
       addAuditLog('CHANGE_ROOM', `Pindah kamar dari ${source.room_number} ke ${target.room_number}`);
       notify(`Kamar berhasil dipindahkan ke ${target.room_number}!`);
     });
@@ -2761,19 +2814,25 @@ export default function WalkInCheckInWizard({
       return;
     }
     void runOp('exchange_room', async () => {
+      const newTariff = overrideRateExchangeRoom && !isCompRate ? await targetRoomTariff(target) : null;
       await api.post(`/hotel/rooms/${source.id}/move`, {
         target_room_id: target.id,
         target_room_number: target.room_number,
         reason: overrideRateExchangeRoom
-          ? `Tukar kamar, tarif mengikuti kamar tujuan (Rp ${target.base_rate || 0})`
+          ? 'Tukar kamar, tarif mengikuti kamar tujuan'
           : 'Tukar kamar atas permintaan tamu',
         staff_name: getCurrentUserLabel(),
         mode: 'exchange',
       });
       setSelectedRoom(target);
       setSelectedRoomId(target.id);
-      if (overrideRateExchangeRoom && target.base_rate) setNightlyRate(target.base_rate);
       setShowExchangeRoomModal(false);
+      try {
+        if (newTariff) await saveRoomTariff(newTariff);
+      } catch (e) {
+        notify(`Kamar sudah ditukar, tetapi tarifnya belum berubah: ${apiErrorMessage(e, 'gagal disimpan')}`, false);
+        return;
+      }
       addAuditLog('EXCHANGE_ROOM', `Tukar kamar ${source.room_number} <-> ${target.room_number}`);
       notify(`Alokasi tamu berhasil ditukar dengan Kamar ${target.room_number}!`);
     });
@@ -3540,8 +3599,8 @@ export default function WalkInCheckInWizard({
         api.get('/hotel/configuration/packages').catch(() => null),
         api.get('/hotel/configuration/city-ledger/accounts?page=1&limit=200&status=active').catch(() => null),
         api.get('/hotel/configuration/exchange-rates').catch(() => null),
-        api.get('/hotel/linear-tariffs').catch(() => null),
-        api.get('/hotel/nonlinear-charges').catch(() => null)
+        Promise.all(DAY_CATEGORIES.map((day) => api.get(`/hotel/linear-tariffs?day_category=${day}`).catch(() => null))),
+        Promise.all(DAY_CATEGORIES.map((day) => api.get(`/hotel/nonlinear-charges?day_category=${day}`).catch(() => null)))
       ]);
 
       if (businessDateRes && businessDateRes.current_business_date) {
@@ -3739,42 +3798,10 @@ export default function WalkInCheckInWizard({
       );
       setMarketPlaces(mpFromSources.length > 0 ? mpFromSources : DEFAULT_MARKET_PLACES);
 
-      // Normalize Rate Matrix — GET /hotel/linear-tariffs + /hotel/nonlinear-charges
-      // Response linear: { data: [{ room_type_name, rate_type_name, day_type, rate, ... }] }
-      // Response nonlinear: { data: [{ room_type_name, day_category, rate, ... }] }
-      const linearRows: any[] = Array.isArray(linearTariffRes?.data)
-        ? linearTariffRes.data
-        : Array.isArray(linearTariffRes)
-        ? linearTariffRes
-        : [];
-      const nonlinearRows: any[] = Array.isArray(nonlinearRes?.data)
-        ? nonlinearRes.data
-        : Array.isArray(nonlinearRes)
-        ? nonlinearRes
-        : [];
-
-      if (linearRows.length > 0 || nonlinearRows.length > 0) {
-        const rTypeName = rTypes[0]?.name || '';
-        const relevant = linearRows.filter((row) => {
-          const rtMatch = !rTypeName || !row.rate_type_name || row.rate_type_name === rTypeName;
-          return rtMatch;
-        });
-        const source = relevant.length > 0 ? relevant : linearRows;
-        setRateMatrixRows(
-          source.map((row) => ({
-            type: row.day_type || row.day_category || row.day_name || 'Daily',
-            rate: Number(row.rate ?? row.amount ?? 0),
-            extraAdult: Number(row.extra_adult ?? row.extra_adult_rate ?? 0),
-            extraChild: Number(row.extra_child ?? row.extra_child_rate ?? 0),
-            isWeekend: /weekend|sabtu|minggu|sat|min/i.test(
-              String(row.day_type || row.day_category || row.day_name || '')
-            ),
-          }))
-        );
-        setRateMatrixFromApi(true);
-      } else {
-        setRateMatrixFromApi(false);
-      }
+      setTariffTable({
+        linear: linearTariffRes.flatMap((res: any) => res?.tariffs || []),
+        occupancy: nonlinearRes.flatMap((res: any) => res?.charges || [])
+      });
     } catch (e) {
       console.error('Error fetching master data:', e);
     } finally {
@@ -3982,6 +4009,7 @@ export default function WalkInCheckInWizard({
           setSharedGuests([]);
           setIsGroupBooking(false);
           setNightRates({});
+          resetTariff();
           setRemarks({ guest: '', res: '', in: '', out: '', cancel: '', hk: '' });
 
           const bDate = todayStr;
@@ -4021,7 +4049,7 @@ export default function WalkInCheckInWizard({
     } else {
       prevIsOpenRef.current = false;
     }
-  }, [isOpen, initialReservation, initialDrawerOpen, fetchAllMasterData, initialCheckInDate, initialCheckOutDate, initialRoomNumber, initialNightlyRate, timelineRooms, todayStr, tomorrowStr]);
+  }, [isOpen, initialReservation, initialDrawerOpen, fetchAllMasterData, initialCheckInDate, initialCheckOutDate, initialRoomNumber, initialNightlyRate, timelineRooms, todayStr, tomorrowStr, resetTariff]);
 
   // Dedicated helper to toggle Complimentary Rate
   const handleToggleCompRate = (checked: boolean) => {
@@ -4157,7 +4185,7 @@ export default function WalkInCheckInWizard({
     }
     setSelectedRoomId(room.id);
     setSelectedRoom(room);
-    if (!isCompRate) setNightlyRate(rateForRoom(nightlyRate, selectedRoom, room));
+    if (!isCompRate) setNightlyRate(tariff.roomRate(nightlyRate, selectedRoom, room));
   };
 
   // Device Scanner Integration — Direct eSCL & Scan polling
@@ -4353,14 +4381,10 @@ export default function WalkInCheckInWizard({
     const nowIso = new Date().toISOString();
     const updatedAuditTrail = {
       ...(otherInfo?.audit_trail || initialReservation?.other_information?.audit_trail || {}),
-      booked_by: (otherInfo?.audit_trail?.booked_by || initialReservation?.other_information?.audit_trail?.booked_by) || {
-        ...currentUserStaff,
-        timestamp: initialReservation?.created_at || nowIso
-      },
-      reserved_by: (otherInfo?.audit_trail?.reserved_by || initialReservation?.other_information?.audit_trail?.reserved_by) || {
-        ...currentUserStaff,
-        timestamp: initialReservation?.created_at || nowIso
-      },
+      ...(initialReservation ? {} : {
+        booked_by: { ...currentUserStaff, timestamp: nowIso },
+        reserved_by: { ...currentUserStaff, timestamp: nowIso }
+      }),
       ...(initialReservation?.status === 'in_house' || checkInDate > todayStr
         ? {}
         : { check_in_by: { ...currentUserStaff, timestamp: nowIso } })
@@ -5669,7 +5693,10 @@ export default function WalkInCheckInWizard({
                               name="rateMode"
                               disabled={isCompRate}
                               checked={rateMode === 'inclusive'}
-                              onChange={() => setRateMode('inclusive')}
+                              onChange={() => {
+                                    setRateMode('inclusive');
+                                    if (!tariff.typed) tariff.chooseMode('inclusive');
+                                  }}
                               style={{ margin: 0, cursor: isCompRate ? 'not-allowed' : 'pointer', accentColor: 'var(--brand)' }}
                             />
                             <span>Rate Inclusive Tax</span>
@@ -5680,7 +5707,10 @@ export default function WalkInCheckInWizard({
                               name="rateMode"
                               disabled={isCompRate}
                               checked={rateMode === 'exclusive'}
-                              onChange={() => setRateMode('exclusive')}
+                              onChange={() => {
+                                    setRateMode('exclusive');
+                                    if (!tariff.typed) tariff.chooseMode('exclusive');
+                                  }}
                               style={{ margin: 0, cursor: isCompRate ? 'not-allowed' : 'pointer', accentColor: 'var(--brand)' }}
                             />
                             <span>Rate Exclusive Tax</span>
@@ -5715,7 +5745,7 @@ export default function WalkInCheckInWizard({
                               onChange={e => {
                                 const raw = e.target.value.replace(/[^0-9]/g, '');
                                 const parsed = raw ? parseInt(raw, 10) : 0;
-                                setNightlyRate(parsed);
+                                typeRate(parsed);
                                 if (parsed <= 0) {
                                   handleToggleCompRate(true);
                                 }
@@ -5782,48 +5812,16 @@ export default function WalkInCheckInWizard({
                             }}
                           >
                             <span style={{ fontWeight: 700, color: rateMode === 'inclusive' ? 'var(--brand)' : '#059669' }}>
-                              {rateMode === 'inclusive' ? 'Formula Inclusive Tax:' : 'Formula Exclusive Tax:'}
+                              Sewa {nights} malam ({rateMode === 'inclusive' ? 'tarif termasuk pajak' : 'tarif belum termasuk pajak'}):
                             </span>
-                            {rateMode === 'inclusive' ? (
-                              <span style={{ color: 'var(--text-main)' }}>
-                                Tarif Netto <strong>Rp {billingCalculations.totalRoomNet.toLocaleString('id-ID')}</strong> + Pajak ({billingCalculations.totalTax.toLocaleString('id-ID')}) = Total Rate <strong>Rp {nightlyRate.toLocaleString('id-ID')}</strong> (Termasuk Pajak)
-                              </span>
-                            ) : (
-                              <span style={{ color: 'var(--text-main)' }}>
-                                Tarif Dasar <strong>Rp {nightlyRate.toLocaleString('id-ID')}</strong> + Pajak ({billingCalculations.totalTax.toLocaleString('id-ID')}) = Total Rate <strong>Rp {billingCalculations.totalRate.toLocaleString('id-ID')}</strong> (Sebelum Pajak)
-                              </span>
-                            )}
+                            <span style={{ color: 'var(--text-main)' }}>
+                              Kamar <strong>Rp {fmtMoney(billingCalculations.totalRoomNet)}</strong> + service dan pajak{' '}
+                              <strong>Rp {fmtMoney(billingCalculations.totalTax)}</strong> = <strong>Rp {fmtMoney(billingCalculations.totalRoomNet + billingCalculations.totalTax)}</strong>
+                            </span>
                           </div>
                         )}
 
-                        {/* Checklist Override Rate for Whole Stay */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                          <label
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              fontSize: 12,
-                              cursor: isCompRate ? 'not-allowed' : 'pointer',
-                              userSelect: 'none',
-                              color: 'var(--text-main)'
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={overrideRateWholeStay}
-                              disabled={isCompRate}
-                              onChange={e => setOverrideRateWholeStay(e.target.checked)}
-                              style={{ margin: 0, cursor: isCompRate ? 'not-allowed' : 'pointer', accentColor: 'var(--brand)' }}
-                            />
-                            <span style={{ fontWeight: 500 }}>Override rate for whole stay</span>
-                          </label>
-                          <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                            {overrideRateWholeStay
-                              ? '(Tarif ini berlaku untuk seluruh malam menginap)'
-                              : '(Tarif ini hanya berlaku untuk malam pertama)'}
-                          </span>
-                        </div>
+                        <TariffNote tariff={tariff} />
                       </div>
                     </div>
                   </div>
@@ -6021,7 +6019,7 @@ export default function WalkInCheckInWizard({
                               Status Tgl Inap
                             </th>
                             <th style={{ padding: '6px 12px', fontSize: 11.5, textAlign: 'left', fontWeight: 700, width: '16%' }}>
-                              Tarif / Malam
+                              Tarif Dasar
                             </th>
                             <th style={{ padding: '6px 12px', fontSize: 11.5, textAlign: 'left', fontWeight: 700, width: '12%' }}>
                               HK Status
@@ -6158,7 +6156,7 @@ export default function WalkInCheckInWizard({
                           </span>
                         </div>
                         <div style={{ fontSize: 11, fontWeight: 600 }}>
-                          Tarif: Rp {(selectedRoom.base_rate || nightlyRate).toLocaleString('id-ID')} / malam
+                          Tarif: Rp {fmtMoney(nightlyRate)} {Object.keys(nightRates).length > 0 ? '(malam pertama)' : '/ malam'}
                         </div>
                       </div>
                     )}
@@ -6651,7 +6649,7 @@ export default function WalkInCheckInWizard({
                         }}
                       >
                         <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
-                          {!rateMatrixFromApi && !masterDataLoading && (
+                          {rateMatrixRows.length === 0 && !masterDataLoading && (
                             <div
                               style={{
                                 display: 'flex',
@@ -6668,8 +6666,9 @@ export default function WalkInCheckInWizard({
                               }}
                             >
                               <AlertTriangle size={11} />
-                              Belum ada Rate Matrix di master tarif. Isi data di
-                              Hotel Configuration &rarr; Linear / Non-Linear Tariff.
+                              {selectedRoom
+                                ? 'Matriks tarif untuk tipe kamar dan tipe tarif ini belum diisi. Dipakai harga dasar tipe kamar.'
+                                : 'Pilih kamar untuk melihat matriks tarifnya.'}
                             </div>
                           )}
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
@@ -6711,13 +6710,13 @@ export default function WalkInCheckInWizard({
                                     {row.type}
                                   </td>
                                   <td style={{ textAlign: 'right', padding: '5px 10px', color: 'var(--text-main)', borderRight: '1px solid var(--border)', fontFamily: 'monospace' }}>
-                                    {row.rate.toFixed(4)}
+                                    {fmtMoney(row.rate)}
                                   </td>
                                   <td style={{ textAlign: 'right', padding: '5px 10px', color: 'var(--text-main)', borderRight: '1px solid var(--border)', fontFamily: 'monospace' }}>
-                                    {row.extraAdult.toFixed(4)}
+                                    {fmtMoney(row.extraAdult)}
                                   </td>
                                   <td style={{ textAlign: 'right', padding: '5px 10px', color: 'var(--text-main)', fontFamily: 'monospace' }}>
-                                    {row.extraChild.toFixed(4)}
+                                    {fmtMoney(row.extraChild)}
                                   </td>
                                 </tr>
                               ))}
@@ -9287,7 +9286,11 @@ export default function WalkInCheckInWizard({
                   infants={infants}
                   baseNightlyRate={isCompRate ? 0 : nightlyRate}
                   nightRates={isCompRate ? NO_NIGHT_RATES : nightRates}
-                  onNightRatesChange={setNightRates}
+                  onNightRatesChange={rates => {
+                    tariff.markTyped();
+                    setNightRates(rates);
+                  }}
+                  seasonOf={tariff.seasonOf}
                   lockedBefore={initialReservation?.status === 'in_house' ? todayStr : undefined}
                   rateTypeId={rateTypeId}
                   rateTypes={rateTypes}
@@ -9300,7 +9303,10 @@ export default function WalkInCheckInWizard({
                   rateMode={rateMode}
                   readOnly={readOnly}
                   sharedGuests={sharedGuests}
-                  onRateChange={newRate => setNightlyRate(newRate)}
+                  onRateChange={newRate => {
+                    tariff.markTyped();
+                    setNightlyRate(newRate);
+                  }}
                   onRateTypeChange={newRtId => setRateTypeId(newRtId)}
                   onTaxExemptChange={exempts => {
                     setTaxExemptLuxury(exempts.luxury);
@@ -9395,169 +9401,57 @@ export default function WalkInCheckInWizard({
             >
               {/* Audit Trail Info */}
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 11, color: 'var(--text-sub)', flexWrap: 'nowrap', overflow: 'hidden' }}>
-                {/* Booked By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Booked By:</span>
-                  <button
-                    type="button"
-                    onClick={(e) => handleClickAuditUser('booked_by', e)}
-                    title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.booked_by.name} (${resolvedAuditTrail.booked_by.jabatan})`}
-                    style={{
-                      background: 'var(--surface-hover)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 4,
-                      padding: '2px 7px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      cursor: 'pointer',
-                      color: 'var(--text-main)',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      maxWidth: 125,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      transition: 'all 0.15s ease'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--brand)';
-                      e.currentTarget.style.color = 'var(--brand)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--border)';
-                      e.currentTarget.style.color = 'var(--text-main)';
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {formatAuditName(resolvedAuditTrail.booked_by.name, 18)}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Reserved By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Reserved By:</span>
-                  <button
-                    type="button"
-                    onClick={(e) => handleClickAuditUser('reserved_by', e)}
-                    title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.reserved_by.name} (${resolvedAuditTrail.reserved_by.jabatan})`}
-                    style={{
-                      background: 'var(--surface-hover)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 4,
-                      padding: '2px 7px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      cursor: 'pointer',
-                      color: 'var(--text-main)',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      maxWidth: 125,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      transition: 'all 0.15s ease'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--brand)';
-                      e.currentTarget.style.color = 'var(--brand)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--border)';
-                      e.currentTarget.style.color = 'var(--text-main)';
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {formatAuditName(resolvedAuditTrail.reserved_by.name, 18)}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Check In By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Check In By:</span>
-                  {resolvedAuditTrail.check_in_by ? (
-                    <button
-                      type="button"
-                      onClick={(e) => handleClickAuditUser('check_in_by', e)}
-                      title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.check_in_by.name} (${resolvedAuditTrail.check_in_by.jabatan})`}
-                      style={{
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 4,
-                        padding: '2px 7px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        cursor: 'pointer',
-                        color: 'var(--text-main)',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        maxWidth: 125,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        transition: 'all 0.15s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--brand)';
-                        e.currentTarget.style.color = 'var(--brand)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--border)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }}
-                    >
-                      <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {formatAuditName(resolvedAuditTrail.check_in_by.name, 18)}
-                      </span>
-                    </button>
-                  ) : (
-                    <span style={{ color: 'var(--text-sub)', fontWeight: 500, padding: '2px 4px', whiteSpace: 'nowrap' }}>--</span>
-                  )}
-                </div>
-
-                {/* Check Out By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Check Out By:</span>
-                  {resolvedAuditTrail.check_out_by ? (
-                    <button
-                      type="button"
-                      onClick={(e) => handleClickAuditUser('check_out_by', e)}
-                      title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.check_out_by.name} (${resolvedAuditTrail.check_out_by.jabatan})`}
-                      style={{
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 4,
-                        padding: '2px 7px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        cursor: 'pointer',
-                        color: 'var(--text-main)',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        maxWidth: 125,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        transition: 'all 0.15s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--brand)';
-                        e.currentTarget.style.color = 'var(--brand)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--border)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }}
-                    >
-                      <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {formatAuditName(resolvedAuditTrail.check_out_by.name, 18)}
-                      </span>
-                    </button>
-                  ) : (
-                    <span style={{ color: 'var(--text-sub)', fontWeight: 500, padding: '2px 4px', whiteSpace: 'nowrap' }}>--</span>
-                  )}
-                </div>
+                {([
+                  ['booked_by', 'Booked By'],
+                  ['reserved_by', 'Reserved By'],
+                  ['check_in_by', 'Check In By'],
+                  ['check_out_by', 'Check Out By']
+                ] as const).map(([type, label]) => {
+                  const staff = resolvedAuditTrail[type];
+                  return (
+                    <div key={type} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                      <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>{label}:</span>
+                      {staff ? (
+                        <button
+                          type="button"
+                          onClick={(e) => handleClickAuditUser(type, e)}
+                          title={`Klik untuk melihat detail profil: ${staff.name} (${staff.jabatan})`}
+                          style={{
+                            background: 'var(--surface-hover)',
+                            border: '1px solid var(--border)',
+                            borderRadius: 4,
+                            padding: '2px 7px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            cursor: 'pointer',
+                            color: 'var(--text-main)',
+                            fontSize: 11,
+                            fontWeight: 600,
+                            maxWidth: 125,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.borderColor = 'var(--brand)';
+                            e.currentTarget.style.color = 'var(--brand)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.borderColor = 'var(--border)';
+                            e.currentTarget.style.color = 'var(--text-main)';
+                          }}
+                        >
+                          <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {formatAuditName(staff.name, 18)}
+                          </span>
+                        </button>
+                      ) : (
+                        <span style={{ color: 'var(--text-sub)', fontWeight: 500, padding: '2px 4px', whiteSpace: 'nowrap' }}>--</span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Action Buttons with Dropdowns */}
@@ -12682,7 +12576,7 @@ export default function WalkInCheckInWizard({
                   checked={overrideRateChangeRoom}
                   onChange={e => setOverrideRateChangeRoom(e.target.checked)}
                 />
-                <span><strong>Override Rate:</strong> Terapkan tarif kamar baru ke folio tagihan</span>
+                <span><strong>Override Rate:</strong> {initialReservation?.status === 'in_house' ? 'Pakai tarif kamar baru mulai malam ini' : 'Pakai tarif kamar baru'}</span>
               </label>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
@@ -12742,7 +12636,7 @@ export default function WalkInCheckInWizard({
                   checked={overrideRateExchangeRoom}
                   onChange={e => setOverrideRateExchangeRoom(e.target.checked)}
                 />
-                <span><strong>Override Rate:</strong> Sesuaikan harga kontrak dengan kamar pasangan</span>
+                <span><strong>Override Rate:</strong> Pakai tarif kamar baru mulai malam ini</span>
               </label>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>

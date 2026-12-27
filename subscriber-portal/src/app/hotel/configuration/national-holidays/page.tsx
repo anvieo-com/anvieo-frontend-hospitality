@@ -7,6 +7,8 @@ import {
   Sliders, Flag, Radio, Shield, Save, RotateCcw
 } from 'lucide-react';
 import Link from 'next/link';
+import { apiErrorMessage } from '@/lib/api';
+import { getHotelToday } from '@/lib/hotelBusinessDate';
 import {
   holidayMasterService,
   NationalHolidayItem,
@@ -19,7 +21,7 @@ export default function NationalHolidaysPage() {
   const [holidays, setHolidays] = useState<NationalHolidayItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
-  const [selectedYear, setSelectedYear] = useState<string>('2026');
+  const [selectedYear, setSelectedYear] = useState<string>(() => getHotelToday().slice(0, 4));
   const [filterSeason, setFilterSeason] = useState<string>('all');
 
   // Form / Drawer state
@@ -50,13 +52,12 @@ export default function NationalHolidaysPage() {
   };
 
   // ── Load Data ──────────────────────────────────────────────
-  const loadData = useCallback(() => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const list = holidayMasterService.getHolidays();
-      setHolidays(list);
-    } catch (e: any) {
-      notify('Gagal memuat data libur nasional: ' + e.message, false);
+      setHolidays(await holidayMasterService.load());
+    } catch (e) {
+      notify(apiErrorMessage(e, 'Gagal memuat data libur nasional'), false);
     } finally {
       setLoading(false);
     }
@@ -72,7 +73,7 @@ export default function NationalHolidaysPage() {
 
   // Available Years
   const availableYears = useMemo(() => {
-    const years = new Set<string>(['2025', '2026', '2027']);
+    const years = new Set<string>(['2025', '2026', '2027', getHotelToday().slice(0, 4)]);
     holidays.forEach((h) => {
       if (h.date) {
         years.add(h.date.slice(0, 4));
@@ -113,7 +114,7 @@ export default function NationalHolidaysPage() {
   const handleOpenCreate = () => {
     setEditingItem(null);
     setForm({
-      date: `${selectedYear !== 'all' ? selectedYear : '2026'}-01-01`,
+      date: `${selectedYear !== 'all' ? selectedYear : getHotelToday().slice(0, 4)}-01-01`,
       title: '',
       category: 'national_holiday',
       season_level: 'high',
@@ -129,7 +130,7 @@ export default function NationalHolidaysPage() {
     setIsDrawerOpen(true);
   };
 
-  const handleSaveForm = (e: React.FormEvent) => {
+  const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.date || !form.title?.trim()) {
       notify('Tanggal dan Nama Libur wajib diisi', false);
@@ -137,7 +138,7 @@ export default function NationalHolidaysPage() {
     }
 
     try {
-      holidayMasterService.upsertHoliday({
+      await holidayMasterService.upsertHoliday({
         id: editingItem?.id,
         date: form.date,
         title: form.title.trim(),
@@ -149,42 +150,46 @@ export default function NationalHolidaysPage() {
       });
       notify(editingItem ? 'Data libur berhasil diperbarui' : 'Hari libur baru berhasil ditambahkan');
       setIsDrawerOpen(false);
-    } catch (err: any) {
-      notify('Gagal menyimpan data: ' + err.message, false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyimpan hari libur'), false);
     }
   };
 
-  const handleDelete = (item: NationalHolidayItem) => {
+  const handleDelete = async (item: NationalHolidayItem) => {
     if (!confirm(`Hapus hari libur "${item.title}" (${item.date})?`)) return;
     try {
-      holidayMasterService.deleteHoliday(item.id);
+      await holidayMasterService.deleteHoliday(item.id);
       notify(`Hari libur "${item.title}" telah dihapus.`);
-    } catch (err: any) {
-      notify('Gagal menghapus data: ' + err.message, false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menghapus hari libur'), false);
     }
   };
 
-  const handleToggleActive = (item: NationalHolidayItem) => {
+  const handleToggleActive = async (item: NationalHolidayItem) => {
     try {
-      holidayMasterService.upsertHoliday({
+      await holidayMasterService.upsertHoliday({
         ...item,
         is_active: !item.is_active,
       });
       notify(`Status "${item.title}" diubah menjadi ${!item.is_active ? 'Aktif' : 'Non-Aktif'}`);
-    } catch (err: any) {
-      notify('Gagal mengubah status: ' + err.message, false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal mengubah status'), false);
     }
   };
 
-  const handleResetToSeed = () => {
+  const handleResetToSeed = async () => {
     if (!confirm('Kembalikan seluruh data ke Seed Resmi Libur Nasional 2026? Perubahan kustom Anda akan direset.')) return;
-    holidayMasterService.resetToSeed();
-    notify('Data berhasil direset ke Seed Resmi 2026.');
+    try {
+      await holidayMasterService.resetToSeed();
+      notify('Data berhasil direset ke Seed Resmi 2026.');
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal mereset data'), false);
+    }
   };
 
   // ── API Sync Handlers ──────────────────────────────────────
   const handleOpenApiModal = () => {
-    setApiYear(Number(selectedYear !== 'all' ? selectedYear : '2026'));
+    setApiYear(Number(selectedYear !== 'all' ? selectedYear : getHotelToday().slice(0, 4)));
     setApiPreviewList(null);
     setApiError(null);
     setIsApiModalOpen(true);
@@ -198,44 +203,21 @@ export default function NationalHolidaysPage() {
       setApiPreviewList(data);
       notify(`Berhasil menemukan ${data.length} hari libur nasional untuk tahun ${apiYear}`);
     } catch (err: any) {
-      setApiError(err.message || 'Terjadi kesalahan saat memanggil API Libur Nasional.');
+      setApiError(apiErrorMessage(err, 'Terjadi kesalahan saat memanggil API Libur Nasional.'));
     } finally {
       setApiFetching(false);
     }
   };
 
-  const handleApplyApiData = () => {
+  const handleApplyApiData = async () => {
     if (!apiPreviewList || apiPreviewList.length === 0) return;
 
     try {
-      let current = [...holidayMasterService.getHolidays()];
-      if (apiMode === 'replace') {
-        // Remove all items for this year, then insert new
-        current = current.filter((h) => !h.date.startsWith(String(apiYear)));
-      }
-
-      apiPreviewList.forEach((incoming) => {
-        const existingIdx = current.findIndex((c) => c.date === incoming.date);
-        if (existingIdx >= 0) {
-          current[existingIdx] = {
-            ...current[existingIdx],
-            title: incoming.title,
-            category: incoming.category,
-            season_level: incoming.season_level,
-            source: 'api_sync',
-            updated_at: new Date().toISOString(),
-          };
-        } else {
-          current.push(incoming);
-        }
-      });
-
-      current.sort((a, b) => a.date.localeCompare(b.date));
-      holidayMasterService.saveHolidays(current);
+      await holidayMasterService.applySync(apiPreviewList, apiYear, apiMode);
       notify(`Sukses menyimpan ${apiPreviewList.length} hari libur dari API untuk tahun ${apiYear}!`);
       setIsApiModalOpen(false);
-    } catch (err: any) {
-      notify('Gagal menyimpan hasil sinkronisasi API: ' + err.message, false);
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyimpan hasil sinkronisasi'), false);
     }
   };
 

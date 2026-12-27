@@ -15,16 +15,18 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { defaultBusinessSource, getStaffName } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
+import { useStayOptions, useStayTariff } from '@/lib/useStayTariff';
 import { hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
 import {
-  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, rateForRoom, ratesPerNight, taxRatesFromConfig, type NightRates
+  DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, ratesPerNight, taxRatesFromConfig, type NightRates
 } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
+import TariffNote from './TariffNote';
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
 import VoucherEmailModal from './VoucherEmailModal';
@@ -342,6 +344,29 @@ export default function ReservationWizard({
   const [applySourceRate, setApplySourceRate] = useState<boolean>(false);
   const [voucherNo, setVoucherNo] = useState<string>('');
 
+  // Tarif dari matriks, akhir pekan, dan musim; reservasi lama tetap memakai tarif tersimpannya
+  const tariff = useStayTariff(!isOpen || !selectedRoom?.room_type_id ? null : {
+    checkIn: checkInDate, checkOut: checkOutDate, roomTypeId: selectedRoom.room_type_id, rateTypeId,
+    sourceId: selectedBusinessSourceId, applySourceRate,
+    adults, children
+  }, ({ rate, nightRates: special, mode }) => {
+    setNightlyRate(rate);
+    setNightRates(special);
+    setRateMode(mode);
+    setSavedNonCompRate(rate);
+  }, !initialReservation && !isCompRate);
+  const resetTariff = tariff.reset;
+  const stayOptions = useStayOptions(isOpen);
+  useEffect(() => {
+    if (stayOptions) setApplySourceRate(stayOptions.apply_source_rate);
+  }, [stayOptions]);
+  /** Tarif yang diketik berlaku untuk semua malam dan tidak lagi mengikuti tarif hotel */
+  const typeRate = (rate: number) => {
+    if (tariff.active && !tariff.typed) setNightRates({});
+    tariff.markTyped();
+    setNightlyRate(rate);
+  };
+
   // Main Drawer Form: Guest Details
   const [guestSalutation, setGuestSalutation] = useState<string>('Bpk.');
   const [guestFirstName, setGuestFirstName] = useState<string>('');
@@ -609,10 +634,8 @@ export default function ReservationWizard({
     setSelectedRoom(newRoom);
     setSelectedRoomId(newRoom.id);
 
-    if (overrideRateChangeRoom && newRoom.base_rate) {
-      setNightlyRate(Number(newRoom.base_rate));
-      setSavedNonCompRate(Number(newRoom.base_rate));
-    }
+    if (overrideRateChangeRoom) tariff.reset();
+    else tariff.markTyped();
 
     addAuditLog('ROOM_MOVE', `Pindah Kamar dari ${oldRoomNo} ke ${newRoom.room_number} (${newRoom.room_type_name})${overrideRateChangeRoom ? ' [Tarif Di-override]' : ''}`);
     setShowChangeRoomModal(false);
@@ -901,6 +924,7 @@ export default function ReservationWizard({
       if (!prevIsOpenRef.current) {
         fetchAllMasterData();
         setSuccessResult(null);
+        resetTariff();
 
         // Pre-fill initial reservation if provided (e.g. edit mode)
         if (initialReservation) {
@@ -982,7 +1006,7 @@ export default function ReservationWizard({
       prevIsOpenRef.current = false;
       setIsDrawerOpen(false);
     }
-  }, [isOpen, initialReservation, fetchAllMasterData]);
+  }, [isOpen, initialReservation, fetchAllMasterData, resetTariff]);
 
   // Date Change Handlers
   const handleArrivalDateChange = (newArrival: string) => {
@@ -1874,7 +1898,10 @@ export default function ReservationWizard({
                                   name="resRateMode"
                                   disabled={isCompRate}
                                   checked={rateMode === 'inclusive'}
-                                  onChange={() => setRateMode('inclusive')}
+                                  onChange={() => {
+                                    setRateMode('inclusive');
+                                    if (!tariff.typed) tariff.chooseMode('inclusive');
+                                  }}
                                   style={{ margin: 0 }}
                                 />
                                 <span>Rate Inclusive Tax</span>
@@ -1885,7 +1912,10 @@ export default function ReservationWizard({
                                   name="resRateMode"
                                   disabled={isCompRate}
                                   checked={rateMode === 'exclusive'}
-                                  onChange={() => setRateMode('exclusive')}
+                                  onChange={() => {
+                                    setRateMode('exclusive');
+                                    if (!tariff.typed) tariff.chooseMode('exclusive');
+                                  }}
                                   style={{ margin: 0 }}
                                 />
                                 <span>Rate Exclusive Tax</span>
@@ -1910,7 +1940,7 @@ export default function ReservationWizard({
                                   onChange={e => {
                                     const raw = e.target.value.replace(/[^0-9]/g, '');
                                     const parsed = raw ? parseInt(raw, 10) : 0;
-                                    setNightlyRate(parsed);
+                                    typeRate(parsed);
                                     if (parsed <= 0) handleToggleCompRate(true);
                                   }}
                                   style={{
@@ -1929,6 +1959,7 @@ export default function ReservationWizard({
                                 <Calculator size={16} color="#3b82f6" />
                               </div>
                             </div>
+                            <TariffNote tariff={tariff} />
                           </div>
                         </div>
                       </div>
@@ -2012,7 +2043,7 @@ export default function ReservationWizard({
                                     setSelectedRoom(rm);
                                     setSelectedRoomId(rm.id);
                                     if (!isCompRate) {
-                                      const rate = rateForRoom(nightlyRate, selectedRoom, rm);
+                                      const rate = tariff.roomRate(nightlyRate, selectedRoom, rm);
                                       setNightlyRate(rate);
                                       setSavedNonCompRate(rate);
                                     }
@@ -3028,7 +3059,11 @@ export default function ReservationWizard({
                   infants={infants}
                   baseNightlyRate={isCompRate ? 0 : nightlyRate}
                   nightRates={isCompRate ? NO_NIGHT_RATES : nightRates}
-                  onNightRatesChange={setNightRates}
+                  onNightRatesChange={rates => {
+                    tariff.markTyped();
+                    setNightRates(rates);
+                  }}
+                  seasonOf={tariff.seasonOf}
                   rateTypeId={rateTypeId}
                   rateTypes={rateTypes}
                   taxExemptLuxury={taxExemptLuxury}
@@ -3040,7 +3075,10 @@ export default function ReservationWizard({
                   rateMode={rateMode}
                   readOnly={readOnly}
                   sharedGuests={sharedGuests}
-                  onRateChange={newRate => setNightlyRate(newRate)}
+                  onRateChange={newRate => {
+                    tariff.markTyped();
+                    setNightlyRate(newRate);
+                  }}
                   onRateTypeChange={newRtId => setRateTypeId(newRtId)}
                   onTaxExemptChange={exempts => {
                     setTaxExemptLuxury(exempts.luxury);
@@ -4315,7 +4353,7 @@ export default function ReservationWizard({
                   checked={overrideRateChangeRoom}
                   onChange={e => setOverrideRateChangeRoom(e.target.checked)}
                 />
-                <span><strong>Override Rate:</strong> Terapkan tarif kamar baru ke folio tagihan</span>
+                <span><strong>Override Rate:</strong> Pakai tarif kamar baru</span>
               </label>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>

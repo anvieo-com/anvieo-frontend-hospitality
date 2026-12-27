@@ -7,7 +7,7 @@ import {
   ArrowRightLeft, History, Star, ArrowUpRight, ArrowDownRight,
   Calculator, Sparkles, TrendingUp, HelpCircle, Layers, ShieldCheck
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -160,10 +160,14 @@ export default function ExchangeRatesPage() {
     setLoading(true);
     try {
       const data = await api.get<ExchangeRateItem[]>('/hotel-config/exchange-rates');
-      setRates(Array.isArray(data) ? data : []);
+      // Negara dan letak simbol tidak disimpan server; diambil dari daftar mata uang
+      setRates((Array.isArray(data) ? data : []).map((item) => {
+        const preset = PRESET_CURRENCIES.find((p) => p.code === item.currency_code);
+        return preset ? { ...item, country_name: preset.country, is_prefix: preset.is_prefix } : { ...item, country_name: '' };
+      }));
     } catch (err: any) {
       console.error('Failed to load exchange rates:', err);
-      notify('Gagal memuat kurs valuta: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat kurs valuta'), false);
     } finally {
       setLoading(false);
     }
@@ -214,11 +218,11 @@ export default function ExchangeRatesPage() {
         `/hotel-config/exchange-rates/sync-api?provider=${selectedProvider}`,
         {}
       );
-      notify(res.message || 'Sinkronisasi kurs live API berhasil!');
+      notify(apiErrorMessage(res, 'Sinkronisasi kurs live API berhasil!'));
       fetchRates();
     } catch (err: any) {
       console.error('API Sync failed:', err);
-      notify('Gagal sinkronisasi API: ' + (err.message || 'Periksa koneksi jaringan'), false);
+      notify(apiErrorMessage(err, 'Gagal sinkronisasi API'), false);
     } finally {
       setSyncingApi(false);
     }
@@ -280,9 +284,7 @@ export default function ExchangeRatesPage() {
         // Update metadata
         await api.put(`/hotel-config/exchange-rates/${editingItem.id}`, {
           currency_name: currencyForm.currency_name,
-          country_name: currencyForm.country_name,
           symbol: currencyForm.symbol,
-          is_prefix: currencyForm.is_prefix,
           decimal_places: Number(currencyForm.decimal_places),
           is_active: currencyForm.is_active,
         });
@@ -292,9 +294,7 @@ export default function ExchangeRatesPage() {
         await api.post('/hotel-config/exchange-rates', {
           currency_code: currencyForm.currency_code.toUpperCase().trim(),
           currency_name: currencyForm.currency_name,
-          country_name: currencyForm.country_name,
           symbol: currencyForm.symbol,
-          is_prefix: currencyForm.is_prefix,
           decimal_places: Number(currencyForm.decimal_places),
           rate_to_base: parseFloat(currencyForm.rate_to_base) || 1.0,
           is_base: currencyForm.is_base,
@@ -305,7 +305,7 @@ export default function ExchangeRatesPage() {
       setIsCurrencyModalOpen(false);
       fetchRates();
     } catch (err: any) {
-      notify('Gagal menyimpan mata uang: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan mata uang'), false);
     } finally {
       setSubmitting(false);
     }
@@ -354,7 +354,7 @@ export default function ExchangeRatesPage() {
       setIsRateModalOpen(false);
       fetchRates();
     } catch (err: any) {
-      notify('Gagal memperbarui kurs: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memperbarui kurs'), false);
     } finally {
       setSubmitting(false);
     }
@@ -371,7 +371,7 @@ export default function ExchangeRatesPage() {
       notify(`Mata uang ${item.currency_code} kini menjadi Base Currency acuan hotel.`);
       fetchRates();
     } catch (err: any) {
-      notify('Gagal mengubah base currency: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal mengubah base currency'), false);
     }
   };
 
@@ -389,7 +389,7 @@ export default function ExchangeRatesPage() {
       notify(`Mata uang ${item.currency_code} berhasil dihapus.`);
       fetchRates();
     } catch (err: any) {
-      notify('Gagal menghapus: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     }
   };
 
@@ -404,7 +404,7 @@ export default function ExchangeRatesPage() {
       setHistoryList(Array.isArray(data) ? data : []);
     } catch (err: any) {
       console.error('Failed to load history:', err);
-      notify('Gagal memuat histori: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat histori'), false);
     } finally {
       setHistoryLoading(false);
     }
@@ -426,7 +426,7 @@ export default function ExchangeRatesPage() {
       });
       setConvertResult(res);
     } catch (err: any) {
-      notify('Gagal menghitung konversi: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghitung konversi'), false);
     } finally {
       setConverting(false);
     }
@@ -1397,42 +1397,6 @@ export default function ExchangeRatesPage() {
                       onChange={e => setCurrencyForm({ ...currencyForm, currency_name: e.target.value })}
                       required
                     />
-                  </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Nama Negara / Asal *</label>
-                    <input
-                      className="erp-input"
-                      placeholder="Misal: India, United Kingdom, Indonesia"
-                      value={currencyForm.country_name}
-                      onChange={e => setCurrencyForm({ ...currencyForm, country_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="erp-form-row">
-                  <div className="erp-field">
-                    <label className="erp-label">Penempatan Simbol (Sign As) *</label>
-                    <div style={{ display: 'flex', gap: 16, marginTop: 6 }}>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
-                        <input
-                          type="radio"
-                          name="signPlacement"
-                          checked={currencyForm.is_prefix === true}
-                          onChange={() => setCurrencyForm({ ...currencyForm, is_prefix: true })}
-                        />
-                        <strong>Prefix</strong> (di depan: {currencyForm.symbol || '$'}100)
-                      </label>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
-                        <input
-                          type="radio"
-                          name="signPlacement"
-                          checked={currencyForm.is_prefix === false}
-                          onChange={() => setCurrencyForm({ ...currencyForm, is_prefix: false })}
-                        />
-                        <strong>Suffix</strong> (di belakang: 100 {currencyForm.symbol || 'Rs'})
-                      </label>
-                    </div>
                   </div>
                   <div className="erp-field">
                     <label className="erp-label">Presisi Desimal (Decimal Places) *</label>

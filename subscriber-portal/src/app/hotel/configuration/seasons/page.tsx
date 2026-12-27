@@ -7,6 +7,7 @@ import {
   AlertCircle, X, Globe, DollarSign, Shuffle, Save
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
+import { apiErrorMessage } from '@/lib/api';
 
 interface SeasonItem {
   id: string;
@@ -227,7 +228,7 @@ export default function SeasonsPage() {
       }
     } catch (e: any) {
       console.error('Error fetching seasons:', e);
-      notify(e?.message || 'Gagal memuat data seasons', false);
+      notify(apiErrorMessage(e, 'Gagal memuat data seasons'), false);
     } finally {
       setIsSeasonLoading(false);
     }
@@ -347,7 +348,7 @@ export default function SeasonsPage() {
       fetchSeasons();
     } catch (e: any) {
       console.error(e);
-      notify(e?.message || 'Gagal menyimpan season', false);
+      notify(apiErrorMessage(e, 'Gagal menyimpan season'), false);
     } finally {
       setIsSeasonSaving(false);
     }
@@ -363,20 +364,9 @@ export default function SeasonsPage() {
       fetchSeasons();
     } catch (e: any) {
       console.error(e);
-      notify(e?.message || 'Gagal menghapus season', false);
+      notify(apiErrorMessage(e, 'Gagal menghapus season'), false);
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleSeedSampleSeasons = async () => {
-    try {
-      await api.post('/hotel-config/seasons/seed-samples', {});
-      notify('Sampel season (XMAS, NEWYR, WNTR) berhasil ditambahkan!');
-      fetchSeasons();
-    } catch (e: any) {
-      console.error(e);
-      notify('Gagal memuat sampel season', false);
     }
   };
 
@@ -485,19 +475,6 @@ export default function SeasonsPage() {
 
         {/* Right: Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {/* Seed Contoh: HANYA MUNCUL JIKA DATA KOSONG */}
-          {!hasData && (
-            <button
-              type="button"
-              className="erp-btn"
-              onClick={handleSeedSampleSeasons}
-              title="Seed Contoh Data Legacy Hotel (XMAS, NEWYR, WNTR)"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 34 }}
-            >
-              <Shuffle size={13} />
-              <span>Seed Contoh</span>
-            </button>
-          )}
 
           {/* Tambah Season */}
           <button
@@ -711,18 +688,6 @@ export default function SeasonsPage() {
                         : 'Tidak ada season yang sesuai dengan kriteria filter yang dipilih.'}
                     </div>
                     <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-                      {/* Seed button hanya muncul jika benar-benar belum ada data di database */}
-                      {!hasData && (
-                        <button
-                          type="button"
-                          className="erp-btn erp-btn-primary"
-                          onClick={handleSeedSampleSeasons}
-                          style={{ fontSize: 12, height: 34 }}
-                        >
-                          <Shuffle size={13} />
-                          <span>Seed Contoh Musim (XMAS, NEWYR, WNTR)</span>
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="erp-btn"
@@ -1340,7 +1305,7 @@ export default function SeasonsPage() {
                         </label>
                         <input
                           type="number"
-                          step="5000"
+                          step={1}
                           min="0"
                           className="erp-input"
                           placeholder="0"

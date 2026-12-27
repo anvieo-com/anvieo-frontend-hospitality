@@ -7,7 +7,7 @@ import {
   AlertCircle, X, Search, Layers, Sparkles, Building2,
   ShieldCheck, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 // ── Interfaces ──────────────────────────────────────────────────
@@ -76,7 +76,7 @@ export default function RemergePayRecCityLedgerPage() {
       }
     } catch (err: any) {
       console.error('Fetch City Ledger Types error:', err);
-      notify(err?.message || 'Gagal memuat master City Ledger Types', false);
+      notify(apiErrorMessage(err, 'Gagal memuat master City Ledger Types'), false);
     }
   }, []);
 
@@ -105,10 +105,10 @@ export default function RemergePayRecCityLedgerPage() {
     setLoading(true);
     try {
       const res = await api.post('/hotel-config/city-ledger-types/seed', {});
-      notify(res?.message || 'Baseline City Ledger types berhasil diinisialisasi!');
+      notify(apiErrorMessage(res, 'Baseline City Ledger types berhasil diinisialisasi!'));
       await reloadAll();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menginisialisasi baseline', false);
+      notify(apiErrorMessage(err, 'Gagal menginisialisasi baseline'), false);
     } finally {
       setLoading(false);
     }
@@ -156,7 +156,7 @@ export default function RemergePayRecCityLedgerPage() {
       setShowTypeModal(false);
       await fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan tipe City Ledger', false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan tipe City Ledger'), false);
     } finally {
       setSavingType(false);
     }
@@ -181,7 +181,7 @@ export default function RemergePayRecCityLedgerPage() {
       setDeleteTarget(null);
       await fetchTypes();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus tipe City Ledger', false);
+      notify(apiErrorMessage(err, 'Gagal menghapus tipe City Ledger'), false);
     } finally {
       setDeletingType(false);
     }

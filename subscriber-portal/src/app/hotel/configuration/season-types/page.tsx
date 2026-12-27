@@ -5,7 +5,7 @@ import {
   Calendar, Plus, Edit2, Trash2, RefreshCw, Search,
   CheckCircle, AlertCircle, X, Check, Layers, Save
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -71,7 +71,7 @@ export default function SeasonTypesPage() {
       setSeasonTypes(Array.isArray(data) ? data : []);
     } catch (err: any) {
       console.error('Failed to load season types:', err);
-      notify('Gagal memuat data tipe musim: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat data tipe musim'), false);
     } finally {
       setLoading(false);
     }
@@ -141,7 +141,7 @@ export default function SeasonTypesPage() {
       fetchSeasonTypes();
     } catch (err: any) {
       console.error('Save error:', err);
-      notify('Gagal menyimpan: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan'), false);
     } finally {
       setSaving(false);
     }
@@ -156,7 +156,7 @@ export default function SeasonTypesPage() {
       fetchSeasonTypes();
     } catch (err: any) {
       console.error('Delete error:', err);
-      notify('Gagal menghapus: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus'), false);
     } finally {
       setDeletingId(null);
     }

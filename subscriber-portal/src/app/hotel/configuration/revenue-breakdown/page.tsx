@@ -8,7 +8,7 @@ import {
   PieChart, Sliders, ArrowRight, BookOpen, Sparkles, Building2,
   Receipt, Landmark, ChevronRight, Hash, ArrowDownUp
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
 interface RevenueItem {
@@ -178,7 +178,7 @@ export default function RevenueBreakdownPage() {
         setSimResult(res);
       }
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menjalankan simulasi pemecahan pendapatan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menjalankan simulasi pemecahan pendapatan.'), false);
     } finally {
       setSimulating(false);
     }
@@ -263,7 +263,7 @@ export default function RevenueBreakdownPage() {
       setShowItemModal(false);
       await fetchItems();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan pos pendapatan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan pos pendapatan.'), false);
     } finally {
       setSavingItem(false);
     }
@@ -280,7 +280,7 @@ export default function RevenueBreakdownPage() {
       showToast(`Pos pendapatan '${item.name}' berhasil dihapus.`);
       await Promise.all([fetchItems(), fetchSplits()]);
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menghapus pos pendapatan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menghapus pos pendapatan.'), false);
     }
   };
 
@@ -366,7 +366,7 @@ export default function RevenueBreakdownPage() {
       await fetchSplits();
       runSimulation(finalCode, simRoomRate);
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan aturan pemecahan.', false);
+      showToast(apiErrorMessage(err, 'Gagal menyimpan aturan pemecahan.'), false);
     } finally {
       setSavingSplit(false);
     }
@@ -380,10 +380,10 @@ export default function RevenueBreakdownPage() {
     setLoading(true);
     try {
       const res = await api.post('/hotel-config/revenue-breakdown/seed-default', {});
-      showToast(res?.message || 'Master data USALI berhasil diinisialisasi.');
+      showToast(apiErrorMessage(res, 'Master data USALI berhasil diinisialisasi.'));
       await reloadAll();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menginisialisasi default USALI.', false);
+      showToast(apiErrorMessage(err, 'Gagal menginisialisasi default USALI.'), false);
       setLoading(false);
     }
   };

@@ -9,7 +9,7 @@ import {
   RotateCcw, DollarSign, Moon, Sun, PhoneCall, Bed, Car,
   Coffee, Clock, Receipt
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -170,7 +170,7 @@ export default function ExtraChargesPage() {
       }
     } catch (err: any) {
       console.error('Error fetching extra charges:', err);
-      showNotification('Gagal memuat master Extra Charges: ' + (err.message || 'Error server'), false);
+      showNotification(apiErrorMessage(err, 'Gagal memuat master Extra Charges'), false);
     } finally {
       setLoading(false);
     }
@@ -307,7 +307,7 @@ export default function ExtraChargesPage() {
       fetchData();
     } catch (err: any) {
       console.error('Error saving extra charge:', err);
-      showNotification(err.response?.data?.detail || err.message || 'Gagal menyimpan data', false);
+      showNotification(apiErrorMessage(err, 'Gagal menyimpan data'), false);
     } finally {
       setIsSaving(false);
     }
@@ -322,7 +322,7 @@ export default function ExtraChargesPage() {
       fetchData();
     } catch (err: any) {
       console.error('Error deleting extra charge:', err);
-      showNotification('Gagal menghapus layanan: ' + (err.message || 'Error server'), false);
+      showNotification(apiErrorMessage(err, 'Gagal menghapus layanan'), false);
     }
   };
 
@@ -371,7 +371,7 @@ export default function ExtraChargesPage() {
       showNotification('Simulasi posting folio berhasil dieksekusi!');
     } catch (err: any) {
       console.error('Simulation error:', err);
-      showNotification('Gagal simulasi: ' + (err.response?.data?.detail || err.message), false);
+      showNotification(apiErrorMessage(err, 'Gagal simulasi'), false);
     } finally {
       setSimRunning(false);
     }

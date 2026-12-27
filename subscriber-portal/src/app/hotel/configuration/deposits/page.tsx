@@ -10,7 +10,8 @@ import {
   ArrowRight, CornerDownRight, FileText, CheckSquare,
   Percent, ChevronRight, Info, AlertTriangle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
+import OpenFolioSelect from '@/components/hotel/OpenFolioSelect';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 
@@ -100,27 +101,27 @@ export default function DepositsPage() {
 
   // Simulator Form States
   const [simCollect, setSimCollect] = useState({
-    folio_id: 'FOLIO-101',
+    folio_id: '',
     deposit_alias: 'ECD',
     payment_type: 'CASH',
     amount: 100000,
-    notes: 'Jaminan tamu check-in Room 302',
+    notes: '',
   });
 
   const [simApply, setSimApply] = useState({
     transaction_id: '',
     bill_charge_amount: 60000,
-    notes: 'Potong tagihan Laundry & Room Service',
+    notes: '',
   });
 
   const [simRefund, setSimRefund] = useState({
     transaction_id: '',
-    notes: 'Pengembalian sisa deposit tunai saat check-out',
+    notes: '',
   });
 
   const [simForfeit, setSimForfeit] = useState({
     transaction_id: '',
-    reason: 'Kunci akses hilang saat berenang',
+    reason: '',
   });
 
   // Toast
@@ -145,7 +146,7 @@ export default function DepositsPage() {
       setTransactions(Array.isArray(txData) ? txData : []);
     } catch (err: any) {
       console.error('Failed to load deposits:', err);
-      notify('Gagal memuat konfigurasi deposits: ' + (err.message || 'Network Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memuat konfigurasi deposits'), false);
     } finally {
       setLoading(false);
     }
@@ -283,7 +284,7 @@ export default function DepositsPage() {
       setIsModalOpen(false);
       fetchData();
     } catch (err: any) {
-      notify('Gagal menyimpan deposit: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menyimpan deposit'), false);
     } finally {
       setSubmitting(false);
     }
@@ -297,7 +298,7 @@ export default function DepositsPage() {
       notify(`Konfigurasi deposit ${item.alias} berhasil dihapus.`);
       fetchData();
     } catch (err: any) {
-      notify('Gagal menghapus deposit: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menghapus deposit'), false);
     }
   };
 
@@ -337,7 +338,7 @@ export default function DepositsPage() {
   const handleExecuteCollect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!simCollect.folio_id.trim()) {
-      notify('Nomor Folio Tamu harus diisi!', false);
+      notify('Pilih folio tamu dulu.', false);
       return;
     }
     if (simCollect.amount <= 0) {
@@ -355,10 +356,10 @@ export default function DepositsPage() {
         notes: simCollect.notes,
       });
       setSimResult({ type: 'collect', data: res });
-      notify('Deposit berhasil diterima & dicatat sebagai Liabilitas Escrow!');
+      notify('Uang jaminan diterima dan tercatat di folio.');
       fetchData();
     } catch (err: any) {
-      notify('Gagal menerima deposit: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal menerima deposit'), false);
     } finally {
       setSimLoading(false);
     }
@@ -386,7 +387,7 @@ export default function DepositsPage() {
       notify('Berhasil mengimbangi (offset) tagihan dari saldo deposit!');
       fetchData();
     } catch (err: any) {
-      notify('Gagal memotong deposit: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal memotong deposit'), false);
     } finally {
       setSimLoading(false);
     }
@@ -409,7 +410,7 @@ export default function DepositsPage() {
       notify('Sisa saldo deposit berhasil dikembalikan ke tamu!');
       fetchData();
     } catch (err: any) {
-      notify('Gagal melakukan refund: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal melakukan refund'), false);
     } finally {
       setSimLoading(false);
     }
@@ -432,7 +433,7 @@ export default function DepositsPage() {
       notify('Saldo deposit dialihkan menjadi pendapatan denda hotel.');
       fetchData();
     } catch (err: any) {
-      notify('Gagal declare forfeit: ' + (err.message || 'Error'), false);
+      notify(apiErrorMessage(err, 'Gagal declare forfeit'), false);
     } finally {
       setSimLoading(false);
     }
@@ -595,8 +596,8 @@ export default function DepositsPage() {
           <button
             className="erp-btn"
             onClick={() => handleOpenSimulator('collect')}
-            title="Simulator Siklus Deposit: Collect, Offset Tagihan, Refund, Hangus"
-            aria-label="Simulator Siklus Deposit"
+            title="Catat Deposit Tamu: Terima, Potong Tagihan, Refund, Hangus"
+            aria-label="Catat Deposit Tamu"
             style={{
               padding: '0 10px',
               height: 32,
@@ -961,7 +962,7 @@ export default function DepositsPage() {
                               }));
                               handleOpenSimulator('collect');
                             }}
-                            title="Simulasi Terima Deposit Ini"
+                            title="Catat Penerimaan Deposit Ini"
                           >
                             <Sparkles size={12} color="var(--brand)" />
                           </button>
@@ -1183,7 +1184,7 @@ export default function DepositsPage() {
                   <input
                     type="number"
                     min={0}
-                    step={5000}
+                    step={1}
                     className="erp-input"
                     placeholder="0"
                     value={form.default_rate}
@@ -1560,14 +1561,14 @@ export default function DepositsPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Sparkles size={18} color="var(--brand)" />
                 <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-main)' }}>
-                  Simulator Siklus Transaksi Guest Deposit &amp; Escrow
+                  Uang Jaminan Tamu
                 </span>
               </div>
               <button
                 type="button"
                 className="erp-drawer-close"
                 onClick={() => setIsSimulatorDrawerOpen(false)}
-                title="Tutup Simulator"
+                title="Tutup"
               >
                 <X size={16} />
               </button>
@@ -1677,19 +1678,16 @@ export default function DepositsPage() {
                   >
                     <strong>Tahap 1: Menerima Jaminan Tamu</strong>
                     <br />
-                    Tamu menyetorkan uang jaminan saat registrasi check-in. Sistem mencatatnya sebagai{' '}
-                    <strong>Liabilitas Tamu (Guest Ledger Escrow)</strong>, bukan pendapatan hotel.
+                    Uangnya tercatat sebagai pembayaran di folio tamu, jadi ikut dihitung di laporan kasir, check-out,
+                    dan jurnal Night Audit.
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div className="erp-field">
                       <label className="erp-label">No. Folio Tamu</label>
-                      <input
-                        type="text"
-                        className="erp-input"
+                      <OpenFolioSelect
                         value={simCollect.folio_id}
-                        onChange={(e) => setSimCollect({ ...simCollect, folio_id: e.target.value })}
-                        required
+                        onChange={(folio_id) => setSimCollect({ ...simCollect, folio_id })}
                       />
                     </div>
 
@@ -1737,8 +1735,8 @@ export default function DepositsPage() {
                       <label className="erp-label">Nominal Deposit (Rp)</label>
                       <input
                         type="number"
-                        min={1000}
-                        step={5000}
+                        min={1}
+                        step={1}
                         className="erp-input"
                         value={simCollect.amount}
                         onChange={(e) => setSimCollect({ ...simCollect, amount: parseFloat(e.target.value) || 0 })}
@@ -1779,8 +1777,8 @@ export default function DepositsPage() {
                   >
                     <strong>Tahap 2: Alokasi & Pengurangan Tagihan (Offset)</strong>
                     <br />
-                    Saldo deposit dialokasikan untuk memotong tagihan incidental (Laundry, F&B, Minibar) atau tagihan kamar.
-                    Jurnal: <em>Dr Liability Escrow &rarr; Cr Folio Balance</em>.
+                    Pakai uang jaminan untuk menutup tagihan yang belum dibayar, sehingga bagian itu tidak dikembalikan
+                    lagi. Saldo folio tidak berubah, karena uangnya sudah tercatat saat diterima.
                   </div>
 
                   <div className="erp-field">
@@ -1807,8 +1805,8 @@ export default function DepositsPage() {
                     <label className="erp-label">Nominal Tagihan Layanan yang Mau Dipotong (Rp)</label>
                     <input
                       type="number"
-                      min={1000}
-                      step={5000}
+                      min={1}
+                      step={1}
                       className="erp-input"
                       value={simApply.bill_charge_amount}
                       onChange={(e) => setSimApply({ ...simApply, bill_charge_amount: parseFloat(e.target.value) || 0 })}
@@ -1848,8 +1846,8 @@ export default function DepositsPage() {
                   >
                     <strong>Tahap 3: Pengembalian Sisa Deposit Saat Check-out</strong>
                     <br />
-                    Jika seluruh tagihan folio sudah lunas atau nol, sisa saldo uang titipan dikembalikan secara penuh
-                    kepada tamu via metode pembayaran awal (Tunai / Void Kartu).
+                    Seluruh sisa uang jaminan dikembalikan lewat cara bayar awalnya dan dicatat di folio. Jaminan yang
+                    belum diproses diselesaikan otomatis saat check-out.
                   </div>
 
                   <div className="erp-field">
@@ -1921,7 +1919,7 @@ export default function DepositsPage() {
                       <AlertTriangle size={14} />
                       <span>Tahap 4: Penalti Kehilangan / Kerusakan (Forfeit)</span>
                     </div>
-                    Deposit hangus dan dialihkan menjadi pendapatan denda hotel jika terjadi kehilangan kartu kunci,
+                    Deposit hangus dan ditagihkan di folio sebagai pendapatan hotel jika terjadi kehilangan kartu kunci,
                     kerusakan remote, atau pelanggaran tata tertib properti.
                   </div>
 
@@ -1987,7 +1985,7 @@ export default function DepositsPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                     <CheckCircle size={15} color="#10b981" />
                     <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-main)' }}>
-                      Hasil Eksekusi Simulasi Engine
+                      Hasil Pencatatan
                     </span>
                   </div>
 
