@@ -232,7 +232,7 @@ const NavItem = ({
     navItemStyle.marginBottom = 1;
   }
 
-  // Resolve icon color based on theme
+  // Hanya ikon modul yang berwarna di tema gelap; menu di bawahnya memanggil tanpa nama ikon supaya tetap abu-abu.
   const iconColor = (iconName?: string) => {
     if (isActive) return isDark ? '#60a5fa' : '#2563eb';
     return (isDark && menuIconDarkColor(iconName)) || '#94a3b8';
@@ -272,7 +272,7 @@ const NavItem = ({
             )}
           </span>
         ) : level === 1 || hasSubItems ? (
-          <span className={styles.icon} style={{ color: iconColor(item.icon) }}>
+          <span className={styles.icon} style={{ color: iconColor() }}>
             <MenuIcon name={item.icon} size={14} />
           </span>
         ) : !sidebarCollapsed ? (
