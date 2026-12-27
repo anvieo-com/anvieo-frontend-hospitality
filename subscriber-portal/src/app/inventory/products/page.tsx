@@ -1,19 +1,36 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Package, Search, Plus, RefreshCw, Barcode, Tag, Layers,
-  Box, Download, X, UploadCloud, FileText,
+  Box, X, UploadCloud, FileText, ChevronLeft, ChevronRight,
   ShieldCheck, Sliders, DollarSign, Image as ImageIcon,
   Check, Eye, AlertTriangle, Building2, ExternalLink,
   Bold, Italic, List, Trash2, Edit2, RotateCcw, CheckCircle2,
   AlertCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePerm } from '@/components/PermissionGate';
 
+const PAGE_SIZE = 15;
 const fmtRp = (n: number) => `Rp ${new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n || 0)}`;
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n || 0);
+
+interface CatalogSummary {
+  total: number;
+  low_stock: number;
+  variable_count: number;
+  stock_value: number;
+}
+
+interface ProductPage {
+  data: any[];
+  total: number;
+  page: number;
+  total_pages: number;
+  summary?: CatalogSummary;
+}
 
 interface VariationRow {
   variation_template_id?: string;
@@ -32,10 +49,11 @@ interface VariationRow {
 type ModalTab = 'general' | 'pricing' | 'stock' | 'variations' | 'media';
 
 export default function MasterProductPage() {
-  const [products, setProducts] = useState<any[]>([]);
+  const { canCreate, canUpdate, canDelete } = usePerm('/inventory/products');
+  const [productPage, setProductPage] = useState<ProductPage | null>(null);
+  const [summary, setSummary] = useState<CatalogSummary | null>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [brands, setBrands] = useState<any[]>([]);
-  const [models, setModels] = useState<any[]>([]);
   const [uoms, setUoms] = useState<any[]>([]);
   const [warranties, setWarranties] = useState<any[]>([]);
   const [priceGroups, setPriceGroups] = useState<any[]>([]);
@@ -43,12 +61,19 @@ export default function MasterProductPage() {
   const [warehouses, setWarehouses] = useState<any[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [listError, setListError] = useState('');
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('');
   const [selectedProductType, setSelectedProductType] = useState('');
   const [selectedStockFilter, setSelectedStockFilter] = useState('');
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const summaryRevision = useRef(-1);
+  const tableScroll = useRef<HTMLDivElement>(null);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -112,45 +137,94 @@ export default function MasterProductPage() {
     group_prices: {} as Record<string, { price_exc_tax: number; price_inc_tax: number }>,
   });
 
-  const notify = (msg: string, ok = true) => {
+  const notify = useCallback((msg: string, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 3500);
-  };
+  }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = () => setRevision((previous) => previous + 1);
+
+  const loadCatalog = useCallback(async (signal: AbortSignal) => {
+    setCatalogLoading(true);
     try {
-      const [pRes, cRes, bRes, mRes, uRes, wRes, pgRes, vRes, whRes] = await Promise.all([
-        api.get('/inventory/products'),
-        api.get('/inventory/categories'),
-        api.get('/inventory/brands'),
-        api.get('/inventory/models'),
-        api.get('/inventory/uoms'),
-        api.get('/inventory/warranties'),
-        api.get('/inventory/selling-price-groups'),
-        api.get('/inventory/variations'),
-        api.get('/inventory/warehouses'),
+      const [cRes, bRes, uRes, wRes, pgRes, vRes, whRes] = await Promise.all([
+        api.get('/inventory/categories', { signal }),
+        api.get('/inventory/brands', { signal }),
+        api.get('/inventory/uoms', { signal }),
+        api.get('/inventory/warranties', { signal }),
+        api.get('/inventory/selling-price-groups', { signal }),
+        api.get('/inventory/variations', { signal }),
+        api.get('/inventory/warehouses', { signal }),
       ]);
-
-      setProducts(Array.isArray(pRes) ? pRes : pRes?.data || []);
+      if (signal.aborted) return;
       setCategories(Array.isArray(cRes) ? cRes : cRes?.data || []);
       setBrands(Array.isArray(bRes) ? bRes : bRes?.data || []);
-      setModels(Array.isArray(mRes) ? mRes : mRes?.data || []);
       setUoms(Array.isArray(uRes) ? uRes : uRes?.data || []);
       setWarranties(Array.isArray(wRes) ? wRes : wRes?.data || []);
       setPriceGroups(Array.isArray(pgRes) ? pgRes : pgRes?.data || []);
       setVariationsList(Array.isArray(vRes) ? vRes : vRes?.data || []);
       setWarehouses(Array.isArray(whRes) ? whRes : whRes?.data || []);
-    } catch (e: any) {
-      notify(e?.message || 'Gagal memuat data produk & master katalog', false);
+    } catch (error) {
+      if (!signal.aborted) notify(apiErrorMessage(error, 'Gagal memuat master katalog'), false);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setCatalogLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const request = new AbortController();
+    void loadCatalog(request.signal);
+    return () => request.abort();
+  }, [loadCatalog, revision]);
+
+  useEffect(() => {
+    const query = search.trim();
+    if (query === searchQuery) return;
+    const timer = window.setTimeout(() => {
+      setSearchQuery(query);
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search, searchQuery]);
+
+  const loadProducts = useCallback(async (signal: AbortSignal) => {
+    setLoading(true);
+    setListError('');
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    if (searchQuery) params.set('search', searchQuery);
+    if (selectedCategory) params.set('category_id', selectedCategory);
+    if (selectedBrand) params.set('brand_id', selectedBrand);
+    if (selectedProductType) params.set('product_type', selectedProductType);
+    if (selectedStockFilter) params.set('stock_status', selectedStockFilter);
+    if (summaryRevision.current !== revision) params.set('include_summary', 'true');
+
+    try {
+      const result = await api.get<ProductPage>(`/inventory/products?${params}`, { signal });
+      if (signal.aborted) return;
+      if (result.summary) {
+        setSummary(result.summary);
+        summaryRevision.current = revision;
+      }
+      if (page > result.total_pages) {
+        setPage(result.total_pages);
+        return;
+      }
+      setProductPage(result);
+      tableScroll.current?.scrollTo({ top: 0 });
+    } catch (error) {
+      if (signal.aborted) return;
+      setProductPage(null);
+      setListError(apiErrorMessage(error, 'Gagal memuat daftar produk'));
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [page, revision, searchQuery, selectedCategory, selectedBrand, selectedProductType, selectedStockFilter]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void loadProducts(request.signal);
+    return () => request.abort();
+  }, [loadProducts]);
 
   // Derived sub-categories filtered by selected category
   const subCategories = useMemo(() => {
@@ -547,12 +621,13 @@ export default function MasterProductPage() {
       } else {
         await api.post('/inventory/products', payload);
         notify('Produk baru berhasil ditambahkan');
+        setPage(1);
       }
 
       setIsModalOpen(false);
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan produk', false);
+    } catch (error) {
+      notify(apiErrorMessage(error, 'Gagal menyimpan produk'), false);
     } finally {
       setSubmitting(false);
     }
@@ -565,8 +640,8 @@ export default function MasterProductPage() {
       const res: any = await api.post('/inventory/seed', {});
       notify(res?.message || 'Data seed produk hospitality & fast moving berhasil dimuat');
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal memuat data seed produk', false);
+    } catch (error) {
+      notify(apiErrorMessage(error, 'Gagal memuat data seed produk'), false);
     } finally {
       setSeeding(false);
     }
@@ -579,51 +654,16 @@ export default function MasterProductPage() {
       await api.delete(`/inventory/products/${id}`);
       notify('Produk berhasil dihapus');
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus produk', false);
+    } catch (error) {
+      notify(apiErrorMessage(error, 'Gagal menghapus produk'), false);
     }
   };
 
-  // Filtered Products
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      const matchSearch =
-        search === '' ||
-        p.name?.toLowerCase().includes(search.toLowerCase()) ||
-        p.sku?.toLowerCase().includes(search.toLowerCase()) ||
-        p.barcode?.toLowerCase().includes(search.toLowerCase());
-
-      const matchCat = !selectedCategory || p.category_id === selectedCategory;
-      const matchBrand = !selectedBrand || p.brand_id === selectedBrand;
-      const matchType = !selectedProductType || p.product_type === selectedProductType;
-
-      let matchStock = true;
-      const stock = p.total_stock_on_hand || 0;
-      const alertQty = p.alert_quantity || p.min_stock || 0;
-      if (selectedStockFilter === 'low') {
-        matchStock = stock <= alertQty && stock > 0;
-      } else if (selectedStockFilter === 'out') {
-        matchStock = stock <= 0;
-      } else if (selectedStockFilter === 'available') {
-        matchStock = stock > alertQty;
-      }
-
-      return matchSearch && matchCat && matchBrand && matchType && matchStock;
-    });
-  }, [products, search, selectedCategory, selectedBrand, selectedProductType, selectedStockFilter]);
-
-  // Statistics
-  const stats = useMemo(() => {
-    const total = products.length;
-    const lowStock = products.filter(
-      (p) => (p.total_stock_on_hand || 0) <= (p.alert_quantity || p.min_stock || 0)
-    ).length;
-    const variableCount = products.filter((p) => p.product_type === 'variable').length;
-    const totalValuation = products.reduce((acc, p) => {
-      return acc + (p.total_stock_on_hand || 0) * (p.purchase_price_exc_tax || p.cost_price || 0);
-    }, 0);
-    return { total, lowStock, variableCount, totalValuation };
-  }, [products]);
+  const products = productPage?.data ?? [];
+  const total = productPage?.total ?? 0;
+  const totalPages = productPage?.total_pages ?? 1;
+  const firstRow = products.length && productPage ? (productPage.page - 1) * PAGE_SIZE + 1 : 0;
+  const lastRow = products.length ? firstRow + products.length - 1 : 0;
 
   // Text formatting insertion helper for description
   const handleInsertTag = (prefix: string, suffix: string = '') => {
@@ -635,8 +675,6 @@ export default function MasterProductPage() {
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat katalog produk & persediaan..." />
-
       {/* Toast Notification */}
       {toast && (
         <div
@@ -690,7 +728,7 @@ export default function MasterProductPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
+          {canCreate && <button
             type="button"
             onClick={handleSeedProducts}
             className="erp-btn erp-btn-secondary"
@@ -699,155 +737,49 @@ export default function MasterProductPage() {
           >
             <Layers size={14} />
             <span>{seeding ? 'Memuat Seed...' : 'Seed Produk'}</span>
-          </button>
+          </button>}
           <button
             type="button"
             onClick={loadData}
             className="erp-btn erp-btn-secondary"
             title="Muat Ulang Data"
-            disabled={loading}
+            disabled={loading || catalogLoading}
           >
             <RefreshCw size={14} className={loading ? 'erp-spin' : ''} />
             <span>Refresh</span>
           </button>
-          <button
+          {canCreate && <button
             type="button"
             onClick={handleOpenAdd}
             className="erp-btn erp-btn-primary"
+            disabled={catalogLoading}
           >
             <Plus size={15} />
             <span>Tambah Produk</span>
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* ══════════════ MAIN CONTENT ══════════════ */}
-      <div className="erp-scroll">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* KPI Cards Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-            <div className="erp-card" style={{ padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Total Produk Terdaftar
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', marginTop: 4, fontFamily: 'var(--font-outfit)' }}>
-                  {fmt(stats.total)}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-                  Katalog aktif dalam database
-                </div>
-              </div>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 8,
-                  background: 'var(--brand-light)',
-                  color: 'var(--brand)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Package size={22} />
-              </div>
+      <div className="erp-scroll" style={{ display: 'flex', minHeight: 0, padding: '12px 24px 16px' }}>
+        <div style={{ display: 'flex', flex: 1, flexDirection: 'column', gap: 10, minWidth: 0, minHeight: 0 }}>
+          {summary && (
+            <div
+              aria-label="Ringkasan katalog produk"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px', fontSize: 12, color: 'var(--text-sub)', flexShrink: 0 }}
+            >
+              <span>Total produk <strong>{fmt(summary.total)}</strong></span>
+              <span>Stok ≤ minimum <strong>{fmt(summary.low_stock)}</strong></span>
+              <span>Produk variasi <strong>{fmt(summary.variable_count)}</strong></span>
+              <span>Nilai stok <strong>{fmtRp(summary.stock_value)}</strong></span>
             </div>
-
-            <div className="erp-card" style={{ padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--warning)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Peringatan Stok Minimum
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--warning)', marginTop: 4, fontFamily: 'var(--font-outfit)' }}>
-                  {fmt(stats.lowStock)}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-                  Kuantitas &le; batas alert
-                </div>
-              </div>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 8,
-                  background: 'var(--warning-light)',
-                  color: 'var(--warning)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-            </div>
-
-            <div className="erp-card" style={{ padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Produk Multi-Variasi
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#7c3aed', marginTop: 4, fontFamily: 'var(--font-outfit)' }}>
-                  {fmt(stats.variableCount)}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-                  Sub-SKU &amp; matriks atribut
-                </div>
-              </div>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 8,
-                  background: '#f3e8ff',
-                  color: '#7c3aed',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Layers size={22} />
-              </div>
-            </div>
-
-            <div className="erp-card" style={{ padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--success)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Total Valuasi Nilai Stok
-                </div>
-                <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--success)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-                  {fmtRp(stats.totalValuation)}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-                  Berdasarkan harga pokok (HPP)
-                </div>
-              </div>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 8,
-                  background: 'var(--success-light)',
-                  color: 'var(--success)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <DollarSign size={22} />
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Filter Bar Card */}
-          <div className="erp-card" style={{ padding: '12px 16px' }}>
+          <div className="erp-card" style={{ padding: '8px 12px', flexShrink: 0 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
               {/* Search input */}
-              <div style={{ position: 'relative', flex: 1, minWidth: 260 }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 'min(240px, 100%)' }}>
                 <Search
                   size={14}
                   style={{
@@ -860,6 +792,7 @@ export default function MasterProductPage() {
                 />
                 <input
                   type="text"
+                  aria-label="Cari produk"
                   placeholder="Cari nama barang, kode SKU, atau barcode..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -872,7 +805,8 @@ export default function MasterProductPage() {
               <div style={{ width: 180 }}>
                 <select
                   value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  onChange={(e) => { setSelectedCategory(e.target.value); setPage(1); }}
+                  aria-label="Filter kategori"
                   className="erp-select"
                   style={{ fontSize: 12, height: 36 }}
                 >
@@ -889,7 +823,8 @@ export default function MasterProductPage() {
               <div style={{ width: 150 }}>
                 <select
                   value={selectedBrand}
-                  onChange={(e) => setSelectedBrand(e.target.value)}
+                  onChange={(e) => { setSelectedBrand(e.target.value); setPage(1); }}
+                  aria-label="Filter brand"
                   className="erp-select"
                   style={{ fontSize: 12, height: 36 }}
                 >
@@ -906,7 +841,8 @@ export default function MasterProductPage() {
               <div style={{ width: 140 }}>
                 <select
                   value={selectedProductType}
-                  onChange={(e) => setSelectedProductType(e.target.value)}
+                  onChange={(e) => { setSelectedProductType(e.target.value); setPage(1); }}
+                  aria-label="Filter tipe produk"
                   className="erp-select"
                   style={{ fontSize: 12, height: 36 }}
                 >
@@ -921,7 +857,8 @@ export default function MasterProductPage() {
               <div style={{ width: 170 }}>
                 <select
                   value={selectedStockFilter}
-                  onChange={(e) => setSelectedStockFilter(e.target.value)}
+                  onChange={(e) => { setSelectedStockFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter status stok"
                   className="erp-select"
                   style={{ fontSize: 12, height: 36 }}
                 >
@@ -938,10 +875,12 @@ export default function MasterProductPage() {
                   type="button"
                   onClick={() => {
                     setSearch('');
+                    setSearchQuery('');
                     setSelectedCategory('');
                     setSelectedBrand('');
                     setSelectedProductType('');
                     setSelectedStockFilter('');
+                    setPage(1);
                   }}
                   className="erp-btn erp-btn-secondary erp-btn-sm"
                   style={{ height: 36, display: 'flex', alignItems: 'center', gap: 6 }}
@@ -955,9 +894,10 @@ export default function MasterProductPage() {
           </div>
 
           {/* Master Product Data Table */}
-          <div className="erp-card" style={{ overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="erp-table">
+          <div className="erp-card" style={{ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 160, overflow: 'hidden', position: 'relative' }}>
+            <LoadingOverlay loading={loading} text="Memuat produk..." />
+            <div ref={tableScroll} tabIndex={0} aria-label="Daftar produk" role="region" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+              <table className="erp-table erp-table-compact" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
                 <thead>
                   <tr>
                     <th style={{ width: '28%' }}>Produk &amp; Spesifikasi</th>
@@ -971,22 +911,20 @@ export default function MasterProductPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredProducts.length === 0 ? (
+                  {products.length === 0 ? (
                     <tr>
                       <td colSpan={8} style={{ padding: '48px 16px', textAlign: 'center' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                           <Box size={36} style={{ color: 'var(--text-faint)' }} />
                           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
-                            Tidak ada produk yang sesuai dengan kriteria pencarian
+                            {listError || 'Tidak ada produk yang sesuai'}
                           </div>
-                          <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                            Silakan atur ulang kata kunci pencarian atau bersihkan filter di atas
-                          </div>
+                          {listError && <button type="button" className="erp-btn erp-btn-secondary" onClick={loadData}>Coba lagi</button>}
                         </div>
                       </td>
                     </tr>
                   ) : (
-                    filteredProducts.map((p) => {
+                    products.map((p) => {
                       const stockQty = p.total_stock_on_hand || 0;
                       const alertQty = p.alert_quantity || p.min_stock || 0;
                       const isLow = stockQty <= alertQty && stockQty > 0;
@@ -1001,6 +939,7 @@ export default function MasterProductPage() {
                                 <img
                                   src={p.image_url}
                                   alt={p.name}
+                                  loading="lazy"
                                   style={{
                                     width: 40,
                                     height: 40,
@@ -1163,16 +1102,17 @@ export default function MasterProductPage() {
                               >
                                 <Eye size={14} />
                               </button>
-                              <button
+                              {canUpdate && <button
                                 type="button"
                                 onClick={() => handleOpenEdit(p)}
                                 className="erp-btn-icon"
                                 title="Edit Produk"
+                                disabled={catalogLoading}
                                 style={{ color: 'var(--brand)' }}
                               >
                                 <Edit2 size={14} />
-                              </button>
-                              <button
+                              </button>}
+                              {canDelete && <button
                                 type="button"
                                 onClick={() => handleDelete(p.id, p.name)}
                                 className="erp-btn-icon"
@@ -1180,7 +1120,7 @@ export default function MasterProductPage() {
                                 style={{ color: 'var(--danger)' }}
                               >
                                 <Trash2 size={14} />
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         </tr>
@@ -1191,14 +1131,21 @@ export default function MasterProductPage() {
               </table>
             </div>
 
-            {/* Table Footer with count */}
-            <div className="erp-card-footer">
-              <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Menampilkan <strong>{filteredProducts.length}</strong> dari <strong>{products.length}</strong> total produk
+            <div className="erp-card-footer" style={{ flexShrink: 0, flexWrap: 'wrap', gap: 8, padding: '6px 12px' }}>
+              <span aria-live="polite" style={{ fontSize: 12, color: 'var(--text-sub)' }}>
+                {listError ? 'Daftar produk gagal dimuat' : `${fmt(firstRow)}–${fmt(lastRow)} dari ${fmt(total)} produk`}
               </span>
-              <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>
-                ANVIEO Inventory &amp; Warehouse Core SAK
-              </span>
+              <nav aria-label="Halaman produk" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" aria-label="Halaman sebelumnya"
+                  disabled={loading || page <= 1 || !!listError} onClick={() => setPage(page - 1)}>
+                  <ChevronLeft size={14} />
+                </button>
+                <span>Halaman {fmt(productPage?.page ?? 1)} / {fmt(totalPages)}</span>
+                <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" aria-label="Halaman berikutnya"
+                  disabled={loading || page >= totalPages} onClick={() => setPage(page + 1)}>
+                  <ChevronRight size={14} />
+                </button>
+              </nav>
             </div>
           </div>
         </div>
@@ -2543,9 +2490,10 @@ export default function MasterProductPage() {
               >
                 Tutup
               </button>
-              <button
+              {canUpdate && <button
                 type="button"
                 className="erp-btn erp-btn-primary"
+                disabled={catalogLoading}
                 onClick={() => {
                   const p = viewProduct;
                   setIsDetailOpen(false);
@@ -2554,7 +2502,7 @@ export default function MasterProductPage() {
               >
                 <Edit2 size={13} />
                 <span>Edit Data Produk</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>
