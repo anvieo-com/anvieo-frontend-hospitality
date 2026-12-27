@@ -72,7 +72,7 @@ export default function LaporanTrainingPage() {
 
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Laporan Training</div>
+          <div className="erp-topbar-title">Laporan Pelatihan</div>
           <div className="erp-topbar-sub">Analisis pelatihan dan pengembangan</div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>

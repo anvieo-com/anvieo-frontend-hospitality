@@ -73,7 +73,7 @@ export default function HCMDashboardPage() {
 
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Dashboard HCM</div>
+          <h1 className="erp-topbar-title">Ringkasan HCM</h1>
           <div className="erp-topbar-sub">Ringkasan Human Capital & Kinerja SDM</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
