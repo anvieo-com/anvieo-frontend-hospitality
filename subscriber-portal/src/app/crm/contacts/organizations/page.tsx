@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import {
@@ -16,6 +16,8 @@ import {
   Briefcase,
 } from 'lucide-react';
 
+const EMPTY_FORM = { name: '', industry: '', address: '', city: '', website: '' };
+
 export default function OrganizationsListPage() {
   const { canCreate, canUpdate, canDelete } = useCrmPerm('organizations');
 
@@ -26,13 +28,7 @@ export default function OrganizationsListPage() {
   // Drawer
   const [showDrawer, setShowDrawer] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    industry: '',
-    address: '',
-    city: '',
-    website: '',
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
 
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
   const notify = (msg: string, ok = true) => {
@@ -60,12 +56,21 @@ export default function OrganizationsListPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/crm/contacts/organizations', formData);
+      const street = formData.address.trim();
+      const city = formData.city.trim();
+      await api.post('/crm/contacts/organizations', {
+        name: formData.name,
+        industry: formData.industry.trim() || null,
+        website: formData.website.trim() || null,
+        // Server menyimpan alamat sebagai objek, bukan teks
+        address: { ...(street && { street }), ...(city && { city }) },
+      });
       notify('Perusahaan / Organisasi berhasil ditambahkan');
       setShowDrawer(false);
+      setFormData(EMPTY_FORM);
       fetchOrganizations();
     } catch (err: any) {
-      notify(err?.message || 'Gagal menambahkan organisasi', false);
+      notify(apiErrorMessage(err, 'Gagal menambahkan organisasi'), false);
     } finally {
       setSaving(false);
     }
@@ -75,7 +80,7 @@ export default function OrganizationsListPage() {
     if (search) {
       const q = search.toLowerCase();
       const matchName = o.name?.toLowerCase().includes(q);
-      const matchCity = o.city?.toLowerCase().includes(q);
+      const matchCity = o.address?.city?.toLowerCase().includes(q);
       return matchName || matchCity;
     }
     return true;
@@ -150,7 +155,7 @@ export default function OrganizationsListPage() {
                     </Link>
                   </td>
                   <td>{org.industry || '-'}</td>
-                  <td>{org.city || '-'}</td>
+                  <td>{org.address?.city || '-'}</td>
                   <td>
                     {org.website ? (
                       <a href={org.website} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontSize: 12 }}>
