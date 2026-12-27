@@ -1,25 +1,29 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  Truck, Search, Plus, CheckCircle, AlertCircle, X, 
-  Eye, Check, Warehouse, Calendar, PackageCheck, FileText, Trash2 
+import {
+  Truck, Search, Plus, X,
+  Eye, Check, Warehouse, Calendar, PackageCheck, FileText, Trash2
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { today, useToast } from '@/components/inventory/shared';
+import { BinSelect, useBins } from '@/components/inventory/racks';
 
 const fmtRp = (n: number) => `Rp ${new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n)}`;
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n);
 
 export default function GoodsReceiptsPage() {
+  const { canCreate } = usePerm('/inventory/goods-receipts');
   const [receipts, setReceipts] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
-  const [confirmedPOs, setConfirmedPOs] = useState<any[]>([]);
+  const [openPOs, setOpenPOs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const { notify, fail, node: toast } = useToast();
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -37,14 +41,11 @@ export default function GoodsReceiptsPage() {
     received_by: '',
     notes: '',
     lines: [
-      { product_id: '', quantity_received: 1, unit_cost: 0, batch_number: '', notes: '' },
+      { product_id: '', quantity_received: 1, unit_cost: 0, bin_id: '', batch_number: '', notes: '' },
     ],
   });
 
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3500);
-  };
+  const bins = useBins(formData.warehouse_id);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -57,15 +58,15 @@ export default function GoodsReceiptsPage() {
       ]);
       setReceipts(Array.isArray(grRes) ? grRes : grRes?.data || []);
       setProducts(Array.isArray(pRes) ? pRes : pRes?.data || []);
-      setWarehouses(Array.isArray(wRes) ? wRes : wRes?.data || []);
+      setWarehouses((Array.isArray(wRes) ? wRes : wRes?.data || []).filter((w: any) => w.is_active !== false && w.type !== 'In_Transit'));
       const allPOs = Array.isArray(poRes) ? poRes : poRes?.data || [];
-      setConfirmedPOs(allPOs.filter((p: any) => p.status === 'Confirmed' || p.status === 'Draft'));
-    } catch (e: any) {
-      notify(e?.message || 'Gagal memuat Penerimaan Barang', false);
+      setOpenPOs(allPOs.filter((p: any) => p.status === 'Confirmed' || p.status === 'Partially_Received'));
+    } catch (e: unknown) {
+      fail(e, 'Gagal memuat Penerimaan Barang');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     loadData();
@@ -85,32 +86,33 @@ export default function GoodsReceiptsPage() {
 
   const handleOpenAdd = () => {
     setFormData({
-      gr_number: `GR-${new Date().toISOString().slice(2, 7).replace('-', '')}-${Date.now().toString().slice(-4)}`,
+      gr_number: '',
       po_id: '',
-      warehouse_id: warehouses[0]?.id || '',
+      warehouse_id: '',
       supplier_name: '',
-      received_date: new Date().toISOString().split('T')[0],
-      received_by: 'Admin Gudang',
+      received_date: today(),
+      received_by: '',
       notes: '',
       lines: [
-        { product_id: products[0]?.id || '', quantity_received: 10, unit_cost: products[0]?.buy_price || 0, batch_number: `BATCH-${Date.now().toString().slice(-4)}`, notes: '' },
+        { product_id: '', quantity_received: 1, unit_cost: 0, bin_id: '', batch_number: '', notes: '' },
       ],
     });
     setIsModalOpen(true);
   };
 
   const handlePOSelect = (poId: string) => {
-    const selected = confirmedPOs.find((p) => p.id === poId);
+    const selected = openPOs.find((p) => p.id === poId);
     if (!selected) {
       setFormData((prev) => ({ ...prev, po_id: '' }));
       return;
     }
 
-    const lines = (selected.lines || []).map((l: any) => ({
+    const lines = (selected.lines || []).filter((l: any) => l.quantity > (l.received_quantity || 0)).map((l: any) => ({
       product_id: l.product_id,
       quantity_received: l.quantity - (l.received_quantity || 0),
       unit_cost: l.unit_price || 0,
-      batch_number: `BATCH-${Date.now().toString().slice(-4)}`,
+      bin_id: '',
+      batch_number: '',
       notes: `Ref PO: ${selected.po_number}`,
     }));
 
@@ -128,7 +130,7 @@ export default function GoodsReceiptsPage() {
       ...prev,
       lines: [
         ...prev.lines,
-        { product_id: products[0]?.id || '', quantity_received: 1, unit_cost: products[0]?.buy_price || 0, batch_number: '', notes: '' },
+        { product_id: '', quantity_received: 1, unit_cost: 0, bin_id: '', batch_number: '', notes: '' },
       ],
     }));
   };
@@ -164,18 +166,28 @@ export default function GoodsReceiptsPage() {
       return;
     }
 
+    const po = openPOs.find((p) => p.id === formData.po_id);
+    const priceDiffs = po ? formData.lines.flatMap((l) => {
+      const ordered = (po.lines || []).filter((o: any) => o.product_id === l.product_id);
+      return ordered.length && !ordered.some((o: any) => Number(o.unit_price) === Number(l.unit_cost))
+        ? [`${ordered[0].product_name}: PO ${fmtRp(ordered[0].unit_price)}, diterima ${fmtRp(l.unit_cost)}`] : [];
+    }) : [];
+    if (priceDiffs.length && !confirm(`Harga berbeda dari ${po.po_number}:\n${priceDiffs.join('\n')}\n\nTetap simpan dengan harga ini?`)) return;
+
     setSubmitting(true);
     try {
       const payload = {
         ...formData,
+        lines: formData.lines.map((l) => ({ ...l, bin_id: l.bin_id || null, batch_number: l.batch_number.trim() || null })),
         po_id: formData.po_id || null,
+        accept_price_difference: priceDiffs.length > 0,
       };
       await api.post('/inventory/goods-receipts', payload);
       notify('Penerimaan Barang berhasil disimpan dan stok otomatis bertambah!');
       setIsModalOpen(false);
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan Penerimaan Barang', false);
+    } catch (err: unknown) {
+      fail(err, 'Gagal menyimpan Penerimaan Barang');
     } finally {
       setSubmitting(false);
     }
@@ -187,8 +199,8 @@ export default function GoodsReceiptsPage() {
       await api.post(`/inventory/goods-receipts/${grId}/receive`, {});
       notify('Barang berhasil diterima dan stok gudang ter-update!');
       loadData();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menerima barang', false);
+    } catch (err: unknown) {
+      fail(err, 'Gagal menerima barang');
     }
   };
 
@@ -196,14 +208,7 @@ export default function GoodsReceiptsPage() {
     <div className="erp-page">
       <LoadingOverlay loading={loading} text="Memuat Penerimaan Barang (GR)..." />
 
-      {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
-        >
-          {toast.ok ? <CheckCircle size={15} /> : <AlertCircle size={15} />} {toast.msg}
-        </div>
-      )}
+      {toast}
 
       <div className="erp-topbar">
         <div>
@@ -211,9 +216,9 @@ export default function GoodsReceiptsPage() {
           <div className="erp-topbar-sub">Proses bongkar muat & validasi penerimaan barang dari vendor langsung menambah stok gudang</div>
         </div>
         <div>
-          <button className="erp-btn primary" onClick={handleOpenAdd}>
+          {canCreate && <button className="erp-btn primary" onClick={handleOpenAdd}>
             <Plus size={14} /> Buat Penerimaan Baru
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -247,7 +252,7 @@ export default function GoodsReceiptsPage() {
           </div>
         </div>
 
-        <div className="erp-card" style={{ overflow: 'hidden' }}>
+        <div className="erp-card" style={{ overflowX: 'auto' }}>
           <table className="erp-table">
             <thead>
               <tr>
@@ -336,7 +341,7 @@ export default function GoodsReceiptsPage() {
       {/* MODAL CREATE GR */}
       {isModalOpen && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal" style={{ maxWidth: 800, width: '90%' }}>
+          <div className="erp-modal" style={{ maxWidth: 960, width: '94%' }}>
             <div className="erp-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontWeight: 700, fontSize: 16 }}>Buat Penerimaan Barang (GR)</div>
               <button className="erp-btn icon-only" onClick={() => setIsModalOpen(false)}>
@@ -355,22 +360,22 @@ export default function GoodsReceiptsPage() {
                       onChange={(e) => handlePOSelect(e.target.value)}
                     >
                       <option value="">-- Penerimaan Langsung (Tanpa PO) --</option>
-                      {confirmedPOs.map((po) => (
+                      {openPOs.map((po) => (
                         <option key={po.id} value={po.id}>
-                          {po.po_number} ({po.supplier_name})
+                          {po.po_number} ({po.supplier_name}){po.status === 'Partially_Received' ? ' · sisa pesanan' : ''}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label className="erp-label">Nomor Goods Receipt *</label>
+                    <label className="erp-label">Nomor Goods Receipt</label>
                     <input
                       type="text"
                       className="erp-input"
                       value={formData.gr_number}
                       onChange={(e) => setFormData({ ...formData, gr_number: e.target.value })}
-                      required
+                      placeholder="Kosongkan untuk nomor otomatis"
                     />
                   </div>
                 </div>
@@ -381,7 +386,7 @@ export default function GoodsReceiptsPage() {
                     <select
                       className="erp-input"
                       value={formData.warehouse_id}
-                      onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
+                      onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value, lines: formData.lines.map((l) => ({ ...l, bin_id: '' })) })}
                       required
                     >
                       <option value="">-- Pilih Gudang --</option>
@@ -429,6 +434,7 @@ export default function GoodsReceiptsPage() {
                         <th>Pilih Produk</th>
                         <th style={{ width: 100 }}>Qty Diterima</th>
                         <th style={{ width: 130 }}>Biaya Pokok (Rp)</th>
+                        {bins.length > 0 && <th style={{ width: 170 }}>Kotak Rak</th>}
                         <th style={{ width: 130 }}>No. Batch</th>
                         <th style={{ width: 40 }}></th>
                       </tr>
@@ -455,7 +461,8 @@ export default function GoodsReceiptsPage() {
                               className="erp-input"
                               value={line.quantity_received}
                               onChange={(e) => handleLineChange(idx, 'quantity_received', Number(e.target.value))}
-                              min="1"
+                              min="0.0001"
+                              step="any"
                               required
                             />
                           </td>
@@ -466,8 +473,10 @@ export default function GoodsReceiptsPage() {
                               value={line.unit_cost}
                               onChange={(e) => handleLineChange(idx, 'unit_cost', Number(e.target.value))}
                               min="0"
+                              step="any"
                             />
                           </td>
+                          {bins.length > 0 && <td><BinSelect bins={bins} value={line.bin_id} onChange={(v) => handleLineChange(idx, 'bin_id', v)} /></td>}
                           <td>
                             <input
                               type="text"
@@ -549,6 +558,7 @@ export default function GoodsReceiptsPage() {
                     <th>Produk</th>
                     <th style={{ textAlign: 'right' }}>Jumlah Diterima</th>
                     <th style={{ textAlign: 'right' }}>Biaya Pokok</th>
+                    <th>Kotak Rak</th>
                     <th>Batch</th>
                   </tr>
                 </thead>
@@ -561,6 +571,7 @@ export default function GoodsReceiptsPage() {
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>{fmt(l.quantity_received)}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{fmtRp(l.unit_cost || 0)}</td>
+                      <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{l.bin_code || '-'}</td>
                       <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{l.batch_number || '-'}</td>
                     </tr>
                   ))}

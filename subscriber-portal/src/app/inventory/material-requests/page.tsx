@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { usePickList } from '@/components/inventory/racks';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n);
 
@@ -40,6 +41,7 @@ export default function MaterialRequestsPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [selectedMR, setSelectedMR] = useState<any>(null);
+  const places = usePickList(selectedMR && ['Draft', 'Submitted', 'Approved'].includes(selectedMR.status) ? `/inventory/material-requests/${selectedMR.id}/pick-list` : null);
   const [submitting, setSubmitting] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -536,6 +538,7 @@ export default function MaterialRequestsPage() {
                     <th>Produk</th>
                     <th style={{ textAlign: 'right' }}>Qty Diminta</th>
                     <th style={{ textAlign: 'right' }}>Qty Diserahkan</th>
+                    {places && <th>Ambil dari</th>}
                     <th>Catatan</th>
                   </tr>
                 </thead>
@@ -548,6 +551,7 @@ export default function MaterialRequestsPage() {
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmt(l.qty_requested)}</td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>{fmt(l.qty_issued || 0)}</td>
+                      {places && <td>{places[l.product_id] || '-'}</td>}
                       <td style={{ fontSize: 11, color: '#64748b' }}>{l.notes || '-'}</td>
                     </tr>
                   ))}

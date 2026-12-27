@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  Warehouse, Search, Plus, Edit, Trash2, CheckCircle, AlertCircle, 
-  X, MapPin, Layers, Box, ChevronRight, User, ShieldCheck, Grid 
-} from 'lucide-react';
+import Link from 'next/link';
+import { Warehouse, Search, Plus, Edit, Trash2, X, MapPin, LayoutGrid } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { Badge, Drawer, useToast } from '@/components/inventory/shared';
+import { BIN_STATES, Bin, BinDrawer, WarehouseMap, binState, rackName } from '@/components/inventory/racks';
 
 const TYPES: Record<string, string> = {
   Main: 'Gudang utama', Central: 'Gudang utama', Branch: 'Gudang cabang', Transit: 'Hub / depo', Retail: 'Outlet', Store: 'Toko', Quarantine: 'Karantina',
@@ -19,19 +20,19 @@ export default function MasterWarehousePage() {
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const { notify, fail, node: toast } = useToast();
+  const { canCreate, canUpdate, canDelete } = usePerm('/inventory/warehouses');
 
   // Selected warehouse for Bins drawer/modal
   const [selectedWarehouse, setSelectedWarehouse] = useState<any>(null);
-  const [bins, setBins] = useState<any[]>([]);
+  const [map, setMap] = useState<WarehouseMap | null>(null);
+  const [binForm, setBinForm] = useState<{ bin?: Bin } | null>(null);
   const [loadingBins, setLoadingBins] = useState(false);
 
   // Warehouse Modal
   const [isWhModalOpen, setIsWhModalOpen] = useState(false);
   const [editingWh, setEditingWh] = useState<any>(null);
 
-  // Bin Modal
-  const [isBinModalOpen, setIsBinModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Form State Warehouse
@@ -47,33 +48,17 @@ export default function MasterWarehousePage() {
     is_active: true,
   });
 
-  // Form State Bin
-  const [binForm, setBinForm] = useState({
-    code: '',
-    aisle: 'A',
-    rack: '01',
-    shelf: '1',
-    bin: '01',
-    max_weight_kg: 500,
-    is_active: true,
-  });
-
-  const notify = (msg: string, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3500);
-  };
-
   const loadWarehouses = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get('/inventory/warehouses');
       setWarehouses(Array.isArray(res) ? res : res?.data || []);
-    } catch (e: any) {
-      notify(e?.message || 'Gagal memuat gudang', false);
+    } catch (e: unknown) {
+      fail(e, 'Gagal memuat gudang');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     loadWarehouses();
@@ -83,10 +68,10 @@ export default function MasterWarehousePage() {
   const loadBins = async (whId: string) => {
     setLoadingBins(true);
     try {
-      const res = await api.get(`/inventory/warehouses/${whId}/bins`);
-      setBins(Array.isArray(res) ? res : res?.data || []);
-    } catch (e: any) {
-      notify(e?.message || 'Gagal memuat rak/bin', false);
+      setMap((await api.get(`/inventory/warehouses/${whId}/map`)).data);
+    } catch (e: unknown) {
+      setMap(null);
+      fail(e, 'Gagal memuat rak');
     } finally {
       setLoadingBins(false);
     }
@@ -94,8 +79,12 @@ export default function MasterWarehousePage() {
 
   const handleSelectWarehouse = (wh: any) => {
     setSelectedWarehouse(wh);
+    setMap(null);
     loadBins(wh.id);
   };
+
+  const racks = map?.racks || [];
+  const bins = racks.flatMap((r) => r.bins.map((b) => ({ ...b, rackLabel: rackName(r) })));
 
   const filteredWarehouses = useMemo(() => {
     return warehouses.filter(
@@ -159,8 +148,8 @@ export default function MasterWarehousePage() {
       }
       setIsWhModalOpen(false);
       loadWarehouses();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan gudang', false);
+    } catch (err: unknown) {
+      fail(err, 'Gagal menyimpan gudang');
     } finally {
       setSubmitting(false);
     }
@@ -175,73 +164,32 @@ export default function MasterWarehousePage() {
         setSelectedWarehouse(null);
       }
       loadWarehouses();
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menghapus gudang', false);
-    }
-  };
-
-  const handleOpenAddBin = () => {
-    if (!selectedWarehouse) return;
-    setBinForm({
-      code: `BIN-${selectedWarehouse.code}-${Date.now().toString().slice(-4)}`,
-      aisle: 'A',
-      rack: '01',
-      shelf: '1',
-      bin: '01',
-      max_weight_kg: 500,
-      is_active: true,
-    });
-    setIsBinModalOpen(true);
-  };
-
-  const handleSaveBin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!binForm.code.trim()) {
-      notify('Kode Bin wajib diisi', false);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await api.post(`/inventory/warehouses/${selectedWarehouse.id}/bins`, binForm);
-      notify('Bin/Rak berhasil ditambahkan');
-      setIsBinModalOpen(false);
-      loadBins(selectedWarehouse.id);
-    } catch (err: any) {
-      notify(err?.message || 'Gagal menyimpan bin', false);
-    } finally {
-      setSubmitting(false);
+    } catch (err: unknown) {
+      fail(err, 'Gagal menghapus gudang');
     }
   };
 
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat Master Gudang & Lokasi Bin..." />
+      <LoadingOverlay loading={loading} text="Memuat gudang..." />
 
-      {toast && (
-        <div
-          className={`erp-toast ${toast.ok ? 'success' : 'error'}`}
-          style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}
-        >
-          {toast.ok ? <CheckCircle size={15} /> : <AlertCircle size={15} />} {toast.msg}
-        </div>
-      )}
+      {toast}
 
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Master Gudang & Rak/Bin Lokasi</div>
+          <div className="erp-topbar-title">Master Gudang & Rak</div>
           <div className="erp-topbar-sub">Gudang di satu lokasi maupun beda lokasi, beserta rak penyimpanannya</div>
         </div>
-        <div>
-          <button className="erp-btn erp-btn-primary" onClick={handleOpenAddWh}>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Link className="erp-btn erp-btn-secondary" href="/inventory/warehouses/map"><LayoutGrid size={14} /> Denah Gudang</Link>
+          {canCreate && <button className="erp-btn erp-btn-primary" onClick={handleOpenAddWh}>
             <Plus size={14} /> Tambah Gudang
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="erp-scroll">
-        <div style={{ display: 'grid', gridTemplateColumns: selectedWarehouse ? '1.2fr 1fr' : '1fr', gap: 16 }}>
-          {/* LEFT: WAREHOUSES TABLE */}
+        <div>
           <div>
             <div className="erp-card" style={{ padding: '14px 16px', marginBottom: 14, display: 'flex', gap: 12, alignItems: 'center' }}>
               <div style={{ position: 'relative', flex: 1 }}>
@@ -257,7 +205,7 @@ export default function MasterWarehousePage() {
               </div>
             </div>
 
-            <div className="erp-card" style={{ overflow: 'hidden' }}>
+            <div className="erp-card" style={{ overflowX: 'auto' }}>
               <table className="erp-table">
                 <thead>
                   <tr>
@@ -266,7 +214,7 @@ export default function MasterWarehousePage() {
                     <th>Tipe</th>
                     <th>Kepala Gudang</th>
                     <th style={{ textAlign: 'right' }}>Kapasitas (m³)</th>
-                    <th style={{ textAlign: 'center' }}>Rak/Bin</th>
+                    <th style={{ textAlign: 'center' }}>Kotak Rak</th>
                     <th style={{ textAlign: 'center', width: 90 }}>Aksi</th>
                   </tr>
                 </thead>
@@ -325,17 +273,17 @@ export default function MasterWarehousePage() {
                               fontWeight: 600,
                               color: '#334155',
                             }}>
-                              {w.bins_count || 0} Bin
+                              {w.bins_count || 0} kotak
                             </span>
                           </td>
                           <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ display: isSystem(w) ? 'none' : 'flex', gap: 4, justifyContent: 'center' }}>
-                              <button className="erp-btn icon-only" style={{ padding: 5 }} onClick={() => handleOpenEditWh(w)} title="Edit Gudang">
+                              {canUpdate && <button className="erp-btn icon-only" style={{ padding: 5 }} onClick={() => handleOpenEditWh(w)} title="Edit Gudang">
                                 <Edit size={13} />
-                              </button>
-                              <button className="erp-btn icon-only danger" style={{ padding: 5 }} onClick={() => handleDeleteWh(w)} title="Hapus Gudang">
+                              </button>}
+                              {canDelete && <button className="erp-btn icon-only danger" style={{ padding: 5 }} onClick={() => handleDeleteWh(w)} title="Hapus Gudang">
                                 <Trash2 size={13} />
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         </tr>
@@ -347,82 +295,57 @@ export default function MasterWarehousePage() {
             </div>
           </div>
 
-          {/* RIGHT: BINS / RACKS MANAGEMENT */}
-          {selectedWarehouse && (
-            <div className="erp-card" style={{ padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Grid size={16} color="#2563eb" />
-                    Tata Letak Bin: {selectedWarehouse.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>
-                    Kode Gudang: {selectedWarehouse.code} • {bins.length} Lokasi Bin/Rak
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="erp-btn erp-btn-primary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={handleOpenAddBin}>
-                    <Plus size={12} /> Tambah Bin
-                  </button>
-                  <button className="erp-btn icon-only" onClick={() => setSelectedWarehouse(null)} title="Tutup Detail">
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {loadingBins ? (
-                <div style={{ padding: 30, textAlign: 'center', color: '#94a3b8' }}>Memuat lokasi bin...</div>
-              ) : bins.length === 0 ? (
-                <div style={{ padding: 30, textAlign: 'center', color: '#94a3b8' }}>
-                  <Box size={32} style={{ margin: '0 auto 6px', opacity: 0.5 }} />
-                  <div>Belum ada data Bin/Rak di gudang ini</div>
-                  <button className="erp-btn secondary" style={{ marginTop: 10, fontSize: 11 }} onClick={handleOpenAddBin}>
-                    Tambah Bin Pertama
-                  </button>
-                </div>
-              ) : (
-                <div style={{ maxHeight: 520, overflowY: 'auto' }}>
-                  <table className="erp-table" style={{ fontSize: 11 }}>
-                    <thead>
-                      <tr>
-                        <th>Kode Bin</th>
-                        <th>Lorong (Aisle)</th>
-                        <th>Rak</th>
-                        <th>Tingkat (Shelf)</th>
-                        <th style={{ textAlign: 'right' }}>Max Beban</th>
-                        <th style={{ textAlign: 'center' }}>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bins.map((b) => (
-                        <tr key={b.id}>
-                          <td style={{ fontWeight: 700, fontFamily: 'monospace', color: '#2563eb' }}>{b.code}</td>
-                          <td>Lorong {b.aisle}</td>
-                          <td>Rak {b.rack}</td>
-                          <td>Level {b.shelf} (Bin {b.bin})</td>
-                          <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{b.max_weight_kg ? `${b.max_weight_kg} Kg` : '-'}</td>
-                          <td style={{ textAlign: 'center' }}>
-                            <span style={{
-                              padding: '2px 6px',
-                              borderRadius: 4,
-                              fontSize: 9,
-                              fontWeight: 600,
-                              background: b.is_active ? '#dcfce7' : '#fee2e2',
-                              color: b.is_active ? '#15803d' : '#b91c1c',
-                            }}>
-                              {b.is_active ? 'Siap' : 'Penuh'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
+
+      {selectedWarehouse && (
+        <Drawer title={`Rak ${selectedWarehouse.name}`} width={780} onClose={() => setSelectedWarehouse(null)} footer={<>
+          <button className="erp-btn erp-btn-secondary" onClick={() => setSelectedWarehouse(null)}>Tutup</button>
+          {canCreate && racks.some((x) => x.kind === 'rack') && <button className="erp-btn erp-btn-secondary" onClick={() => setBinForm({})}><Plus size={14} /> Tambah Kotak</button>}
+          <Link className="erp-btn erp-btn-primary" href={`/inventory/warehouses/map?warehouse=${selectedWarehouse.id}`}><LayoutGrid size={14} /> Buka Denah</Link>
+        </>}>
+          <div style={{ fontSize: 12.5 }}>{selectedWarehouse.code} · {racks.filter((x) => x.kind === 'rack').length} rak, {bins.length} kotak</div>
+        {loadingBins ? (
+          <div style={{ padding: 30, textAlign: 'center', color: '#94a3b8' }}>Memuat rak...</div>
+        ) : bins.length === 0 ? (
+          <div style={{ padding: 30, textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
+            {racks.length ? 'Rak di gudang ini belum punya kotak.' : 'Gudang ini belum punya rak. Buat raknya di denah.'}
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="erp-table erp-table-compact">
+              <thead>
+                <tr>
+                  <th>Kode Kotak</th>
+                  <th>Rak</th>
+                  <th>Tingkat</th>
+                  <th>Isi</th>
+                  <th style={{ textAlign: 'right' }}>Batas Berat</th>
+                  <th style={{ textAlign: 'center' }}>Status</th>
+                  {canUpdate && <th style={{ width: 40 }}></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {bins.map((b) => {
+                  const state = binState(b);
+                  return (
+                    <tr key={b.id}>
+                      <td style={{ fontWeight: 700, fontFamily: 'monospace', color: '#2563eb', whiteSpace: 'nowrap' }}>{b.code}</td>
+                      <td>{b.rackLabel}</td>
+                      <td>{b.level} (no. {b.slot})</td>
+                      <td>{b.items.length ? `${b.items.length} barang` : '-'}</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{b.max_weight_kg ? `${b.max_weight_kg.toLocaleString('id-ID')} kg` : '-'}</td>
+                      <td style={{ textAlign: 'center' }}><Badge tone={state === 'over' ? 'red' : state === 'filled' ? 'green' : 'grey'}>{BIN_STATES[state].label}</Badge></td>
+                      {canUpdate && <td><button className="erp-btn-icon" aria-label={`Ubah kotak ${b.code}`} onClick={() => setBinForm({ bin: b })}><Edit size={12} /></button></td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        </Drawer>
+      )}
 
       {/* MODAL GUDANG */}
       {isWhModalOpen && (
@@ -559,98 +482,9 @@ export default function MasterWarehousePage() {
         </div>
       )}
 
-      {/* MODAL BIN */}
-      {isBinModalOpen && selectedWarehouse && (
-        <div className="erp-modal-overlay">
-          <div className="erp-modal" style={{ maxWidth: 450, width: '90%' }}>
-            <div className="erp-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>Tambah Lokasi Bin di {selectedWarehouse.name}</div>
-              <button className="erp-btn icon-only" onClick={() => setIsBinModalOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveBin}>
-              <div className="erp-modal-body" style={{ padding: 20 }}>
-                <div style={{ marginBottom: 14 }}>
-                  <label className="erp-label">Kode Bin / Label Barcode *</label>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    value={binForm.code}
-                    onChange={(e) => setBinForm({ ...binForm, code: e.target.value.toUpperCase() })}
-                    required
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                  <div>
-                    <label className="erp-label">Lorong (Aisle)</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={binForm.aisle}
-                      onChange={(e) => setBinForm({ ...binForm, aisle: e.target.value.toUpperCase() })}
-                      placeholder="A, B, C..."
-                    />
-                  </div>
-                  <div>
-                    <label className="erp-label">Nomor Rak</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={binForm.rack}
-                      onChange={(e) => setBinForm({ ...binForm, rack: e.target.value })}
-                      placeholder="01, 02..."
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                  <div>
-                    <label className="erp-label">Tingkat (Shelf / Level)</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={binForm.shelf}
-                      onChange={(e) => setBinForm({ ...binForm, shelf: e.target.value })}
-                      placeholder="1, 2, 3..."
-                    />
-                  </div>
-                  <div>
-                    <label className="erp-label">Kotak / Bin</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      value={binForm.bin}
-                      onChange={(e) => setBinForm({ ...binForm, bin: e.target.value })}
-                      placeholder="01, 02..."
-                    />
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: 14 }}>
-                  <label className="erp-label">Kapasitas Beban Maksimum (Kg)</label>
-                  <input
-                    type="number"
-                    className="erp-input"
-                    value={binForm.max_weight_kg}
-                    onChange={(e) => setBinForm({ ...binForm, max_weight_kg: Number(e.target.value) })}
-                  />
-                </div>
-              </div>
-
-              <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 20px' }}>
-                <button type="button" className="erp-btn secondary" onClick={() => setIsBinModalOpen(false)}>
-                  Batal
-                </button>
-                <button type="submit" className="erp-btn erp-btn-primary" disabled={submitting}>
-                  {submitting ? 'Menyimpan...' : 'Simpan Bin'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {binForm && selectedWarehouse && (
+        <BinDrawer warehouseId={selectedWarehouse.id} racks={racks} bin={binForm.bin} canDelete={canDelete} onClose={() => setBinForm(null)} onError={fail}
+          onSaved={(msg) => { setBinForm(null); notify(msg); loadBins(selectedWarehouse.id); loadWarehouses(); }} />
       )}
     </div>
   );
