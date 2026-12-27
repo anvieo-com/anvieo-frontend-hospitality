@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import OrganizationSelect from './OrganizationSelect';
 import {
   Users,
   Plus,
@@ -19,6 +20,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 
+const EMPTY_FORM = { name: '', emails: '', contact_numbers: '', job_title: '', organization_id: '' };
+
 export default function PersonsListPage() {
   const { canCreate, canUpdate, canDelete, hasCode } = useCrmPerm('persons');
   const canAnonymize = hasCode('crm.persons.anonymize');
@@ -32,13 +35,7 @@ export default function PersonsListPage() {
   // Drawer
   const [showDrawer, setShowDrawer] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    emails: '',
-    contact_numbers: '',
-    job_title: '',
-    organization_name: '',
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
 
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
   const notify = (msg: string, ok = true) => {
@@ -95,12 +92,14 @@ export default function PersonsListPage() {
           ? formData.contact_numbers.split(',').map((s) => ({ value: s.trim(), label: 'work' }))
           : [],
         job_title: formData.job_title,
+        organization_id: formData.organization_id || null,
       });
       notify('Kontak baru berhasil ditambahkan');
       setShowDrawer(false);
+      setFormData(EMPTY_FORM);
       fetchPersons();
     } catch (err: any) {
-      notify(err?.message || 'Gagal membuat kontak', false);
+      notify(apiErrorMessage(err, 'Gagal membuat kontak'), false);
     } finally {
       setSaving(false);
     }
@@ -110,7 +109,7 @@ export default function PersonsListPage() {
     if (search) {
       const q = search.toLowerCase();
       const matchName = p.name?.toLowerCase().includes(q);
-      const matchOrg = p.organization?.name?.toLowerCase().includes(q);
+      const matchOrg = p.organization_name?.toLowerCase().includes(q);
       return matchName || matchOrg;
     }
     return true;
@@ -202,7 +201,7 @@ export default function PersonsListPage() {
                       )}
                     </td>
                     <td>{p.job_title || '-'}</td>
-                    <td>{p.organization?.name || '-'}</td>
+                    <td>{p.organization_name || '-'}</td>
                     <td>
                       <div style={{ fontSize: 12 }}>{emails}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{phones}</div>
@@ -269,6 +268,14 @@ export default function PersonsListPage() {
                     placeholder="General Manager HR / Event Director"
                     value={formData.job_title}
                     onChange={(e) => setFormData({ ...formData, job_title: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="erp-label">Perusahaan</label>
+                  <OrganizationSelect
+                    value={formData.organization_id}
+                    onChange={(organization_id) => setFormData({ ...formData, organization_id })}
+                    disabled={saving}
                   />
                 </div>
                 <div>

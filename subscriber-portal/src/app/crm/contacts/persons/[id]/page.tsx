@@ -3,9 +3,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, apiErrorMessage } from '@/lib/api';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import OrganizationSelect from '../OrganizationSelect';
 import { ArrowLeft, User, Building, Mail, Phone, ShieldAlert, Calendar, Briefcase } from 'lucide-react';
 
 export default function PersonDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -45,6 +46,24 @@ export default function PersonDetailPage({ params }: { params: Promise<{ id: str
   useEffect(() => {
     fetchPersonDetail();
   }, [fetchPersonDetail]);
+
+  // null = tidak sedang mengubah perusahaan
+  const [orgDraft, setOrgDraft] = useState<string | null>(null);
+  const [savingOrg, setSavingOrg] = useState(false);
+
+  const handleSaveOrg = async () => {
+    setSavingOrg(true);
+    try {
+      const res = await api.put(`/crm/contacts/persons/${personId}`, { organization_id: orgDraft || null });
+      setPerson(res?.data || res);
+      setOrgDraft(null);
+      notify('Perusahaan kontak berhasil disimpan');
+    } catch (err) {
+      notify(apiErrorMessage(err, 'Gagal menyimpan perusahaan kontak'), false);
+    } finally {
+      setSavingOrg(false);
+    }
+  };
 
   const handleAnonymize = async () => {
     if (!confirm('Apakah Anda yakin ingin menganonimkan data pribadi kontak ini sesuai ketentuan UU PDP? Tindakan ini tidak dapat dibatalkan.')) return;
@@ -117,7 +136,39 @@ export default function PersonDetailPage({ params }: { params: Promise<{ id: str
               </div>
               <div>
                 <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Perusahaan:</span>
-                <div>{person?.organization?.name || '-'}</div>
+                {orgDraft === null ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {person?.organization_name ? (
+                      <Link href={`/crm/contacts/organizations/${person.organization_id}`} style={{ color: 'var(--brand)' }}>
+                        {person.organization_name}
+                      </Link>
+                    ) : (
+                      '-'
+                    )}
+                    {canUpdate && person && (
+                      <button type="button" className="erp-btn" onClick={() => setOrgDraft(person.organization_id || '')}>
+                        Ubah
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <OrganizationSelect
+                      value={orgDraft}
+                      onChange={setOrgDraft}
+                      currentName={person?.organization_name}
+                      disabled={savingOrg}
+                    />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveOrg} disabled={savingOrg}>
+                        {savingOrg ? 'Menyimpan...' : 'Simpan'}
+                      </button>
+                      <button type="button" className="erp-btn" onClick={() => setOrgDraft(null)} disabled={savingOrg}>
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
                 <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>Email:</span>
