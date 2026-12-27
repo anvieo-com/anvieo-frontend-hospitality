@@ -378,6 +378,8 @@
 
 /* Sidebar Badges */
 .badge {
+  background-color: var(--text-sub);
+  color: var(--bg-sidebar);
   font-size: 10px;
   font-weight: 700;
   padding: 1px 6px;
@@ -390,21 +392,22 @@
   justify-content: center;
 }
 
-.parentBadge {
-  background: #ef4444 !important;
-  background-color: #ef4444 !important;
-  color: #ffffff !important;
-  border: none !important;
-  box-shadow: 0 1px 3px rgba(239, 68, 68, 0.4) !important;
+.badgeAlert {
+  background-color: var(--danger);
+  color: #ffffff;
 }
 
-:global([data-theme="dark"]) .parentBadge,
-:global(.dark) .parentBadge {
-  background: #ef4444 !important;
-  background-color: #ef4444 !important;
-  color: #ffffff !important;
-  border: none !important;
-  box-shadow: 0 1px 4px rgba(239, 68, 68, 0.5) !important;
+.badgeCollapsed {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  border: 1.5px solid var(--bg-sidebar);
+  border-radius: 7px;
+  font-size: 8.5px;
+  line-height: 1;
 }
 
 

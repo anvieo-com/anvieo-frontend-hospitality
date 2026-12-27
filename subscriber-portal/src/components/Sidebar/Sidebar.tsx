@@ -85,7 +85,6 @@ const NavItem = ({
   badgeCount, 
   getBadgeCount,
   getBadgeMeta,
-  getBadgeColor,
   currentFullUrl,
   currentPathname
 }: { 
@@ -94,7 +93,6 @@ const NavItem = ({
   badgeCount?: number, 
   getBadgeCount?: (item: any) => number | undefined,
   getBadgeMeta?: (item: any) => BadgeMeta | undefined,
-  getBadgeColor?: (item: any) => string | undefined,
   currentFullUrl: string,
   currentPathname: string
 }) => {
@@ -104,27 +102,23 @@ const NavItem = ({
   const isDark = theme === 'dark';
   
   const hasSubItems = item.subItems && item.subItems.length > 0;
-  const isParent = Boolean(hasSubItems || level === 0);
+  const showRedBadge = level === 0 || !hasSubItems;
   const isActive = isUrlActive(item.href, currentFullUrl, currentPathname);
 
-  // Calculate effective badge & color: direct match + recursive sum from all descendants (with key deduplication)
-  const { effectiveBadge, effectiveColor } = useMemo(() => {
+  // Count direct matches and descendants, deduplicating by notification key.
+  const effectiveBadge = useMemo(() => {
     // If it's a leaf item (no subItems)
     if (!hasSubItems) {
       const meta = getBadgeMeta ? getBadgeMeta(item) : undefined;
       const count = badgeCount || (meta?.count);
-      return {
-        effectiveBadge: count && count > 0 ? count : undefined,
-        effectiveColor: meta?.color || '#ef4444'
-      };
+      return count && count > 0 ? count : undefined;
     }
 
     if (!getBadgeCount && !getBadgeMeta) {
-      return { effectiveBadge: badgeCount, effectiveColor: '#ef4444' };
+      return badgeCount;
     }
 
     let total = 0;
-    let highestColor = '#3b82f6';
     const countedKeys = new Set<string>();
 
     const countBadges = (items: any[]) => {
@@ -134,11 +128,6 @@ const NavItem = ({
           if (!countedKeys.has(meta.key)) {
             countedKeys.add(meta.key);
             total += meta.count;
-            if (meta.color === '#ef4444' || meta.color === '#dc2626') {
-              highestColor = '#ef4444';
-            } else if (highestColor !== '#ef4444' && (meta.color === '#f97316' || meta.color === '#f59e0b')) {
-              highestColor = meta.color;
-            }
           }
         } else if (getBadgeCount) {
           const count = getBadgeCount(sub);
@@ -151,11 +140,8 @@ const NavItem = ({
     countBadges(item.subItems);
 
     const resultCount = total > 0 ? total : badgeCount;
-    return {
-      effectiveBadge: resultCount && resultCount > 0 ? resultCount : undefined,
-      effectiveColor: isParent ? '#ef4444' : highestColor
-    };
-  }, [badgeCount, item, hasSubItems, isParent, getBadgeCount, getBadgeMeta, level]);
+    return resultCount && resultCount > 0 ? resultCount : undefined;
+  }, [badgeCount, item, hasSubItems, getBadgeCount, getBadgeMeta]);
 
   const [isOpen, setIsOpen] = useState(() => {
     return hasActiveDescendant(item, currentFullUrl, currentPathname);
@@ -246,26 +232,9 @@ const NavItem = ({
           <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '', color: iconColor(item.icon), position: 'relative' }}>
             <MenuIcon name={item.icon} />
             {sidebarCollapsed && effectiveBadge && effectiveBadge > 0 && (
-              <span 
-                className={`${styles.badge} ${styles.parentBadge}`}
-                data-keep-color="true"
-                style={{
-                  position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  minWidth: 14,
-                  height: 14,
-                  borderRadius: 7,
-                  background: '#ef4444',
-                  color: '#ffffff',
-                  fontSize: 8.5,
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '0 2px',
-                  border: isDark ? '1.5px solid #0a0a0a' : '1.5px solid #ffffff'
-                }}
+              <span
+                className={`${styles.badge} ${styles.badgeAlert} ${styles.badgeCollapsed}`}
+                title={`${effectiveBadge} transaksi / perhatian`}
               >
                 {effectiveBadge > 9 ? '9+' : effectiveBadge}
               </span>
@@ -286,26 +255,9 @@ const NavItem = ({
       </div>
       
       {!sidebarCollapsed && effectiveBadge && effectiveBadge > 0 && (
-        <span 
-          className={`${styles.badge} ${isParent ? styles.parentBadge : ''}`}
-          data-keep-color="true"
+        <span
+          className={`${styles.badge} ${showRedBadge ? styles.badgeAlert : ''}`}
           title={`${effectiveBadge} transaksi / perhatian`}
-          style={{
-            background: isParent ? '#ef4444' : (effectiveColor || (isDark ? '#334155' : '#f1f5f9')),
-            color: isParent ? '#ffffff' : (effectiveColor ? '#ffffff' : (isDark ? '#cbd5e1' : '#475569')),
-            border: isParent || effectiveColor ? 'none' : (isDark ? '1px solid #475569' : '1px solid #cbd5e1'),
-            fontSize: 10,
-            fontWeight: 700,
-            padding: '1px 6px',
-            borderRadius: 10,
-            minWidth: 18,
-            textAlign: 'center',
-            lineHeight: '16px',
-            boxShadow: isParent ? '0 1px 3px rgba(239, 68, 68, 0.4)' : 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
         >
           {effectiveBadge > 99 ? '99+' : effectiveBadge}
         </span>
@@ -379,7 +331,6 @@ const NavItem = ({
                 badgeCount={subBadge} 
                 getBadgeCount={getBadgeCount} 
                 getBadgeMeta={getBadgeMeta}
-                getBadgeColor={getBadgeColor}
                 currentFullUrl={currentFullUrl}
                 currentPathname={currentPathname}
               />
@@ -396,7 +347,6 @@ const NavItemWithBadge = ({
   level = 0, 
   getBadgeCount,
   getBadgeMeta,
-  getBadgeColor,
   currentFullUrl,
   currentPathname
 }: { 
@@ -404,7 +354,6 @@ const NavItemWithBadge = ({
   level?: number, 
   getBadgeCount: (item: any) => number | undefined,
   getBadgeMeta?: (item: any) => BadgeMeta | undefined,
-  getBadgeColor?: (item: any) => string | undefined,
   currentFullUrl: string,
   currentPathname: string
 }) => {
@@ -444,7 +393,6 @@ const NavItemWithBadge = ({
       badgeCount={totalBadgeCount} 
       getBadgeCount={getBadgeCount} 
       getBadgeMeta={getBadgeMeta}
-      getBadgeColor={getBadgeColor}
       currentFullUrl={currentFullUrl}
       currentPathname={currentPathname}
     />
@@ -506,7 +454,7 @@ function SidebarContent() {
   const [filter, setFilter] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isPrimaryContact, setIsPrimaryContact] = useState(false);
-  const { getBadgeCount, getBadgeMeta, getBadgeColor } = useBadge();
+  const { getBadgeCount, getBadgeMeta } = useBadge();
   const hasFetchedMenuRef = useRef(false);
   const isFetchingMenuRef = useRef(false);
 
@@ -647,7 +595,6 @@ function SidebarContent() {
               item={item} 
               getBadgeCount={getBadgeCount} 
               getBadgeMeta={getBadgeMeta}
-              getBadgeColor={getBadgeColor}
               currentFullUrl={currentFullUrl}
               currentPathname={pathname}
             />
