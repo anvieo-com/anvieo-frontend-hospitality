@@ -9,6 +9,7 @@ import {
   AlertTriangle, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MARKER_ASSETS } from '@/lib/localAssets';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
   pending: { color: '#854d0e', bg: '#fef9c3', border: '#fde68a', label: 'Menunggu' },
@@ -31,17 +32,16 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
       const L = await import('leaflet');
       if (cancelled) return;
       await import('leaflet/dist/leaflet.css');
+      if (cancelled || !containerRef.current) return;
       leafletRef.current = L;
 
       const map = L.map(containerRef.current!).setView([lat || DEFAULT_CENTER[0], lng || DEFAULT_CENTER[1]], lat ? 15 : 5);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OSM',
+      L.tileLayer(MAP_TILE_URL, {
+        attribution: MAP_ATTRIBUTION,
       }).addTo(map);
 
       const icon = L.icon({
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+        ...MAP_MARKER_ASSETS,
         iconSize: [25, 41], iconAnchor: [12, 41],
       });
 
@@ -59,7 +59,13 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
       mapRef.current = map;
       markerRef.current = marker;
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      mapRef.current?.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+      leafletRef.current = null;
+    };
   }, []);
 
   useEffect(() => {

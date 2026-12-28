@@ -7,7 +7,6 @@ import { apiErrorMessage } from '@/lib/api';
 import { formatRupiah, formatServerTime, JournalPosting } from '@/lib/restaurant';
 import JournalNotice from './JournalNotice';
 import PosSelect2 from './PosSelect2';
-import styles from './pos.module.css';
 
 export interface PosRegister {
   id: string;
@@ -37,7 +36,7 @@ export interface PosSession {
   cash_discrepancy: number;
 }
 
-const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#64748b' };
+const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' };
 
 /** Buka shift (tanpa `session`) atau tutup shift. Uang laci dihitung dulu, baru sistem menunjukkan selisihnya. */
 export default function ShiftModal({ session, registers, registerId, unpaidCount, onRegisterChange, onChanged, onClose }: {
@@ -85,11 +84,11 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
   );
 
   return (
-    <div className={styles.modalBackdrop}>
-      <div className={styles.modalDialog} role="dialog" aria-label={closing ? 'Tutup shift' : 'Buka shift'} style={{ width: 440, height: 'auto', overflow: 'visible' }}>
-        <div className={styles.modalHeader}>
-          <h3 className={styles.modalTitle}><Monitor size={18} color="#ea580c" /> {closing ? `Tutup Shift ${closing.session_number}` : 'Buka Shift Kasir'}</h3>
-          <button type="button" onClick={onClose} disabled={saving} className={styles.modalCloseBtn} title="Tutup dialog"><X size={18} /></button>
+    <div className="erp-pos-modal-backdrop">
+      <div className="erp-pos-modal-dialog" role="dialog" aria-label={closing ? 'Tutup shift' : 'Buka shift'} style={{ width: 440, height: 'auto', overflow: 'visible' }}>
+        <div className="erp-pos-modal-header">
+          <h3 className="erp-pos-modal-title"><Monitor size={18} className="erp-pos-text-accent" /> {closing ? `Tutup Shift ${closing.session_number}` : 'Buka Shift Kasir'}</h3>
+          <button type="button" onClick={onClose} disabled={saving} className="erp-pos-modal-close-btn" title="Tutup dialog"><X size={18} /></button>
         </div>
 
         {result ? (
@@ -100,8 +99,8 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
             {line('Kas keluar', -result.session.total_cash_out)}
             {line('Seharusnya di laci', result.session.expected_closing_cash, true)}
             {line('Hasil hitung', result.session.actual_closing_cash, true)}
-            <div style={{ color: result.session.cash_discrepancy ? '#dc2626' : '#15803d' }}>{line('Selisih', result.session.cash_discrepancy, true)}</div>
-            <hr className={styles.summaryDottedLine} />
+            <div className={result.session.cash_discrepancy ? 'erp-pos-text-danger' : 'erp-pos-text-success'}>{line('Selisih', result.session.cash_discrepancy, true)}</div>
+            <hr className="erp-pos-summary-dotted-line" />
             {line(`Total penjualan (${result.session.total_orders_count} order)`, result.session.total_sales_amount, true)}
             {line('Kartu', result.session.total_card_sales)}
             {line('QRIS', result.session.total_qris_sales)}
@@ -109,14 +108,14 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
             {line('Tagih ke kamar dan lainnya', result.session.total_sales_amount - result.session.total_cash_sales - result.session.total_card_sales
               - result.session.total_qris_sales - result.session.total_transfer_sales)}
             <JournalNotice postings={result.postings} />
-            <button type="button" onClick={onClose} className={styles.btnApplyDiscount} style={{ background: '#ea580c' }}>Selesai</button>
+            <button type="button" onClick={onClose} className="erp-pos-btn-apply-discount">Selesai</button>
           </div>
         ) : (
           <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {closing ? (
-              <div style={{ fontSize: 12.5, color: '#64748b' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 {register?.name} · dibuka {formatServerTime(closing.opened_at)}
-                {unpaidCount > 0 && <div style={{ color: '#b45309', fontWeight: 700 }}>Masih ada {unpaidCount} order belum lunas. Order itu bisa dibayar di shift berikutnya.</div>}
+                {unpaidCount > 0 && <div className="erp-pos-text-warning" style={{ fontWeight: 700 }}>Masih ada {unpaidCount} order belum lunas. Order itu bisa dibayar di shift berikutnya.</div>}
               </div>
             ) : (
               <div>
@@ -134,9 +133,9 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
                   placeholder="Pilih mesin kasir..."
                   fullWidth
                 />
-                {registers.length === 0 && <div style={{ fontSize: 12, color: '#dc2626' }}>Belum ada mesin kasir untuk cabang ini.</div>}
+                {registers.length === 0 && <div className="erp-pos-text-danger" style={{ fontSize: 12 }}>Belum ada mesin kasir untuk cabang ini.</div>}
                 {busy && (
-                  <div style={{ fontSize: 12, color: '#dc2626' }}>
+                  <div className="erp-pos-text-danger" style={{ fontSize: 12 }}>
                     Shift {busy.session_number} milik {busy.cashier_name || 'kasir lain'} belum ditutup sejak {formatServerTime(busy.opened_at)}.
                   </div>
                 )}
@@ -144,19 +143,19 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
             )}
             <label>
               <span style={label}>{closing ? 'Uang tunai di laci (hasil hitung)' : 'Modal awal di laci'}</span>
-              <input type="number" min={0} aria-label="Uang tunai di laci" value={cash} onChange={e => setCash(e.target.value)} className={styles.dialogInputField} autoFocus />
+              <input type="number" min={0} aria-label="Uang tunai di laci" value={cash} onChange={e => setCash(e.target.value)} className="erp-pos-dialog-input-field" autoFocus />
             </label>
             <label>
               <span style={label}>Catatan (opsional)</span>
-              <input type="text" aria-label="Catatan shift" value={notes} onChange={e => setNotes(e.target.value)} className={styles.dialogInputField} />
+              <input type="text" aria-label="Catatan shift" value={notes} onChange={e => setNotes(e.target.value)} className="erp-pos-dialog-input-field" />
             </label>
-            {error && <div role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: '#dc2626' }}>{error}</div>}
+            {error && <div role="alert" className="erp-pos-text-danger" style={{ fontSize: 12.5, fontWeight: 600 }}>{error}</div>}
             <button
               type="button"
               onClick={submit}
               disabled={saving || cash === '' || Number(cash) < 0 || (!closing && (!register || Boolean(busy)))}
-              className={styles.btnApplyDiscount}
-              style={{ background: '#ea580c', opacity: saving || cash === '' || (!closing && (!register || busy)) ? 0.5 : 1 }}
+              className="erp-pos-btn-apply-discount"
+              style={{ opacity: saving || cash === '' || (!closing && (!register || busy)) ? 0.5 : 1 }}
             >
               {saving ? 'Menyimpan...' : closing ? 'Tutup Shift' : 'Buka Shift'}
             </button>

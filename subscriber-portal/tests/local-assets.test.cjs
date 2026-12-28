@@ -1,0 +1,149 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+for (const extension of ['.ts', '.tsx']) {
+  require.extensions[extension] = (mod, filename) => {
+    mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.CommonJS,
+        esModuleInterop: true,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText, filename);
+  };
+}
+
+const root = path.join(__dirname, '..');
+const assets = require('../src/lib/localAssets.ts');
+const oldLoad = Module._load;
+let GuestAvatar;
+try {
+  Module._load = function (name, ...args) {
+    if (name === '@/lib/localAssets') return assets;
+    return oldLoad.call(this, name, ...args);
+  };
+  GuestAvatar = require('../src/components/hotel/GuestAvatar.tsx').default;
+} finally {
+  Module._load = oldLoad;
+}
+const { GET } = require('../src/app/api/tiles/[z]/[x]/[y]/route.ts');
+
+test('legacy preset avatars resolve locally; uploaded photos remain unchanged', () => {
+  const presets = [
+    '1534528741775-53994a69daeb', '1507003211169-0a1dd7228f2d',
+    '1494790108377-be9c29b29330', '1500648767791-00dcc994a43e',
+  ];
+  for (const [i, id] of presets.entries()) {
+    const legacy = `https://images.unsplash.com/photo-${id}?w=150&q=80`;
+    assert.equal(assets.resolveProfileAvatar(legacy), assets.PROFILE_AVATARS[i]);
+  }
+  assert.equal(assets.resolveProfileAvatar('/uploads/user-photo.png'), '/uploads/user-photo.png');
+  assert.equal(assets.resolveProfileAvatar('data:image/png;base64,abc'), 'data:image/png;base64,abc');
+  assert.equal(assets.resolveProfileAvatar('https://example.com/own-photo.png'), 'https://example.com/own-photo.png');
+  assert.equal(assets.resolveProfileAvatar('https://ui-avatars.com/api/?name=Private+Guest'), '');
+  assert.equal(assets.resolveProductImage('https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800'), assets.PRODUCT_PLACEHOLDER);
+  assert.equal(assets.resolveStorefrontImage('https://images.unsplash.com/photo-1578575437130-527eed3abbec'), assets.STOREFRONT_PLACEHOLDER);
+  assert.equal(assets.resolveProductImage('/uploads/product.png'), '/uploads/product.png');
+});
+
+test('guest initials render without an image request; actual photo is retained', () => {
+  for (const photoUrl of [undefined, '', 'https://ui-avatars.com/api/?name=Guest']) {
+    const fallback = renderToStaticMarkup(React.createElement(GuestAvatar, {
+      photoUrl, name: 'Guest Test', initials: 'GT',
+    }));
+    assert.ok(fallback.includes('GT'));
+    assert.doesNotMatch(fallback, /<img\b|https?:\/\//);
+  }
+  const photo = renderToStaticMarkup(React.createElement(GuestAvatar, {
+    photoUrl: '/uploads/guest.png', name: 'Guest Test', initials: 'GT',
+  }));
+  assert.match(photo, /<img[^>]*src="\/uploads\/guest.png"/);
+});
+
+test('local PNG assets exist and map clients share the internal tile route', () => {
+  for (const asset of [
+    ...assets.PROFILE_AVATARS, assets.PRODUCT_PLACEHOLDER,
+    assets.STOREFRONT_PLACEHOLDER, ...Object.values(assets.MAP_MARKER_ASSETS),
+  ]) {
+    const file = fs.readFileSync(path.join(root, 'public', asset));
+    assert.ok(file.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])));
+  }
+  assert.equal(assets.MAP_TILE_URL, '/api/tiles/{z}/{x}/{y}.png');
+  for (const filename of [
+    'src/components/MapView.tsx', 'src/components/MapModal.tsx',
+    'src/components/BranchMap.tsx', 'src/app/hrm/absensi/titik-absensi/page.tsx',
+  ]) {
+    const source = fs.readFileSync(path.join(root, filename), 'utf8');
+    assert.match(source, /tileLayer\(MAP_TILE_URL/);
+    assert.match(source, /leaflet\/dist\/leaflet\.css/);
+    assert.doesNotMatch(source, /https?:\/\/[^'"\s]*(?:unpkg\.com|tile\.openstreetmap\.org)/);
+  }
+});
+
+test('no application-hardcoded external avatar or image CDN URLs remain', () => {
+  function check(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) check(file);
+      else if (/\.(?:ts|tsx|css|js|jsx)$/.test(file)) {
+        assert.doesNotMatch(fs.readFileSync(file, 'utf8'),
+          /https?:\/\/(?:unpkg\.com|images\.unsplash\.com|ui-avatars\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)/,
+          file);
+      }
+    }
+  }
+  check(path.join(root, 'src'));
+});
+
+test('tile proxy validates bounds, uses existing tiles, deduplicates misses and refuses invalid data', async () => {
+  const png = fs.readFileSync(path.join(root, 'public', assets.MAP_MARKER_ASSETS.iconUrl));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'anvieo-tiles-'));
+  const cwd = process.cwd();
+  const originalFetch = global.fetch;
+  let fetchCount = 0;
+  const get = (z, x, y) => GET(null, { params: Promise.resolve({z, x, y}) });
+  try {
+    process.chdir(temp);
+    fs.mkdirSync('public/tiles/2/1', { recursive: true });
+    fs.writeFileSync('public/tiles/2/1/1.png', png);
+    global.fetch = async (url) => {
+      fetchCount++;
+      assert.equal(url, 'https://tile.openstreetmap.org/2/1/2.png');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return new Response(png, { headers: {'Content-Type':'image/png'} });
+    };
+    for (const coords of [['20','1','1'],['2','4','1'],['2','1','../2'],['-1','0','0'],['2','1','1.png.foo']]) {
+      assert.equal((await get(...coords)).status, 400);
+    }
+    const local = await get('2','1','1.png');
+    assert.equal(local.status, 200);
+    assert.ok(Buffer.from(await local.arrayBuffer()).equals(png));
+    assert.equal(fetchCount, 0);
+    const responses = await Promise.all([get('2','1','2.png'), get('2','1','2')]);
+    assert.ok(responses.every(r => r.status === 200));
+    assert.equal(fetchCount, 1);
+    assert.ok(fs.readFileSync('public/tiles/2/1/2.png').equals(png));
+    assert.equal((await get('2','1','2')).status, 200);
+    assert.equal(fetchCount, 1);
+    global.fetch = async () => {
+      fetchCount++;
+      return new Response('not a tile');
+    };
+    const failure = await get('2','1','3');
+    assert.equal(failure.status, 502);
+    assert.equal(failure.headers.get('Cache-Control'), 'no-store');
+    assert.equal(fs.existsSync('public/tiles/2/1/3.png'), false);
+  } finally {
+    process.chdir(cwd);
+    global.fetch = originalFetch;
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

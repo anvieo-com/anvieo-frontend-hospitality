@@ -1,5 +1,7 @@
 'use client';
 
+import { ShiftInformation } from '@/components/hotel/CashierShift';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Calendar, DoorOpen, BedDouble, Globe, Search, RotateCcw, Check, X, ChevronRight,
@@ -955,6 +957,7 @@ export default function BookingWizard({
           onClose={onClose}
           zIndex={110000}
         >
+                <ShiftInformation />
                 {/* ════════════════════════════════════════════════════════════════
                     STEP 1: SELECT BOOKING INFO
                     ════════════════════════════════════════════════════════════════ */}

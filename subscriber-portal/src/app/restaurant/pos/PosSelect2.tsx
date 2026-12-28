@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import styles from './pos.module.css';
 
 export interface PosSelect2Option {
   value: string;
@@ -73,11 +72,11 @@ export default function PosSelect2({
   return (
     <div
       ref={containerRef}
-      className={`${styles.posSelect2Container} ${fullWidth ? styles.posSelect2FullWidth : ''} ${className}`}
+      className={`erp-pos-pos-select2-container ${fullWidth ? 'erp-pos-pos-select2-full-width' : ''} ${className}`}
       style={{ minWidth: fullWidth ? '100%' : minWidth, width: fullWidth ? '100%' : undefined, ...style }}
     >
       <div
-        className={`${styles.posSelect2Trigger} ${isOpen ? styles.posSelect2TriggerOpen : ''}`}
+        className={`erp-pos-pos-select2-trigger ${isOpen ? 'erp-pos-pos-select2-trigger-open' : ''}`}
         style={disabled ? { opacity: 0.7, cursor: 'not-allowed' } : undefined}
         onClick={() => {
           if (disabled) return;
@@ -85,32 +84,32 @@ export default function PosSelect2({
           setSearchQuery('');
         }}
       >
-        <div className={styles.posSelect2TriggerLeft}>
-          {icon && <span className={styles.posSelect2TriggerIcon}>{icon}</span>}
+        <div className="erp-pos-pos-select2-trigger-left">
+          {icon && <span className="erp-pos-pos-select2-trigger-icon">{icon}</span>}
           {selectedOption?.icon && (
-            <span className={styles.posSelect2TriggerIcon}>{selectedOption.icon}</span>
+            <span className="erp-pos-pos-select2-trigger-icon">{selectedOption.icon}</span>
           )}
-          <span className={styles.posSelect2TriggerText}>
+          <span className="erp-pos-pos-select2-trigger-text">
             {selectedOption ? selectedOption.label : placeholder}
           </span>
         </div>
-        <span className={styles.posSelect2TriggerChevron}>
-          {isOpen ? <ChevronUp size={14} color="#ea580c" /> : <ChevronDown size={14} />}
+        <span className="erp-pos-pos-select2-trigger-chevron">
+          {isOpen ? <ChevronUp size={14} className="erp-pos-text-accent" /> : <ChevronDown size={14} />}
         </span>
       </div>
 
       {isOpen && (
-        <div className={styles.posSelect2Menu}>
+        <div className="erp-pos-pos-select2-menu">
           {/* Select2 Search Filter Input */}
-          <div className={styles.posSelect2SearchWrap}>
-            <Search size={14} color="#94a3b8" />
+          <div className="erp-pos-pos-select2-search-wrap">
+            <Search size={14} className="erp-pos-text-muted" />
             <input
               ref={searchInputRef}
               type="text"
               placeholder={searchPlaceholder}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className={styles.posSelect2SearchInput}
+              className="erp-pos-pos-select2-search-input"
               onClick={e => e.stopPropagation()}
             />
             {searchQuery && (
@@ -121,7 +120,7 @@ export default function PosSelect2({
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8', display: 'flex' }}
+                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex' }}
               >
                 <X size={12} />
               </button>
@@ -129,9 +128,9 @@ export default function PosSelect2({
           </div>
 
           {/* Options List */}
-          <div className={styles.posSelect2List}>
+          <div className="erp-pos-pos-select2-list">
             {filteredOptions.length === 0 ? (
-              <div className={styles.posSelect2Empty}>
+              <div className="erp-pos-pos-select2-empty">
                 Tidak ada data yang cocok
               </div>
             ) : (
@@ -145,14 +144,14 @@ export default function PosSelect2({
                       setIsOpen(false);
                       setSearchQuery('');
                     }}
-                    className={`${styles.posSelect2Option} ${isSelected ? styles.posSelect2OptionActive : ''}`}
+                    className={`erp-pos-pos-select2-option ${isSelected ? 'erp-pos-pos-select2-option-active' : ''}`}
                   >
-                    <div className={styles.posSelect2OptionLeft}>
+                    <div className="erp-pos-pos-select2-option-left">
                       {opt.icon && <span>{opt.icon}</span>}
-                      <span>{opt.label}{opt.subLabel && <small style={{ display: 'block', color: '#94a3b8' }}>{opt.subLabel}</small>}</span>
+                      <span>{opt.label}{opt.subLabel && <small style={{ display: 'block', color: 'var(--text-secondary)' }}>{opt.subLabel}</small>}</span>
                     </div>
                     {isSelected && (
-                      <Check size={14} color="#ea580c" strokeWidth={2.5} />
+                      <Check size={14} className="erp-pos-text-accent" strokeWidth={2.5} />
                     )}
                   </div>
                 );

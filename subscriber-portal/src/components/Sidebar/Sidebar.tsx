@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Search, ChevronDown, ChevronRight, HelpCircle, X } from 'lucide-react';
 import styles from './Sidebar.module.css';
@@ -235,8 +236,14 @@ const NavItem = ({
   // Hanya ikon modul yang berwarna di tema gelap; menu di bawahnya memanggil tanpa nama ikon supaya tetap abu-abu.
   const iconColor = (iconName?: string) => {
     if (isActive) return isDark ? '#60a5fa' : '#2563eb';
-    return (isDark && menuIconDarkColor(iconName)) || '#94a3b8';
+    return (isDark && menuIconDarkColor(iconName)) || (isDark ? '#94a3b8' : '#0f172a');
   };
+
+  // The tooltip uses the same label as the permission-filtered module menu.
+  const moduleTooltipProps = level === 0 ? {
+    'data-module-tooltip': item.title,
+    'aria-label': item.title,
+  } : {};
 
   const content = (
     <>
@@ -332,6 +339,7 @@ const NavItem = ({
             className={navItemClass}
             style={navItemStyle}
             data-keep-color="true"
+            {...moduleTooltipProps}
           >
             {content}
           </a>
@@ -341,6 +349,7 @@ const NavItem = ({
             className={navItemClass}
             style={navItemStyle}
             data-keep-color="true"
+            {...moduleTooltipProps}
             scroll={false}
             onClick={() => {
               if (item.href && item.href.includes('/hotel/stay-view')) {
@@ -360,6 +369,16 @@ const NavItem = ({
         <div 
           className={navItemClass}
           onClick={handleClick}
+          {...moduleTooltipProps}
+          role={isModuleHeader ? 'button' : undefined}
+          tabIndex={isModuleHeader ? 0 : undefined}
+          aria-expanded={isModuleHeader ? isOpen && !sidebarCollapsed : undefined}
+          onKeyDown={isModuleHeader ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setIsOpen(open => !open);
+            }
+          } : undefined}
           style={navItemStyle}
           data-keep-color="true"
         >
@@ -474,9 +493,32 @@ function SidebarContent() {
   const [currentFullUrl, setCurrentFullUrl] = useState<string>(fullPath);
   const [activeTabOverride, setActiveTabOverride] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState<boolean>(false);
+  const [moduleTooltip, setModuleTooltip] = useState<{ name: string; left: number; top: number } | null>(null);
+
+  const getModuleAnchor = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLElement>('[data-module-tooltip]') : null;
+
+  const showModuleTooltip = (anchor: HTMLElement | null) => {
+    const name = anchor?.dataset.moduleTooltip;
+    if (!anchor || !name) return;
+    const rect = anchor.getBoundingClientRect();
+    setModuleTooltip({
+      name,
+      left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - 260)),
+      top: Math.max(24, Math.min(rect.top + rect.height / 2, window.innerHeight - 24)),
+    });
+  };
+
+  useEffect(() => {
+    setModuleTooltip(null);
+    const hideTooltip = () => setModuleTooltip(null);
+    window.addEventListener('resize', hideTooltip);
+    return () => window.removeEventListener('resize', hideTooltip);
+  }, [pathname, sidebarCollapsed]);
 
   const handleSidebarScroll = useCallback((e: React.UIEvent<HTMLElement>) => {
     setIsScrolled(e.currentTarget.scrollTop > 2);
+    setModuleTooltip(null);
   }, []);
 
   const handleSearchChange = useCallback((fullUrl: string, tab: string) => {
@@ -601,6 +643,20 @@ function SidebarContent() {
     <aside
       className={`${styles.sidebar} ${isScrolled ? styles.scrolled : ''}`}
       onScroll={handleSidebarScroll}
+      onMouseOver={(e) => {
+        const anchor = getModuleAnchor(e.target);
+        if (anchor && anchor !== getModuleAnchor(e.relatedTarget)) showModuleTooltip(anchor);
+      }}
+      onMouseOut={(e) => {
+        const anchor = getModuleAnchor(e.target);
+        if (anchor && anchor !== getModuleAnchor(e.relatedTarget)) setModuleTooltip(null);
+      }}
+      onFocus={(e) => showModuleTooltip(getModuleAnchor(e.target))}
+      onBlur={() => setModuleTooltip(null)}
+      onClickCapture={() => setModuleTooltip(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setModuleTooltip(null);
+      }}
     >
       <Suspense fallback={null}>
         <SearchParamSidebarWatcher onChange={handleSearchChange} />
@@ -665,6 +721,8 @@ function SidebarContent() {
           className={pathname === '/help' ? `${styles.navItem} ${styles.active}` : styles.navItem}
           style={{ paddingLeft: '16px' }}
           data-keep-color="true"
+          data-module-tooltip="Bantuan"
+          aria-label="Bantuan"
         >
           <div className={styles.navItemLeft} style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '0' : '' }}>
             <span className={styles.icon} style={{ margin: sidebarCollapsed ? '0' : '' }}>
@@ -674,6 +732,17 @@ function SidebarContent() {
           </div>
         </Link>
       </div>
+      {moduleTooltip && createPortal(
+        <div
+          className={styles.moduleTooltip}
+          role="tooltip"
+          data-keep-color="true"
+          style={{ left: moduleTooltip.left, top: moduleTooltip.top }}
+        >
+          {moduleTooltip.name}
+        </div>,
+        document.body
+      )}
     </aside>
   );
 }

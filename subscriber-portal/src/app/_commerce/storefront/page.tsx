@@ -1,5 +1,7 @@
 'use client';
 
+import { STOREFRONT_PLACEHOLDER, resolveStorefrontImage } from '@/lib/localAssets';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { 
@@ -111,7 +113,7 @@ export default function StorefrontOverviewPage() {
   const activeTemplate = templates.find((t) => t.code === store?.template_code) || {
     name: store?.template_code || 'Export-Import B2B',
     category: 'Export-Import & Trade',
-    thumbnail_url: 'https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=800&auto=format&fit=crop&q=80',
+    thumbnail_url: STOREFRONT_PLACEHOLDER,
     description: 'Template aktif toko ekspor impor',
     features: ['Incoterms FOB/CIF', 'Multi-currency', 'RFQ Inquiries'],
   };
@@ -319,7 +321,7 @@ export default function StorefrontOverviewPage() {
         }}>
           <div style={{ position: 'relative', height: '180px', background: '#0f172a' }}>
             <img
-              src={activeTemplate.thumbnail_url || 'https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=800&auto=format&fit=crop&q=80'}
+              src={resolveStorefrontImage(activeTemplate.thumbnail_url)}
               alt={activeTemplate.name}
               style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.8 }}
             />

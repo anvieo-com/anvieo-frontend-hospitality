@@ -291,6 +291,35 @@
   opacity: 0.8;
 }
 
+:global([data-theme="light"]) .moduleHeader .icon {
+  opacity: 1;
+}
+
+/* Rendered outside the scrollable sidebar so long labels are not clipped. */
+.moduleTooltip {
+  position: fixed;
+  z-index: 10000;
+  transform: translateY(-50%);
+  max-width: min(252px, calc(100vw - 16px));
+  padding: 6px 10px;
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+:global([data-theme="dark"]) .moduleTooltip {
+  background: #262626;
+  border-color: #525252;
+  color: #f8fafc;
+}
+
 .title {
   font-size: 13px;
   font-weight: 500;

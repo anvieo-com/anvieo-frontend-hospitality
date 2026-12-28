@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { Check, ShoppingCart, X } from 'lucide-react';
 import { formatRupiah } from '@/lib/restaurant';
 import ProductThumb from './ProductThumb';
-import styles from './pos.module.css';
 
 export interface PosProduct {
   id: string;
@@ -70,34 +69,34 @@ export default function ProductModal({ product, category, groups, initial, onCon
   const price = product.base_price + modifiers.reduce((sum, m) => sum + m.price, 0);
 
   return (
-    <div className={styles.productCustomModalOverlay} onClick={onClose}>
-      <div className={styles.productCustomModalDialog} role="dialog" aria-label={product.name} onClick={e => e.stopPropagation()}>
-        <div className={styles.productCustomModalLeft} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <ProductThumb src={product.image_url} name={product.name} category={category} className={styles.productCustomModalImg} size={72} />
+    <div className="erp-pos-product-custom-modal-overlay" onClick={onClose}>
+      <div className="erp-pos-product-custom-modal-dialog" role="dialog" aria-label={product.name} onClick={e => e.stopPropagation()}>
+        <div className="erp-pos-product-custom-modal-left" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <ProductThumb src={product.image_url} name={product.name} category={category} className="erp-pos-product-custom-modal-img" size={72} />
         </div>
 
-        <div className={styles.productCustomModalRight}>
-          <div className={styles.productCustomHeader}>
+        <div className="erp-pos-product-custom-modal-right">
+          <div className="erp-pos-product-custom-header">
             <div>
-              <h3 className={styles.productCustomTitle}>{product.name}</h3>
-              <div className={styles.productCustomPriceRow}>
-                <span className={styles.productCustomPrice}>{formatRupiah(price)}</span>
+              <h3 className="erp-pos-product-custom-title">{product.name}</h3>
+              <div className="erp-pos-product-custom-price-row">
+                <span className="erp-pos-product-custom-price">{formatRupiah(price)}</span>
               </div>
             </div>
-            <button type="button" onClick={onClose} className={styles.productCustomCloseBtn} title="Tutup"><X size={20} /></button>
+            <button type="button" onClick={onClose} className="erp-pos-product-custom-close-btn" title="Tutup"><X size={20} /></button>
           </div>
 
-          <div className={styles.productCustomForm}>
-            {product.description && <div style={{ fontSize: 12.5, color: '#64748b' }}>{product.description}</div>}
+          <div className="erp-pos-product-custom-form">
+            {product.description && <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{product.description}</div>}
             {groups.map(group => (
-              <div key={group.id} className={styles.productCustomSection}>
-                <div className={styles.productCustomSectionHeader}>
-                  <span className={styles.productCustomSectionLabel}>{group.name}</span>
-                  <span className={minimum(group) ? styles.productCustomSectionBadgeRequired : styles.productCustomSectionBadge}>
+              <div key={group.id} className="erp-pos-product-custom-section">
+                <div className="erp-pos-product-custom-section-header">
+                  <span className="erp-pos-product-custom-section-label">{group.name}</span>
+                  <span className={minimum(group) ? 'erp-pos-product-custom-section-badge-required' : 'erp-pos-product-custom-section-badge'}>
                     {minimum(group) ? 'Wajib' : 'Opsional'}
                   </span>
                 </div>
-                <div className={styles.productCustomCheckboxGrid}>
+                <div className="erp-pos-product-custom-checkbox-grid">
                   {group.values.map(value => {
                     const active = chosen[group.id].includes(value.name);
                     return (
@@ -106,9 +105,9 @@ export default function ProductModal({ product, category, groups, initial, onCon
                         type="button"
                         aria-pressed={active}
                         onClick={() => toggle(group, value.name)}
-                        data-keep-color className={`${styles.productCustomCheckboxCard} ${active ? styles.productCustomCheckboxCardActive : ''}`}
+                        className={`erp-pos-product-custom-checkbox-card ${active ? 'erp-pos-product-custom-checkbox-card-active' : ''}`}
                       >
-                        <span data-keep-color className={`${styles.checkboxBox} ${active ? styles.checkboxBoxActive : ''}`}>
+                        <span className={`erp-pos-checkbox-box ${active ? 'erp-pos-checkbox-box-active' : ''}`}>
                           {active && <Check size={12} strokeWidth={3} />}
                         </span>
                         <span>{value.name}{Number(value.price_extra) > 0 && ` (+${formatRupiah(value.price_extra)})`}</span>
@@ -118,10 +117,10 @@ export default function ProductModal({ product, category, groups, initial, onCon
                 </div>
               </div>
             ))}
-            <div className={styles.productCustomSection}>
-              <div className={styles.productCustomSectionHeader}>
-                <span className={styles.productCustomSectionLabel}>Catatan untuk dapur</span>
-                <span className={styles.productCustomSectionBadge}>Opsional</span>
+            <div className="erp-pos-product-custom-section">
+              <div className="erp-pos-product-custom-section-header">
+                <span className="erp-pos-product-custom-section-label">Catatan untuk dapur</span>
+                <span className="erp-pos-product-custom-section-badge">Opsional</span>
               </div>
               <input
                 type="text"
@@ -129,18 +128,18 @@ export default function ProductModal({ product, category, groups, initial, onCon
                 placeholder="Mis. tanpa bawang"
                 value={note}
                 onChange={e => setNote(e.target.value)}
-                className={styles.productCustomInput}
+                className="erp-pos-product-custom-input"
               />
             </div>
           </div>
 
-          <div className={styles.productCustomFooter}>
-            <button type="button" onClick={onClose} className={styles.btnModalCancel}>Batal</button>
+          <div className="erp-pos-product-custom-footer">
+            <button type="button" onClick={onClose} className="erp-pos-btn-modal-cancel">Batal</button>
             <button
               type="button"
               disabled={Boolean(missing)}
               onClick={() => onConfirm({ modifiers, note: note.trim() })}
-              className={styles.btnModalAddToCart}
+              className="erp-pos-btn-modal-add-to-cart"
               style={missing ? { opacity: 0.5 } : undefined}
             >
               <ShoppingCart size={16} />

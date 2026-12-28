@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { dataApi as api } from '@/lib/dataApi';
 import { useLayout } from '@/components/LayoutProvider';
+import { PROFILE_AVATARS, resolveProfileAvatar } from '@/lib/localAssets';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -31,13 +32,6 @@ interface UserProfileModalProps {
   activeBranchName?: string;
   onUserUpdated: (updatedUser: any) => void;
 }
-
-const PRESET_AVATARS = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
-];
 
 export default function UserProfileModal({
   isOpen,
@@ -64,7 +58,7 @@ export default function UserProfileModal({
     if (isOpen) {
       setFullName(user.full_name || '');
       setPhone(user.phone || '');
-      setAvatarUrl(user.avatar_url || '');
+      setAvatarUrl(resolveProfileAvatar(user.avatar_url));
       setErrorMsg(null);
     }
   }, [isOpen, user]);
@@ -430,7 +424,7 @@ export default function UserProfileModal({
               <Sparkles size={13} color="#f59e0b" /> Pilihan Avatar Cepat
             </label>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-              {PRESET_AVATARS.map((url, idx) => {
+              {PROFILE_AVATARS.map((url, idx) => {
                 const isSelected = avatarUrl === url;
                 return (
                   <button

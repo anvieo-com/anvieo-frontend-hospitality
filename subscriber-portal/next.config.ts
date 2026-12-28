@@ -12,6 +12,14 @@ const nextConfig: NextConfig = {
     root: path.resolve(__dirname, ".."),
   },
   allowedDevOrigins: ['127.0.2.2', '192.168.0.187', 'localhost'],
+  async headers() {
+    return [
+      {
+        source: '/assets/v1/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

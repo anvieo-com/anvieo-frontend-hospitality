@@ -8,6 +8,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './api';
 
 export interface HotelIdentity {
+  logo_base64?: string;
   name: string;
   address: string;
   phone: string;

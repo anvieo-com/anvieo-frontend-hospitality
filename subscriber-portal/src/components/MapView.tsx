@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MARKER_ASSETS } from '@/lib/localAssets';
 
 interface MapViewProps {
   latitude?: number;
@@ -22,25 +23,13 @@ export default function MapView({ latitude, longitude, address, name, height = 4
   useEffect(() => {
     if (!mounted || !mapRef.current) return;
 
+    let cancelled = false;
     const initMap = async () => {
-      // Import leaflet
-      const L = await import('leaflet');
-
-      // Load CSS dynamically
-      if (!document.querySelector('link[href*="leaflet.css"]')) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        link.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
-        link.crossOrigin = '';
-        document.head.appendChild(link);
-        
-        // Wait for CSS to load
-        await new Promise(resolve => {
-          link.onload = resolve;
-          setTimeout(resolve, 500);
-        });
-      }
+      const [L] = await Promise.all([
+        import('leaflet'),
+        import('leaflet/dist/leaflet.css'),
+      ]);
+      if (cancelled || !mapRef.current) return;
 
       // Remove existing map
       if (mapInstanceRef.current) {
@@ -75,8 +64,8 @@ export default function MapView({ latitude, longitude, address, name, height = 4
       });
 
       // Add tile layer
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      L.tileLayer(MAP_TILE_URL, {
+        attribution: MAP_ATTRIBUTION,
         maxZoom: 19,
       }).addTo(map);
 
@@ -84,9 +73,7 @@ export default function MapView({ latitude, longitude, address, name, height = 4
       if (hasCoords) {
         // Use standard Leaflet icon
         const icon = L.icon({
-          iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-          iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-          shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+          ...MAP_MARKER_ASSETS,
           iconSize: [25, 41],
           iconAnchor: [12, 41],
           popupAnchor: [1, -34],
@@ -118,7 +105,7 @@ export default function MapView({ latitude, longitude, address, name, height = 4
 
       // Force map to recalculate size
       setTimeout(() => {
-        map.invalidateSize({ animate: false });
+        if (!cancelled) map.invalidateSize({ animate: false });
       }, 200);
 
       mapInstanceRef.current = map;
@@ -127,6 +114,7 @@ export default function MapView({ latitude, longitude, address, name, height = 4
     initMap();
 
     return () => {
+      cancelled = true;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;

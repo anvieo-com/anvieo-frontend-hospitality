@@ -236,7 +236,7 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
               }}
             >
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <Building2 size={26} color="#0f172a" />
+                {hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{ maxWidth: 90, maxHeight: 60, objectFit: 'contain' }} />}
                 <div>
                   <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: 0.3 }}>
                     {hotelTitle(hotel)}

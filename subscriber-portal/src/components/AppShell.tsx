@@ -23,8 +23,11 @@ import Select, { StylesConfig } from 'react-select';
 import LocationTreeDropdown from '@/components/LocationTreeDropdown';
 import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
 import UserProfileModal from '@/components/UserProfileModal';
+import { resolveProfileAvatar } from '@/lib/localAssets';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import TwoFactorModal from '@/components/TwoFactorModal';
+import { CloseCashierShiftDialog, fetchLogoutShift, type ShiftSnapshot } from '@/components/hotel/CashierShift';
+import { apiErrorMessage } from '@/lib/api';
 
 type Branch = BranchLike;
 
@@ -294,34 +297,43 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
   
-  const handleLogout = async () => {
-    // If stay-view or any cashier session listener cancels logout, open handover rekap
-    if (typeof window !== 'undefined') {
-      const ev = new CustomEvent('anvieo:intercept-logout', { cancelable: true });
-      const cancelled = !window.dispatchEvent(ev);
-      if (cancelled) {
-        setShowProfileMenu(false);
-        return;
-      }
-    }
+  const [closeShift, setCloseShift] = useState<ShiftSnapshot | null>(null);
+  const logoutPending = useRef(false);
 
-    try {
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem('is_logging_out', 'true');
-      }
-    } catch {}
-    try {
-      await api.post('/auth/logout');
-    } catch {
-      // ignore errors
+  const finishLogout = async () => {
+    try { sessionStorage.setItem('is_logging_out', 'true'); } catch {}
+    try { await api.post('/auth/logout'); }
+    catch (e) {
+      try { sessionStorage.removeItem('is_logging_out'); } catch {}
+      throw e;
     }
-    
     removeAuthCookie();
     cookieHelper.remove('user');
     cookieHelper.remove('login_time');
     cookieHelper.remove('active_branch_id');
     window.location.href = '/login';
   };
+
+  const handleLogout = async () => {
+    if (logoutPending.current || closeShift?.shift) return;
+    const ev = new CustomEvent('anvieo:intercept-logout', { cancelable: true });
+    if (!window.dispatchEvent(ev)) { setShowProfileMenu(false); return; }
+    logoutPending.current = true;
+    setShowProfileMenu(false);
+    try {
+      const snapshot = await fetchLogoutShift();
+      if (snapshot.shift) { setCloseShift(snapshot); return; }
+      await finishLogout();
+    } catch (e) {
+      showToast(apiErrorMessage(e, 'Gagal logout. Silakan coba lagi.'), 'error');
+    } finally { logoutPending.current = false; }
+  };
+
+  useEffect(() => {
+    const listener = () => { void handleLogout(); };
+    window.addEventListener('anvieo:request-logout', listener);
+    return () => window.removeEventListener('anvieo:request-logout', listener);
+  });
 
   // 1. Initial client-side mount: restore cached tenant/user from local storage safely
   useEffect(() => {
@@ -637,8 +649,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setShowProfileMenu(v => !v)}
             >
               <div className={styles.avatar}>
-                {(user.avatar_url || user.profile_pic) ? (
-                  <img src={user.avatar_url || user.profile_pic} alt="avatar" />
+                {resolveProfileAvatar(user.avatar_url || user.profile_pic) ? (
+                  <img src={resolveProfileAvatar(user.avatar_url || user.profile_pic)} alt="avatar" />
                 ) : (
                   <div className={styles.avatarInitial}>{getInitial(user.full_name)}</div>
                 )}
@@ -766,6 +778,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       userEmail={user.email}
     />
     {showTwoFactor && <TwoFactorModal onClose={() => setShowTwoFactor(false)} />}
+    {closeShift?.shift && <CloseCashierShiftDialog snapshot={closeShift}
+      onCancel={() => setCloseShift(null)} onRefresh={setCloseShift}
+      onClosed={async () => {
+        setCloseShift(null);
+        window.dispatchEvent(new Event('anvieo:cashier-shift-refresh'));
+        try { await finishLogout(); }
+        catch (e) { showToast(apiErrorMessage(e, 'Shift ditutup, tetapi logout gagal. Silakan logout kembali.'), 'error'); }
+      }} />}
     </>
   );
 }

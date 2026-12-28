@@ -22,6 +22,6 @@ export default function ProductThumb({ src, name, category, className, size }: {
   size?: number;
 }) {
   const [broken, setBroken] = useState(false);
-  if (!src || broken) return <span style={{ color: '#ea580c', display: 'flex' }}><CategoryIcon name={category || name} size={size} /></span>;
+  if (!src || broken) return <span className="erp-pos-text-accent" style={{ display: 'flex' }}><CategoryIcon name={category || name} size={size} /></span>;
   return <img src={src} alt={name} className={className} onError={() => setBroken(true)} />;
 }

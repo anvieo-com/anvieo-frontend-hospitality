@@ -1,5 +1,7 @@
 'use client';
 
+import { PRODUCT_PLACEHOLDER, resolveProductImage } from '@/lib/localAssets';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { 
@@ -94,7 +96,7 @@ export default function CommerceProductsPage() {
       is_domestic_ready: true,
       short_description: '',
       description: '',
-      image_url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
+      image_url: PRODUCT_PLACEHOLDER,
       status: 'active',
     });
     setIsModalOpen(true);
@@ -331,7 +333,7 @@ export default function CommerceProductsPage() {
                   <td style={{ padding: '14px 16px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <img
-                        src={p.images?.[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'}
+                        src={resolveProductImage(p.images?.[0])}
                         alt={p.name}
                         style={{ width: '44px', height: '44px', borderRadius: '6px', objectFit: 'cover' }}
                       />
