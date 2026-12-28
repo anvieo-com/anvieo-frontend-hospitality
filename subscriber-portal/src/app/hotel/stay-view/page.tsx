@@ -16,6 +16,7 @@ import {
   Camera, Upload, Image as ImageIcon, Fingerprint, Scan, PenTool, ShieldCheck, EyeOff
 } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import GuestAvatar from '@/components/hotel/GuestAvatar';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { useLayout } from '@/components/LayoutProvider';
@@ -17584,46 +17585,11 @@ function StayView() {
                     justifyContent: 'center',
                   }}
                 >
-                  <img
-                    src={
-                      hoveredTooltip.res.guest_photo_url ||
-                      `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                        hoveredTooltip.res.guest_name
-                      )}&background=0284c7&color=fff&size=128&bold=true`
-                    }
-                    alt={hoveredTooltip.res.guest_name}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      display: 'block',
-                    }}
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                      const parent = e.currentTarget.parentElement;
-                      if (parent) {
-                        const fallbackEl = parent.querySelector('.guest-fallback-avatar') as HTMLElement;
-                        if (fallbackEl) fallbackEl.style.display = 'flex';
-                      }
-                    }}
+                  <GuestAvatar
+                    photoUrl={hoveredTooltip.res.guest_photo_url}
+                    name={hoveredTooltip.res.guest_name}
+                    initials={getGuestInitials(hoveredTooltip.res.guest_name)}
                   />
-                  <div
-                    className="guest-fallback-avatar"
-                    style={{
-                      display: 'none',
-                      width: '100%',
-                      height: '100%',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexDirection: 'column',
-                      background: 'linear-gradient(135deg, #0284c7, #1d4ed8)',
-                      color: '#ffffff',
-                    }}
-                  >
-                    <span style={{ fontSize: 18, fontWeight: 800 }}>
-                      {getGuestInitials(hoveredTooltip.res.guest_name)}
-                    </span>
-                  </div>
 
                   {/* Dot Status Menginap di Pojok Foto */}
                   <span

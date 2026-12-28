@@ -22,6 +22,7 @@ import Select, { StylesConfig } from 'react-select';
 import LocationTreeDropdown from '@/components/LocationTreeDropdown';
 import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
 import UserProfileModal from '@/components/UserProfileModal';
+import { resolveProfileAvatar } from '@/lib/localAssets';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import TwoFactorModal from '@/components/TwoFactorModal';
 import { CloseCashierShiftDialog, fetchLogoutShift, type ShiftSnapshot } from '@/components/hotel/CashierShift';
@@ -634,8 +635,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setShowProfileMenu(v => !v)}
             >
               <div className={styles.avatar}>
-                {(user.avatar_url || user.profile_pic) ? (
-                  <img src={user.avatar_url || user.profile_pic} alt="avatar" />
+                {resolveProfileAvatar(user.avatar_url || user.profile_pic) ? (
+                  <img src={resolveProfileAvatar(user.avatar_url || user.profile_pic)} alt="avatar" />
                 ) : (
                   <div className={styles.avatarInitial}>{getInitial(user.full_name)}</div>
                 )}

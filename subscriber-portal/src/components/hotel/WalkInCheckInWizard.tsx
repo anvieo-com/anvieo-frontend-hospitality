@@ -1,6 +1,7 @@
 'use client';
 
 import { ShiftInformation } from '@/components/hotel/CashierShift';
+import { resolveProfileAvatar } from '@/lib/localAssets';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -483,7 +484,7 @@ export default function WalkInCheckInWizard({
           name: sName || 'Staf',
           jabatan: sJabatan || '-',
           department: sDept || '-',
-          avatar_url: sAvatar || '',
+          avatar_url: resolveProfileAvatar(sAvatar),
           email: sEmail,
           phone: sPhone,
           emp_number: sNip
@@ -1128,7 +1129,7 @@ export default function WalkInCheckInWizard({
           first_name: g.first_name || '',
           last_name: g.last_name || '',
           full_name: `${g.salutation ? g.salutation + ' ' : ''}${g.first_name || ''} ${g.last_name || ''}`.trim() || g.guest_code,
-          avatar_url: g.avatar_url || g.photo_url || g.avatar || g.profile_pic || g.image_url || '',
+          avatar_url: resolveProfileAvatar(g.avatar_url || g.photo_url || g.avatar || g.profile_pic || g.image_url),
           identity_type: g.identity_type || g.identity_type_code || 'KTP',
           identity_number: g.identity_number || '-',
           phone: g.phone || '-',

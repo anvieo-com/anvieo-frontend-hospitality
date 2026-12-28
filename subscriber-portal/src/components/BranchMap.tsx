@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/localAssets';
 
 // Batas zona waktu geografis Indonesia secara offline dan cepat
 export function lookupTimezone(lat: number, lng: number): string {
@@ -69,9 +70,9 @@ export default function BranchMap({
       mapRef.current = map;
 
       // Gunakan proxy tile lokal kita /api/tiles/{z}/{x}/{y} !
-      L.tileLayer('/api/tiles/{z}/{x}/{y}', {
+      L.tileLayer(MAP_TILE_URL, {
         maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        attribution: MAP_ATTRIBUTION
       }).addTo(map);
 
       setMapLoaded(true);

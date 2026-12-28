@@ -1,5 +1,7 @@
 'use client';
 
+import { resolveProfileAvatar } from '@/lib/localAssets';
+
 import React from 'react';
 import { AlertCircle, CheckCircle2, Search, X } from 'lucide-react';
 
@@ -360,10 +362,11 @@ export function TherapistAvatar({
 }) {
   const parts = (name || 'ST').trim().split(/\s+/).filter(Boolean);
   const initials = ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'ST';
-  if (avatarUrl) {
+  const avatarSrc = resolveProfileAvatar(avatarUrl);
+  if (avatarSrc) {
     return (
       <img
-        src={avatarUrl}
+        src={avatarSrc}
         alt={name || 'Avatar'}
         width={size}
         height={size}

@@ -1,5 +1,7 @@
 'use client';
 
+import { PRODUCT_PLACEHOLDER, resolveProductImage } from '@/lib/localAssets';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   X, Eye, Globe, Ship, ShoppingCart, Search, Package, CheckCircle2, 
@@ -155,7 +157,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 500,
     incoterm: 'FOB',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'kg',
     rating: 4.9,
@@ -173,7 +175,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 1000,
     incoterm: 'CIF',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1526947425960-945c6e72858f?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'liter',
     rating: 4.8,
@@ -191,7 +193,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 10,
     incoterm: 'FOB',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1615066390971-03e4e1c36ddf?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'pcs',
     rating: 5.0,
@@ -209,7 +211,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 2000,
     incoterm: 'FOB',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1544816155-12df9643f363?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'kg',
     rating: 4.7,
@@ -227,7 +229,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 500,
     incoterm: 'CIF',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'kg',
     rating: 4.9,
@@ -245,7 +247,7 @@ const DEFAULT_DEMO_PRODUCTS = [
     moq: 50,
     incoterm: 'FOB',
     origin_country: 'Indonesia',
-    image_url: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=800&auto=format&fit=crop&q=80',
+    image_url: PRODUCT_PLACEHOLDER,
     stock_status: 'in_stock',
     unit: 'pcs',
     rating: 4.8,
@@ -884,7 +886,7 @@ const DEFAULT_DEMO_PRODUCTS = [
                     >
                       <div style={{ height: '170px', position: 'relative', overflow: 'hidden', background: '#000' }}>
                         <img
-                          src={p.images?.[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'}
+                          src={resolveProductImage(p.images?.[0])}
                           alt={p.name}
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
@@ -1042,7 +1044,7 @@ const DEFAULT_DEMO_PRODUCTS = [
               </div>
 
               <img
-                src={quickViewProduct.images?.[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'}
+                src={resolveProductImage(quickViewProduct.images?.[0])}
                 alt={quickViewProduct.name}
                 style={{ width: '100%', height: '200px', objectFit: 'cover', borderRadius: '8px', marginBottom: '14px' }}
               />
@@ -1110,7 +1112,7 @@ const DEFAULT_DEMO_PRODUCTS = [
                 ) : (
                   cart.map((item) => (
                     <div key={item.product.id} style={{ padding: '10px', borderRadius: '8px', border: `1px solid ${tplStyle.cardBorder}`, display: 'flex', gap: '10px' }}>
-                      <img src={item.product.images?.[0]} style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '4px' }} alt="" />
+                      <img src={resolveProductImage(item.product.images?.[0])} style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '4px' }} alt="" />
                       <div style={{ flex: 1, fontSize: '12px' }}>
                         <div style={{ fontWeight: 700 }}>{item.product.name}</div>
                         <div style={{ opacity: 0.6 }}>Qty: {item.quantity} unit</div>

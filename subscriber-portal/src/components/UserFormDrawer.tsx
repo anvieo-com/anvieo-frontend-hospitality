@@ -7,6 +7,7 @@ import {
   ChevronsDown, ChevronsUp, Check, Camera, Crown, Shield
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { resolveProfileAvatar } from '@/lib/localAssets';
 import { resolveWilayah, resolveCabang, STANDARD_PROVINCES, getHospitalityIcon } from '@/lib/branchHierarchy';
 
 /* ── SEARCHABLE SELECT ── */
@@ -173,7 +174,7 @@ export default function UserFormDrawer({
         id_desa: editing.id_desa || branchInfo?.id_desa || '',
         branch_id: editing.branch_id ? String(editing.branch_id) : '',
         accessible_branches: (editing.accessible_branches || []).map(String),
-        avatar_url: editing.avatar_url || ''
+        avatar_url: resolveProfileAvatar(editing.avatar_url)
       });
     } else {
       setForm({
@@ -326,8 +327,8 @@ export default function UserFormDrawer({
                           border: '2px solid var(--border)', background: 'var(--surface-hover)',
                           display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
                         }}>
-                          {form.avatar_url ? (
-                            <img src={form.avatar_url} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          {resolveProfileAvatar(form.avatar_url) ? (
+                            <img src={resolveProfileAvatar(form.avatar_url)} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
                             <Camera size={20} color="var(--text-faint)" />
                           )}

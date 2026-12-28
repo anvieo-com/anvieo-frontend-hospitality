@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/localAssets';
 import { Smartphone, Cpu, Battery, Navigation, Signal, Wifi, MapPin, X, Clock, Calendar, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
 
 interface LocationData {
@@ -35,24 +36,6 @@ interface MapModalProps {
   lateLength?: number;
   isEarly?: boolean;
   earlyLength?: number;
-}
-
-const TILE_CACHE_NAME = 'osm-tiles-v1';
-const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-
-async function cachedFetch(url: string): Promise<string> {
-  if (typeof caches === 'undefined') return url;
-  try {
-    const cache = await caches.open(TILE_CACHE_NAME);
-    const cached = await cache.match(url);
-    if (cached) return URL.createObjectURL(await cached.blob());
-    const response = await fetch(url, { headers: { Accept: 'image/png' } });
-    if (response.ok) cache.put(url, response.clone());
-    return URL.createObjectURL(await response.blob());
-  } catch {
-    return url;
-  }
 }
 
 function formatTime(iso?: string) {
@@ -228,9 +211,11 @@ export default function MapModal({
   useEffect(() => {
     if (!isOpen || !mapRef.current || mapInstanceRef.current) return;
 
+    let cancelled = false;
     const init = async () => {
       const L = (await import('leaflet')).default;
       await import('leaflet/dist/leaflet.css');
+      if (cancelled || !mapRef.current) return;
 
       const points: { lat: number; lng: number; label: string; color: string; time?: string }[] = [];
 
@@ -247,28 +232,8 @@ export default function MapModal({
       const map = L.map(mapRef.current!, { zoomControl: true }).setView(center, 16);
       mapInstanceRef.current = map;
 
-      const TileLayerCached = L.TileLayer.extend({
-        createTile: function (coords: any, done: any) {
-          const tile = document.createElement('img');
-          const url = this.getTileUrl(coords);
-          tile.alt = '';
-          tile.setAttribute('role', 'presentation');
-
-          cachedFetch(url).then((blobUrl) => {
-            tile.onload = () => {
-              if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
-              done(null, tile);
-            };
-            tile.onerror = () => done(null, tile);
-            tile.src = blobUrl;
-          });
-
-          return tile;
-        }
-      });
-
-      new (TileLayerCached as any)(TILE_URL, {
-        attribution: ATTRIBUTION,
+      L.tileLayer(MAP_TILE_URL, {
+        attribution: MAP_ATTRIBUTION,
         maxZoom: 19,
         minZoom: 5,
       }).addTo(map);
@@ -318,6 +283,7 @@ export default function MapModal({
     init();
 
     return () => {
+      cancelled = true;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -508,7 +474,7 @@ export default function MapModal({
           background: 'var(--surface, #ffffff)',
         }}>
           <span style={{ fontSize: 9.5, color: 'var(--text-faint, #94a3b8)' }}>
-            {ATTRIBUTION.replace(/<[^>]*>/g, '')}
+            © OpenStreetMap contributors
           </span>
         </div>
       </div>
