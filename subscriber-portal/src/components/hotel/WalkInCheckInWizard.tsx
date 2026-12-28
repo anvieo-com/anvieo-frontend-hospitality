@@ -14,6 +14,7 @@ import {
   Receipt, PlusCircle, Split, Calculator, Info, UserPlus, Trash2, Crown, Pencil,
   GitMerge, HelpCircle, CheckSquare, Building2
 } from 'lucide-react';
+import WizardShell from '@/components/hotel/WizardShell';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { cookieHelper } from '@/lib/cookieHelper';
@@ -3127,6 +3128,8 @@ export default function WalkInCheckInWizard({
       const bsList: BusinessSourceItem[] = Array.isArray(bsRes) ? bsRes : [];
       setBusinessSources(bsList);
       setSelectedBusinessSourceId(defaultBusinessSource(bsList)?.id || '');
+      const defaultMarket = defaultBusinessSource(bsList)?.market_place?.trim();
+      if (defaultMarket) setSelectedMarketPlace((current) => (current === '--N/A--' ? defaultMarket : current));
 
       // Normalize Settlement Types
       const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
@@ -4604,146 +4607,26 @@ export default function WalkInCheckInWizard({
           TAHAP 1: MODAL DIALOG WIZARD (CENTER, WIDTH: ~900PX)
           ════════════════════════════════════════════════════════════════ */}
       {!effectiveDrawerOpen && (
-        <div className="erp-overlay" style={{ zIndex: 9999 }}>
-          <div
-            className="erp-modal"
-            style={{
-              maxWidth: 1012,
-              width: '94vw',
-              maxHeight: '88vh',
-              display: 'flex',
-              flexDirection: 'column',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: 12,
-              border: '1px solid var(--border)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)'
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Wizard Header */}
-            <div
-              className="erp-modal-header"
-              style={{
-                padding: '14px 20px',
-                borderBottom: '1px solid var(--border)',
-                background: 'var(--surface)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 8,
-                      background: 'rgba(37, 99, 235, 0.12)',
-                      color: 'var(--brand)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                  >
-                    <DoorOpen size={18} />
-                  </div>
-                  <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
-                    {isInsertTransaction ? 'Insert Transaction Wizard (Check-in Tanggal Lampau / Backdate)' : 'Walk In Wizard'}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="erp-modal-close"
-                onClick={onClose}
-                title="Tutup Modal"
-                style={{ width: 32, height: 32 }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Wizard Container: Sidebar + Content */}
-            <div style={{ display: 'flex', flex: 1, minHeight: 460, overflow: 'hidden' }}>
-              {/* Stepper Sidebar */}
-              <div
-                style={{
-                  width: 220,
-                  background: 'var(--surface-hover, rgba(0,0,0,0.03))',
-                  borderRight: '1px solid var(--border)',
-                  padding: '20px 14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 12,
-                  flexShrink: 0
-                }}
-              >
-                {[
-                  { step: 1, title: 'Walk In Info', desc: 'Durasi, tamu, pajak', icon: Calendar },
-                  { step: 2, title: 'Select Room', desc: 'Kamar bersih & siap', icon: BedDouble },
-                  { step: 3, title: 'Business Source', desc: 'Pasar & komisi agen', icon: Globe }
-                ].map(s => {
-                  const Icon = s.icon;
-                  const isActive = wizardStep === s.step;
-                  const isCompleted = wizardStep > s.step;
-                  return (
-                    <div
-                      key={s.step}
-                      onClick={() => {
-                        if (isCompleted) setWizardStep(s.step as any);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: 10,
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: isActive ? 'var(--brand)' : isCompleted ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                        color: isActive ? '#ffffff' : 'var(--text-main)',
-                        cursor: isCompleted ? 'pointer' : 'default',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: '50%',
-                          background: isActive ? '#ffffff' : isCompleted ? 'var(--brand)' : 'var(--border)',
-                          color: isActive ? 'var(--brand)' : isCompleted ? '#ffffff' : 'var(--text-sub)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 11,
-                          fontWeight: 700,
-                          flexShrink: 0,
-                          marginTop: 1
-                        }}
-                      >
-                        {isCompleted ? <Check size={13} /> : s.step}
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>Step {s.step}</div>
-                        <div style={{ fontSize: 11, opacity: isActive ? 0.9 : 0.7 }}>{s.title}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Wizard Body Content */}
-              <div
-                style={{
-                  flex: 1,
-                  padding: '14px 18px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10
-                }}
-              >
+        <WizardShell
+          icon={DoorOpen}
+          title={isInsertTransaction ? 'Insert Transaction (Check-in Tanggal Lampau)' : 'Walk In'}
+          steps={[
+            { title: 'Data Menginap', desc: 'Tanggal, jumlah tamu, tarif, pajak' },
+            { title: 'Pilih Kamar', desc: 'Kamar yang bersih dan siap' },
+            { title: 'Sumber Bisnis', desc: 'Pasar dan komisi agen' },
+          ]}
+          step={wizardStep}
+          onStep={(target) => setWizardStep(target as 1 | 2 | 3)}
+          onNext={handleWizardNext}
+          nextBlocked={wizardStep === 2 && !selectedRoomId ? 'Pilih satu kamar dulu' : undefined}
+          finish={
+            <button type="button" className="erp-btn erp-btn-primary" onClick={handleWizardNext}>
+              Lanjut ke Check-In <ArrowRight size={14} />
+            </button>
+          }
+          onClose={onClose}
+          zIndex={9999}
+        >
                 {/* ────────────────────────────────────────────────────────
                     STEP 1: SELECT WALK IN INFO (COMPACT PMS DESKTOP STYLE - BALANCED 2-ROW)
                     ──────────────────────────────────────────────────────── */}
@@ -4775,7 +4658,7 @@ export default function WalkInCheckInWizard({
                         {/* Row 0: Arrival Date (Pop-up Calendar - Allows past dates for Insert Transaction) */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <label style={{ width: 85, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                            Arrival
+                            Check-in
                           </label>
                           <input
                             type="date"
@@ -4861,7 +4744,7 @@ export default function WalkInCheckInWizard({
                         {/* Row 2: Departure Date & Nights */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <label style={{ width: 85, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                            Departure
+                            Check-out
                           </label>
                           <input
                             type="date"
@@ -4874,7 +4757,7 @@ export default function WalkInCheckInWizard({
                             required
                           />
                           <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-main)', marginLeft: 8, flexShrink: 0 }}>
-                            Nights
+                            Malam
                           </label>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
                             <button
@@ -4936,7 +4819,7 @@ export default function WalkInCheckInWizard({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Adult
+                              Dewasa
                             </label>
                             <input
                               type="number"
@@ -5002,7 +4885,7 @@ export default function WalkInCheckInWizard({
                             color: 'var(--text-main)'
                           }}
                         >
-                          Tax Exempt
+                          Bebas Pajak
                         </div>
                         <div
                           style={{
@@ -5065,7 +4948,7 @@ export default function WalkInCheckInWizard({
                         }}
                       >
                         <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                          Inclusive/Exclusive Tax
+                          Tarif dan Pajak
                         </span>
                         <label
                           style={{
@@ -5115,7 +4998,7 @@ export default function WalkInCheckInWizard({
                                   }}
                               style={{ margin: 0, cursor: isCompRate ? 'not-allowed' : 'pointer', accentColor: 'var(--brand)' }}
                             />
-                            <span>Rate Inclusive Tax</span>
+                            <span>Tarif termasuk pajak</span>
                           </label>
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: isCompRate ? 'not-allowed' : 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
@@ -5129,14 +5012,14 @@ export default function WalkInCheckInWizard({
                                   }}
                               style={{ margin: 0, cursor: isCompRate ? 'not-allowed' : 'pointer', accentColor: 'var(--brand)' }}
                             />
-                            <span>Rate Exclusive Tax</span>
+                            <span>Tarif belum termasuk pajak</span>
                           </label>
                         </div>
 
                         {/* Rate input row */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <label style={{ width: 45, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                            Rate
+                            Tarif
                           </label>
                           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: 170, flexShrink: 0 }}>
                             <span
@@ -5298,7 +5181,7 @@ export default function WalkInCheckInWizard({
                         {/* Row 1, Col 1: Room Type */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <label style={{ width: 85, fontSize: 11.5, fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                            Room Type
+                            Tipe Kamar
                           </label>
                           <select
                             className="erp-select"
@@ -5306,7 +5189,7 @@ export default function WalkInCheckInWizard({
                             value={filterRoomType}
                             onChange={e => setFilterRoomType(e.target.value)}
                           >
-                            <option value="all">-- All --</option>
+                            <option value="all">Semua Tipe</option>
                             {roomTypes.map(rt => (
                               <option key={rt.id} value={rt.name}>
                                 {rt.name}
@@ -5381,7 +5264,7 @@ export default function WalkInCheckInWizard({
                             value={filterHkStatus}
                             onChange={e => setFilterHkStatus(e.target.value)}
                           >
-                            <option value="all">-- All HK Status --</option>
+                            <option value="all">Semua Status</option>
                             <option value="clean">Clean</option>
                             <option value="inspected">Inspected</option>
                             <option value="dirty">Dirty</option>
@@ -5423,7 +5306,7 @@ export default function WalkInCheckInWizard({
                         <thead>
                           <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)' }}>
                             <th style={{ padding: '6px 12px', fontSize: 11.5, textAlign: 'left', fontWeight: 700, width: '22%' }}>
-                              Room Type
+                              Tipe Kamar
                             </th>
                             <th style={{ padding: '6px 12px', fontSize: 11.5, textAlign: 'left', fontWeight: 700, width: '15%' }}>
                               No. Kamar
@@ -5935,7 +5818,7 @@ export default function WalkInCheckInWizard({
                                 }}
                                 style={{ cursor: 'pointer', accentColor: 'var(--brand)' }}
                               />
-                              <span>Apply Source Rate</span>
+                              <span>Tarif Khusus Rekanan</span>
                             </label>
                             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>
                               Rp {(selectedBs.special_rate || 0).toLocaleString('id-ID')}
@@ -6102,7 +5985,7 @@ export default function WalkInCheckInWizard({
                                   Rate Type
                                 </th>
                                 <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 600, color: 'var(--text-main)', borderRight: '1px solid var(--border)' }}>
-                                  Rate
+                                  Tarif
                                 </th>
                                 <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 600, color: 'var(--text-main)', borderRight: '1px solid var(--border)' }}>
                                   Extra Adult
@@ -6157,58 +6040,7 @@ export default function WalkInCheckInWizard({
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-
-            {/* Wizard Footer Navigation */}
-            <div
-              className="erp-modal-footer"
-              style={{
-                padding: '12px 20px',
-                borderTop: '1px solid var(--border)',
-                background: 'var(--surface)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}
-            >
-              <button type="button" className="erp-btn" onClick={onClose}>
-                Batal
-              </button>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                {wizardStep > 1 && (
-                  <button
-                    type="button"
-                    className="erp-btn"
-                    onClick={handleWizardBack}
-                  >
-                    <ArrowLeft size={14} /> Kembali
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="erp-btn erp-btn-primary"
-                  onClick={handleWizardNext}
-                  disabled={wizardStep === 2 && !selectedRoomId}
-                >
-                  {wizardStep === 3 ? (
-                    <>
-                      <span>Finish / Proceed to Check-In</span>
-                      <ChevronRight size={14} />
-                    </>
-                  ) : (
-                    <>
-                      <span>Lanjut</span>
-                      <ArrowRight size={14} />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        </WizardShell>
       )}
 
       {/* Device Scanner Waiting Modal */}
@@ -6412,11 +6244,8 @@ export default function WalkInCheckInWizard({
           }}
         >
           <div
-            className="erp-drawer"
+            className="erp-drawer erp-drawer-wide"
             style={{
-              width: '95vw',
-              minWidth: '95vw',
-              maxWidth: '95vw',
               height: '100vh',
               background: 'var(--surface)',
               display: 'flex',
@@ -7436,7 +7265,7 @@ export default function WalkInCheckInWizard({
                               type="time"
                               className="erp-input stay-info-locked-input"
                               style={{
-                                width: 70,
+                                width: 84, flexShrink: 0,
                                 height: 26,
                                 fontSize: 11.5,
                                 padding: '2px 4px',
@@ -7500,7 +7329,7 @@ export default function WalkInCheckInWizard({
                               type="time"
                               className="erp-input stay-info-locked-input"
                               style={{
-                                width: 70,
+                                width: 84, flexShrink: 0,
                                 height: 26,
                                 fontSize: 11.5,
                                 padding: '2px 4px',
@@ -12438,12 +12267,9 @@ export default function WalkInCheckInWizard({
           onClick={() => setIsAddGuestModalOpen(false)}
         >
           <div
-            className="erp-drawer"
+            className="erp-drawer erp-drawer-half"
             style={{
               zIndex: 10701,
-              width: '460px',
-              minWidth: '400px',
-              maxWidth: '92vw',
               height: '100%',
               background: 'var(--surface)',
               borderRadius: 0,
@@ -12731,12 +12557,9 @@ export default function WalkInCheckInWizard({
           onClick={() => setIsEditGuestModalOpen(false)}
         >
           <div
-            className="erp-drawer"
+            className="erp-drawer erp-drawer-half"
             style={{
               zIndex: 10701,
-              width: '460px',
-              minWidth: '400px',
-              maxWidth: '92vw',
               height: '100%',
               background: 'var(--surface)',
               borderRadius: 0,

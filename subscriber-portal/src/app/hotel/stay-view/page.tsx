@@ -32,7 +32,12 @@ import ConfirmDialog, { DEFAULT_CONFIRM_STATE, type ConfirmDialogState } from '@
 import SortableTh, { TABLE_SORT_LABELS, type TableSortKey } from '@/components/hotel/SortableTh';
 import ReleaseReservationModal, { PAYMENT_METHODS, type ReleaseKind, type ReleaseResult } from '@/components/hotel/ReleaseReservationModal';
 import VoucherEmailModal from '@/components/hotel/VoucherEmailModal';
+import GuestTable from '@/components/hotel/GuestTable';
 import BookingWizard from '@/components/hotel/BookingWizard';
+import {
+  RoomInfoModal, RoomSignalIcons, ROOM_SIGNAL_LEGEND, currentStay, hkState, isInspectedRoom, isReadyRoom, roomSignals,
+  type RoomSignalData,
+} from '@/components/hotel/RoomSignals';
 import { holidayMasterService, NationalHolidayItem, SeasonLevel } from '@/lib/holidayMasterService';
 import { getCompassHeading, getLocalDateIso, isRealId, parseLocalDate } from '@/lib/hotelDateUtils';
 import { getHotelDay, getHotelToday, loadHotelToday, setHotelToday, useHotelToday } from '@/lib/hotelBusinessDate';
@@ -163,6 +168,7 @@ interface Room {
   updated_at?: string | null;
   created_at?: string | null;
   blocks?: RoomBlock[];
+  signals?: RoomSignalData | null;
 }
 
 interface CashierSummary {
@@ -205,6 +211,17 @@ const withRelease = (r: Reservation): Reservation => {
     cancellation_date: release?.date,
     cancellation_reason: release?.reason,
   };
+};
+
+/** Jam server disimpan dalam UTC tanpa penanda zona */
+const stampLabel = (iso?: string | null) =>
+  iso ? new Date(/Z|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : undefined;
+
+/** Tamu in-house memakai isi folionya; reservasi yang belum datang memakai perkiraan total masa inap */
+const stayBill = (r: Reservation) => {
+  const paid = Number(r.folio?.payments ?? r.deposit_amount ?? 0);
+  const total = Number((r.status === 'in_house' || r.status === 'checked_out') && r.folio ? r.folio.charges : r.grand_total || 0);
+  return { total, paid, balance: total - paid };
 };
 
 const cashierRows = (summary: CashierSummary | null): [string, number][] => [
@@ -275,6 +292,7 @@ interface Reservation extends GuestTierFields {
   };
   extra_charges?: any[];
   settlement_amount?: number;
+  folio?: { folio_no: string; charges: number; payments: number; balance: number } | null;
 }
 
 export interface OooRecord {
@@ -296,6 +314,10 @@ export interface OooRecord {
   unblocked_at?: string;
   unblock_reason?: string;
   target_housekeeping_status?: string;
+  /** Terblokir lewat status kamar saja; `id`-nya id kamar */
+  unrecorded?: boolean;
+  /** Tiket engineering yang memblokir; hanya terbuka bila tiketnya selesai */
+  work_order?: string;
 }
 
 export interface OooHistoryLog {
@@ -474,60 +496,36 @@ function StayView() {
   const hotel = useHotelIdentity();
   const { setSidebarCollapsed } = useLayout();
 
-  // Optimistic toggles for housekeeping (4 Status: Clean/Normal Gray, Requested Kuning, Cleaning Hijau, Dirty Merah)
-  const handleToggleHousekeeping = async (room: Room, targetOrCurrent?: string) => {
+  // Simpan status kamar dulu, baru ubah layar, supaya layar tidak menampilkan yang ditolak server
+  const saveHousekeeping = async (room: Room, status: string) => {
     if (!guardPerm(canUpdate, 'mengubah status housekeeping')) return;
-    let newStatus = 'clean';
-    if (targetOrCurrent === 'dirty' || targetOrCurrent === 'force_dirty') {
-      newStatus = 'dirty';
-    } else {
-      const cur = (targetOrCurrent || room.housekeeping_status || 'clean').toLowerCase();
-      if (cur === 'dirty' || cur === 'vacant_dirty') {
-        newStatus = 'cleaning'; // Dari kotor, petugas mulai bersihkan
-      } else if (cur === 'cleaning' || cur === 'in_progress') {
-        newStatus = 'clean'; // Pembersihan selesai, kembali normal
-      } else if (cur === 'requested' || cur === 'cleaning_requested') {
-        newStatus = 'cleaning'; // Dari request tamu, petugas mulai bersihkan
-      } else {
-        newStatus = 'requested'; // Dari normal, ada request pekerjaan pembersihan tamu
-      }
-    }
-
     if (isRealId(room.id)) {
       try {
-        await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: newStatus });
+        // Server sendiri yang mengabarkan perubahan ini ke layar lain
+        await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: status });
       } catch (e) {
         showToast('Status Kamar Gagal Disimpan', apiErrorMessage(e, 'Server menolak perubahan status kamar.'), 'warn');
         return;
       }
-      // Real-time broadcast sync ke seluruh workstation/browser yang sedang membuka stay-view
-      api.post('/hotel/stay-view/broadcast-sync?action=housekeeping_status_changed', {
-        room_id: room.id,
-        room_number: room.room_number,
-        housekeeping_status: newStatus
-      }).catch(() => {});
     }
     setTimelineData((prev) => ({
       ...prev,
-      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
+      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: status } : r)),
     }));
   };
 
-  const handleToggleInspection = async (room: Room) => {
-    if (!guardPerm(canUpdate, 'mengubah status inspeksi housekeeping')) return;
-    const newStatus = room.housekeeping_status === 'inspected' ? 'clean' : 'inspected';
-    if (isRealId(room.id)) {
-      try {
-        await api.patch(`/hotel/rooms/${room.id}`, { housekeeping_status: newStatus });
-      } catch (e) {
-        showToast('Status Inspeksi Gagal Disimpan', apiErrorMessage(e, 'Server menolak perubahan status kamar.'), 'warn');
-        return;
-      }
+  // Klik sapu: bersih, permintaan, dibersihkan, lalu kembali bersih
+  const handleToggleHousekeeping = (room: Room, markDirty: boolean) => {
+    const next = { clean: 'requested', requested: 'cleaning', dirty: 'cleaning', cleaning: 'clean' } as const;
+    return saveHousekeeping(room, markDirty ? 'dirty' : next[hkState(room.housekeeping_status)]);
+  };
+
+  const handleToggleInspection = (room: Room) => {
+    if (hkState(room.housekeeping_status) !== 'clean') {
+      showToast('Kamar Belum Selesai', `Kamar ${room.room_number} belum selesai dibersihkan, jadi belum bisa ditandai lolos inspeksi.`, 'warn');
+      return;
     }
-    setTimelineData((prev) => ({
-      ...prev,
-      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
-    }));
+    return saveHousekeeping(room, isInspectedRoom(room.housekeeping_status) ? 'clean' : 'inspected');
   };
 
   // View Modes: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary'
@@ -1210,9 +1208,10 @@ function StayView() {
     }
   }, []);
 
+  // Seluruh profil tamu cukup dimuat saat slidernya dibuka, bukan setiap kali timeline berubah
   useEffect(() => {
-    fetchRegisteredGuests();
-  }, [fetchRegisteredGuests]);
+    if (activeModal === 'guest_db') fetchRegisteredGuests();
+  }, [activeModal, fetchRegisteredGuests]);
 
   const handleOpenCreateGuest = () => {
     setGuestFormData({
@@ -1595,7 +1594,7 @@ function StayView() {
           priority: (r.priority || 'NORMAL').toLowerCase() as any,
           created_at: r.created_at ? new Date(r.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }) : '',
           created_by: r.created_by || 'FO Staff',
-          status: r.status === 'RESOLVED' ? 'resolved' : 'active'
+          status: ['RESOLVED', 'DISMISSED'].includes(r.status) ? 'resolved' : 'active'
         }));
         setGuestMessagesList(mapped);
       }
@@ -2608,7 +2607,7 @@ function StayView() {
       const isReserved = daily.code === 'reserved';
       const hkStatus = (room.housekeeping_status || 'clean').toLowerCase();
       const isDirty = hkStatus === 'dirty' || hkStatus === 'vacant_dirty' || hkStatus === 'occupied_dirty' || daily.code === 'vacant_dirty';
-      const isInspected = hkStatus === 'inspected';
+      const isInspected = isInspectedRoom(hkStatus);
       const isSuspense = res?.status === 'wait_for_payment' || res?.status === 'optioned';
       const isVacant = !isOccupied && !isReserved && !isOoo && !isSuspense;
 
@@ -2624,9 +2623,7 @@ function StayView() {
       let amountPaid = 0;
       let balance = 0;
       if (res) {
-        total = Number(res.grand_total || (res.total_nights && room.base_rate ? res.total_nights * room.base_rate : (room.base_rate || 500000)));
-        amountPaid = Number(res.deposit_amount || 0);
-        balance = total - amountPaid;
+        ({ total, paid: amountPaid, balance } = stayBill(res));
       }
 
       // Remarks
@@ -2634,14 +2631,14 @@ function StayView() {
       let checkOutRemarks = '';
       let reservationRemarks = res?.special_requests || '';
       if (isOoo) {
-        checkInRemarks = room.remark || 'Electricity / Maintenance';
+        checkInRemarks = room.signals?.maintenance[0]?.description || room.remark || '';
       }
 
       // Rate Type & Source & Folio & Res. No
-      const rateType = (res as any)?.rate_type_name || (res as any)?.meal_plan || (res ? 'American Plan' : '');
-      const source = res?.booking_source || (res ? 'Booking.com' : '');
-      const folioNo = (res as any)?.folio_no || (res ? `FN${res.reservation_no?.replace(/\D/g, '').slice(-2) || res.room_number}` : '');
-      const resNo = res?.reservation_no || (res ? `RESN${res.room_number}` : '');
+      const rateType = (res as any)?.rate_type_name || (res as any)?.meal_plan || '';
+      const source = res?.booking_source || '';
+      const folioNo = res?.folio?.folio_no || '';
+      const resNo = res?.reservation_no || '';
 
       // Floor label
       const fl = allFloors.find(f => f.id === room.floor_id || String(f.floor_number) === String(room.floor_number));
@@ -4080,7 +4077,6 @@ function StayView() {
       // Tidak lagi disintesis dari front_desk_status — backend yang memegang
       // daftar resminya, lengkap dengan alasan, periode, dan pelapor.
 
-      fetchRegisteredGuests();
       // Always pre-sync real database inventory and daily summary for seamless instant view switching
       api.get(`/hotel/stay-view/daily-summary?target_date=${targetDate}`)
         .then((d: any) => { if (d) setDailySummaryApiData(d); })
@@ -4100,7 +4096,7 @@ function StayView() {
         setRefreshing(false);
       }
     }
-  }, [startDate, daysCount, fetchRegisteredGuests, viewMode]);
+  }, [startDate, daysCount]);
 
   // 3.5 Fetch OOO / OOS — daftar blokir aktif + jejak audit
   const fetchOooData = useCallback(async () => {
@@ -4112,7 +4108,7 @@ function StayView() {
       ]);
 
       const activeList: any[] = Array.isArray(activeRes?.data) ? activeRes.data : [];
-      setOooRecords(activeList);
+      setOooRecords(activeList.map((r) => ({ ...r, reported_at: stampLabel(r.reported_at) })));
 
       const historyRaw: any[] = Array.isArray(historyRes?.data) ? historyRes.data : [];
       setOooHistoryLogs(
@@ -4128,9 +4124,9 @@ function StayView() {
             start_date: h.start_date,
             end_date: h.end_date,
             reported_by: h.reported_by || 'Front Office',
-            reported_at: h.reported_at || h.start_date,
+            reported_at: stampLabel(h.reported_at) || h.start_date,
             unblocked_by: h.unblocked_by || 'Front Office',
-            unblocked_at: h.unblocked_at || '',
+            unblocked_at: stampLabel(h.unblocked_at) || '',
             unblock_reason: h.unblock_reason || '',
             target_status: (h.target_housekeeping_status || 'clean') as 'clean' | 'dirty',
           }))
@@ -4356,6 +4352,14 @@ function StayView() {
       }, 150);
     };
 
+    // Yang terlewat selama tab ini di belakang atau sambungan putus diambil saat petugas kembali
+    const handleReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      handleLocalSync();
+      fetchGuestMessages();
+    };
+
+    document.addEventListener('visibilitychange', handleReturn);
     window.addEventListener('hotel_stay_view_refresh', handleLocalSync);
     window.addEventListener('hotel_reservation_changed', handleLocalSync);
     window.addEventListener('hotel_guest_message_changed', handleLocalSync);
@@ -4366,6 +4370,7 @@ function StayView() {
       clearInterval(pingInterval);
       if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       if (wsReconnectTimeoutRef.current) clearTimeout(wsReconnectTimeoutRef.current);
+      document.removeEventListener('visibilitychange', handleReturn);
       window.removeEventListener('hotel_stay_view_refresh', handleLocalSync);
       window.removeEventListener('hotel_reservation_changed', handleLocalSync);
       window.removeEventListener('hotel_guest_message_changed', handleLocalSync);
@@ -4759,8 +4764,52 @@ function StayView() {
       }
       list.push(o.end_date < hotelToday ? { ...o, end_date: hotelToday } : o);
     });
+    // Kamar yang diblokir tiket engineering atau housekeeping tidak punya catatan OOO, tetapi tetap tidak bisa dijual
+    timelineData.rooms.forEach((room) => {
+      const block = roomBlockOn(room, hotelToday);
+      if (!block || map.get(room.room_number)?.some((o) => o.start_date <= hotelToday)) return;
+      const order = room.signals?.maintenance.find((o) => o.blocks_room);
+      map.set(room.room_number, [...(map.get(room.room_number) || []), {
+        id: room.id,
+        unrecorded: true,
+        work_order: order?.number,
+        room_id: room.id,
+        room_number: room.room_number,
+        severity: block.severity as OooRecord['severity'],
+        reason: order ? `${order.number}: ${order.description}` : 'Alasannya belum dicatat',
+        start_date: hotelToday,
+        end_date: block.end_date || (endDate > hotelToday ? endDate : hotelToday),
+        reported_by: order ? 'Engineering' : undefined,
+      }]);
+    });
     return map;
-  }, [oooRecords, hotelToday]);
+  }, [oooRecords, hotelToday, timelineData.rooms, endDate]);
+
+  /** Tamu, pesan aktif, dan tanda satu kamar untuk ikon di daftar kamar dan jendela Info Kamar */
+  const [infoRoomId, setInfoRoomId] = useState<string | null>(null);
+  const roomInfo = (room: Room, records: OooRecord[]) => {
+    const stays = timelineData.reservations_by_room?.[room.id] || timelineData.reservations.filter((r) => isSameRoom(r, room));
+    const stay = currentStay(stays, hotelToday);
+    return {
+      stay,
+      messages: guestMessagesList.filter((m) => m.room_number === room.room_number && m.status === 'active'),
+      signals: roomSignals(room, stay, records, hotelToday),
+    };
+  };
+
+  const openRoomMessages = (room: Room, stay?: Reservation) => {
+    const guest = { room_number: room.room_number, guest_name: stay?.guest_name || '', reservation_id: stay?.id || '', guest_id: stay?.guest_id || '' };
+    setGuestMessageRoomFilter({
+      ...guest,
+      check_in_date: stay?.check_in_date || '',
+      check_out_date: stay?.check_out_date || '',
+      room_type_name: room.room_type_name,
+      status: stay?.status || '',
+    });
+    setMessageForm({ ...guest, message: '', category: 'Titipan Paket / Dokumen', priority: 'normal' });
+    setInfoRoomId(null);
+    setActiveModal('guest_message');
+  };
 
   // Calculate Vacant Count per Date for a Room Type / Floor (Backend Fast-Path + O(1) Set lookup)
   const getVacantCountForType = useCallback((typeRooms: Room[], dateStr: string, roomTypeName?: string) => {
@@ -5098,8 +5147,9 @@ function StayView() {
 
   // Helper: Status Pembayaran (Paid, Partial, Unpaid, City Ledger)
   const getPaymentStatus = (res: Reservation) => {
-    const grandTotal = Number(res.grand_total || 0);
-    const deposit = Number(res.deposit_amount || 0);
+    // Malam yang belum ditagih belum ada di folio, jadi total masa inap tetap jadi patokan terendah
+    const grandTotal = Math.max(Number(res.grand_total || 0), res.folio?.charges ?? 0);
+    const deposit = stayBill(res).paid;
     const req = (res.special_requests || '').toLowerCase();
     const isCityLedger = req.includes('corporate') || req.includes('city ledger') || req.includes('invoice') || (res as any).payment_status === 'city_ledger';
 
@@ -5110,7 +5160,7 @@ function StayView() {
       return { status: 'Paid', label: 'Lunas (Paid)', className: styles.paymentStripPaid };
     }
     if (deposit > 0 || (res as any).payment_status === 'partial') {
-      return { status: 'Partial', label: `Deposit Rp ${deposit.toLocaleString('id-ID')}`, className: styles.paymentStripPartial };
+      return { status: 'Partial', label: `Dibayar Rp ${deposit.toLocaleString('id-ID')}`, className: styles.paymentStripPartial };
     }
     return { status: 'Unpaid', label: 'Belum Bayar (Unpaid)', className: styles.paymentStripUnpaid };
   };
@@ -7148,11 +7198,6 @@ function StayView() {
                       {/* INDIVIDUAL ROOM ROWS UNDER CATEGORY */}
                       {!isCollapsed &&
                         typeRooms.map((room) => {
-                          const isOOO =
-                            room.front_desk_status === 'out_of_order' || room.front_desk_status === 'out_of_service';
-                          const isDirty = room.housekeeping_status === 'dirty';
-                          const isInspected = room.housekeeping_status === 'inspected';
-
                           // Find reservations for this room within the current timeline window (Backend Fast-Path + O(1) Map Lookup)
                           const backendRoomRes = timelineData.reservations_by_room?.[room.id] || timelineData.reservations_by_room?.[room.room_number];
                           const candidateReservations = backendRoomRes || reservationsByRoomId.get(room.id) || reservationsByRoomNumber.get(room.room_number) || [];
@@ -7398,9 +7443,7 @@ function StayView() {
                             });
                           });
 
-                          const hasRoomWip = roomOoos.some(o => o.severity === 'out_of_service' || o.reason?.includes('WIP') || o.reason?.includes('Perbaikan'));
-                          const isRoomOoo = roomOoos.some(o => o.severity === 'out_of_order');
-                          const isRoomOos = roomOoos.some(o => o.severity === 'out_of_service');
+                          const { stay, messages: roomMessages, signals } = roomInfo(room, rawRoomOoos);
                           const isRowDropTarget = dragOverCell?.roomId === room.id;
 
                           return (
@@ -7413,220 +7456,21 @@ function StayView() {
                                 <div className={styles.roomCell}>
                                   <div className={styles.roomInfoLeft}>
                                     <span className={styles.roomFloorBadge}>L{room.floor_number || 1}</span>
-                                    <span className={styles.roomNumber}>{room.room_number}</span>
-                                  </div>
-
-                                  {/* KUMPULAN IKON AKSI RAPI DI KANAN DENGAN RADAR PULSE */}
-                                  <div className={styles.roomActionIcons}>
-                                    {hasRoomWip && (
-                                      <button
-                                        type="button"
-                                        data-keep-color="true"
-                                        className={`${styles.roomActionBtn} ${styles.actionBtnWip} ${styles.radarLinePulse}`}
-                                        onClick={() => {
-                                          setOooForm((prev) => ({ ...prev, room_number: room.room_number }));
-                                          setActiveModal('ooo_list');
-                                        }}
-                                        title="WIP Perbaikan Aktif - Klik untuk Surat Perintah Kerja"
-                                      >
-                                        <Wrench size={10} />
-                                      </button>
-                                    )}
-
-                                    {isRoomOoo && (
-                                      <button
-                                        type="button"
-                                        data-keep-color="true"
-                                        className={`${styles.roomActionBtn} ${styles.actionBtnOoo} ${styles.radarLinePulse}`}
-                                        onClick={() => {
-                                          setOooForm((prev) => ({ ...prev, room_number: room.room_number }));
-                                          setActiveModal('ooo_list');
-                                        }}
-                                        title="Out Of Order - Klik untuk Tiket Kerusakan"
-                                      >
-                                        <AlertTriangle size={10} />
-                                      </button>
-                                    )}
-
-                                    {isRoomOos && !hasRoomWip && (
-                                      <button
-                                        type="button"
-                                        data-keep-color="true"
-                                        className={`${styles.roomActionBtn} ${styles.actionBtnOos} ${styles.radarLinePulse}`}
-                                        onClick={() => {
-                                          setOooForm((prev) => ({ ...prev, room_number: room.room_number }));
-                                          setActiveModal('ooo_list');
-                                        }}
-                                        title="Out Of Service - Klik untuk Detail Servis"
-                                      >
-                                        <Settings size={10} />
-                                      </button>
-                                    )}
-
-                                    {(() => {
-                                      // Cek apakah ada tamu / reservasi di kamar ini (in-house, confirmed, dll)
-                                      const activeResForRoom = roomReservations.find(r => r.status === 'in_house') 
-                                        || roomReservations.find(r => r.status === 'confirmed')
-                                        || candidateReservations.find(r => r.status === 'in_house' || r.status === 'confirmed')
-                                        || roomReservations[0];
-                                      const hasGuestOrRes = Boolean(activeResForRoom || candidateReservations.length > 0 || room.front_desk_status === 'occupied');
-
-                                      // Jika belum ada tamu / reservasi sama sekali di kamar itu, icon lonceng tidak muncul dulu
-                                      if (!hasGuestOrRes) return null;
-
-                                      // Kumpulkan catatan dari kamar, reservasi, dan guest messages Front Desk
-                                      const roomActiveMessages = guestMessagesList.filter(m => m.room_number === room.room_number && m.status === 'active');
-                                      const resSpecialReq = activeResForRoom?.special_requests || (activeResForRoom as any)?.notes || (activeResForRoom as any)?.guest_message;
-                                      const roomRemark = room.remark;
-                                      const hasCatatan = Boolean(
-                                        (roomRemark && roomRemark.trim()) ||
-                                        (resSpecialReq && resSpecialReq.trim()) ||
-                                        roomActiveMessages.length > 0
-                                      );
-
-                                      // Susun teks tooltip ringkasan catatan
-                                      const guestDisplayName = activeResForRoom?.guest_name || 'Tamu Terdaftar';
-                                      let noteTooltip = '';
-                                      if (hasCatatan) {
-                                        const noteParts: string[] = [];
-                                        if (roomActiveMessages.length > 0) {
-                                          noteParts.push(`Pesan FO (${roomActiveMessages.length}): "${roomActiveMessages[0].message}"`);
-                                        }
-                                        if (roomRemark && roomRemark.trim()) {
-                                          noteParts.push(`Catatan Kamar: ${roomRemark}`);
-                                        }
-                                        if (resSpecialReq && resSpecialReq.trim()) {
-                                          noteParts.push(`Request Tamu: ${resSpecialReq}`);
-                                        }
-                                        noteTooltip = `Kamar ${room.room_number} [${guestDisplayName}]: ${noteParts.join(' | ')} (Klik untuk buka Guest Message)`;
-                                      } else {
-                                        noteTooltip = `Kamar ${room.room_number} [${guestDisplayName}]: Belum ada catatan - Klik untuk tambah memo / catatan tamu`;
-                                      }
-
-                                      return (
-                                        <button
-                                          type="button"
-                                          data-keep-color="true"
-                                          className={styles.roomActionBtn}
-                                          style={{
-                                            backgroundColor: hasCatatan ? '#2563eb' : '#94a3b8',
-                                            color: '#ffffff',
-                                            boxShadow: hasCatatan ? '0 0 6px rgba(37, 99, 235, 0.45)' : 'none',
-                                            transition: 'all 0.15s ease'
-                                          }}
-                                          onClick={() => {
-                                            const targetRes = activeResForRoom || candidateReservations[0];
-                                            const guestId = targetRes?.guest_id || (targetRes as any)?.guest_profile_id || '';
-                                            const resId = targetRes?.id || targetRes?.reservation_no || '';
-                                            const guestName = targetRes?.guest_name || (room.front_desk_status === 'occupied' ? 'Tamu In-House' : '');
-
-                                            setGuestMessageRoomFilter({
-                                              room_number: room.room_number,
-                                              guest_name: guestName,
-                                              reservation_id: resId,
-                                              guest_id: guestId,
-                                              check_in_date: targetRes?.check_in_date || '',
-                                              check_out_date: targetRes?.check_out_date || '',
-                                              room_type_name: room.room_type_name || 'Standard',
-                                              status: targetRes?.status || (room.front_desk_status === 'occupied' ? 'in_house' : 'confirmed')
-                                            });
-
-                                            setMessageForm({
-                                              room_number: room.room_number,
-                                              guest_name: guestName,
-                                              reservation_id: resId,
-                                              guest_id: guestId,
-                                              message: '',
-                                              category: 'Titipan Paket / Dokumen',
-                                              priority: 'normal'
-                                            });
-                                            setActiveModal('guest_message');
-                                          }}
-                                          title={noteTooltip}
-                                        >
-                                          <Bell size={10} />
-                                        </button>
-                                      );
-                                    })()}
-
-                                    {(() => {
-                                      const rawHk = (room.housekeeping_status || 'clean').toLowerCase();
-                                      // Deteksi jika ada permintaan pembersihan aktif dari tamu / Front Desk
-                                      const hasCleaningRequest = guestMessagesList.some(
-                                        m => m.room_number === room.room_number &&
-                                             m.status === 'active' &&
-                                             (m.category === 'Pembersihan / Housekeeping' || /bersih|clean|sprei|handuk|towel|sapu|sampah|make[- ]?up/i.test(m.message))
-                                      );
-
-                                      let hkClass = styles.actionBtnHkGray;
-                                      let hkColor = '#cbd5e1'; // Light Grey (normal / tidak ada aktifitas)
-                                      let hkHasRadar = false; // GRAY TIDAK ADA RADAR
-                                      let hkTitle = 'Normal / Bersih (Tidak Ada Aktifitas)';
-                                      let currentHkState: 'clean' | 'requested' | 'cleaning' | 'dirty' = 'clean';
-
-                                      if (rawHk === 'dirty' || rawHk === 'vacant_dirty') {
-                                        currentHkState = 'dirty';
-                                        hkClass = `${styles.actionBtnHkRed} ${styles.radarLinePulse}`;
-                                        hkColor = '#e11d48'; // Merah
-                                        hkHasRadar = true;
-                                        hkTitle = 'Dirty / Kotor (Perlu dibersihkan)';
-                                      } else if (rawHk === 'cleaning' || rawHk === 'in_progress') {
-                                        currentHkState = 'cleaning';
-                                        hkClass = `${styles.actionBtnHkGreen} ${styles.radarLinePulse}`;
-                                        hkColor = '#10b981'; // Hijau
-                                        hkHasRadar = true;
-                                        hkTitle = 'Sedang Dilakukan Cleaning (Pembersihan)';
-                                      } else if (rawHk === 'requested' || rawHk === 'cleaning_requested' || hasCleaningRequest) {
-                                        currentHkState = 'requested';
-                                        hkClass = `${styles.actionBtnHkYellow} ${styles.radarLinePulse}`;
-                                        hkColor = '#f59e0b'; // Kuning
-                                        hkHasRadar = true;
-                                        hkTitle = 'Ada Request Pekerjaan Pembersihan (Tamu / Front Desk)';
-                                      } else {
-                                        currentHkState = 'clean';
-                                        hkClass = styles.actionBtnHkGray;
-                                        hkColor = '#cbd5e1'; // Light Grey (normal)
-                                        hkHasRadar = false; // GRAY TIDAK ADA RADAR
-                                        hkTitle = 'Normal (Tidak Ada Aktifitas)';
-                                      }
-
-                                      return (
-                                        <button
-                                          type="button"
-                                          data-keep-color="true"
-                                          className={`${styles.roomActionBtn} ${hkClass}`}
-                                          style={{
-                                            backgroundColor: hkColor,
-                                            color: currentHkState === 'clean' ? '#334155' : '#ffffff',
-                                            boxShadow: hkHasRadar ? `0 0 6px ${hkColor}66` : 'none',
-                                            transition: 'all 0.15s ease'
-                                          }}
-                                          onClick={(e) => {
-                                            if (e.shiftKey) {
-                                              handleToggleHousekeeping(room, 'force_dirty');
-                                            } else {
-                                              handleToggleHousekeeping(room, currentHkState);
-                                            }
-                                          }}
-                                          title={`Status Housekeeping (Sapu): ${hkTitle}\n• Klik: Siklus status (Normal Gray ➔ Request Kuning ➔ Cleaning Hijau ➔ Bersih Gray)\n• Shift+Klik: Tandai Kamar Kotor (Dirty Merah)`}
-                                        >
-                                          <BrushCleaning size={10} />
-                                        </button>
-                                      );
-                                    })()}
-
-                                    <button
-                                      type="button"
-                                      data-keep-color="true"
-                                      className={`${styles.roomActionBtn} ${
-                                        isInspected ? styles.actionBtnInspActive : styles.actionBtnInspInactive
-                                      }`}
-                                      onClick={() => handleToggleInspection(room)}
-                                      title={`Inspeksi Supervisor: ${isInspected ? 'Sudah Diinspeksi' : 'Belum Diinspeksi'} - Klik untuk toggle`}
-                                    >
-                                      {isInspected ? <ClipboardCheck size={10} /> : <Eye size={10} />}
+                                    <button type="button" className={`${styles.roomNumber} ${styles.roomNumberIconBtn}`} title="Lihat semua info kamar" onClick={() => setInfoRoomId(room.id)}>
+                                      {room.room_number}
                                     </button>
                                   </div>
+
+                                  <RoomSignalIcons
+                                    room={room}
+                                    signals={signals}
+                                    stay={stay}
+                                    messages={roomMessages}
+                                    onInfo={() => setInfoRoomId(room.id)}
+                                    onMessages={() => openRoomMessages(room, stay)}
+                                    onHousekeeping={(markDirty) => handleToggleHousekeeping(room, markDirty)}
+                                    onInspect={() => handleToggleInspection(room)}
+                                  />
                                 </div>
                               </td>
 
@@ -7727,6 +7571,10 @@ function StayView() {
                                               }}
                                               onClick={(e) => {
                                                 e.stopPropagation();
+                                                if (ooo.unrecorded) {
+                                                  setInfoRoomId(room.id);
+                                                  return;
+                                                }
                                                 setOooForm({
                                                   room_number: ooo.room_number,
                                                   reason: ooo.reason,
@@ -8014,6 +7862,10 @@ function StayView() {
                                               }}
                                               onClick={(e) => {
                                                 e.stopPropagation();
+                                                if (ooo.unrecorded) {
+                                                  setInfoRoomId(room.id);
+                                                  return;
+                                                }
                                                 setOooForm({
                                                   room_number: ooo.room_number,
                                                   reason: ooo.reason,
@@ -10101,7 +9953,7 @@ function StayView() {
             onClick={() => setIsLegendDrawerOpen(false)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
                 width: 'min(880px, 96vw)',
                 minWidth: 'min(880px, 96vw)',
@@ -10503,148 +10355,15 @@ function StayView() {
                         </div>
                       )}
 
-                      {/* WIP Wrench */}
-                      {checkMatch('WIP Perbaikan Wrench', 'Kunci pas radar', 'Work in progress') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
-                            <Wrench size={10} />
-                          </div>
+                      {ROOM_SIGNAL_LEGEND.filter((item) => checkMatch(item.title, item.description, 'ikon kamar')).map(({ icon: Icon, color, title, description }) => (
+                        <div key={title} style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--surface)', padding: '5px 9px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
+                          <Icon size={16} color={color} strokeWidth={2.2} data-keep-color="true" style={{ flexShrink: 0 }} />
                           <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Wrench (WIP Perbaikan)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Perbaikan aktif, klik utk SPK</div>
+                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>{title}</div>
+                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>{description}</div>
                           </div>
                         </div>
-                      )}
-
-                      {/* AlertTriangle OOO */}
-                      {checkMatch('AlertTriangle OOO', 'Segitiga bahaya merah', 'Out of order tiket') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
-                            <AlertTriangle size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Alert (Kamar OOO)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Rusak berat, klik tiket OOO</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Settings OOS */}
-                      {checkMatch('Settings Gear OOS', 'Detail servis roda gigi', 'Out of service') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
-                            <Settings size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Gear (Kamar OOS)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Servis minor, klik detail OOS</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Bell Remark Biru (Ada Catatan) */}
-                      {checkMatch('Bell Lonceng Remark Biru', 'Catatan khusus kamar', 'Warning instruksi') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0, boxShadow: '0 0 4px rgba(37, 99, 235, 0.4)' }}>
-                            <Bell size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Lonceng Biru (Ada Catatan)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Ada pesan FO / memo tamu kamar</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Bell Remark Abu (Ada Tamu, Belum Ada Catatan) */}
-                      {checkMatch('Bell Lonceng Remark Abu', 'Tamu terdaftar belum ada catatan', 'Guest room') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
-                            <Bell size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Lonceng Abu (Ada Tamu)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Ada reservasi, belum ada catatan</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Sapu Light Grey (Normal / Clean - Tanpa Radar) */}
-                      {checkMatch('Sapu Clean Bersih Abu', 'Sapu abu normal', 'Housekeeping Normal') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', flexShrink: 0 }}>
-                            <BrushCleaning size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Sapu Light Grey (Normal)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Normal / tidak ada aktifitas (Tanpa Radar)</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Sapu Kuning (Request Pembersihan - Radar) */}
-                      {checkMatch('Sapu Request Kuning', 'Sapu kuning radar', 'Housekeeping Request') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0, boxShadow: '0 0 5px rgba(245, 158, 11, 0.5)' }}>
-                            <BrushCleaning size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Sapu Kuning (Request)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Ada permintaan pembersihan (Radar)</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Sapu Hijau (Sedang Cleaning - Radar) */}
-                      {checkMatch('Sapu Cleaning Hijau', 'Sapu hijau radar', 'Housekeeping Cleaning') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0, boxShadow: '0 0 5px rgba(16, 185, 129, 0.5)' }}>
-                            <BrushCleaning size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Sapu Hijau (Cleaning)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Sedang dilakukan pembersihan (Radar)</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Sapu Merah (Dirty / Kotor - Radar) */}
-                      {checkMatch('Sapu Dirty Kotor Merah', 'Sapu merah radar', 'Housekeeping Dirty') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#e11d48', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0, boxShadow: '0 0 5px rgba(225, 29, 72, 0.5)' }}>
-                            <BrushCleaning size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Sapu Merah (Dirty)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Kamar kotor / setelah checkout (Radar)</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* ClipboardCheck Inspected */}
-                      {checkMatch('ClipboardCheck Inspected', 'Papan centang hijau', 'QC Supervisor') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', flexShrink: 0 }}>
-                            <ClipboardCheck size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Inspected (Supervisor)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Lolos inspeksi, siap jual</div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Eye Belum Diinspeksi */}
-                      {checkMatch('Eye Mata', 'Belum diinspeksi supervisor', 'Pending QC') && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface)', padding: '5px 7px', borderRadius: 5, border: '1px solid var(--border-soft)' }}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: 'rgba(100, 116, 139, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', flexShrink: 0 }}>
-                            <Eye size={10} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-main)' }}>Eye (Belum QC)</div>
-                            <div style={{ fontSize: 9, color: 'var(--text-sub)' }}>Menunggu cek supervisor</div>
-                          </div>
-                        </div>
-                      )}
+                      ))}
 
                       {/* Quick Search Kamar */}
                       {checkMatch('Search Kaca Pembesar', 'Cari nomor kamar', 'Filter cepat') && (
@@ -11234,11 +10953,8 @@ function StayView() {
             onClick={() => setActiveModal(null)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
-                width: '90vw',
-                minWidth: '90vw',
-                maxWidth: '90vw',
                 height: '100vh',
                 maxHeight: '100vh',
                 display: 'flex',
@@ -12479,12 +12195,13 @@ function StayView() {
 
       {/* MODAL 5: OUT OF ORDER (LIST & AUDIT LOG) */}
       {activeModal === 'ooo_list' && (() => {
-        const totalOoo = oooRecords.filter((r) => r.severity === 'out_of_order').length;
-        const totalOos = oooRecords.filter((r) => r.severity === 'out_of_service').length;
+        const blockedRooms = [...oooByRoomNumber.values()].flat();
+        const totalOoo = blockedRooms.filter((r) => r.severity === 'out_of_order').length;
+        const totalOos = blockedRooms.filter((r) => r.severity === 'out_of_service').length;
         const todayStr = getHotelToday();
-        const totalEndingTodayOrPast = oooRecords.filter((r) => r.end_date <= todayStr).length;
+        const totalEndingTodayOrPast = blockedRooms.filter((r) => r.end_date <= todayStr).length;
 
-        const filteredList = oooRecords.filter((rec) => {
+        const filteredList = blockedRooms.filter((rec) => {
           if (oooFilterSeverity !== 'all' && rec.severity !== oooFilterSeverity) return false;
           if (oooSearch.trim()) {
             const q = oooSearch.toLowerCase().trim();
@@ -12529,11 +12246,8 @@ function StayView() {
             onClick={() => setActiveModal(null)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
-                width: '90vw',
-                minWidth: '90vw',
-                maxWidth: '90vw',
                 height: '100vh',
                 maxHeight: '100vh',
                 display: 'flex',
@@ -12582,7 +12296,7 @@ function StayView() {
                         Daftar Kamar Out of Order & Service (OOO / OOS)
                       </span>
                       <span className="chip chip-danger" style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px' }}>
-                        {oooRecords.length} Terblokir Aktif
+                        {blockedRooms.length} Terblokir Aktif
                       </span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>
@@ -12677,7 +12391,7 @@ function StayView() {
                       padding: '1px 7px',
                     }}
                   >
-                    {oooRecords.length}
+                    {blockedRooms.length}
                   </span>
                 </button>
 
@@ -12755,7 +12469,7 @@ function StayView() {
                         <div>
                           <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-sub)' }}>Total Diblokir</div>
                           <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-main)', marginTop: 2 }}>
-                            {oooRecords.length} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-sub)' }}>Kamar</span>
+                            {blockedRooms.length} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-sub)' }}>Kamar</span>
                           </div>
                         </div>
                         <span className="chip chip-danger" style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px' }}>
@@ -12883,7 +12597,7 @@ function StayView() {
                           value={oooFilterSeverity}
                           onChange={(e) => setOooFilterSeverity(e.target.value as any)}
                         >
-                          <option value="all">Semua Tipe Blocking ({oooRecords.length})</option>
+                          <option value="all">Semua Tipe Blocking ({blockedRooms.length})</option>
                           <option value="out_of_order">Out of Order (OOO) ({totalOoo})</option>
                           <option value="out_of_service">Out of Service (OOS) ({totalOos})</option>
                         </select>
@@ -13004,8 +12718,8 @@ function StayView() {
                                       }}
                                     >
                                       <User size={12} color="var(--brand)" />
-                                      <span style={{ color: 'var(--text-sub)' }}>Pelapor FO:</span>
-                                      <strong style={{ color: 'var(--text-main)' }}>{rec.reported_by || 'FO Receptionist'}</strong>
+                                      <span style={{ color: 'var(--text-sub)' }}>Pelapor:</span>
+                                      <strong style={{ color: 'var(--text-main)' }}>{rec.reported_by || 'Tidak tercatat'}</strong>
                                       {rec.reported_at && (
                                         <span style={{ color: 'var(--text-sub)', fontSize: 10 }}>• {rec.reported_at}</span>
                                       )}
@@ -13020,9 +12734,9 @@ function StayView() {
                                 <td>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>
                                     <Calendar size={13} color="var(--brand)" />
-                                    <span>{rec.start_date} s/d {rec.end_date}</span>
+                                    <span>{rec.unrecorded ? 'Sampai dibuka' : `${formatPmsDate(rec.start_date)} s/d ${formatPmsDate(rec.end_date)}`}</span>
                                   </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                                  <div style={{ display: rec.unrecorded ? 'none' : 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                                     <span className="chip" style={{ fontSize: 10, padding: '1px 6px', background: 'var(--border)' }}>
                                       Durasi: {durationDays} Hari
                                     </span>
@@ -13046,6 +12760,11 @@ function StayView() {
 
                                 {/* TINDAKAN BUKA BLOKIR */}
                                 <td>
+                                  {rec.work_order ? (
+                                    <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
+                                      Terbuka otomatis setelah tiket {rec.work_order} diselesaikan engineering.
+                                    </div>
+                                  ) : (
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
                                     <button
                                       type="button"
@@ -13119,6 +12838,7 @@ function StayView() {
                                       <span>Buka & Set Vacant Dirty (Perlu HK)</span>
                                     </button>
                                   </div>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -13404,7 +13124,7 @@ function StayView() {
                     />
                   )}
                   {activeOooTab === 'active' ? (
-                    <>Menampilkan <strong>{filteredList.length}</strong> dari <strong>{oooRecords.length}</strong> kamar terblokir</>
+                    <>Menampilkan <strong>{filteredList.length}</strong> dari <strong>{blockedRooms.length}</strong> kamar terblokir</>
                   ) : (
                     <>Menampilkan <strong>{filteredHistory.length}</strong> entri audit log buka blokir</>
                   )}
@@ -13723,8 +13443,7 @@ function StayView() {
         let outstandingCount = 0;
 
         ledgerReservations.forEach((r) => {
-          const g = Number(r.grand_total || 0);
-          const d = Number(r.deposit_amount || 0);
+          const { total: g, paid: d } = stayBill(r);
           totalGrand += g;
           totalDep += d;
           if (r.status === 'in_house') inHouseCount++;
@@ -13740,15 +13459,11 @@ function StayView() {
           displayList = displayList.filter((r) => r.status === 'confirmed');
         } else if (ledgerFilterStatus === 'OUTSTANDING') {
           displayList = displayList.filter((r) => {
-            const t = Number(r.grand_total || 0);
-            const d = Number(r.deposit_amount || 0);
-            return t - d > 0;
+            return stayBill(r).balance > 0;
           });
         } else if (ledgerFilterStatus === 'PAID') {
           displayList = displayList.filter((r) => {
-            const t = Number(r.grand_total || 0);
-            const d = Number(r.deposit_amount || 0);
-            return t - d <= 0;
+            return stayBill(r).balance <= 0;
           });
         }
 
@@ -13781,11 +13496,8 @@ function StayView() {
             onClick={() => setActiveModal(null)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
-                width: '90vw',
-                minWidth: '90vw',
-                maxWidth: '90vw',
                 height: '100vh',
                 maxHeight: '100vh',
                 display: 'flex',
@@ -13843,7 +13555,7 @@ function StayView() {
                       )}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>
-                      Monitoring transaksi realtime folio tamu, deposit terbayar, dan sisa saldo tagihan menginap.
+                      Monitoring transaksi realtime folio tamu, pembayaran, dan sisa saldo tagihan menginap.
                     </div>
                   </div>
                 </div>
@@ -13916,7 +13628,7 @@ function StayView() {
                       <CreditCard size={16} />
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--text-sub)' }}>Total Deposit Masuk</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-sub)' }}>Sudah Dibayar</div>
                       <div style={{ fontSize: 14, fontWeight: 800, color: '#059669' }}>Rp {totalDep.toLocaleString('id-ID')}</div>
                     </div>
                   </div>
@@ -14062,7 +13774,7 @@ function StayView() {
                         <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 700, width: 110 }}>Check Out</th>
                         <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700, width: 100 }}>Status</th>
                         <th style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700, width: 130 }}>Total Tagihan</th>
-                        <th style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700, width: 120 }}>Deposit</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700, width: 120 }}>Dibayar</th>
                         <th style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700, width: 130 }}>Sisa Saldo</th>
                         <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700, width: 140 }}>Aksi</th>
                       </tr>
@@ -14080,9 +13792,7 @@ function StayView() {
                         </tr>
                       ) : (
                         displayList.map((res) => {
-                          const total = res.grand_total !== undefined && res.grand_total !== null ? Number(res.grand_total) : 0;
-                          const dep = Number(res.deposit_amount || 0);
-                          const balance = total - dep;
+                          const { total, paid: dep, balance } = stayBill(res);
 
                           return (
                             <tr
@@ -14114,7 +13824,7 @@ function StayView() {
                               <td style={{ padding: '10px 12px', textAlign: 'center' }}>
                                 <span
                                   className={res.status === 'in_house' ? 'chip chip-success' : 'chip chip-warning'}
-                                  style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', padding: '2px 7px' }}
+                                  style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', padding: '2px 7px', whiteSpace: 'nowrap' }}
                                 >
                                   {res.status === 'in_house' ? 'IN-HOUSE' : 'CONFIRMED'}
                                 </span>
@@ -14279,9 +13989,10 @@ function StayView() {
               messageForm.category === 'Permintaan Kamar / Housekeeping' ||
               /bersih|clean|sprei|handuk|towel|sapu|sampah|make[- ]?up/i.test(messageForm.message)
             ) {
+              // Kamar yang sudah kotor atau sedang dikerjakan tidak diturunkan menjadi "permintaan"
               const targetRoom = timelineData.rooms.find((r) => r.room_number === messageForm.room_number);
-              if (targetRoom) {
-                handleToggleHousekeeping(targetRoom, 'requested');
+              if (targetRoom && hkState(targetRoom.housekeeping_status) === 'clean') {
+                await saveHousekeeping(targetRoom, 'requested');
               }
             }
 
@@ -14351,11 +14062,8 @@ function StayView() {
             onClick={() => setActiveModal(null)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
-                width: '90vw',
-                minWidth: '90vw',
-                maxWidth: '90vw',
                 height: '100vh',
                 maxHeight: '100vh',
                 display: 'flex',
@@ -14965,11 +14673,8 @@ function StayView() {
           onClick={() => setActiveModal(null)}
         >
           <div
-            className="erp-drawer erp-drawer-40"
+            className="erp-drawer erp-drawer-wide"
             style={{
-              width: '40vw',
-              minWidth: 'min(40vw, 100%)',
-              maxWidth: '40vw',
               height: '100vh',
               maxHeight: '100vh',
               display: 'flex',
@@ -14983,7 +14688,7 @@ function StayView() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* HEADER DRAWER 40% */}
+            {/* HEADER */}
             <div
               className="erp-drawer-header"
               style={{
@@ -15027,7 +14732,7 @@ function StayView() {
                     </span>
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-sub)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    Directory Profil & Riwayat Tamu Hotel
+                    Profil tamu, identitas, kontak, dan riwayat menginap
                   </div>
                 </div>
               </div>
@@ -15046,7 +14751,7 @@ function StayView() {
                     fontWeight: 600,
                   }}
                   onClick={handleOpenCreateGuest}
-                  title="Daftarkan profil tamu baru (Form Slider 70% width)"
+                  title="Daftarkan profil tamu baru"
                 >
                   <Plus size={13} />
                   <span>Tambah Tamu</span>
@@ -15160,7 +14865,7 @@ function StayView() {
               </div>
             </div>
 
-            {/* BODY: SCROLLABLE LIST OF GUEST CARDS */}
+            {/* BODY: DAFTAR TAMU */}
             <div
               className="erp-drawer-body"
               style={{
@@ -15180,272 +14885,15 @@ function StayView() {
                   <div style={{ fontSize: 13, fontWeight: 600 }}>Memuat direktori tamu...</div>
                 </div>
               ) : filteredRegisteredGuests.length > 0 ? (
-                filteredRegisteredGuests.map((g, idx) => {
-                  const fullName = g.full_name || `${g.salutation || ''} ${g.first_name || ''} ${g.last_name || ''}`.trim() || 'Tamu Tanpa Nama';
-                  const isVvip = isVvipGuest(g);
-                  const vipLabel = vipTierLabel(g);
-                  const isDnr = Boolean(g.is_blacklisted || g.is_dnr);
-                  const stays = g.lifetime_nights || g.total_stays || 0;
-
-                  return (
-                    <div
-                      key={g.id || idx}
-                      className="erp-card"
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: 8,
-                        background: 'var(--surface)',
-                        border: isDnr ? '1px solid #fecaca' : isVvip ? '1px solid #fde68a' : '1px solid var(--border)',
-                        borderLeft: isDnr ? '4px solid #ef4444' : isVvip ? '4px solid #f59e0b' : vipLabel ? '4px solid #3b82f6' : '4px solid var(--border)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        transition: 'all 0.15s ease',
-                        boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                      }}
-                    >
-                      {/* ROW 1: NAME, VIP BADGE, AND ACTION BUTTONS */}
-                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          {g.photo_url ? (
-                            <div
-                              style={{
-                                position: 'relative',
-                                width: 34,
-                                height: 34,
-                                borderRadius: 8,
-                                overflow: 'hidden',
-                                border: '1px solid var(--border)',
-                                flexShrink: 0,
-                                cursor: 'zoom-in',
-                              }}
-                              onClick={() =>
-                                setProtectedPreview({
-                                  isOpen: true,
-                                  title: 'Foto Profil Wajah Tamu',
-                                  subtitle: `${fullName} • ${g.phone || '-'}`,
-                                  src: g.photo_url,
-                                  zoom: 1,
-                                  rotation: 0,
-                                })
-                              }
-                              title="Klik untuk zoom foto profil (Protected)"
-                            >
-                              <img
-                                src={g.photo_url}
-                                alt={fullName}
-                                style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', userSelect: 'none' }}
-                                draggable={false}
-                              />
-                            </div>
-                          ) : (
-                            <div
-                              style={{
-                                width: 34,
-                                height: 34,
-                                borderRadius: 8,
-                                background: isDnr ? 'rgba(239, 68, 68, 0.12)' : isVvip ? 'rgba(245, 158, 11, 0.15)' : 'rgba(59, 130, 246, 0.1)',
-                                color: isDnr ? '#dc2626' : isVvip ? '#b45309' : 'var(--brand)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: 12,
-                                fontWeight: 800,
-                                flexShrink: 0,
-                              }}
-                            >
-                              {getGuestInitials(fullName)}
-                            </div>
-                          )}
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                                {fullName}
-                              </span>
-                              {isDnr && (
-                                <span className="chip chip-danger" style={{ fontSize: 9.5, padding: '1px 5px' }}>
-                                  🚫 DNR / Blacklist
-                                </span>
-                              )}
-                              {isVvip ? (
-                                <span className="chip" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: 9.5, fontWeight: 800, padding: '1px 5px' }}>
-                                  👑 VVIP
-                                </span>
-                              ) : vipLabel ? (
-                                <span className="chip chip-info" style={{ fontSize: 9.5, fontWeight: 700, padding: '1px 5px' }}>
-                                  {vipLabel}
-                                </span>
-                              ) : (
-                                <span className="chip chip-neutral" style={{ fontSize: 9.5, padding: '1px 5px' }}>
-                                  Regular
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span>{g.identity_number ? `${g.identity_type || g.identity_type_code || 'KTP'}: ${g.identity_number}` : 'No Identitas Belum Ada'}</span>
-                              {g.identity_photo_url && (
-                                <button
-                                  type="button"
-                                  style={{
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: 'var(--brand)',
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                    fontSize: 10.5,
-                                    fontWeight: 600,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 3,
-                                  }}
-                                  onClick={() =>
-                                    setProtectedPreview({
-                                      isOpen: true,
-                                      title: `Dokumen Identitas (${g.identity_type || 'KTP'})`,
-                                      subtitle: `${fullName} • No: ${g.identity_number || '-'}`,
-                                      src: g.identity_photo_url,
-                                      zoom: 1,
-                                      rotation: 0,
-                                    })
-                                  }
-                                  title="Lihat Dokumen Identitas (Protected Zoom)"
-                                >
-                                  🪪 Lihat ID
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* ACTION BUTTONS: EDIT & DELETE */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="erp-btn"
-                            style={{
-                              height: 28,
-                              padding: '0 8px',
-                              fontSize: 11,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              color: 'var(--brand)',
-                            }}
-                            onClick={() => handleOpenEditGuest(g)}
-                            title="Edit profil tamu (Form Slider 70% width)"
-                          >
-                            <Pencil size={12} />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="erp-btn"
-                            style={{
-                              height: 28,
-                              padding: '0 8px',
-                              fontSize: 11,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              color: '#dc2626',
-                              borderColor: 'rgba(220, 38, 38, 0.25)',
-                            }}
-                            onClick={() => {
-                              setGuestDeleteConfirm({ id: g.id, name: fullName });
-                              setGuestDeleteReason('');
-                            }}
-                            title="Hapus tamu dari database"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* ROW 2: CONTACT & METRICS */}
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                          gap: 6,
-                          padding: '6px 10px',
-                          borderRadius: 6,
-                          background: 'var(--surface-hover)',
-                          fontSize: 11,
-                          color: 'var(--text-sub)',
-                        }}
-                      >
-                        <div>
-                          📞 <strong style={{ color: 'var(--text-main)' }}>{g.phone && g.phone !== '-' ? g.phone : 'Belum diisi'}</strong>
-                        </div>
-                        {g.whatsapp_number && g.whatsapp_number !== g.phone && (
-                          <div>
-                            💬 WA: <strong style={{ color: 'var(--text-main)' }}>{g.whatsapp_number}</strong>
-                          </div>
-                        )}
-                        <div>
-                          🏨 Menginap: <strong style={{ color: 'var(--text-main)' }}>{stays} Malam</strong>
-                        </div>
-                        {g.email && (
-                          <div style={{ gridColumn: '1 / -1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            ✉️ {g.email}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* ROW 3: DIGITAL BADGES & PREFERENCES */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                          {g.identity_photo_url && (
-                            <span className="chip chip-info" style={{ fontSize: 9, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              🪪 KTP/Paspor
-                            </span>
-                          )}
-                          {g.photo_url && (
-                            <span className="chip chip-info" style={{ fontSize: 9, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              📷 Foto
-                            </span>
-                          )}
-                          {g.guest_signature && (
-                            <span className="chip chip-purple" style={{ fontSize: 9, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              ✍️ Tanda Tangan
-                            </span>
-                          )}
-                          {g.print_finger && (
-                            <span className="chip chip-success" style={{ fontSize: 9, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              👆 Sidik Jari
-                            </span>
-                          )}
-                          {g.face_template && (
-                            <span className="chip chip-success" style={{ fontSize: 9, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              🤖 Face AI
-                            </span>
-                          )}
-                        </div>
-
-                        {(g.preferences?.room_location || g.room_location_preference || g.preferences?.bed || g.bed_preference) && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {(g.preferences?.room_location || g.room_location_preference) && (
-                              <span className="chip" style={{ fontSize: 9, background: 'var(--border)' }}>
-                                📍 {g.preferences?.room_location || g.room_location_preference}
-                              </span>
-                            )}
-                            {(g.preferences?.bed || g.bed_preference) && (
-                              <span className="chip" style={{ fontSize: 9, background: 'var(--border)' }}>
-                                🛏️ {g.preferences?.bed || g.bed_preference}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {g.notes && (
-                        <div style={{ fontSize: 10.5, fontStyle: 'italic', color: 'var(--text-sub)' }}>
-                          Catatan: &ldquo;{g.notes}&rdquo;
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+                <GuestTable
+                  guests={filteredRegisteredGuests}
+                  onView={(image) => setProtectedPreview({ isOpen: true, zoom: 1, rotation: 0, ...image })}
+                  onEdit={handleOpenEditGuest}
+                  onDelete={(g, name) => {
+                    setGuestDeleteConfirm({ id: g.id, name });
+                    setGuestDeleteReason('');
+                  }}
+                />
               ) : (
                 <div
                   style={{
@@ -15488,14 +14936,14 @@ function StayView() {
                       onClick={handleOpenCreateGuest}
                     >
                       <Plus size={14} />
-                      <span>+ Tambah Tamu Pertama</span>
+                      <span>Tambah Tamu Pertama</span>
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            {/* FOOTER DRAWER 40% */}
+            {/* FOOTER */}
             <div
               className="erp-drawer-footer"
               style={{
@@ -15526,7 +14974,7 @@ function StayView() {
         </div>
       )}
 
-      {/* FORM TAMBAH / EDIT TAMU - 70% WIDTH RIGHT SLIDER */}
+      {/* FORM TAMBAH / EDIT TAMU - SLIDER 80% */}
       {isGuestFormOpen && (
         <div
           className="erp-drawer-overlay"
@@ -15548,11 +14996,8 @@ function StayView() {
           onClick={() => !guestFormSubmitting && setIsGuestFormOpen(false)}
         >
           <div
-            className="erp-drawer erp-drawer-95"
+            className="erp-drawer erp-drawer-wide"
             style={{
-              width: '95vw',
-              minWidth: 'min(95vw, 100%)',
-              maxWidth: '95vw',
               height: '100vh',
               maxHeight: '100vh',
               display: 'flex',
@@ -17012,15 +16457,19 @@ function StayView() {
 
       {/* SLIDER DRAWER 9: GUEST ARRIVAL LIST (90% WIDTH) */}
       {activeModal === 'guest_arrival' && (() => {
-        const arrivalReservations = timelineData.reservations.filter((r) => r.status === 'confirmed');
+        // Yang datang hari ini, termasuk yang seharusnya sudah datang tetapi belum check-in
+        const arrivalReservations = timelineData.reservations.filter(
+          (r) => r.status === 'confirmed' && r.check_in_date.slice(0, 10) <= hotelToday && r.check_out_date.slice(0, 10) > hotelToday
+        );
+        const isRoomReady = (roomNumber: string) =>
+          isReadyRoom(timelineData.rooms.find((room) => room.room_number === roomNumber)?.housekeeping_status);
 
         let readyCount = 0;
         let dirtyCount = 0;
         let totalEst = 0;
 
         arrivalReservations.forEach((r) => {
-          const rm = timelineData.rooms.find((room) => room.room_number === r.room_number);
-          if (rm?.housekeeping_status === 'clean' || rm?.housekeeping_status === 'inspecting') {
+          if (isRoomReady(r.room_number)) {
             readyCount++;
           } else {
             dirtyCount++;
@@ -17030,15 +16479,9 @@ function StayView() {
 
         let displayList = arrivalReservations;
         if (arrivalFilterStatus === 'READY') {
-          displayList = displayList.filter((r) => {
-            const rm = timelineData.rooms.find((room) => room.room_number === r.room_number);
-            return rm?.housekeeping_status === 'clean' || rm?.housekeeping_status === 'inspecting';
-          });
+          displayList = displayList.filter((r) => isRoomReady(r.room_number));
         } else if (arrivalFilterStatus === 'DIRTY') {
-          displayList = displayList.filter((r) => {
-            const rm = timelineData.rooms.find((room) => room.room_number === r.room_number);
-            return rm?.housekeeping_status === 'dirty';
-          });
+          displayList = displayList.filter((r) => !isRoomReady(r.room_number));
         }
 
         if (arrivalSearch.trim()) {
@@ -17070,11 +16513,8 @@ function StayView() {
             onClick={() => setActiveModal(null)}
           >
             <div
-              className="erp-drawer"
+              className="erp-drawer erp-drawer-wide"
               style={{
-                width: '90vw',
-                minWidth: '90vw',
-                maxWidth: '90vw',
                 height: '100vh',
                 maxHeight: '100vh',
                 display: 'flex',
@@ -17360,7 +16800,7 @@ function StayView() {
                         displayList.map((res) => {
                           const rm = timelineData.rooms.find((room) => room.room_number === res.room_number);
                           const hkStatus = rm?.housekeeping_status || 'clean';
-                          const isReady = hkStatus === 'clean' || hkStatus === 'inspecting';
+                          const isReady = isReadyRoom(hkStatus);
                           const total = res.grand_total !== undefined && res.grand_total !== null ? Number(res.grand_total) : 0;
 
                           return (
@@ -18102,6 +17542,24 @@ function StayView() {
         );
       })()}
 
+      {infoRoomId && (() => {
+        const room = timelineData.rooms.find((r) => r.id === infoRoomId);
+        if (!room) return null;
+        const { stay, messages, signals } = roomInfo(room, oooByRoomNumber.get(room.room_number) || []);
+        return (
+          <RoomInfoModal
+            room={room} stay={stay} messages={messages} signals={signals}
+            onClose={() => setInfoRoomId(null)}
+            onMessages={() => openRoomMessages(room, stay)}
+            onBlocks={() => {
+              setInfoRoomId(null);
+              setOooForm((prev) => ({ ...prev, room_number: room.room_number }));
+              setActiveModal('ooo_list');
+            }}
+          />
+        );
+      })()}
+
       {/* MODAL 13: RESERVATION DETAIL / MAIN CHECK-IN ON CLICKING BOOKING BLOCK */}
       <WalkInCheckInWizard
         key={selectedRes ? `res-detail-${selectedRes.id}` : 'res-detail-closed'}
@@ -18458,7 +17916,7 @@ function StayView() {
                 <div>
                   <div style={{ fontSize: 9.5, color: 'var(--text-sub)', fontWeight: 600 }}>PERIODE PEMELIHARAAN</div>
                   <div style={{ fontWeight: 600 }}>
-                    {hoveredTooltip.ooo.start_date} s/d {hoveredTooltip.ooo.end_date}
+                    {hoveredTooltip.ooo.unrecorded ? 'Sampai dibuka' : `${hoveredTooltip.ooo.start_date} s/d ${hoveredTooltip.ooo.end_date}`}
                   </div>
                 </div>
                 {hoveredTooltip.ooo.reported_by && (

@@ -11,6 +11,7 @@ import {
   BookmarkPlus, Info, CheckSquare, RefreshCw, Calculator, Copy, CheckCheck,
   Building, MapPin, Tag, ListFilter, SlidersHorizontal, CheckCircle
 } from 'lucide-react';
+import WizardShell from '@/components/hotel/WizardShell';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useGuestBlock } from '@/components/hotel/useGuestBlock';
 import { defaultBusinessSource } from '@/lib/hotelStaff';
@@ -617,11 +618,11 @@ export default function BookingWizard({
   const executeBooking = async (continueToManagement: boolean) => {
     if (!guardPerm(canCreate, 'membuat booking OTA')) return;
     if (totalRoomsBooked <= 0) {
-      notify('Tentukan jumlah kamar yang ingin dipesan pada minimal satu Tipe Kamar (Step 4)!', false, 'Peringatan Kamar');
+      notify('Tentukan jumlah kamar yang ingin dipesan pada minimal satu tipe kamar.', false, 'Peringatan Kamar');
       return;
     }
     if (!bookedBy.trim()) {
-      notify('Isi nama pemesan / penanggung jawab (Booked By) pada Step 3!', false, 'Peringatan Pemesan');
+      notify('Isi nama pemesan / penanggung jawab di langkah Data Pemesan.', false, 'Peringatan Pemesan');
       setWizardStep(3);
       return;
     }
@@ -919,246 +920,54 @@ export default function BookingWizard({
           1. WIZARD STEP MODAL (STEPS 1 - 4)
           ──────────────────────────────────────────────────────── */}
       {!isManagementDrawerOpen && (
-        <div className="erp-overlay" style={{ zIndex: 110000 }} onClick={onClose}>
-          <div
-            className="erp-modal"
-            style={{
-              maxWidth: 960,
-              width: '95vw',
-              borderRadius: 8,
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              maxHeight: '94vh',
-              background: 'var(--surface)'
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Header: eZee Style */}
-            <div
-              style={{
-                padding: '12px 18px',
-                background: 'linear-gradient(180deg, var(--surface-hover) 0%, var(--surface) 100%)',
-                borderBottom: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <BookmarkPlus size={18} color="var(--brand)" />
-                  <span>Group Booking Wizard</span>
-                  <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: 'rgba(59, 130, 246, 0.1)', color: 'var(--brand)', fontWeight: 600 }}>
-                    Multi-Room &amp; Overbooking Intake
-                  </span>
-                </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2, lineHeight: 1.35 }}>
-                  This wizard guides you through making group bookings based on Room Types. Allocate multi-rooms, manage overbooking yield, and assign physical rooms later.
-                </div>
-              </div>
+        <WizardShell
+          icon={Users}
+          title="Booking Grup Baru"
+          steps={[
+            { title: 'Data Booking', desc: 'Tanggal, diskon, tarif, pajak' },
+            { title: 'Sumber Bisnis', desc: 'Pasar, komisi, dan nomor voucher' },
+            { title: 'Data Pemesan', desc: 'Penanggung jawab rombongan' },
+            { title: 'Pilih Kamar', desc: 'Jumlah kamar per tipe' },
+          ]}
+          step={wizardStep}
+          onStep={setWizardStep}
+          onNext={() => setWizardStep((prev) => prev + 1)}
+          nextBlocked={
+            wizardStep === 3 && !bookedBy.trim() ? 'Isi nama pemesan dulu'
+              : wizardStep === 4 && totalRoomsBooked <= 0 ? 'Isi jumlah kamar dulu' : undefined
+          }
+          finish={
+            <>
               <button
-                type="button"
-                className="erp-btn-icon"
-                onClick={onClose}
-                title="Tutup Wizard"
-                style={{ borderRadius: 6 }}
+                type="button" className="erp-btn" disabled={submitting || totalRoomsBooked <= 0}
+                onClick={() => executeBooking(false)} title="Simpan booking grup, lalu tutup"
               >
-                <X size={16} />
+                <Check size={14} /> Simpan &amp; Tutup
               </button>
-            </div>
-
-            {/* Wizard Body: Left Steps Sidebar + Right Content */}
-            <div style={{ display: 'flex', flex: 1, minHeight: 490, overflow: 'hidden' }}>
-              {/* Left Steps Navigation */}
-              <div
-                style={{
-                  width: 220,
-                  borderRight: '1px solid var(--border)',
-                  background: 'var(--surface-hover)',
-                  padding: '14px 10px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6
-                }}
+              <button
+                type="button" className="erp-btn erp-btn-primary" disabled={submitting || totalRoomsBooked <= 0}
+                onClick={() => executeBooking(true)} title="Simpan booking grup, lalu pilih nomor kamarnya"
               >
-                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-sub)', padding: '0 8px 6px', letterSpacing: 0.5 }}>
-                  Booking Steps
-                </div>
-
-                {/* Step 1 */}
-                <button
-                  type="button"
-                  onClick={() => setWizardStep(1)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    border: 'none',
-                    textAlign: 'left',
-                    fontSize: 12,
-                    fontWeight: wizardStep === 1 ? 700 : 500,
-                    background: wizardStep === 1 ? 'var(--surface)' : 'transparent',
-                    color: wizardStep === 1 ? 'var(--brand)' : 'var(--text-main)',
-                    boxShadow: wizardStep === 1 ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: wizardStep === 1 ? 'var(--brand)' : 'var(--border)', color: wizardStep === 1 ? '#fff' : 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700 }}>
-                    1
-                  </span>
-                  <span>Select Booking Info</span>
-                </button>
-
-                {/* Step 2 */}
-                <button
-                  type="button"
-                  onClick={() => setWizardStep(2)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    border: 'none',
-                    textAlign: 'left',
-                    fontSize: 12,
-                    fontWeight: wizardStep === 2 ? 700 : 500,
-                    background: wizardStep === 2 ? 'var(--surface)' : 'transparent',
-                    color: wizardStep === 2 ? 'var(--brand)' : 'var(--text-main)',
-                    boxShadow: wizardStep === 2 ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: wizardStep === 2 ? 'var(--brand)' : 'var(--border)', color: wizardStep === 2 ? '#fff' : 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700 }}>
-                    2
-                  </span>
-                  <span>Select Business Source</span>
-                </button>
-
-                {/* Step 3 */}
-                <button
-                  type="button"
-                  onClick={() => setWizardStep(3)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    border: 'none',
-                    textAlign: 'left',
-                    fontSize: 12,
-                    fontWeight: wizardStep === 3 ? 700 : 500,
-                    background: wizardStep === 3 ? 'var(--surface)' : 'transparent',
-                    color: wizardStep === 3 ? 'var(--brand)' : 'var(--text-main)',
-                    boxShadow: wizardStep === 3 ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: wizardStep === 3 ? 'var(--brand)' : 'var(--border)', color: wizardStep === 3 ? '#fff' : 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700 }}>
-                    3
-                  </span>
-                  <span>General Information</span>
-                </button>
-
-                {/* Step 4 */}
-                <button
-                  type="button"
-                  onClick={() => setWizardStep(4)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    border: 'none',
-                    textAlign: 'left',
-                    fontSize: 12,
-                    fontWeight: wizardStep === 4 ? 700 : 500,
-                    background: wizardStep === 4 ? 'var(--surface)' : 'transparent',
-                    color: wizardStep === 4 ? 'var(--brand)' : 'var(--text-main)',
-                    boxShadow: wizardStep === 4 ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: wizardStep === 4 ? 'var(--brand)' : 'var(--border)', color: wizardStep === 4 ? '#fff' : 'var(--text-sub)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700 }}>
-                    4
-                  </span>
-                  <span>Select Room(s) Matrix</span>
-                </button>
-
-                {/* Concept Box (from BOOKING.TXT line 8-12) */}
-                <div style={{ marginTop: 'auto', padding: 10, background: 'var(--surface)', borderRadius: 6, border: '1px solid var(--border)', fontSize: 11, color: 'var(--text-sub)', lineHeight: 1.4 }}>
-                  <div style={{ fontWeight: 700, color: 'var(--brand)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Info size={12} />
-                    <span>Booking vs Reservation</span>
-                  </div>
-                  Booking dialokasikan berdasarkan <strong>Room Type</strong> &amp; multi-kamar. Mengizinkan overbooking yield management.
-                </div>
-              </div>
-
-              {/* Right Steps Content */}
-              <div style={{ flex: 1, padding: '16px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {submitting ? <RefreshCw size={14} className="erp-spin" /> : <ArrowRight size={14} />} Simpan &amp; Atur Kamar
+              </button>
+            </>
+          }
+          onClose={onClose}
+          zIndex={110000}
+        >
                 {/* ════════════════════════════════════════════════════════════════
                     STEP 1: SELECT BOOKING INFO
                     ════════════════════════════════════════════════════════════════ */}
                 {wizardStep === 1 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)', borderBottom: '1.5px solid var(--border)', paddingBottom: 6 }}>
-                      Screen 1: Select Booking Info
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '170px 1fr', gap: 16, alignItems: 'stretch' }}>
-                      {/* Left Door & Multi-guest Illustration */}
-                      <div
-                        style={{
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(37, 99, 235, 0.02) 100%)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: 16,
-                          textAlign: 'center',
-                          gap: 12
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: 90,
-                            height: 140,
-                            borderRadius: '12px 12px 2px 2px',
-                            border: '3px solid #3b82f6',
-                            background: 'linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)',
-                            position: 'relative',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            boxShadow: '0 8px 16px rgba(59, 130, 246, 0.15)'
-                          }}
-                        >
-                          <div style={{ position: 'absolute', right: 8, top: '50%', width: 10, height: 10, borderRadius: '50%', background: '#2563eb' }} />
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                            <Users size={38} color="#1d4ed8" />
-                            <div style={{ fontSize: 9.5, fontWeight: 800, color: '#1e40af' }}>GROUP</div>
-                          </div>
-                        </div>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--brand)' }}>
-                          Group Booking Intake
-                        </div>
-                      </div>
-
+                    <div>
                       {/* Right Form Fields */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                         {/* Row 1: Arrival Date & Rate Type */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <label style={{ width: 75, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Arrival
+                              Check-in
                             </label>
                             <input
                               type="date"
@@ -1210,7 +1019,7 @@ export default function BookingWizard({
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <label style={{ width: 75, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Departure
+                              Check-out
                             </label>
                             <input
                               type="date"
@@ -1225,7 +1034,7 @@ export default function BookingWizard({
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <label style={{ width: 68, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Nights
+                              Malam
                             </label>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
                               <button
@@ -1282,7 +1091,7 @@ export default function BookingWizard({
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <label style={{ width: 75, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Discount
+                              Diskon
                             </label>
                             <select
                               className="erp-select"
@@ -1318,10 +1127,10 @@ export default function BookingWizard({
                                 onChange={e => setIsConfirmed(e.target.checked)}
                                 style={{ margin: 0, cursor: 'pointer' }}
                               />
-                              <span style={{ fontWeight: 600 }}>Confirm (Active)</span>
+                              <span style={{ fontWeight: 600 }}>Langsung confirmed</span>
                             </label>
                             <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                              (Uncheck jika unconfirmed/tentative)
+                              (kosongkan bila masih tentatif)
                             </span>
                           </div>
                         </div>
@@ -1336,7 +1145,7 @@ export default function BookingWizard({
                                 onChange={e => setIsReleaseBeforeActive(e.target.checked)}
                                 style={{ margin: 0, cursor: 'pointer' }}
                               />
-                              <span>Release Before</span>
+                              <span>Lepas otomatis</span>
                             </label>
                             <input
                               type="number"
@@ -1354,12 +1163,12 @@ export default function BookingWizard({
                               min={0}
                               onChange={e => setReleaseBeforeDays(Math.max(0, parseInt(e.target.value) || 0))}
                             />
-                            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>days of Arrival</span>
+                            <span style={{ fontSize: 11, color: 'var(--text-sub)' }}>hari sebelum check-in</span>
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <label style={{ width: 95, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                              Release Amount
+                              Biaya pelepasan
                             </label>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1 }}>
                               <input
@@ -1379,7 +1188,7 @@ export default function BookingWizard({
                         {/* Row 5: Tax Exempt Group */}
                         <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: 'var(--surface)' }}>
                           <div style={{ padding: '4px 10px', background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                            Tax Exempt
+                            Bebas Pajak
                           </div>
                           <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 20 }}>
                             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
@@ -1401,7 +1210,7 @@ export default function BookingWizard({
                         <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: 'var(--surface)' }}>
                           <div style={{ padding: '4px 10px', background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                              Inclusive/Exclusive Tax
+                              Tarif dan Pajak
                             </span>
                             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, cursor: 'pointer', userSelect: 'none', fontWeight: 600, color: isCompRate ? '#10b981' : 'var(--text-main)' }}>
                               <input type="checkbox" checked={isCompRate} onChange={e => handleToggleCompRate(e.target.checked)} style={{ margin: 0, accentColor: '#10b981' }} />
@@ -1413,17 +1222,17 @@ export default function BookingWizard({
                             <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
                               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: isCompRate ? 'not-allowed' : 'pointer', color: 'var(--text-main)' }}>
                                 <input type="radio" name="bookingRateMode" disabled={isCompRate} checked={rateMode === 'inclusive'} onChange={() => setRateMode('inclusive')} style={{ margin: 0 }} />
-                                <span>Rate Inclusive Tax</span>
+                                <span>Tarif termasuk pajak</span>
                               </label>
                               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: isCompRate ? 'not-allowed' : 'pointer', color: 'var(--text-main)' }}>
                                 <input type="radio" name="bookingRateMode" disabled={isCompRate} checked={rateMode === 'exclusive'} onChange={() => setRateMode('exclusive')} style={{ margin: 0 }} />
-                                <span>Rate Exclusive Tax</span>
+                                <span>Tarif belum termasuk pajak</span>
                               </label>
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                               <label style={{ width: 75, fontSize: 12, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                                Rate (Rp)
+                                Tarif (Rp)
                               </label>
                               <div style={{ position: 'relative', flex: 1 }}>
                                 <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -1459,10 +1268,6 @@ export default function BookingWizard({
                     ════════════════════════════════════════════════════════════════ */}
                 {wizardStep === 2 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)', borderBottom: '1.5px solid var(--border)', paddingBottom: 6 }}>
-                      Screen 2: Select Business Source &amp; Commission Plan
-                    </div>
-
                     <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 16 }}>
                       {/* Left: Business Source List */}
                       <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -1556,7 +1361,7 @@ export default function BookingWizard({
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 8, alignItems: 'center' }}>
-                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Apply Source Rate</label>
+                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Tarif Khusus Rekanan</label>
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
                             <input
                               type="checkbox"
@@ -1595,15 +1400,11 @@ export default function BookingWizard({
                     ════════════════════════════════════════════════════════════════ */}
                 {wizardStep === 3 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)', borderBottom: '1.5px solid var(--border)', paddingBottom: 6 }}>
-                      Screen 3: Enter General Information (Pemesan / Contact Person)
-                    </div>
-
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {/* Booked By with Guest Database Search Icon */}
                       <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 8, alignItems: 'center' }}>
                         <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>
-                          Booked By *
+                          Nama Pemesan *
                         </label>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <select
@@ -1639,7 +1440,7 @@ export default function BookingWizard({
                             style={{ height: 28, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}
                           >
                             <Search size={13} />
-                            <span>Cari Guest DB</span>
+                            <span>Cari Tamu</span>
                           </button>
                         </div>
                       </div>
@@ -1647,7 +1448,7 @@ export default function BookingWizard({
                       {/* Primary Contact Person & Company */}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                         <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 8, alignItems: 'center' }}>
-                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Contact Person</label>
+                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Kontak Lapangan</label>
                           <input
                             type="text"
                             className="erp-input"
@@ -1659,7 +1460,7 @@ export default function BookingWizard({
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '100px 1fr', gap: 8, alignItems: 'center' }}>
-                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Company / Org</label>
+                          <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Perusahaan</label>
                           <input
                             type="text"
                             className="erp-input"
@@ -1755,7 +1556,7 @@ export default function BookingWizard({
                       {/* Remarks (BOOKING.TXT line 134-135) */}
                       <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', marginTop: 4 }}>
                         <div style={{ padding: '6px 10px', background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                          Group Remarks &amp; Instruksi Khusus
+                          Catatan dan Instruksi Khusus
                         </div>
                         <div style={{ padding: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                           <div>
@@ -1799,10 +1600,10 @@ export default function BookingWizard({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid var(--border)', paddingBottom: 6 }}>
                       <div>
                         <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
-                          Screen 4: Select Room(s) by Room Type
+                          Jumlah kamar per tipe
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                          Key in the number of rooms you wish to book against each room type. Overbooking percentage yields optimal occupancy.
+                          Isi jumlah kamar yang dipesan untuk tiap tipe. Nomor kamarnya dipilih setelah booking tersimpan.
                         </div>
                         {(quotesFailed || Object.values(quotes || {}).some(q => q.seasons.length > 0)) && (
                           <div style={{ fontSize: 11, color: quotesFailed ? '#b45309' : 'var(--text-sub)' }}>
@@ -1824,13 +1625,13 @@ export default function BookingWizard({
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
                         <thead>
                           <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', color: 'var(--text-sub)', fontWeight: 700 }}>
-                            <th style={{ padding: '8px 10px' }}>Room Type</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Total Rooms</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Available</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Overbooking Cap</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Rate / Night</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'center', width: 140 }}>No. of Rooms</th>
-                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Subtotal / Night</th>
+                            <th style={{ padding: '8px 10px' }}>Tipe Kamar</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Jumlah Kamar</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Kosong</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'center' }}>Batas Overbooking</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Tarif / Malam</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'center', width: 140 }}>Dipesan</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Subtotal / Malam</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1956,96 +1757,7 @@ export default function BookingWizard({
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-
-            {/* Wizard Modal Footer (Navigation & Execution Buttons) */}
-            <div
-              style={{
-                padding: '10px 18px',
-                background: 'var(--surface-hover)',
-                borderTop: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}
-            >
-              <div>
-                {wizardStep > 1 && (
-                  <button
-                    type="button"
-                    className="erp-btn"
-                    onClick={() => setWizardStep(prev => prev - 1)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    <ChevronLeft size={14} /> Back
-                  </button>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  type="button"
-                  className="erp-btn"
-                  onClick={onClose}
-                >
-                  Cancel
-                </button>
-
-                {wizardStep < 4 ? (
-                  <button
-                    type="button"
-                    className="erp-btn erp-btn-primary"
-                    onClick={() => setWizardStep(prev => prev + 1)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    Next <ChevronRight size={14} />
-                  </button>
-                ) : (
-                  <>
-                    {/* BOOKING.TXT line 125: Book & Close */}
-                    <button
-                      type="button"
-                      className="erp-btn"
-                      disabled={submitting || totalRoomsBooked <= 0}
-                      onClick={() => executeBooking(false)}
-                      title="Simpan reservasi grup dan selesai langsung"
-                      style={{
-                        background: 'var(--surface)',
-                        borderColor: 'var(--border)',
-                        color: 'var(--text-main)',
-                        fontWeight: 600,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6
-                      }}
-                    >
-                      <Check size={14} /> Book &amp; Close
-                    </button>
-
-                    {/* BOOKING.TXT line 123: Book & Continue */}
-                    <button
-                      type="button"
-                      className="erp-btn erp-btn-primary"
-                      disabled={submitting || totalRoomsBooked <= 0}
-                      onClick={() => executeBooking(true)}
-                      title="Simpan reservasi grup dan buka layar kelola grup & alokasi kamar fisik"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontWeight: 700
-                      }}
-                    >
-                      {submitting ? <RefreshCw size={14} className="erp-spin" /> : <ArrowRight size={14} />}
-                      Book &amp; Continue
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        </WizardShell>
       )}
 
       {/* ────────────────────────────────────────────────────────
@@ -2126,9 +1838,8 @@ export default function BookingWizard({
       {isManagementDrawerOpen && (
         <div className="erp-overlay" style={{ zIndex: 110000 }} onClick={() => setIsManagementDrawerOpen(false)}>
           <div
-            className="erp-drawer"
+            className="erp-drawer erp-drawer-wide"
             style={{
-              width: '95vw',
               maxWidth: 1350,
               display: 'flex',
               flexDirection: 'column',
