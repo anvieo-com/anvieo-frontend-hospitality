@@ -4,13 +4,15 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   Send, X, Copy, Check, RotateCcw, Building2, MapPin, 
   Wrench, AlertTriangle, CheckCircle2, BedDouble, ShieldAlert, Sparkles, RefreshCw,
-  Volume2, VolumeX, Volume1, Maximize2, Minimize2, Search,
+  Volume2, VolumeX, Volume1, Maximize2, Minimize2,
   DoorOpen, Users, ChevronRight, ArrowRight, Calendar, Phone, Globe
 } from 'lucide-react';
 import GardaAISphere from '@/components/GardaAISphere';
 import { resolveWilayah, resolveCabang, BranchLike, getHospitalityIcon } from '@/lib/branchHierarchy';
 import { dataApi } from '@/lib/dataApi';
 import WalkInCheckInWizard from '@/components/hotel/WalkInCheckInWizard';
+import { VisualReport, type VisualReportData } from './ReportVisuals';
+import { FormattedChatMessage, TableModalView, type TableModalData, cleanContentForDisplay, parseTableRow, isTableDelimiter, chatPlainText, formatTableTSV } from './ChatMessage';
 
 interface Message {
   id: string;
@@ -19,6 +21,8 @@ interface Message {
   timestamp: Date;
   widgetType?: string;
   widgetData?: any;
+  visualReport?: VisualReportData;
+  visualizeTables?: boolean;
   context?: {
     property_name?: string;
     wilayah_name?: string;
@@ -41,1023 +45,14 @@ const QUICK_PROMPTS = [
   '⚠️ Kamar Out of Order (OOO) saat ini?',
   '🧹 Ubah kamar 202 menjadi clean inspected',
   '📑 Buatkan flash report serah terima shift',
+  'Dashboard Housekeeping hari ini',
+  'Grafik tren okupansi 7 hari terakhir',
 ];
-
-// Helper to render inline markdown (bold, italic, code, links)
-function renderInlineMarkdown(text: string): React.ReactNode {
-  const tokens = text.split(/(\*\*.*?\*\*|\*[^*]+?\*|`[^`]+?`|\[.*?\]\(.*?\))/g);
-
-  return tokens.map((token, i) => {
-    if (!token) return null;
-
-    // Bold **text**
-    if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
-      return (
-        <strong key={i} style={{ color: '#f8fafc', fontWeight: 600 }}>
-          {token.slice(2, -2)}
-        </strong>
-      );
-    }
-
-    // Italic *text*
-    if (token.startsWith('*') && token.endsWith('*') && token.length >= 2) {
-      return (
-        <em key={i} style={{ fontStyle: 'italic', color: '#cbd5e1' }}>
-          {token.slice(1, -1)}
-        </em>
-      );
-    }
-
-    // Inline code `code`
-    if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
-      return (
-        <code
-          key={i}
-          style={{
-            background: 'rgba(255, 255, 255, 0.08)',
-            padding: '1px 5px',
-            borderRadius: '4px',
-            fontSize: '11.5px',
-            fontFamily: 'monospace',
-            color: '#93c5fd',
-          }}
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    }
-
-    // Link [text](url)
-    const linkMatch = token.match(/^\[(.*?)\]\((.*?)\)$/);
-    if (linkMatch) {
-      return (
-        <a
-          key={i}
-          href={linkMatch[2]}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: '#38bdf8', textDecoration: 'underline' }}
-        >
-          {linkMatch[1]}
-        </a>
-      );
-    }
-
-    // Normal text
-    return <span key={i}>{token}</span>;
-  });
-}
-
-// Helpers for Markdown Table parsing
-function parseTableRow(line: string): string[] {
-  let cleaned = line.trim();
-  if (cleaned.startsWith('|')) cleaned = cleaned.slice(1);
-  if (cleaned.endsWith('|')) cleaned = cleaned.slice(0, -1);
-  return cleaned.split('|').map((cell) => cell.trim());
-}
-
-function isTableDelimiter(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
-  const cells = parseTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
-}
-
-function parseAlignment(cell: string): 'left' | 'center' | 'right' {
-  const trimmed = cell.trim();
-  const startsWithColon = trimmed.startsWith(':');
-  const endsWithColon = trimmed.endsWith(':');
-  if (startsWithColon && endsWithColon) return 'center';
-  if (endsWithColon) return 'right';
-  return 'left';
-}
-
-function renderTableCell(text: string, isHeader: boolean = false): React.ReactNode {
-  const trimmed = text.trim();
-  const upper = trimmed.toUpperCase();
-
-  if (!isHeader) {
-    if (
-      upper.includes('AVAILABLE') ||
-      upper.includes('SIAP JUAL') ||
-      upper.includes('CLEAN') ||
-      upper.includes('INSPECTED')
-    ) {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '2px 7px',
-            borderRadius: '4px',
-            fontSize: '11px',
-            fontWeight: 700,
-            background: 'rgba(16, 185, 129, 0.15)',
-            color: '#34d399',
-            border: '1px solid rgba(16, 185, 129, 0.3)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
-          {trimmed}
-        </span>
-      );
-    }
-
-    if (upper.includes('OOO') || upper.includes('OUT OF ORDER') || upper.includes('RUSAK')) {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '2px 7px',
-            borderRadius: '4px',
-            fontSize: '11px',
-            fontWeight: 700,
-            background: 'rgba(239, 68, 68, 0.15)',
-            color: '#f87171',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444' }} />
-          {trimmed}
-        </span>
-      );
-    }
-
-    if (upper.includes('OOS') || upper.includes('OUT OF SERVICE') || upper.includes('MAINTENANCE')) {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '2px 7px',
-            borderRadius: '4px',
-            fontSize: '11px',
-            fontWeight: 700,
-            background: 'rgba(245, 158, 11, 0.15)',
-            color: '#fbbf24',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#f59e0b' }} />
-          {trimmed}
-        </span>
-      );
-    }
-
-    if (upper.includes('OCCUPIED') || upper.includes('TERISI') || upper.includes('IN-HOUSE')) {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '2px 7px',
-            borderRadius: '4px',
-            fontSize: '11px',
-            fontWeight: 700,
-            background: 'rgba(13, 148, 136, 0.15)',
-            color: '#2dd4bf',
-            border: '1px solid rgba(13, 148, 136, 0.3)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#0d9488' }} />
-          {trimmed}
-        </span>
-      );
-    }
-  }
-
-  return renderInlineMarkdown(text);
-}
-
-// Component to render structured chat message with clean markdown & rich HTML tables
-function cleanContentForDisplay(raw: string): string {
-  if (!raw) return '';
-  let text = raw;
-
-  // 1. Hapus istilah akuntansi/metrik bahasa Inggris berulang dalam tanda kurung
-  // Contoh: (Occupied Room-Nights), (Available Room-Nights), (Room-Nights)
-  text = text.replace(/\s*\(\s*(?:occupied|available|total)?\s*room[\s\-]nights?\s*\)/gi, '');
-
-  // 2. Bersihkan blok LaTeX math $$ ... $$
-  text = text.replace(/\$\$([\s\S]*?)\$\$/g, (_, content) => {
-    const c = content
-      .replace(/\\text\s*\{([^}]+)\}/g, '$1')
-      .replace(/\\frac\s*\{([^}]+)\}\s*\{([^}]+)\}/g, '$1 / $2')
-      .replace(/\\%/g, '%')
-      .replace(/\\times/g, '×')
-      .replace(/\\approx/g, '≈')
-      .replace(/\\cdot/g, '•')
-      .replace(/\\[a-zA-Z]+/g, '')
-      .replace(/[{}\\]/g, '')
-      .trim();
-    return c ? `\n\n**${c}**\n\n` : '';
-  });
-
-  // 3. Bersihkan inline LaTeX $ ... $
-  text = text.replace(/\$([^\$\n]+)\$/g, (_, content) => {
-    const c = content
-      .replace(/\\text\s*\{([^}]+)\}/g, '$1')
-      .replace(/\\frac\s*\{([^}]+)\}\s*\{([^}]+)\}/g, '$1 / $2')
-      .replace(/\\%/g, '%')
-      .replace(/\\times/g, '×')
-      .replace(/\\approx/g, '≈')
-      .replace(/[{}\\]/g, '')
-      .trim();
-    return c ? `**${c}**` : '';
-  });
-
-  // 4. Bersihkan residual LaTeX syntax
-  text = text.replace(/\\text\s*\{([^}]+)\}/g, '$1');
-  text = text.replace(/\\%/g, '%');
-
-  return text;
-}
-
-interface TableModalData {
-  headers: string[];
-  alignments: ('left' | 'center' | 'right')[];
-  rows: string[][];
-  title?: string;
-}
 
 interface WidgetModalData {
   type: string;
   data: any;
   title?: string;
-}
-
-function FormattedChatMessage({
-  content,
-  role,
-  onOpenTableModal,
-}: {
-  content: string;
-  role: 'user' | 'assistant';
-  onOpenTableModal?: (tableData: TableModalData) => void;
-}) {
-  if (role === 'user') {
-    return <span style={{ whiteSpace: 'pre-wrap' }}>{content}</span>;
-  }
-
-  const sanitized = cleanContentForDisplay(content);
-  const lines = sanitized.split(/\r?\n/);
-  const blocks: Array<
-    | { type: 'divider' }
-    | { type: 'header'; level: number; text: string }
-    | { type: 'list'; items: string[] }
-    | { type: 'table'; headers: string[]; alignments: ('left' | 'center' | 'right')[]; rows: string[][] }
-    | { type: 'paragraph'; text: string }
-  > = [];
-
-  let currentList: { type: 'list'; items: string[] } | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-
-    if (!trimmed) {
-      if (currentList) {
-        blocks.push(currentList);
-        currentList = null;
-      }
-      continue;
-    }
-
-    // Markdown Table Detection:
-    // Current line has '|' and next line is a markdown table delimiter (e.g. | :--- | :---: |)
-    if (trimmed.includes('|') && i + 1 < lines.length && isTableDelimiter(lines[i + 1])) {
-      if (currentList) {
-        blocks.push(currentList);
-        currentList = null;
-      }
-
-      const headers = parseTableRow(trimmed);
-      const alignments = parseTableRow(lines[i + 1]).map(parseAlignment);
-      const rows: string[][] = [];
-
-      i += 2; // Jump past header and delimiter line
-      while (i < lines.length) {
-        const rowLine = lines[i].trim();
-        if (!rowLine || !rowLine.includes('|')) {
-          break;
-        }
-        if (!isTableDelimiter(rowLine)) {
-          rows.push(parseTableRow(rowLine));
-        }
-        i++;
-      }
-      i--; // Step back one since outer for loop will increment i
-
-      blocks.push({
-        type: 'table',
-        headers,
-        alignments,
-        rows,
-      });
-      continue;
-    }
-
-    // Horizontal divider (***, ---, ___)
-    if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) {
-      if (currentList) {
-        blocks.push(currentList);
-        currentList = null;
-      }
-      blocks.push({ type: 'divider' });
-      continue;
-    }
-
-    // Header (### ..., ## ..., # ...)
-    const headerMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
-    if (headerMatch) {
-      if (currentList) {
-        blocks.push(currentList);
-        currentList = null;
-      }
-      blocks.push({
-        type: 'header',
-        level: headerMatch[1].length,
-        text: headerMatch[2],
-      });
-      continue;
-    }
-
-    // List item (* ..., - ..., 1. ...)
-    const listMatch = trimmed.match(/^[\*\-•]\s+(.+)$/) || trimmed.match(/^(\d+)\.\s+(.+)$/);
-    if (listMatch) {
-      const itemText = listMatch[2] || listMatch[1];
-      if (!currentList) {
-        currentList = { type: 'list', items: [] };
-      }
-      currentList.items.push(itemText);
-      continue;
-    }
-
-    // Paragraph
-    if (currentList) {
-      blocks.push(currentList);
-      currentList = null;
-    }
-    blocks.push({ type: 'paragraph', text: trimmed });
-  }
-
-  if (currentList) {
-    blocks.push(currentList);
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-      {blocks.map((block, idx) => {
-        if (block.type === 'divider') {
-          return (
-            <div
-              key={idx}
-              style={{
-                height: '1px',
-                background: 'rgba(255, 255, 255, 0.08)',
-                margin: '8px 0',
-              }}
-            />
-          );
-        }
-
-        if (block.type === 'header') {
-          const fontSize = block.level === 1 ? '14px' : block.level === 2 ? '13.5px' : '13px';
-          const color = block.level === 1 ? '#38bdf8' : block.level === 2 ? '#60a5fa' : '#93c5fd';
-          return (
-            <div
-              key={idx}
-              style={{
-                fontWeight: 700,
-                fontSize,
-                color,
-                marginTop: '6px',
-                marginBottom: '2px',
-                lineHeight: '1.4',
-              }}
-            >
-              {renderInlineMarkdown(block.text)}
-            </div>
-          );
-        }
-
-        if (block.type === 'table') {
-          // Cari judul dari header markdown terdekat sebelum tabel jika ada
-          let tableTitle = 'Tabel Data';
-          for (let p = idx - 1; p >= 0; p--) {
-            if (blocks[p].type === 'header') {
-              tableTitle = (blocks[p] as { type: 'header'; level: number; text: string }).text;
-              break;
-            }
-          }
-
-          return (
-            <div
-              key={idx}
-              style={{
-                width: '100%',
-                margin: '8px 0',
-                borderRadius: '8px',
-                border: '1px solid #1e293b',
-                background: '#090e1a',
-                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.25)',
-                overflow: 'hidden',
-              }}
-            >
-              {/* Mini Action Header */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '5px 10px',
-                  background: 'rgba(15, 23, 42, 0.95)',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10.5px', color: '#94a3b8', fontWeight: 600 }}>
-                  <span style={{ color: '#38bdf8' }}>📋</span>
-                  <span>{tableTitle} ({block.rows.length} baris)</span>
-                </div>
-                {onOpenTableModal && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenTableModal({
-                        headers: block.headers,
-                        alignments: block.alignments,
-                        rows: block.rows,
-                        title: tableTitle,
-                      });
-                    }}
-                    title="Perbesar Tampilan Tabel di Modal Layar Lebar"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '4px',
-                      background: 'rgba(56, 189, 248, 0.12)',
-                      color: '#38bdf8',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                      padding: 0,
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(56, 189, 248, 0.25)';
-                      e.currentTarget.style.color = '#ffffff';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'rgba(56, 189, 248, 0.12)';
-                      e.currentTarget.style.color = '#38bdf8';
-                    }}
-                  >
-                    <Maximize2 size={12} />
-                  </button>
-                )}
-              </div>
-              <div style={{ width: '100%', overflowX: 'auto' }}>
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    fontSize: '11px',
-                    textAlign: 'left',
-                    color: '#cbd5e1',
-                  }}
-                >
-                  <thead>
-                    <tr style={{ background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)' }}>
-                      {block.headers.map((header, hIdx) => {
-                        const align = block.alignments[hIdx] || 'left';
-                        return (
-                          <th
-                            key={hIdx}
-                            style={{
-                              padding: '7px 9px',
-                              fontWeight: 700,
-                              fontSize: '10.5px',
-                              color: '#93c5fd',
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.4px',
-                              borderBottom: '1px solid #334155',
-                              textAlign: align,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {renderInlineMarkdown(header)}
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {block.rows.map((row, rIdx) => {
-                      const isOdd = rIdx % 2 === 1;
-                      return (
-                        <tr
-                          key={rIdx}
-                          style={{
-                            background: isOdd ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
-                            borderBottom:
-                              rIdx === block.rows.length - 1 ? 'none' : '1px solid rgba(255, 255, 255, 0.05)',
-                            transition: 'background 0.15s ease',
-                          }}
-                        >
-                          {row.map((cell, cIdx) => {
-                            const align = block.alignments[cIdx] || 'left';
-                            return (
-                              <td
-                                key={cIdx}
-                                style={{
-                                  padding: '6px 9px',
-                                  textAlign: align,
-                                  lineHeight: '1.4',
-                                  verticalAlign: 'middle',
-                                }}
-                              >
-                                {renderTableCell(cell, false)}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        }
-
-        if (block.type === 'list') {
-          return (
-            <div
-              key={idx}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-                margin: '4px 0',
-              }}
-            >
-              {block.items.map((item, itemIdx) => (
-                <div
-                  key={itemIdx}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '8px',
-                  }}
-                >
-                  <span
-                    style={{
-                      color: '#38bdf8',
-                      fontSize: '14px',
-                      lineHeight: '1.2',
-                      flexShrink: 0,
-                      marginTop: '2px',
-                    }}
-                  >
-                    •
-                  </span>
-                  <div style={{ flex: 1, fontSize: '12.5px', color: '#e2e8f0', lineHeight: '1.5' }}>
-                    {renderInlineMarkdown(item)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          );
-        }
-
-        return (
-          <p
-            key={idx}
-            style={{
-              margin: '2px 0',
-              fontSize: '12.5px',
-              color: '#e2e8f0',
-              lineHeight: '1.6',
-            }}
-          >
-            {renderInlineMarkdown(block.text)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-// Modal View: Perbesar Tampilan Tabel Layar Penuh dengan Search & Copy
-function TableModalView({
-  data,
-  onClose,
-}: {
-  data: TableModalData;
-  onClose: () => void;
-}) {
-  const [search, setSearch] = useState('');
-  const [copied, setCopied] = useState(false);
-
-  // Close on ESC
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  const filteredRows = useMemo(() => {
-    if (!search.trim()) return data.rows;
-    const q = search.toLowerCase();
-    return data.rows.filter(row => row.some(cell => cell.toLowerCase().includes(q)));
-  }, [data.rows, search]);
-
-  const handleCopyTSV = () => {
-    const headerLine = data.headers.join('\t');
-    const rowLines = data.rows.map(r => r.join('\t')).join('\n');
-    const tsv = `${headerLine}\n${rowLines}`;
-    navigator.clipboard.writeText(tsv);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.78)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 10001,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-        animation: 'fadeIn 0.2s ease',
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 'min(1120px, 95vw)',
-          maxHeight: '90vh',
-          background: '#090e1a',
-          border: '1px solid #1e293b',
-          borderRadius: '16px',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.75)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          animation: 'scaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: '14px 20px',
-            background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.98))',
-            borderBottom: '1px solid #1e293b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                background: 'rgba(56, 189, 248, 0.15)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#38bdf8',
-                fontSize: '16px',
-              }}
-            >
-              📋
-            </div>
-            <div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {data.title || 'Tampilan Tabel Lengkap'}
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    padding: '2px 7px',
-                    borderRadius: '4px',
-                    background: 'rgba(59, 130, 246, 0.2)',
-                    color: '#60a5fa',
-                    border: '1px solid rgba(59, 130, 246, 0.3)',
-                  }}
-                >
-                  {data.rows.length} Baris × {data.headers.length} Kolom
-                </span>
-              </div>
-              <div style={{ fontSize: '11px', color: '#94a3b8' }}>
-                Pratinjau data tabular terstruktur dari asisten Garda AI
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Search Input */}
-            <div
-              style={{
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-              }}
-            >
-              <Search
-                size={14}
-                color="#64748b"
-                style={{ position: 'absolute', left: '10px', pointerEvents: 'none' }}
-              />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari dalam tabel..."
-                style={{
-                  background: 'rgba(15, 23, 42, 0.8)',
-                  border: '1px solid #334155',
-                  borderRadius: '8px',
-                  padding: '6px 12px 6px 30px',
-                  fontSize: '12px',
-                  color: '#f8fafc',
-                  outline: 'none',
-                  width: '200px',
-                  transition: 'border-color 0.15s, width 0.2s',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#38bdf8';
-                  e.currentTarget.style.width = '240px';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#334155';
-                  e.currentTarget.style.width = '200px';
-                }}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  style={{
-                    position: 'absolute',
-                    right: '8px',
-                    background: 'none',
-                    border: 'none',
-                    color: '#94a3b8',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                    padding: 0,
-                  }}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            {/* Copy Table button */}
-            <button
-              type="button"
-              onClick={handleCopyTSV}
-              title="Salin tabel ke format Excel / Spreadsheet"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                background: copied ? 'rgba(34, 197, 94, 0.2)' : 'rgba(56, 189, 248, 0.12)',
-                border: `1px solid ${copied ? 'rgba(34, 197, 94, 0.4)' : 'rgba(56, 189, 248, 0.3)'}`,
-                color: copied ? '#4ade80' : '#38bdf8',
-                borderRadius: '8px',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              <span>{copied ? 'Tersalin!' : 'Salin Tabel'}</span>
-            </button>
-
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              title="Tutup Modal (ESC)"
-              style={{
-                padding: '6px',
-                borderRadius: '8px',
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#94a3b8',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.color = '#ffffff';
-                e.currentTarget.style.background = '#1e293b';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.color = '#94a3b8';
-                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-              }}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* Modal Body - Full Scrollable Table */}
-        <div
-          style={{
-            flex: 1,
-            overflow: 'auto',
-            padding: '16px 20px',
-            background: '#090e1a',
-          }}
-        >
-          {filteredRows.length === 0 ? (
-            <div
-              style={{
-                textAlign: 'center',
-                padding: '48px 20px',
-                color: '#94a3b8',
-                fontSize: '13px',
-              }}
-            >
-              Tidak ada baris yang sesuai dengan kata kunci "<strong>{search}</strong>"
-            </div>
-          ) : (
-            <div
-              style={{
-                border: '1px solid #1e293b',
-                borderRadius: '10px',
-                overflow: 'hidden',
-                background: '#0c1322',
-              }}
-            >
-              <table
-                style={{
-                  width: '100%',
-                  borderCollapse: 'collapse',
-                  fontSize: '12.5px',
-                  textAlign: 'left',
-                  color: '#cbd5e1',
-                }}
-              >
-                <thead>
-                  <tr
-                    style={{
-                      background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
-                      position: 'sticky',
-                      top: 0,
-                      zIndex: 2,
-                    }}
-                  >
-                    <th
-                      style={{
-                        padding: '10px 12px',
-                        width: '44px',
-                        textAlign: 'center',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#64748b',
-                        borderBottom: '1px solid #334155',
-                      }}
-                    >
-                      #
-                    </th>
-                    {data.headers.map((header, hIdx) => {
-                      const align = data.alignments[hIdx] || 'left';
-                      return (
-                        <th
-                          key={hIdx}
-                          style={{
-                            padding: '10px 14px',
-                            fontWeight: 700,
-                            fontSize: '11.5px',
-                            color: '#93c5fd',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.5px',
-                            borderBottom: '1px solid #334155',
-                            textAlign: align,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {renderInlineMarkdown(header)}
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.map((row, rIdx) => {
-                    const isOdd = rIdx % 2 === 1;
-                    return (
-                      <tr
-                        key={rIdx}
-                        style={{
-                          background: isOdd ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
-                          borderBottom:
-                            rIdx === filteredRows.length - 1
-                              ? 'none'
-                              : '1px solid rgba(255, 255, 255, 0.05)',
-                          transition: 'background 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'rgba(56, 189, 248, 0.06)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = isOdd
-                            ? 'rgba(255, 255, 255, 0.02)'
-                            : 'transparent';
-                        }}
-                      >
-                        <td
-                          style={{
-                            padding: '9px 12px',
-                            textAlign: 'center',
-                            color: '#64748b',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {rIdx + 1}
-                        </td>
-                        {row.map((cell, cIdx) => {
-                          const align = data.alignments[cIdx] || 'left';
-                          return (
-                            <td
-                              key={cIdx}
-                              style={{
-                                padding: '9px 14px',
-                                textAlign: align,
-                                lineHeight: '1.5',
-                                verticalAlign: 'middle',
-                              }}
-                            >
-                              {renderTableCell(cell, false)}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        <div
-          style={{
-            padding: '10px 20px',
-            background: 'rgba(15, 23, 42, 0.95)',
-            borderTop: '1px solid #1e293b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '11.5px',
-            color: '#94a3b8',
-          }}
-        >
-          <div>
-            Menampilkan <strong>{filteredRows.length}</strong> dari <strong>{data.rows.length}</strong> baris data
-            {search && ` (difilter dengan kata kunci "${search}")`}
-          </div>
-          <div>
-            Gunakan tombol <kbd style={{ background: '#1e293b', padding: '2px 5px', borderRadius: '4px', border: '1px solid #334155' }}>ESC</kbd> untuk menutup
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // Modal View: Perbesar Tampilan Widget Dashboard Layar Penuh
@@ -1134,7 +129,7 @@ function DashboardWidgetModalView({
                 fontSize: '16px',
               }}
             >
-              {type === 'ROOM_INVENTORY_SUMMARY' ? '📊' : type === 'ROOM_DATE_SUMMARY' ? '📅' : type === 'ROOM_DATE_STATUS' ? '🛏️' : '🛠️'}
+              {(type === 'ROOM_INVENTORY_SUMMARY' || type === 'VISUAL_REPORT') ? '📊' : type === 'ROOM_DATE_SUMMARY' ? '📅' : type === 'ROOM_DATE_STATUS' ? '🛏️' : '🛠️'}
             </div>
             <div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: '#f8fafc' }}>
@@ -1177,6 +172,7 @@ function DashboardWidgetModalView({
 
         {/* Body Content per Widget Type */}
         <div style={{ flex: 1, overflow: 'auto', padding: '20px' }}>
+          {type === 'VISUAL_REPORT' && <VisualReport report={data as VisualReportData} />}
           {type === 'ROOM_INVENTORY_SUMMARY' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* Top Banner with Occupancy Gauge */}
@@ -1529,7 +525,7 @@ function formatTextForSpeech(raw: string): string {
     if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
       const cells = parseTableRow(trimmed);
       if (cells.length > 0) {
-        resultBlocks.push(cells.join(', '));
+        resultBlocks.push(formatTableTSV(cells, []).replace(/\t/g, ', '));
         continue;
       }
     }
@@ -2213,6 +1209,8 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
         timestamp: new Date(),
         widgetType: res.widget_type,
         widgetData: res.widget_data,
+        visualReport: res.visual_report || (res.widget_type === 'VISUAL_REPORT' ? res.widget_data : undefined),
+        visualizeTables: /\b(?:laporan|rekap|ringkasan|dashboard|chart|grafik|diagram|statistik|visualisasi|tren|trend|perbandingan|analisis|report)\b/i.test(textToSend),
         context: res.context
       };
 
@@ -2247,7 +1245,7 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
   };
 
   const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(chatPlainText(text));
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -2505,7 +1503,8 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
             }}
           >
             <div style={{
-              maxWidth: '88%',
+              maxWidth: msg.role === 'assistant' ? '100%' : '88%',
+              minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
               gap: '6px',
@@ -2523,12 +1522,21 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
                 <FormattedChatMessage
                   content={msg.content}
                   role={msg.role}
+                  visualizeTables={msg.visualizeTables && !msg.visualReport}
                   onOpenTableModal={(tbl) => setTableModalData(tbl)}
                 />
               </div>
 
-              {/* SPECIALIZED HOSPITALITY WIDGETS */}
-              {msg.widgetType === 'ROOM_INVENTORY_SUMMARY' && msg.widgetData && (
+              {msg.visualReport && (
+                <VisualReport
+                  report={msg.visualReport}
+                  onExpand={() => setWidgetModalData({ type: 'VISUAL_REPORT', data: msg.visualReport, title: 'Laporan lengkap' })}
+                  onOpenTable={(title, headers, rows) => setTableModalData({ title, headers, rows, alignments: headers.map((_, i) => i === 0 ? 'left' : 'right') })}
+                />
+              )}
+
+              {/* Preserve existing reservation and walk-in controls. */}
+              {msg.widgetType === 'ROOM_INVENTORY_SUMMARY' && msg.widgetData && !msg.visualReport && (
                 <div style={{
                   background: 'linear-gradient(180deg, #0f172a, #131d31)',
                   border: '1px solid #334155',
@@ -2998,6 +2006,7 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
                     </div>
                   </div>
 
+                  {!msg.visualReport && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                     <div style={{ background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: '6px', padding: '4px 6px', textAlign: 'center' }}>
                       <div style={{ fontSize: '10px', color: '#10b981', fontWeight: 700 }}>Tersedia</div>
@@ -3012,6 +2021,7 @@ export default function AIChat({ isOpen, onClose, user, tenant, pathname }: AICh
                       <div style={{ fontSize: '13px', fontWeight: 800, color: '#f1f5f9' }}>{msg.widgetData.due_ins_count}</div>
                     </div>
                   </div>
+                  )}
 
                   {/* Available Room Types Breakdown */}
                   {Array.isArray(msg.widgetData.available_by_type) && msg.widgetData.available_by_type.length > 0 && (
