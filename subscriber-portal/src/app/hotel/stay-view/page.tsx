@@ -26,6 +26,8 @@ import styles from './stay-view.module.css';
 import WalkInCheckInWizard from '@/components/hotel/WalkInCheckInWizard';
 import ReservationWizard from '@/components/hotel/ReservationWizard';
 import ReservationPrintPreview, { ReservationPrintData } from '@/components/hotel/ReservationPrintPreview';
+import ReservationChangeDetails, { expectedStay, afterStayConfirmation, type StayChangeTarget } from '@/components/hotel/ReservationChangeDetails';
+import { CashierShiftGate } from '@/components/hotel/CashierShift';
 import ConfirmDialog, { DEFAULT_CONFIRM_STATE, type ConfirmDialogState } from '@/components/hotel/ConfirmDialog';
 import SortableTh, { TABLE_SORT_LABELS, type TableSortKey } from '@/components/hotel/SortableTh';
 import ReleaseReservationModal, { PAYMENT_METHODS, type ReleaseKind, type ReleaseResult } from '@/components/hotel/ReleaseReservationModal';
@@ -452,7 +454,7 @@ export default function StayViewPage() {
       .catch((e) => console.error('Gagal memuat tanggal bisnis hotel:', e))
       .finally(() => setReady(true));
   }, []);
-  return ready ? <StayView /> : <LoadingOverlay loading text="Memuat tanggal bisnis hotel..." fullScreen />;
+  return ready ? <CashierShiftGate><StayView /></CashierShiftGate> : <LoadingOverlay loading text="Memuat tanggal bisnis hotel..." fullScreen />;
 }
 
 function StayView() {
@@ -879,6 +881,8 @@ function StayView() {
 
   const [isUnassignedDrawerOpen, setIsUnassignedDrawerOpen] = useState<boolean>(false);
   const [roomMoveModalOpen, setRoomMoveModalOpen] = useState<boolean>(false);
+  const [roomMoveSaving, setRoomMoveSaving] = useState(false);
+  const changePendingRef = useRef(false);
   const [roomMoveForm, setRoomMoveForm] = useState<{
     reservationId?: string;
     guestName?: string;
@@ -1004,6 +1008,7 @@ function StayView() {
   const askConfirm = useCallback((opts: {
     title: string;
     message: string;
+    details?: React.ReactNode;
     confirmLabel?: string;
     cancelLabel?: string;
     tone?: 'danger' | 'brand';
@@ -1014,6 +1019,7 @@ function StayView() {
         open: true,
         title: opts.title,
         message: opts.message,
+        details: opts.details,
         confirmLabel: opts.confirmLabel || 'Ya, Lanjutkan',
         cancelLabel: opts.cancelLabel || 'Batal',
         tone: opts.tone || 'danger',
@@ -4739,6 +4745,7 @@ function StayView() {
   };
 
   const handleExecuteRoomMove = async () => {
+    if (changePendingRef.current) return;
     if (!guardPerm(canUpdate, 'melakukan pindah kamar (room move)')) return;
     // Determine the source reservation: from selectedRes (right-click) or dragDropResId (drag-drop)
     const sourceRes = selectedRes || (roomMoveForm.dragDropResId
@@ -4770,37 +4777,17 @@ function StayView() {
       return;
     }
 
-    // For drag-drop flow, the target room is in roomMoveForm.dragDropTargetRoom
-    // For right-click flow, look up by new_room_id/new_room_number
-    let targetRoom: Room | undefined;
-    let newCheckInDate: string;
-    let newCheckOutDate: string;
-
-    if (roomMoveForm.dragDropTargetRoom) {
-      // Drag-drop initiated
-      targetRoom = roomMoveForm.dragDropTargetRoom;
-      newCheckInDate = roomMoveForm.dragDropNewCheckIn || '';
-      newCheckOutDate = roomMoveForm.dragDropNewCheckOut || '';
-    } else {
-      // Right-click modal initiated
-      if (!roomMoveForm.new_room_number) {
-        showToast('Pilih Kamar', 'Silakan pilih kamar tujuan pemindahan.', 'warn');
-        return;
-      }
-      targetRoom = timelineData.rooms.find(
-        (r) => r.room_number === roomMoveForm.new_room_number || r.id === roomMoveForm.new_room_id
-      );
-      const todayIso = getHotelToday();
-      newCheckInDate = sourceRes.status === 'in_house' ? todayIso : (sourceRes.check_in_date || '').slice(0, 10);
-      newCheckOutDate = (sourceRes.check_out_date || '').slice(0, 10);
-    }
+    const targetRoom = timelineData.rooms.find(r => r.id === roomMoveForm.new_room_id);
+    const newCheckInDate = roomMoveForm.dragDropNewCheckIn || sourceRes.check_in_date.slice(0, 10);
+    const newCheckOutDate = roomMoveForm.dragDropNewCheckOut || sourceRes.check_out_date.slice(0, 10);
 
     if (!targetRoom) {
       showToast('Kamar Tidak Ditemukan', 'Nomor kamar tujuan tidak valid.', 'warn');
       return;
     }
 
-    const conflict = roomConflict(targetRoom, newCheckInDate, newCheckOutDate, timelineData.reservations, sourceRes.id);
+    const effectiveStart = sourceRes.status === 'in_house' ? getHotelToday() : newCheckInDate;
+    const conflict = roomConflict(targetRoom, effectiveStart, newCheckOutDate, timelineData.reservations, sourceRes.id);
     if (conflict) {
       showToast('Kamar Tidak Tersedia', conflict, 'warn');
       return;
@@ -4814,34 +4801,35 @@ function StayView() {
       room_id: targetRoom.id,
       room_number: targetRoom.room_number,
       room_type_name: targetRoom.room_type_name,
-      check_in_date: roomMoveForm.dragDropTargetRoom ? newCheckInDate : sourceRes.check_in_date,
-      check_out_date: roomMoveForm.dragDropTargetRoom ? newCheckOutDate : sourceRes.check_out_date,
+      check_in_date: newCheckInDate,
+      check_out_date: newCheckOutDate,
       special_requests: sourceRes.special_requests
         ? `${sourceRes.special_requests} | ${moveNote}`
         : moveNote,
     };
 
-    const saved = await saveReservation(
-      sourceRes.id,
-      {
-        room_id: targetRoom.id,
-        room_number: targetRoom.room_number,
-        check_in_date: updatedRes.check_in_date,
-        check_out_date: updatedRes.check_out_date,
-        special_requests: updatedRes.special_requests,
-      },
-      'Pindah Kamar Gagal'
-    );
-    if (!saved) return;
-
-    await fetchTimeline(undefined, true, true);
-
-    setRoomMoveModalOpen(false);
-    showToast(
-      'Pindah Kamar Berhasil',
-      `Tamu ${sourceRes.guest_name} resmi dipindahkan dari Kamar ${oldRoomNo} ke Kamar ${targetRoom.room_number}. Disetujui oleh: ${roomMoveForm.supervisorName.trim()}.`,
-      'success'
-    );
+    changePendingRef.current = true;
+    setRoomMoveSaving(true);
+    try {
+      const saved = await saveReservation(
+        sourceRes.id, {
+          room_id: targetRoom.id,
+          room_number: targetRoom.room_number,
+          check_in_date: updatedRes.check_in_date,
+          check_out_date: updatedRes.check_out_date,
+          special_requests: updatedRes.special_requests,
+          expected_stay: expectedStay(sourceRes),
+        }, 'Pindah Kamar Gagal'
+      );
+      await fetchTimeline(undefined, true, true);
+      if (!saved) { setRoomMoveModalOpen(false); return; }
+      setRoomMoveModalOpen(false);
+      showToast('Pindah Kamar Berhasil',
+        `Tamu ${sourceRes.guest_name} dipindahkan dari Kamar ${oldRoomNo || 'Belum dialokasikan'} ke Kamar ${targetRoom.room_number}. Disetujui oleh: ${roomMoveForm.supervisorName.trim()}.`, 'success');
+    } finally {
+      setRoomMoveSaving(false);
+      changePendingRef.current = false;
+    }
   };
 
   const handleDragOverCell = (e: React.DragEvent, room: Room, dateStr: string, slotType: 'AM' | 'PM') => {
@@ -4858,7 +4846,8 @@ function StayView() {
     const resId = e.dataTransfer.getData('text/plain') || draggingResId;
     setDraggingResId(null);
     setIsUnassignedDrawerOpen(false);
-    if (!resId) return;
+    if (!resId || changePendingRef.current || roomMoveModalOpen) return;
+    if (!guardPerm(canUpdate, 'memindahkan reservasi')) return;
 
     let targetRes = timelineData.reservations.find((r) => r.id === resId);
     if (!targetRes) {
@@ -4904,7 +4893,16 @@ function StayView() {
       return;
     }
 
-    // Instead of directly moving, open the approval modal with pre-filled target data
+    // Geser tanggal di kamar yang sama tidak perlu prosedur pindah kamar.
+    if (isSameRoom(targetRes, targetRoom)) {
+      if (newCheckInDate === targetRes.check_in_date.slice(0, 10) && newCheckOutDate === targetRes.check_out_date.slice(0, 10)) return;
+      await confirmStayChange(targetRes, {
+        room_number: targetRoom.room_number, room_type_name: targetRoom.room_type_name,
+        check_in_date: newCheckInDate, check_out_date: newCheckOutDate,
+      }, 'Confirm Reservation Date Change');
+      return;
+    }
+    // Pindah kamar: tampilkan perbandingan dan pertahankan persetujuan supervisor.
     setSelectedRes(targetRes);
     setRoomMoveForm({
       reservationId: targetRes.id,
@@ -4927,6 +4925,29 @@ function StayView() {
       dragDropResId: targetRes.id,
     });
     setRoomMoveModalOpen(true);
+  };
+
+  // Tidak ada perubahan posisi lokal sebelum server mengonfirmasi penyimpanan.
+  const confirmStayChange = async (source: Reservation, target: StayChangeTarget, title: string) => {
+    if (changePendingRef.current || roomMoveModalOpen) return;
+    changePendingRef.current = true;
+    try {
+      await afterStayConfirmation(() => askConfirm({
+        title, message: 'Periksa informasi lama dan baru sebelum melanjutkan.',
+        details: <ReservationChangeDetails source={source} target={target} />,
+        confirmLabel: 'Yes', cancelLabel: 'No', tone: 'brand',
+      }), async () => {
+        const saved = await saveReservation(source.id, {
+          check_in_date: target.check_in_date,
+          check_out_date: target.check_out_date,
+          expected_stay: expectedStay(source),
+        }, 'Perubahan Reservasi Gagal');
+        await fetchTimeline(undefined, true, true);
+        if (saved) showToast('Reservasi Berhasil Diubah', `${source.guest_name}: ${target.check_in_date} s/d ${target.check_out_date}.`, 'success');
+      });
+    } finally {
+      changePendingRef.current = false;
+    }
   };
 
   // Slot cell drag selection handlers (Quick Walk-In Multi-Days starting PM -> AM)
@@ -4984,20 +5005,12 @@ function StayView() {
       }
     }
 
-    const saved = await saveReservation(
-      res.id,
-      { check_out_date: newCheckOutStr },
-      daysToAdd > 0 ? 'Perpanjangan Gagal' : 'Perpendek Menginap Gagal'
-    );
-    if (!saved) return;
-
-    await fetchTimeline(undefined, true, true);
-
-    showToast(
-      daysToAdd > 0 ? 'Perpanjang Menginap (+1 Malam)' : 'Perpendek Menginap (-1 Malam)',
-      `Reservasi ${res.guest_name} check-out diubah menjadi ${newCheckOutStr}.`,
-      'success'
-    );
+    await confirmStayChange(res, {
+      room_number: res.room_number,
+      room_type_name: res.room_type_name,
+      check_in_date: res.check_in_date.slice(0, 10),
+      check_out_date: newCheckOutStr,
+    }, daysToAdd > 0 ? 'Confirm Extend Stay' : 'Confirm Shorten Stay');
   };
 
   // Fast Check-In Handler
@@ -5591,8 +5604,8 @@ function StayView() {
                   type="button"
                   className={styles.dropdownItem}
                   onClick={() => {
-                    setActiveModal('change_user');
                     setIsOthersDropdownOpen(false);
+                    window.dispatchEvent(new Event('anvieo:request-logout'));
                   }}
                   title="Ganti sesi akun kasir / front office yang bertugas"
                 >
@@ -16905,38 +16918,6 @@ function StayView() {
         );
       })()}
 
-      {/* MODAL 10: CHANGE USER / SHIFT HANDOVER */}
-      {activeModal === 'change_user' && (
-        <div className="erp-overlay" onClick={() => setActiveModal(null)}>
-          <div className="erp-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="erp-modal-header">
-              <div className="erp-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <UserCog size={18} color="var(--brand)" />
-                <span>Change User / Handover Shift Kasir</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setActiveModal(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
-                Setiap transaksi dicatat atas nama akun yang sedang login. Untuk pergantian petugas,
-                periksa Cashier Report, lalu keluar dari akun ini dan minta petugas berikutnya login
-                dengan akunnya sendiri.
-              </p>
-            </div>
-            <div className="erp-modal-footer">
-              <button type="button" className="erp-btn" onClick={() => setActiveModal(null)}>
-                Tutup
-              </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={() => setActiveModal('cashier_report')}>
-                Buka Cashier Report
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* MODAL 11: PHONE DIRECTORY */}
       {activeModal === 'phone_dir' && (
         <div className="erp-overlay" onClick={() => setActiveModal(null)}>
@@ -16993,7 +16974,7 @@ function StayView() {
             <div className="erp-modal-header">
               <div className="erp-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FileSpreadsheet size={18} color="var(--brand)" />
-                <span>Cashier Shift Summary Report</span>
+                <span>Daily Cashier Summary Report</span>
               </div>
               <button type="button" className="erp-modal-close" onClick={() => setActiveModal(null)}>
                 <X size={16} />
@@ -18089,6 +18070,7 @@ function StayView() {
               <button
                 type="button"
                 className="erp-btn-ghost"
+                disabled={roomMoveSaving}
                 onClick={() => setRoomMoveModalOpen(false)}
                 style={{ cursor: 'pointer', padding: 4, display: 'flex', border: 'none', background: 'transparent' }}
               >
@@ -18097,21 +18079,16 @@ function StayView() {
             </div>
 
             <div className="erp-modal-body" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14, maxHeight: 'calc(85vh - 120px)', overflowY: 'auto' }}>
-              <div style={{ background: 'rgba(37, 99, 235, 0.05)', border: '1px solid rgba(37, 99, 235, 0.15)', borderRadius: 8, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Tamu: <span style={{ color: 'var(--brand)' }}>{roomMoveForm.guestName}</span>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                  Kamar Asal: <strong>Kamar {roomMoveForm.currentRoomNumber || '-'}</strong>
-                  {roomMoveForm.dragDropNewCheckIn && (
-                    <span> • Periode Baru: <strong>{roomMoveForm.dragDropNewCheckIn} s/d {roomMoveForm.dragDropNewCheckOut}</strong></span>
-                  )}
-                </div>
-              </div>
+              {selectedRes && <ReservationChangeDetails source={selectedRes} target={{
+                room_number: roomMoveForm.new_room_number || '—',
+                room_type_name: timelineData.rooms.find(r => r.id === roomMoveForm.new_room_id)?.room_type_name,
+                check_in_date: roomMoveForm.dragDropNewCheckIn || selectedRes.check_in_date,
+                check_out_date: roomMoveForm.dragDropNewCheckOut || selectedRes.check_out_date,
+              }} />}
 
               <div className="erp-form-row" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)' }}>
-                  Pilih Kamar Tujuan (Ready / Vacant Clean) <span style={{ color: '#ef4444' }}>*</span>
+                  Pilih Kamar Tujuan <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <Select2
                   value={roomMoveForm.new_room_id}
@@ -18127,12 +18104,19 @@ function StayView() {
                     }));
                   }}
                   options={timelineData.rooms
-                    .filter((r: Room) => r.id !== roomMoveForm.currentRoomId && r.housekeeping_status !== 'dirty' && !roomBlockOn(r, getHotelToday()))
+                    .filter((r: Room) => {
+                      if (r.id === roomMoveForm.currentRoomId || !selectedRes) return false;
+                      const inHouse = selectedRes.status === 'in_house';
+                      const arrival = inHouse ? getHotelToday() : roomMoveForm.dragDropNewCheckIn || selectedRes.check_in_date;
+                      const departure = roomMoveForm.dragDropNewCheckOut || selectedRes.check_out_date;
+                      if (inHouse && (!['clean', 'inspected', 'vacant_clean'].includes(r.housekeeping_status) || r.front_desk_status === 'occupied')) return false;
+                      return !roomConflict(r, arrival, departure, timelineData.reservations, selectedRes.id);
+                    })
                     .map((r: Room) => ({
                       value: r.id,
                       label: `Kamar ${r.room_number} • ${r.room_type_name || 'Tipe Kamar'}`,
                       subLabel: `${r.building_name || 'Gedung'} • Lantai ${r.floor_number || 1}`,
-                      badge: 'Ready VC',
+                      badge: selectedRes?.status === 'in_house' ? 'Ready VC' : 'Available',
                       badgeClass: 'chip chip-success'
                     }))
                   }
@@ -18205,7 +18189,7 @@ function StayView() {
 
               <div style={{ background: 'var(--surface-hover)', borderRadius: 6, padding: '10px 12px', fontSize: 11, color: 'var(--text-sub)', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>Ketentuan Pemindahan Kamar:</div>
-                <div>1. Status kamar asal ({roomMoveForm.currentRoomNumber}) otomatis ditandai Dirty (Kotor) untuk dibersihkan Housekeeping.</div>
+                <div>1. Jika tamu sudah In-House, kamar asal ditandai Dirty untuk dibersihkan Housekeeping. Reservasi yang belum check-in tidak mengubah kebersihan kamar.</div>
                 <div>2. Seluruh tagihan folio dan riwayat pesanan tamu dialihkan utuh ke kamar baru ({roomMoveForm.new_room_number || roomMoveForm.targetRoomNumber || '...'}).</div>
                 <div>3. Nama penanggung jawab dan keterangan akan dicatat permanen dalam riwayat audit reservasi.</div>
               </div>
@@ -18215,16 +18199,18 @@ function StayView() {
               <button
                 type="button"
                 className="erp-btn"
+                disabled={roomMoveSaving}
                 onClick={() => setRoomMoveModalOpen(false)}
                 style={{ fontSize: 12 }}
               >
-                Batal
+                No
               </button>
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"
                 onClick={handleExecuteRoomMove}
                 disabled={
+                  roomMoveSaving ||
                   !roomMoveForm.new_room_number ||
                   !roomMoveForm.supervisorName.trim() ||
                   !roomMoveForm.notes.trim() ||
@@ -18250,7 +18236,7 @@ function StayView() {
                 }}
               >
                 <ArrowRightLeft size={13} style={{ marginRight: 4 }} />
-                Konfirmasi Pindah Kamar
+                {roomMoveSaving ? 'Memproses...' : 'Yes, Pindah Kamar'}
               </button>
             </div>
           </div>

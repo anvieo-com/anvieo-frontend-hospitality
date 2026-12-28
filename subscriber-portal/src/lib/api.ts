@@ -56,6 +56,11 @@ class ApiClient {
       ...(fetchOptions.headers as Record<string, string>),
     };
 
+    if (typeof window !== 'undefined' && window.location.pathname === '/hotel/stay-view' &&
+        endpoint.startsWith('/hotel/') && !['GET', 'HEAD'].includes((fetchOptions.method || 'GET').toUpperCase())) {
+      headers['X-Stay-View'] = '1';
+    }
+
     if (authToken) {
       headers["Authorization"] = `Bearer ${authToken}`;
     }
@@ -147,7 +152,11 @@ class ApiClient {
       throw new Error(errorMsg);
     }
 
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined' && headers['X-Stay-View'] === '1' && !endpoint.startsWith('/hotel/cashier/current-shift')) {
+      window.dispatchEvent(new Event('anvieo:cashier-shift-refresh'));
+    }
+    return data;
   }
 
   get<T = any>(endpoint: string, options?: FetchOptions) {

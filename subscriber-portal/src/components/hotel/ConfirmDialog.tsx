@@ -17,6 +17,7 @@ export interface ConfirmDialogState {
   open: boolean;
   title: string;
   message: string;
+  details?: React.ReactNode;
   confirmLabel: string;
   cancelLabel: string;
   tone: 'danger' | 'brand';
@@ -74,7 +75,7 @@ export default function ConfirmDialog({ state, onClose }: ConfirmDialogProps) {
         aria-label={state.title}
         className="erp-modal"
         style={{
-          width: 440,
+          width: state.details ? 580 : 440,
           maxWidth: '100%',
           background: 'var(--surface)',
           border: '1px solid var(--border)',
@@ -109,6 +110,7 @@ export default function ConfirmDialog({ state, onClose }: ConfirmDialogProps) {
             </div>
           </div>
         </div>
+        {state.details && <div style={{ padding: '0 20px 16px', overflowY: 'auto' }}>{state.details}</div>}
         <div
           style={{
             display: 'flex',
@@ -122,6 +124,7 @@ export default function ConfirmDialog({ state, onClose }: ConfirmDialogProps) {
             type="button"
             className="erp-btn"
             onClick={() => onClose(false)}
+            autoFocus={!!state.details}
             style={{ minWidth: 96 }}
           >
             {state.cancelLabel}
@@ -129,7 +132,7 @@ export default function ConfirmDialog({ state, onClose }: ConfirmDialogProps) {
           <button
             type="button"
             className="erp-btn erp-btn-primary"
-            autoFocus
+            autoFocus={!state.details}
             onClick={() => onClose(true)}
             style={{
               minWidth: 96,
