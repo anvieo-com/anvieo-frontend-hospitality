@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import DuplicateContactsModal from './DuplicateContactsModal';
 import OrganizationSelect from './OrganizationSelect';
 import {
   Users,
@@ -29,7 +30,6 @@ export default function PersonsListPage() {
   const [loading, setLoading] = useState(true);
   const [persons, setPersons] = useState<any[]>([]);
   const [search, setSearch] = useState('');
-  const [duplicates, setDuplicates] = useState<any[]>([]);
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
 
   // Drawer
@@ -58,17 +58,6 @@ export default function PersonsListPage() {
   useEffect(() => {
     fetchPersons();
   }, [fetchPersons]);
-
-  const handleCheckDuplicates = async () => {
-    try {
-      const res = await api.get('/crm/contacts/persons/duplicates');
-      const dups = res?.data || res || [];
-      setDuplicates(dups);
-      setShowDuplicateModal(true);
-    } catch (err: any) {
-      notify(err?.message || 'Gagal memeriksa duplikasi', false);
-    }
-  };
 
   const handleAnonymize = async (personId: string, name: string) => {
     if (!confirm(`Apakah Anda yakin ingin menganonimkan data pribadi (UU PDP) untuk "${name}"? Tindakan ini bersifat permanen!`)) return;
@@ -136,7 +125,7 @@ export default function PersonsListPage() {
           <button
             type="button"
             className="erp-btn"
-            onClick={handleCheckDuplicates}
+            onClick={() => setShowDuplicateModal(true)}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             <GitMerge size={14} /> Cek Duplikasi
@@ -238,6 +227,14 @@ export default function PersonsListPage() {
           </table>
         </div>
       </div>
+
+      {showDuplicateModal && (
+        <DuplicateContactsModal
+          canMerge={canUpdate}
+          onClose={() => setShowDuplicateModal(false)}
+          onMerged={fetchPersons}
+        />
+      )}
 
       {/* Drawer Create Person */}
       {showDrawer && (
