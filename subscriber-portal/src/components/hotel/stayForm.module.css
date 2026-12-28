@@ -255,3 +255,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Operational Actions occupies the full width of the adjacent source/rate columns. */
+.rightPair {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .92fr);
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+.operationalActions { grid-column: 1 / -1; }
+@media (max-width: 720px) {
+  .rightPair { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import { createPortal } from 'react-dom';
+import type { HotelIdentity } from '@/lib/hotelIdentity';
 import React, { useEffect } from 'react';
 import { X, Printer, Building2 } from 'lucide-react';
 import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
@@ -35,6 +37,9 @@ export interface ReservationPrintData {
   arrivalTime?: string;
   departureTime?: string;
   folioNo?: string;
+  showRate?: boolean;
+  postedBalance?: number;
+  saved?: boolean;
 }
 
 interface ReservationPrintPreviewProps {
@@ -42,6 +47,7 @@ interface ReservationPrintPreviewProps {
   data: ReservationPrintData | null;
   onClose: () => void;
   onPrinted?: () => void;
+  hotelIdentity?: HotelIdentity;
 }
 
 const fmt = (n: number | string | undefined | null) =>
@@ -86,8 +92,9 @@ const Field: React.FC<{ label: string; value: React.ReactNode; span?: number }> 
   </div>
 );
 
-export default function ReservationPrintPreview({ open, data, onClose, onPrinted }: ReservationPrintPreviewProps) {
-  const hotel = useHotelIdentity();
+export default function ReservationPrintPreview({ open, data, onClose, onPrinted, hotelIdentity }: ReservationPrintPreviewProps) {
+  const configuredHotel = useHotelIdentity();
+  const hotel = hotelIdentity || configuredHotel;
   // Tandai body saat print agar aturan @media print di globals.css aktif scoped
   useEffect(() => {
     if (!open) return;
@@ -98,14 +105,6 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
       document.body.style.overflow = prevOverflow;
       document.body.classList.remove('rc-print-open');
     };
-  }, [open]);
-
-  // Bersihkan kelas print setelah dialog selesai (onafterprint / timeout)
-  useEffect(() => {
-    if (!open) return;
-    const cleanup = () => document.body.classList.remove('rc-print-open');
-    window.addEventListener('afterprint', cleanup);
-    return () => window.removeEventListener('afterprint', cleanup);
   }, [open]);
 
   // Escape untuk menutup
@@ -124,19 +123,29 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
   const nightly = Number(data.nightlyRate || 0);
   const total = Number(data.grandTotal || 0);
   const deposit = Number(data.depositAmount || 0);
-  const balance = Math.max(0, total - deposit);
+  const balance = data.postedBalance ?? total - deposit;
 
-  return (
-    <>
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="reservation-print-root">
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           @page {
             size: A4 portrait;
             margin: 12mm;
           }
+          body.rc-print-open > :not(.reservation-print-root) {display:none!important}
+          body.rc-print-open .reservation-print-root, body.rc-print-open .reservation-print-overlay,
+          body.rc-print-open .reservation-print-shell, body.rc-print-open .reservation-print-scroll {
+            display:block!important;position:static!important;width:auto!important;height:auto!important;max-height:none!important;
+            overflow:visible!important;background:white!important;padding:0!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+          }
+          body.rc-print-open .rc-print-area {position:static!important;width:auto!important;max-width:none!important}
         }
+        @keyframes reservation-print-slide {from{transform:translateX(100%)}to{transform:translateX(0)}}
+        @media(max-width:720px){.reservation-print-shell{width:100vw!important}}
       `}} />
-      <div
+      <div className="reservation-print-overlay"
         style={{
           position: 'fixed',
         inset: 0,
@@ -144,26 +153,27 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
         backdropFilter: 'blur(4px)',
         zIndex: 11000,
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
+        alignItems: 'stretch',
+        justifyContent: 'flex-end',
       }}
       onClick={onClose}
     >
       <div
+        className="reservation-print-shell"
         role="dialog"
         aria-modal="true"
         aria-label="Pratinjau Cetak Registration Card"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 860,
+          width: '90vw',
           maxWidth: '100%',
-          maxHeight: '92vh',
+          height: '100vh',
+          animation: 'reservation-print-slide .22s ease-out',
           display: 'flex',
           flexDirection: 'column',
           background: 'var(--surface)',
           border: '1px solid var(--border)',
-          borderRadius: 12,
+          borderRadius: 0,
           boxShadow: '0 24px 60px rgba(0,0,0,0.4)',
           overflow: 'hidden',
         }}
@@ -211,12 +221,13 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
         </div>
 
         {/* Area cetak */}
-        <div style={{ overflowY: 'auto', padding: 20, background: 'var(--bg)' }}>
+        <div className="reservation-print-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 20, background: 'var(--bg)' }}>
           <div
             className="rc-print-area"
             data-paper data-keep-color
             style={{
               background: '#ffffff',
+              maxWidth: 794, margin: '0 auto',
               color: '#0f172a',
               padding: '28px 32px',
               borderRadius: 8,
@@ -292,6 +303,8 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
             </div>
 
             {/* Ringkasan tagihan */}
+            {data.saved === false && <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309", marginBottom: 10 }}>DRAFT — belum disimpan, bukan bukti reservasi.</div>}
+            {data.showRate !== false && <>
             <SectionTitle>Ringkasan Tagihan</SectionTitle>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11, marginBottom: 6 }}>
               <thead>
@@ -306,22 +319,23 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
                   <Td align="right">Rp {fmt(nightly)}</Td>
                 </Tr>
                 <Tr>
-                  <Td align="left">Deposit</Td>
+                  <Td align="left">{data.saved !== false ? "Pembayaran tercatat" : "Deposit (draft)"}</Td>
                   <Td align="right">Rp {fmt(deposit)}</Td>
                 </Tr>
                 <Tr strong>
-                  <Td align="left">Sisa Tagihan (Balance)</Td>
+                  <Td align="left">{data.postedBalance !== undefined ? "Saldo folio aktual" : "Estimasi sisa tagihan"}</Td>
                   <Td align="right">Rp {fmt(balance)}</Td>
                 </Tr>
                 {total > 0 && (
                   <Tr>
-                    <Td align="left">Total Tagihan</Td>
+                    <Td align="left">Estimasi total reservasi</Td>
                     <Td align="right">Rp {fmt(total)}</Td>
                   </Tr>
                 )}
               </tbody>
             </table>
 
+            </>}
             {/* Permintaan khusus */}
             {data.specialRequests && (
               <>
@@ -369,7 +383,7 @@ export default function ReservationPrintPreview({ open, data, onClose, onPrinted
         </div>
       </div>
     </div>
-    </>
+    </div>, document.body
   );
 }
 

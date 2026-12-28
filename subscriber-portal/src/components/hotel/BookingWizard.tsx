@@ -1,5 +1,7 @@
 'use client';
 
+import ReportPreviewSlider from './ReportPreviewSlider';
+
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
@@ -370,6 +372,7 @@ export default function BookingWizard({
         setWizardStep(1);
         setIsManagementDrawerOpen(false);
         setGroupConfirmationNo('');
+        setGroupCreatedRooms([]);
         setRoomQuantities({});
       } else {
         // Load initial group booking for management
@@ -2488,22 +2491,19 @@ export default function BookingWizard({
           MODAL: GROUP BOOKING VOUCHER (PRINT PREVIEW)
           ──────────────────────────────────────────────────────── */}
       {isVoucherModalOpen && (
-        <div className="erp-overlay" style={{ zIndex: 125000 }} onClick={() => setIsVoucherModalOpen(false)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 780, width: '92vw', borderRadius: 8, padding: 24, background: '#ffffff', color: '#111827', maxHeight: '90vh', overflowY: 'auto' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div data-paper data-keep-color style={{ display: 'flex', flexDirection: 'column', margin: '-24px -24px 0', padding: 24, background: '#ffffff', color: '#111827', flexShrink: 0 }}>
+        <ReportPreviewSlider title="Group Booking Voucher" onClose={() => setIsVoucherModalOpen(false)}>
+          <div data-paper data-keep-color style={{ display: 'flex', flexDirection: 'column', background: '#ffffff', color: '#111827', flexShrink: 0 }}>
             {/* Printable Letterhead */}
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
               <div>
+                {hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:58,maxWidth:100,objectFit:"contain"}}/>}
                 <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>{hotelTitle(hotel)}</div>
                 <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>GROUP BOOKING VOUCHER</div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8', marginTop: 2 }}>{groupConfirmationNo}</div>
+                <div style={{color:"#475569",fontWeight:700}}>{groupConfirmationNo ? "BOOKING TERSIMPAN" : "DRAFT — Belum disimpan"}</div>
               </div>
             </div>
 
@@ -2523,7 +2523,22 @@ export default function BookingWizard({
               </div>
             </div>
 
-            {/* Rooms Matrix Table */}
+            {/* Saved group voucher uses reservation amounts returned from server; draft uses quoted matrix. */}
+            {groupConfirmationNo ? (
+              <table style={{width:'100%',borderCollapse:'collapse',fontSize:11,marginBottom:16}}>
+                <thead><tr style={{background:'#f1f5f9',borderBottom:'2px solid #111827'}}>
+                  {['Tamu / kamar','Tipe kamar','Arrival / Departure','Status','Total reservasi'].map(h=><th key={h} style={{padding:8,textAlign:'left'}}>{h}</th>)}
+                </tr></thead>
+                <tbody>{groupCreatedRooms.map(r=><tr key={r.id} style={{borderBottom:'1px solid #e5e7eb'}}>
+                  <td style={{padding:8}}>{r.guest_name}<br/>{r.room_number || 'Belum dialokasikan'}</td>
+                  <td style={{padding:8}}>{r.room_type_name}</td><td style={{padding:8}}>{r.check_in_date}<br/>{r.check_out_date}</td>
+                  <td style={{padding:8}}>{r.status}</td><td style={{padding:8,textAlign:'right'}}>Rp {fmtMoney(r.rate*r.nights)}</td>
+                </tr>)}
+                {!groupCreatedRooms.length && <tr><td colSpan={5} style={{padding:12}}>Rincian reservasi grup belum dimuat. Buka reservasi yang tersimpan untuk melihat data resmi.</td></tr>}
+                {groupCreatedRooms.length > 0 && <tr style={{borderTop:'2px solid #111827',fontWeight:800}}><td colSpan={4} style={{padding:8,textAlign:'right'}}>Total reservasi aktif (estimasi)</td><td style={{padding:8,textAlign:'right'}}>Rp {fmtMoney(groupCreatedRooms.filter(r=>!['cancelled','no_show','void'].includes(r.status)).reduce((n,r)=>n+r.rate*r.nights,0))}</td></tr>}
+                </tbody>
+              </table>
+            ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginBottom: 16 }}>
               <thead>
                 <tr style={{ background: '#f3f4f6', borderBottom: '1.5px solid #d1d5db', textAlign: 'left' }}>
@@ -2555,11 +2570,12 @@ export default function BookingWizard({
               </tbody>
             </table>
 
+            )}
             {/* Terms and Remarks */}
             <div style={{ background: '#f9fafb', padding: 12, borderRadius: 6, fontSize: 12, border: '1px solid #e5e7eb', marginBottom: 16 }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>Instruksi &amp; Catatan Khusus:</div>
               <div>{remarks.guest || 'Tidak ada catatan tambahan.'}</div>
-              <div style={{ marginTop: 4 }}>Billing: {remarks.billing || 'Standard room folio routing.'}</div>
+              <div style={{ marginTop: 4 }}>Billing: {remarks.billing || '—'}</div>
             </div>
 
             {/* Signature Area */}
@@ -2574,24 +2590,9 @@ export default function BookingWizard({
               </div>
             </div>
             </div>
-
-            {/* Action Bar */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
-              <button type="button" className="erp-btn" onClick={() => setIsVoucherModalOpen(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => window.print()}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <Printer size={14} /> Print Voucher
-              </button>
-            </div>
-          </div>
-        </div>
+        </ReportPreviewSlider>
       )}
+
       {guestBlock.dialog}
     </>
   );

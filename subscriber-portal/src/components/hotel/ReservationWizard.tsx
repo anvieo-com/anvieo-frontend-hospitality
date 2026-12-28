@@ -1,5 +1,10 @@
 'use client';
 
+import ReservationChangeDetails from './ReservationChangeDetails';
+import { quickSettlementMethod } from './postedReport';
+
+import ReportPreviewSlider from './ReportPreviewSlider';
+
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
@@ -28,7 +33,6 @@ import {
 } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
 import TariffNote from './TariffNote';
@@ -133,6 +137,7 @@ interface SettlementTypeItem {
   alias: string;
   name: string;
   is_credit_card?: boolean;
+  is_active?: boolean;
   open_cash_drawer?: boolean;
   icon_name?: string;
 }
@@ -487,8 +492,6 @@ export default function ReservationWizard({
   // 4. Dropdown Menu States
   const [showPrintMenu, setShowPrintMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
-  const [printPreviewData, setPrintPreviewData] = useState<ReservationPrintData | null>(null);
 
   // 5. Change Stay Modal State
   const [showChangeStayModal, setShowChangeStayModal] = useState(false);
@@ -503,7 +506,7 @@ export default function ReservationWizard({
   // 7. Add Settlement (Deposit) Modal State
   const [showAddSettlementModal, setShowAddSettlementModal] = useState(false);
   const [quickSettlementAmount, setQuickSettlementAmount] = useState<number>(0);
-  const [quickSettlementType, setQuickSettlementType] = useState('Cash');
+  const [quickSettlementType, setQuickSettlementType] = useState('');
   const [quickSettlementRef, setQuickSettlementRef] = useState('');
 
   // 8. Add Extra Charge Modal State
@@ -514,7 +517,7 @@ export default function ReservationWizard({
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([
     {
       id: 'log-1',
-      timestamp: `${todayStr} 10:00:00`,
+      timestamp: new Date().toLocaleString('id-ID'),
       user: getStaffName(),
       action: 'INIT_RESERVATION',
       details: 'Formulir reservasi dibuka'
@@ -549,7 +552,7 @@ export default function ReservationWizard({
   // Operation Handlers
   const handleChangeStay = () => {
     if (!guardPerm(canUpdate, 'mengubah periode stay')) return;
-    if (!newChangeStayDeparture) {
+    if (!newChangeStayDeparture || newChangeStayDeparture <= checkInDate || diffDaysYmd(checkInDate,newChangeStayDeparture) !== newChangeStayDays) {
       notify('Departure date tidak boleh kosong.', false);
       return;
     }
@@ -570,6 +573,7 @@ export default function ReservationWizard({
     }
     const newRoom = allRooms.find(r => r.id === targetChangeRoomId);
     if (!newRoom) return;
+    if (conflictOf(newRoom, checkInDate, checkOutDate, initialReservation?.id)) { notify('Kamar tujuan tidak tersedia untuk periode ini.', false); return; }
 
     const oldRoomNo = selectedRoom?.room_number || '-';
     setSelectedRoom(newRoom);
@@ -585,6 +589,9 @@ export default function ReservationWizard({
 
   const handleAddSettlement = () => {
     if (!guardPerm(canUpdate, 'menambah settlement')) return;
+    const method = settlementTypes.find(t => String(t.id) === quickSettlementType && t.is_active !== false);
+    const methodCode = method ? quickSettlementMethod(method) : null;
+    if (!method || !methodCode || methodCode === 'city_ledger') { notify('Pilih metode pembayaran aktif yang dapat diposting dari master. City Ledger memakai proses piutang terpisah.', false); return; }
     if (quickSettlementAmount <= 0) {
       notify('Nominal deposit pembayaran harus lebih dari 0.', false);
       return;
@@ -593,23 +600,25 @@ export default function ReservationWizard({
       id: `pay-${Date.now()}`,
       date: todayStr,
       folioNo: 'Deposit Folio',
-      paymentTypeId: quickSettlementType.toLowerCase(),
-      paymentTypeName: quickSettlementType,
+      paymentTypeId: String(method.id),
+      paymentTypeName: method.name,
       amount: quickSettlementAmount,
       currency: 'IDR',
       exchangeRate: 1,
       amountIDR: quickSettlementAmount,
-      referenceNo: quickSettlementRef || `DEP-${Date.now().toString().slice(-5)}`,
+      referenceNo: quickSettlementRef.trim(),
       isDeposit: true,
       depositTypeName: 'Advance Deposit',
-      isCityLedger: quickSettlementType === 'City Ledger',
+      isCityLedger: false,
       isRefund: false,
       isVoided: false,
-      remark: `Quick Deposit (${quickSettlementType})`
+      remark: `Quick Deposit (${method.name})`
     };
     setPaymentItems(prev => [...prev, newPayment]);
-    addAuditLog('ADD_SETTLEMENT', `Deposit sebesar Rp ${quickSettlementAmount.toLocaleString('id-ID')} dicatat via ${quickSettlementType} (Ref: ${quickSettlementRef || '-'})`);
+    addAuditLog('ADD_SETTLEMENT', `Deposit sebesar Rp ${quickSettlementAmount.toLocaleString('id-ID')} dicatat via ${method.name} (Ref: ${quickSettlementRef || '-'})`);
     setShowAddSettlementModal(false);
+    setQuickSettlementAmount(0);
+    setQuickSettlementRef('');
     setQuickSettlementRef('');
     notify(`Deposit sebesar Rp ${quickSettlementAmount.toLocaleString('id-ID')} berhasil ditambahkan!`, true);
   };
@@ -619,15 +628,15 @@ export default function ReservationWizard({
     const newCharge: ExtraChargeItem = {
       id: `ec-${Date.now()}`,
       voucherDate: todayStr,
-      category: 'Service',
-      chargeCode: charge.name.toUpperCase().replace(/\s+/g, '_'),
+      category: charge.category,
+      chargeCode: charge.typeId,
       chargeName: charge.name,
       folioNo: 'Folio-1',
       reoccurs: false,
       amount: charge.price,
       discountType: 'flat',
       discountValue: 0,
-      tax: 0,
+      tax: charge.tax,
       quantity: charge.quantity,
       netAmount: charge.total,
       remark: '',
@@ -646,11 +655,12 @@ export default function ReservationWizard({
       notify('Waktu wake-up call belum ditentukan.', false);
       return;
     }
-    await stayNotes.add('wake_up', {
+    const ok = await stayNotes.add('wake_up', {
       call_date: wakeUpDateTime.slice(0, 10),
       call_time: wakeUpDateTime.slice(11, 16),
       notes: wakeUpTitle.trim() || 'Morning Call',
     });
+    if (!ok) return;
     addAuditLog('ADD_WAKE_UP', `Wake-Up Call ${wakeUpDateTime.replace('T', ' ')}`);
     setShowWakeUpCallModal(false);
     notify('Panggilan bangun dicatat dan dijadwalkan setelah reservasi disimpan.', true);
@@ -996,35 +1006,6 @@ export default function ReservationWizard({
     };
   }, [checkInDate, nightlyRate, nightRates, nights, isCompRate, taxRates, rateMode, taxExemptService, taxExemptVat, taxExemptLuxury, extraChargeItems, paymentItems]);
 
-  // Susun payload Registration Card dari state wizard (untuk pratinjau cetak)
-  const buildPrintData = useCallback((): ReservationPrintData => ({
-    reservationNo: docReservationNo || 'RSV-DRAFT',
-    voucherNo: voucherNo || undefined,
-    guestName: `${guestFirstName.trim()} ${guestLastName.trim()}`.trim() || 'Tamu',
-    guestPhone: guestPhone || undefined,
-    roomNumber: selectedRoom?.room_number || initialRoomNumber || '-',
-    roomTypeName: selectedRoom?.room_type_name || undefined,
-    checkInDate,
-    checkOutDate,
-    nights,
-    adults,
-    children,
-    bookingSource:
-      businessSources.find((b) => b.id === selectedBusinessSourceId)?.name || undefined,
-    status: initialReservation ? initialReservation.status : 'confirmed',
-    nightlyRate,
-    grandTotal: calculations.grandTotal,
-    depositAmount: calculations.depositTotal,
-    specialRequests: remarks.res || remarks.guest || undefined,
-    arrivalTime: '14:00',
-    departureTime: '12:00',
-  }), [
-    docReservationNo, voucherNo, guestFirstName, guestLastName, guestPhone,
-    selectedRoom, initialRoomNumber, checkInDate, checkOutDate, nights,
-    adults, children, businessSources, selectedBusinessSourceId, initialReservation,
-    nightlyRate, calculations.grandTotal, calculations.depositTotal, remarks,
-  ]);
-
   // Rate Information Breakdown Callback
   const handleBreakdownChange = useCallback((breakdown: DailyRateItem[]) => {
     setOtherInfo(prev => ({
@@ -1056,7 +1037,10 @@ export default function ReservationWizard({
 
     const fullName = `${guestFirstName.trim()} ${guestLastName.trim()}`.trim();
     const deposits = paymentItems.filter(p => !p.isVoided);
-    const depositMethod = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
+    const depositMethod = (p: PaymentItem) => {
+      const master = settlementTypes.find(t => String(t.id) === p.paymentTypeId);
+      return p.isCityLedger ? 'city_ledger' : (master && quickSettlementMethod(master)) || paymentMethodOf(p.paymentTypeName);
+    };
     // Deposit pertama ikut reservasi; cara bayar lainnya dicatat sebagai transaksi tersendiri
     const [firstDeposit, ...otherDeposits] = deposits;
     const nightlyRates = isCompRate ? undefined : nightlyRatesPayload(checkInDate, nights, nightlyRate, nightRates);
@@ -1182,14 +1166,6 @@ export default function ReservationWizard({
           ──────────────────────────────────────────────────────── */}
       {/* Standar Anvieo: LoadingOverlay saat fetch master data */}
       <LoadingOverlay loading={loadingMasters} text="Memuat master data hotel & tarif..." />
-
-      {/* Print Preview — Registration Card */}
-      <ReservationPrintPreview
-        open={printPreviewOpen}
-        data={printPreviewData}
-        onClose={() => setPrintPreviewOpen(false)}
-        onPrinted={() => notify('Registration Card berhasil dicetak.', true, 'Berhasil Dicetak')}
-      />
 
       {toast && (
         <div
@@ -2106,6 +2082,7 @@ export default function ReservationWizard({
                   </div>
                   </div>
 
+                  <div className={form.rightPair}>
                   <div className={form.col}>
                   {/* Stay & Policy Card */}
                   <div className={`erp-card ${form.card}`}>
@@ -2191,8 +2168,64 @@ export default function ReservationWizard({
                     </div>
                   </div>
 
-                  {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
+                  </div>
+
+                  <div className={form.col}>
+                  {/* Documentation & Remark Card */}
                   <div className={`erp-card ${form.card} ${form.fill}`}>
+                    <div style={{ fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <FileText size={14} />
+                      <span>Documentation &amp; Remarks</span>
+                    </div>
+
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label title="Belum aktif selama reservasi">Folio #</label>
+                        <input type="text" className="erp-input" readOnly disabled value="Terbit saat Check-In" style={{ background: 'var(--surface-hover)', cursor: 'not-allowed' }} />
+                      </div>
+
+                      <div className={form.field}>
+                        <label title="Manual / OTA">Voucher #</label>
+                        <input type="text" className="erp-input" value={docVoucherNo || voucherNo} onChange={e => setDocVoucherNo(e.target.value)} />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Cancellation #</label>
+                        <input type="text" className="erp-input" readOnly disabled value={docCancellationNo || '-'} style={{ background: 'var(--surface-hover)' }} />
+                      </div>
+                    </div>
+
+                    {/* Remarks Sub-tabs */}
+                    <div style={{ marginTop: 6, flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+                        {(['res', 'in', 'out', 'cancel', 'hk', 'guest'] as const).map(tabKey => (
+                          <button
+                            key={tabKey}
+                            type="button"
+                            className={`erp-btn ${activeRemarkTab === tabKey ? 'erp-btn-primary' : ''}`}
+                            onClick={() => setActiveRemarkTab(tabKey)}
+                            style={{ fontSize: 'var(--fs)', height: 'var(--btn-s)', padding: '0 8px' }}
+                          >
+                            {REMARK_LABELS[tabKey]}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div style={{ marginTop: 6, flex: 1, display: 'flex' }}>
+                        <textarea
+                          className="erp-textarea"
+                          rows={3}
+                          placeholder={`Tulis catatan ${REMARK_LABELS[activeRemarkTab]}...`}
+                          style={{ flex: 1, minHeight: 60, resize: 'none' }}
+                          value={remarks[activeRemarkTab] || ''}
+                          onChange={e => setRemarks(prev => ({ ...prev, [activeRemarkTab]: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  </div>
+                  {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
+                  <div className={`erp-card ${form.card} ${form.operationalActions}`}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                         <Sparkles size={12} color="var(--brand)" />
@@ -2220,7 +2253,7 @@ export default function ReservationWizard({
                       )}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, paddingTop: 2 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, paddingTop: 6 }}>
                       {/* Icon 1: Guest Message */}
                       {(() => {
                         const hasMsg = guestMessages.length > 0;
@@ -2239,7 +2272,7 @@ export default function ReservationWizard({
                               alignItems: 'center',
                               justifyContent: 'center',
                               gap: 3,
-                              padding: '5px 2px',
+                              padding: '12px 8px', minHeight: 72, width: '100%',
                               borderRadius: 6,
                               border: hasMsg ? '1px solid rgba(37, 99, 235, 0.35)' : '1px dashed var(--border)',
                               background: hasMsg
@@ -2278,8 +2311,8 @@ export default function ReservationWizard({
                                 {guestMessages.length}
                               </span>
                             )}
-                            <MessageCircle size={15} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <MessageCircle size={22} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
+                            <span style={{ fontSize: 'var(--fs)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Message
                             </span>
                           </button>
@@ -2304,7 +2337,7 @@ export default function ReservationWizard({
                               alignItems: 'center',
                               justifyContent: 'center',
                               gap: 3,
-                              padding: '5px 2px',
+                              padding: '12px 8px', minHeight: 72, width: '100%',
                               borderRadius: 6,
                               border: todayAlert
                                 ? '1.5px solid #f59e0b'
@@ -2373,8 +2406,8 @@ export default function ReservationWizard({
                                 {pendingCount || followUpList.length}
                               </span>
                             ) : null}
-                            <CalendarClock size={15} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <CalendarClock size={22} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
+                            <span style={{ fontSize: 'var(--fs)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Follow Up
                             </span>
                           </button>
@@ -2398,7 +2431,7 @@ export default function ReservationWizard({
                               alignItems: 'center',
                               justifyContent: 'center',
                               gap: 3,
-                              padding: '5px 2px',
+                              padding: '12px 8px', minHeight: 72, width: '100%',
                               borderRadius: 6,
                               border: hasGrp ? '1px solid rgba(16, 185, 129, 0.4)' : '1px dashed var(--border)',
                               background: hasGrp ? 'rgba(16, 185, 129, 0.08)' : 'rgba(148, 163, 184, 0.06)',
@@ -2434,8 +2467,8 @@ export default function ReservationWizard({
                                 {groupData.totalRooms || 'GRP'}
                               </span>
                             )}
-                            <Users size={15} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <Users size={22} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
+                            <span style={{ fontSize: 'var(--fs)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Group
                             </span>
                           </button>
@@ -2462,7 +2495,7 @@ export default function ReservationWizard({
                               alignItems: 'center',
                               justifyContent: 'center',
                               gap: 3,
-                              padding: '5px 2px',
+                              padding: '12px 8px', minHeight: 72, width: '100%',
                               borderRadius: 6,
                               border: hasHk ? '1px solid rgba(139, 92, 246, 0.4)' : '1px dashed var(--border)',
                               background: hasHk ? 'rgba(139, 92, 246, 0.08)' : 'rgba(148, 163, 184, 0.06)',
@@ -2498,68 +2531,13 @@ export default function ReservationWizard({
                                 HK
                               </span>
                             )}
-                            <Sparkles size={15} color={hasHk ? '#7c3aed' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <Sparkles size={22} color={hasHk ? '#7c3aed' : 'var(--text-sub)'} />
+                            <span style={{ fontSize: 'var(--fs)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               HK Note
                             </span>
                           </button>
                         );
                       })()}
-                    </div>
-                  </div>
-                  </div>
-
-                  <div className={form.col}>
-                  {/* Documentation & Remark Card */}
-                  <div className={`erp-card ${form.card} ${form.fill}`}>
-                    <div style={{ fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <FileText size={14} />
-                      <span>Documentation &amp; Remarks</span>
-                    </div>
-
-                    <div className={form.rows}>
-                      <div className={form.field}>
-                        <label title="Belum aktif selama reservasi">Folio #</label>
-                        <input type="text" className="erp-input" readOnly disabled value="Terbit saat Check-In" style={{ background: 'var(--surface-hover)', cursor: 'not-allowed' }} />
-                      </div>
-
-                      <div className={form.field}>
-                        <label title="Manual / OTA">Voucher #</label>
-                        <input type="text" className="erp-input" value={docVoucherNo || voucherNo} onChange={e => setDocVoucherNo(e.target.value)} />
-                      </div>
-
-                      <div className={form.field}>
-                        <label>Cancellation #</label>
-                        <input type="text" className="erp-input" readOnly disabled value={docCancellationNo || '-'} style={{ background: 'var(--surface-hover)' }} />
-                      </div>
-                    </div>
-
-                    {/* Remarks Sub-tabs */}
-                    <div style={{ marginTop: 6, flex: 1, display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
-                        {(['res', 'in', 'out', 'cancel', 'hk', 'guest'] as const).map(tabKey => (
-                          <button
-                            key={tabKey}
-                            type="button"
-                            className={`erp-btn ${activeRemarkTab === tabKey ? 'erp-btn-primary' : ''}`}
-                            onClick={() => setActiveRemarkTab(tabKey)}
-                            style={{ fontSize: 'var(--fs)', height: 'var(--btn-s)', padding: '0 8px' }}
-                          >
-                            {REMARK_LABELS[tabKey]}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div style={{ marginTop: 6, flex: 1, display: 'flex' }}>
-                        <textarea
-                          className="erp-textarea"
-                          rows={3}
-                          placeholder={`Tulis catatan ${REMARK_LABELS[activeRemarkTab]}...`}
-                          style={{ flex: 1, minHeight: 60, resize: 'none' }}
-                          value={remarks[activeRemarkTab] || ''}
-                          onChange={e => setRemarks(prev => ({ ...prev, [activeRemarkTab]: e.target.value }))}
-                        />
-                      </div>
                     </div>
                   </div>
                   </div>
@@ -2847,8 +2825,7 @@ export default function ReservationWizard({
                         onClick={() => {
                           if (!guardPerm(canPrint, 'mencetak Registration Card')) return;
                           setShowPrintMenu(false);
-                          setPrintPreviewData(buildPrintData());
-                          setPrintPreviewOpen(true);
+                          setIsVoucherModalOpen(true);
                         }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: canPrint ? 'pointer' : 'not-allowed', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8, opacity: canPrint ? 1 : 0.45 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
@@ -3105,35 +3082,21 @@ export default function ReservationWizard({
           3. RESERVATION VOUCHER PREVIEW & PRINT MODAL
           ──────────────────────────────────────────────────────── */}
       {isVoucherModalOpen && (
-        <div className="erp-overlay" style={{ zIndex: 120000 }} onClick={() => setIsVoucherModalOpen(false)}>
-          <div
-            className="erp-modal"
-            style={{ maxWidth: 640, width: '90vw', borderRadius: 8, overflow: 'hidden' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="erp-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 18px', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Printer size={16} color="var(--brand)" />
-                <span>Reservation Voucher Preview</span>
-              </div>
-              <button type="button" className="erp-btn-icon" onClick={() => setIsVoucherModalOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-
-            <div data-paper data-keep-color className="erp-modal-body" style={{ padding: 20, background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
+        <ReportPreviewSlider title="Reservation Voucher" onClose={() => setIsVoucherModalOpen(false)}>
+          <div data-paper data-keep-color  style={{ background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
               <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 14 }}>
+                {hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:58,maxWidth:100,objectFit:"contain"}}/>}
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</div>
                 {hotel.address && <div style={{ fontSize: 12, color: '#64748b' }}>{hotel.address}</div>}
-                <div style={{ fontSize: 12, color: '#64748b' }}>OFFICIAL RESERVATION CONFIRMATION VOUCHER</div>
+                <div style={{ fontSize: 12, color: '#64748b' }}>RESERVATION VOUCHER</div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
                 <div><strong>No. Reservasi:</strong> {docReservationNo || 'RSV-DRAFT'}</div>
-                <div><strong>Status:</strong> CONFIRMED RESERVATION</div>
+                <div><strong>Status:</strong> {savedReservationId ? "CONFIRMED RESERVATION" : "DRAFT — Belum disimpan"}</div>
                 <div><strong>Nama Tamu:</strong> {guestFirstName} {guestLastName}</div>
                 <div><strong>Telepon/WA:</strong> {guestPhone || '-'}</div>
-                <div><strong>Kamar:</strong> {selectedRoom?.room_number || '-'} ({selectedRoom?.room_type_name || 'Standard'})</div>
+                <div><strong>Kamar:</strong> {selectedRoom?.room_number || '-'} ({selectedRoom?.room_type_name || '—'})</div>
                 <div><strong>Sumber Booking:</strong> {selectedMarketPlace}</div>
                 <div><strong>Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
                 <div><strong>Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
@@ -3147,11 +3110,11 @@ export default function ReservationWizard({
                   <strong>Rp {fmtMoney(calculations.roomGrandTotal)}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Deposit Diterima:</span>
+                  <span>Deposit (draft):</span>
                   <strong>Rp {fmtMoney(calculations.depositTotal)}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontWeight: 800, fontSize: 13 }}>
-                  <span>Sisa Tagihan Saat Check-In:</span>
+                  <span>Estimasi Sisa Saat Check-In:</span>
                   <span>Rp {fmtMoney(calculations.balanceDue)}</span>
                 </div>
               </div>
@@ -3166,24 +3129,7 @@ export default function ReservationWizard({
                 Syarat &amp; Ketentuan: Check-in mulai pukul {hotel.checkin_time}. Harap tunjukkan identitas asli saat tiba di hotel.
               </div>
             </div>
-
-            <div className="erp-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '10px 18px', borderTop: '1px solid var(--border)' }}>
-              <button type="button" className="erp-btn" onClick={() => setIsVoucherModalOpen(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  window.print();
-                }}
-              >
-                <Printer size={13} />
-                <span>Cetak Voucher</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        </ReportPreviewSlider>
       )}
 
       {/* ────────────────────────────────────────────────────────
@@ -3411,7 +3357,7 @@ export default function ReservationWizard({
       {/* 9. CHANGE STAY MODAL */}
       {showChangeStayModal && (
         <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={() => setShowChangeStayModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Calendar size={18} color="#2563eb" />
@@ -3454,13 +3400,21 @@ export default function ReservationWizard({
                 />
               </div>
             </div>
+            <div style={{padding:'0 20px 12px'}}>
+              <ReservationChangeDetails source={{
+                reservation_no: initialReservation?.reservation_no || '—',
+                guest_name: (guestFirstName + ' ' + guestLastName).trim() || '—',
+                booking_source: businessSources.find(s=>s.id===selectedBusinessSourceId)?.name || selectedMarketPlace,
+                room_id: selectedRoom?.id, room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate, status: initialReservation?.status || 'draft'
+              }} target={{ room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: newChangeStayDeparture || checkOutDate }} />
+            </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
               <button type="button" className="erp-btn" onClick={() => setShowChangeStayModal(false)}>
-                Batal
+                No, batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeStay}>
-                Change Stay
-              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeStay}>Yes, proses</button>
             </div>
           </div>
         </div>
@@ -3469,7 +3423,7 @@ export default function ReservationWizard({
       {/* 10. CHANGE ROOM MODAL (ROOM MOVE) */}
       {showChangeRoomModal && (
         <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={() => setShowChangeRoomModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <ArrowLeftRight size={18} color="#2563eb" />
@@ -3493,7 +3447,7 @@ export default function ReservationWizard({
                 >
                   <option value="">-- Pilih Kamar Tersedia --</option>
                   {allRooms
-                    .filter(r => r.front_desk_status === 'vacant' && r.id !== selectedRoom?.id)
+                    .filter(r => r.id !== selectedRoom?.id && !conflictOf(r, checkInDate, checkOutDate, initialReservation?.id))
                     .map((r, idx) => (
                       <option key={`res-change-rm-${r.id || r.room_number}-${idx}`} value={r.id}>
                         Kamar {r.room_number} - {r.room_type_name} (Rp {(r.base_rate || nightlyRate).toLocaleString('id-ID')})
@@ -3511,13 +3465,21 @@ export default function ReservationWizard({
                 <span><strong>Override Rate:</strong> Pakai tarif kamar baru</span>
               </label>
             </div>
+            <div style={{padding:'0 20px 12px'}}>
+              <ReservationChangeDetails source={{
+                reservation_no: initialReservation?.reservation_no || '—',
+                guest_name: (guestFirstName + ' ' + guestLastName).trim() || '—',
+                booking_source: businessSources.find(s=>s.id===selectedBusinessSourceId)?.name || selectedMarketPlace,
+                room_id: selectedRoom?.id, room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate, status: initialReservation?.status || 'draft'
+              }} target={{ room_number: (allRooms.find(r=>r.id===targetChangeRoomId))?.room_number, room_type_name: (allRooms.find(r=>r.id===targetChangeRoomId))?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate }} />
+            </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
               <button type="button" className="erp-btn" onClick={() => setShowChangeRoomModal(false)}>
-                Batal
+                No, batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeRoom}>
-                Pindahkan Kamar
-              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeRoom}>Yes, proses</button>
             </div>
           </div>
         </div>
@@ -3562,12 +3524,10 @@ export default function ReservationWizard({
                   value={quickSettlementType}
                   onChange={e => setQuickSettlementType(e.target.value)}
                 >
-                  <option value="Cash">Cash (Tunai)</option>
-                  <option value="Credit Card">Credit Card (EDC)</option>
-                  <option value="Debit Card">Debit Card</option>
-                  <option value="QRIS">QRIS Statis/Dinamis</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="City Ledger">City Ledger / Corporate</option>
+                  <option value="">Pilih Settlement Type</option>
+                  {settlementTypes.filter(t => t.is_active !== false).map(t =>
+                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{t.name}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
+                  )}
                 </select>
               </div>
 
@@ -3586,8 +3546,8 @@ export default function ReservationWizard({
               <button type="button" className="erp-btn" onClick={() => setShowAddSettlementModal(false)}>
                 Batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleAddSettlement}>
-                Posting Pembayaran
+              <button type="button" className="erp-btn erp-btn-primary" disabled={!quickSettlementType || quickSettlementAmount <= 0} onClick={handleAddSettlement}>
+                Tambahkan Deposit (Draft)
               </button>
             </div>
           </div>
@@ -3606,7 +3566,7 @@ export default function ReservationWizard({
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <History size={18} color="#6366f1" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Audit Trail Activity History</span>
+                <span style={{ fontSize: 15, fontWeight: 700 }}>Audit Trail — Draft belum disimpan</span>
               </div>
               <button type="button" className="erp-modal-close" onClick={() => setShowAuditTrailModal(false)}>
                 <X size={16} />
@@ -3662,37 +3622,32 @@ export default function ReservationWizard({
 
       {/* 15. FOREIGN CURRENCY MODAL */}
       {showForeignCurrencyModal && (
-        <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={() => setShowForeignCurrencyModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 520, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <DollarSign size={18} color="#10b981" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Foreign Currency Folio Conversion</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowForeignCurrencyModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Total tagihan kamar (Total: <strong>Rp {calculations.grandTotal.toLocaleString('id-ID')}</strong> | Sisa: <strong>Rp {calculations.balanceDue.toLocaleString('id-ID')}</strong>) dikonversi ke mata uang asing berdasarkan Master Kurs hotel hari ini:
+        <ReportPreviewSlider title="Foreign Currency Statement" onClose={() => setShowForeignCurrencyModal(false)}>
+          <header style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',borderBottom:'2px solid #0f172a',paddingBottom:14}}>
+            <div>{hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:50,maxWidth:90,objectFit:'contain'}}/>}<h2 style={{margin:0}}>{hotelTitle(hotel)}</h2><div>{hotel.address}</div></div>
+            <div style={{textAlign:'right'}}><b>FOREIGN CURRENCY STATEMENT</b><div>DRAFT — estimasi reservasi</div><div>{guestFirstName} {guestLastName}</div></div>
+          </header>
+          <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ fontSize: 12, color: '#475569' }}>
+                Estimasi total tagihan kamar (Total: <strong>Rp {calculations.grandTotal.toLocaleString('id-ID')}</strong> | Sisa: <strong>Rp {calculations.balanceDue.toLocaleString('id-ID')}</strong>) dikonversi ke mata uang asing berdasarkan Master Kurs hotel hari ini:
               </div>
 
               <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
-                    <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
+                    <tr style={{ background: '#f1f5f9', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
                       <th style={{ padding: '8px 12px' }}>Currency</th>
                       <th style={{ padding: '8px 12px' }}>Exchange Rate</th>
                       <th style={{ padding: '8px 12px', textAlign: 'right' }}>Converted Total</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {currencies.filter(c => c.code !== 'IDR').map(c => (
+                    {!currencies.some(c => c.code !== "IDR" && c.rate > 0) && <tr><td colSpan={3} style={{padding:12}}>Belum ada kurs asing aktif.</td></tr>}
+                    {currencies.filter(c => c.code !== 'IDR' && c.rate > 0).map(c => (
                       <tr key={c.code} style={{ borderBottom: '1px solid var(--border)' }}>
                         <td style={{ padding: '8px 12px', fontWeight: 600 }}>{c.code} - {c.name}</td>
-                        <td style={{ padding: '8px 12px', color: 'var(--text-sub)' }}>Rp {c.rate.toLocaleString('id-ID')}</td>
-                        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}>
+                        <td style={{ padding: '8px 12px', color: '#475569' }}>Rp {c.rate.toLocaleString('id-ID')}</td>
+                        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
                           {c.code} {(calculations.grandTotal / c.rate).toFixed(2)}
                         </td>
                       </tr>
@@ -3701,24 +3656,7 @@ export default function ReservationWizard({
                 </table>
               </div>
             </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowForeignCurrencyModal(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  window.print();
-                  setShowForeignCurrencyModal(false);
-                }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <Printer size={14} /> Cetak Folio Kurs
-              </button>
-            </div>
-          </div>
-        </div>
+        </ReportPreviewSlider>
       )}
 
       {/* 16. VOID RESERVATION CONFIRMATION MODAL */}

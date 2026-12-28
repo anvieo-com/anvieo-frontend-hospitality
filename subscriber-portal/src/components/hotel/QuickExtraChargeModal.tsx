@@ -5,7 +5,7 @@ import { PlusCircle, X } from 'lucide-react';
 import type { ExtraChargeType } from '@/components/hotel/ExtraChargesTab';
 import { fmtCurrency } from '@/lib/styles';
 
-export interface QuickExtraCharge { typeId: string; name: string; category: string; price: number; quantity: number; total: number }
+export interface QuickExtraCharge { typeId: string; name: string; category: string; price: number; quantity: number; tax: number; total: number }
 
 /** Tambah satu layanan dari master Extra Charge; harganya boleh disesuaikan petugas. */
 export default function QuickExtraChargeModal({ types, zIndex, busy, onAdd, onClose }: {
@@ -19,6 +19,9 @@ export default function QuickExtraChargeModal({ types, zIndex, busy, onAdd, onCl
   const [price, setPrice] = useState(types[0]?.defaultAmount || 0);
   const [quantity, setQuantity] = useState(1);
   const type = types.find(t => t.id === typeId);
+  const tax = Math.round(price * quantity * (type?.taxPercent || 0)) / 100;
+  const total = price * quantity + tax;
+  const valid = !!type && Number.isFinite(price) && price > 0 && Number.isInteger(quantity) && quantity > 0;
 
   return (
     <div className="erp-overlay" style={{ zIndex }} onClick={onClose}>
@@ -26,7 +29,7 @@ export default function QuickExtraChargeModal({ types, zIndex, busy, onAdd, onCl
         className="erp-modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}
         onSubmit={e => {
           e.preventDefault();
-          if (type) onAdd({ typeId, name: type.name, category: type.category, price, quantity, total: price * quantity });
+          if (type && valid && !busy) onAdd({ typeId, name: type.name, category: type.category, price, quantity, tax, total });
         }}
       >
         <div className="erp-modal-header">
@@ -65,13 +68,13 @@ export default function QuickExtraChargeModal({ types, zIndex, busy, onAdd, onCl
                   <input type="number" className="erp-input" min={1} step={1} required value={quantity || ''} onChange={e => setQuantity(Number(e.target.value))} />
                 </div>
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textAlign: 'right' }}>Total: {fmtCurrency(price * quantity)}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textAlign: 'right' }}>Subtotal: {fmtCurrency(price * quantity)} · Tax: {fmtCurrency(tax)}<br/>Total: {fmtCurrency(total)}</div>
             </>
           )}
         </div>
         <div className="erp-modal-footer">
           <button type="button" className="erp-btn" onClick={onClose}>Batal</button>
-          <button type="submit" className="erp-btn erp-btn-primary" disabled={busy || !type}>Tambah</button>
+          <button type="submit" className="erp-btn erp-btn-primary" disabled={busy || !valid}>Tambah</button>
         </div>
       </form>
     </div>

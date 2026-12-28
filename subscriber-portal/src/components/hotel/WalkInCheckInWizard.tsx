@@ -1,5 +1,8 @@
 'use client';
 
+import ReservationChangeDetails from './ReservationChangeDetails';
+import { quickSettlementMethod } from './postedReport';
+
 import { resolveProfileAvatar } from '@/lib/localAssets';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -2102,7 +2105,7 @@ export default function WalkInCheckInWizard({
   // Add Settlement Modal (Quick payment)
   const [showAddSettlementModal, setShowAddSettlementModal] = useState(false);
   const [quickSettlementAmount, setQuickSettlementAmount] = useState<number>(0);
-  const [quickSettlementType, setQuickSettlementType] = useState('Cash');
+  const [quickSettlementType, setQuickSettlementType] = useState('');
   const [quickSettlementRef, setQuickSettlementRef] = useState('');
 
   // Add Extra Charge Modal
@@ -2380,7 +2383,6 @@ export default function WalkInCheckInWizard({
   };
 
   // Terjemahkan label metode pembayaran UI -> kategori folio di backend
-  const settlementCategoryFor = (label: string): string => `payment_${paymentMethodOf(label)}`;
 
   // Terjemahkan nama layanan UI -> kategori extra charge di backend
   const extraChargeCategoryFor = (label: string): string => {
@@ -2401,7 +2403,7 @@ export default function WalkInCheckInWizard({
   // 1. Change Stay (Ubah Durasi) → PATCH /hotel/reservations/{id} atau update lokal
   const handleChangeStay = () => {
     if (!guardPerm(canUpdate, 'mengubah durasi menginap')) return;
-    if (newChangeStayDays < 1) {
+    if (!newChangeStayDeparture || newChangeStayDeparture <= checkInDate || diffDaysYmd(checkInDate,newChangeStayDeparture) !== newChangeStayDays) {
       notify('Jumlah hari menginap minimal 1 malam', false);
       return;
     }
@@ -2466,6 +2468,7 @@ export default function WalkInCheckInWizard({
     }
     const target = allRooms.find(r => r.id === targetChangeRoomId);
     if (!target) return;
+    if (!getRoomPeriodStatus(target, initialReservation?.status === 'in_house' ? todayStr : checkInDate, checkOutDate).isAvailable) { notify('Kamar tujuan tidak tersedia untuk periode ini.', false); return; }
     const source = allRooms.find(r => r.id === selectedRoom?.id) || selectedRoom;
     if (!source?.id) {
       notify('Kamar asal tidak ditemukan.', false, 'Data Tidak Lengkap');
@@ -2572,31 +2575,48 @@ export default function WalkInCheckInWizard({
   // 4. Add Settlement (Deposit Cepat) → POST /folios/{id}/transactions atau update deposit lokal
   const handleAddSettlement = () => {
     if (!guardPerm(canUpdate, 'menambah settlement')) return;
+    const method = settlementTypes.find(t => String(t.id) === quickSettlementType && t.is_active !== false);
+    const methodCode = method ? quickSettlementMethod(method) : null;
+    if (!method || !methodCode || methodCode === 'city_ledger') { notify('Pilih metode pembayaran aktif yang dapat diposting dari master. City Ledger memakai proses piutang terpisah.', false); return; }
     if (quickSettlementAmount <= 0) {
       notify('Nominal settlement harus lebih dari 0', false);
       return;
     }
     void runOp('settlement', async () => {
       const folio = await resolveFolio();
-      if (folio && folio.status !== 'closed') {
+      if (activeReservationId && (!folio || folio.status !== 'open')) {
+        notify('Folio aktif tidak ditemukan. Pembayaran tidak diposting.', false); return;
+      }
+      if (folio && folio.status === 'open') {
         const desc = quickSettlementRef
-          ? `Settlement via ${quickSettlementType} (Ref: ${quickSettlementRef})`
-          : `Settlement cepat via ${quickSettlementType}`;
+          ? `Settlement via ${method.name} (Ref: ${quickSettlementRef})`
+          : `Settlement cepat via ${method.name}`;
         await api.post(`/hotel/folios/${folio.id}/transactions`, {
           transaction_type: 'payment',
-          category: settlementCategoryFor(quickSettlementType),
+          category: 'payment_' + methodCode,
+          reference_no: quickSettlementRef.trim() || undefined,
           description: desc,
           amount: quickSettlementAmount,
         });
         if (activeReservationId) await loadSavedFolio(activeReservationId);
         setShowAddSettlementModal(false);
-        addAuditLog('ADD_SETTLEMENT', `Pembayaran cepat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${quickSettlementType}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
+        setQuickSettlementAmount(0);
+        setQuickSettlementRef('');
+        addAuditLog('ADD_SETTLEMENT', `Pembayaran cepat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${method.name}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
         notify(`Pembayaran Rp ${quickSettlementAmount.toLocaleString('id-ID')} berhasil diposting ke folio ${folio.folio_no}!`);
       } else {
         // Mode Walk-in / drafting (belum ada folio di database)
-        setDepositAmount(prev => prev + quickSettlementAmount);
+        setPaymentItems(prev => [...prev, {
+          id: `pay-${Date.now()}`, date: todayStr, folioNo: 'Draft',
+          paymentTypeId: String(method.id), paymentTypeName: method.name, amount: quickSettlementAmount,
+          currency: 'IDR', exchangeRate: 1, amountIDR: quickSettlementAmount,
+          referenceNo: quickSettlementRef.trim(), isDeposit: true, isCityLedger: false,
+          isRefund: false, isVoided: false, remark: 'Quick Deposit (draft)'
+        }]);
         setShowAddSettlementModal(false);
-        addAuditLog('ADD_SETTLEMENT', `Deposit tercatat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${quickSettlementType}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
+        setQuickSettlementAmount(0);
+        setQuickSettlementRef('');
+        addAuditLog('ADD_SETTLEMENT', `Deposit tercatat: Rp ${quickSettlementAmount.toLocaleString('id-ID')} via ${method.name}${quickSettlementRef ? ` (Ref: ${quickSettlementRef})` : ''}`);
         notify(`Deposit sebesar Rp ${quickSettlementAmount.toLocaleString('id-ID')} berhasil dicatat untuk billing walk-in!`);
       }
     });
@@ -2608,11 +2628,14 @@ export default function WalkInCheckInWizard({
     const label = `${charge.name} x${charge.quantity}`;
     void runOp('extra_charge', async () => {
       const folio = await resolveFolio();
-      if (folio && folio.status !== 'closed') {
+      if (activeReservationId && (!folio || folio.status !== 'open')) {
+        notify('Folio aktif tidak ditemukan. Layanan tidak diposting.', false); return;
+      }
+      if (folio && folio.status === 'open') {
         await api.post(`/hotel/folios/${folio.id}/transactions`, {
           transaction_type: 'charge',
-          category: extraChargeCategoryFor(charge.name),
-          description: label,
+          category: extraChargeCategoryFor(charge.name + ' ' + charge.category),
+          description: charge.tax > 0 ? label + ' (incl. tax Rp ' + charge.tax.toLocaleString('id-ID') + ')' : label,
           amount: charge.total,
         });
         if (activeReservationId) await loadSavedFolio(activeReservationId);
@@ -2621,15 +2644,15 @@ export default function WalkInCheckInWizard({
         const newCharge: ExtraChargeItem = {
           id: `ec-${Date.now()}`,
           voucherDate: todayStr,
-          category: 'Service',
-          chargeCode: charge.name.toUpperCase().replace(/\s+/g, '_'),
+          category: charge.category,
+          chargeCode: charge.typeId,
           chargeName: charge.name,
           folioNo: 'Folio-1',
           reoccurs: false,
           amount: charge.price,
           discountType: 'flat',
           discountValue: 0,
-          tax: 0,
+          tax: charge.tax,
           quantity: charge.quantity,
           netAmount: charge.total,
           remark: '',
@@ -2649,13 +2672,17 @@ export default function WalkInCheckInWizard({
   // 6. Add Allowance (Kredit Koreksi) → POST /folios/{id}/allowances atau update diskon lokal
   const handleAddAllowance = () => {
     if (!guardPerm(canUpdate, 'menambah allowance / kredit koreksi')) return;
+    if (!allowanceReason.trim()) { notify('Alasan allowance wajib diisi.', false); return; }
     if (allowanceAmount <= 0) {
       notify('Nominal allowance harus lebih dari 0', false);
       return;
     }
     void runOp('allowance', async () => {
       const folio = await resolveFolio();
-      if (folio && folio.status !== 'closed') {
+      if (activeReservationId && (!folio || folio.status !== 'open')) {
+        notify('Folio aktif tidak ditemukan. Allowance tidak diposting.', false); return;
+      }
+      if (folio && folio.status === 'open') {
         await api.post(`/hotel/folios/${folio.id}/allowances`, {
           amount: allowanceAmount,
           reason: allowanceReason || 'Kredit koreksi',
@@ -3789,7 +3816,10 @@ export default function WalkInCheckInWizard({
     const allowances = extraChargeItems.filter(i => !i.isVoided && i.isAllowance);
     const newPayments = paymentItems.filter(p => !p.isVoided);
 
-    const methodOf = (p: PaymentItem) => (p.isCityLedger ? 'city_ledger' : paymentMethodOf(p.paymentTypeName));
+    const methodOf = (p: PaymentItem) => {
+      const master = settlementTypes.find(t => String(t.id) === p.paymentTypeId);
+      return p.isCityLedger ? 'city_ledger' : (master && quickSettlementMethod(master)) || paymentMethodOf(p.paymentTypeName);
+    };
     const paymentLabel = (p: PaymentItem) =>
       `${p.isDeposit ? 'Deposit' : 'Pembayaran'} ${p.isCityLedger ? `City Ledger ${p.cityLedgerAccountName || ''}` : p.paymentTypeName}${p.remark ? ` - ${p.remark}` : ''}`.trim();
     const chargeLabel = (i: ExtraChargeItem) =>
@@ -7385,324 +7415,9 @@ export default function WalkInCheckInWizard({
                       </div>
                     </div>
 
-                    {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
-                    <div className={`erp-card ${form.card} ${form.fill}`}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', fontWeight: 700 }}>
-                          <Sparkles size={12} color="var(--brand)" />
-                          <span>Operational Actions</span>
-                        </div>
-                        {todayAlert && (
-                          <span
-                            style={{
-                              fontSize: 'var(--fs-s)',
-                              color: '#b45309',
-                              fontWeight: 700,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 3,
-                              background: 'rgba(245, 158, 11, 0.12)',
-                              padding: '1px 6px',
-                              borderRadius: 4,
-                              border: '1px solid rgba(245, 158, 11, 0.3)'
-                            }}
-                            title={`Hari H: ${todayAlert?.type} - ${todayAlert?.time || '04:00 WIB'}`}
-                          >
-                            <AlertTriangle size={10} color="#d97706" />
-                            <span>Hari H: {todayAlert?.type || 'Wake-Up Call'}</span>
-                          </span>
-                        )}
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, paddingTop: 2 }}>
-                        {/* Icon 1: Guest Message */}
-                        {(() => {
-                          const hasMsg = guestMessages.length > 0;
-                          const hasUnread = hasMsg;
-                          const isMsgDisabled = readOnly;
-
-                          return (
-                            <button
-                              type="button"
-                              disabled={isMsgDisabled}
-                              onClick={isMsgDisabled ? undefined : () => setShowGuestMessageModal(true)}
-                              style={{
-                                position: 'relative',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 3,
-                                padding: '5px 2px',
-                                borderRadius: 6,
-                                border: hasMsg ? '1px solid rgba(37, 99, 235, 0.45)' : '1px dashed var(--border)',
-                                background: hasMsg
-                                  ? (hasUnread ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.05)')
-                                  : 'rgba(148, 163, 184, 0.06)',
-                                opacity: isMsgDisabled ? 0.35 : 1,
-                                filter: hasMsg ? 'none' : 'grayscale(1)',
-                                cursor: isMsgDisabled ? 'not-allowed' : 'pointer',
-                                transition: 'all 0.15s ease',
-                                animation: (hasUnread || hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
-                              }}
-                              title={hasMsg ? `${guestMessages.length} Pesan Tamu (${guestMessages.length} belum dibaca)` : 'Klik untuk kelola / tulis pesan tamu'}
-                            >
-                              {hasMsg && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: -3,
-                                    right: -3,
-                                    minWidth: 14,
-                                    height: 14,
-                                    padding: '0 3px',
-                                    borderRadius: 9999,
-                                    background: hasUnread ? '#ef4444' : '#2563eb',
-                                    color: '#ffffff',
-                                    fontSize: 'var(--fs-s)',
-                                    fontWeight: 800,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1.5px solid #ffffff',
-                                    boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
-                                    zIndex: 2
-                                  }}
-                                >
-                                  {guestMessages.length}
-                                </span>
-                              )}
-                              <MessageCircle size={15} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
-                                Message
-                              </span>
-                            </button>
-                          );
-                        })()}
-
-                        {/* Icon 2: Follow-up Event & Wake-Up Call */}
-                        {(() => {
-                          const hasFu = followUpList.some(f => f.status !== 'VOID');
-                          const pendingCount = followUpList.filter(f => f.status === 'PENDING').length;
-                          const isFuDisabled = readOnly;
-
-                          return (
-                            <button
-                              type="button"
-                              disabled={isFuDisabled}
-                              onClick={isFuDisabled ? undefined : () => setShowFollowUpModal(true)}
-                              style={{
-                                position: 'relative',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 3,
-                                padding: '5px 2px',
-                                borderRadius: 6,
-                                border: todayAlert
-                                  ? '1.5px solid #f59e0b'
-                                  : hasFu
-                                  ? '1px solid rgba(245, 158, 11, 0.45)'
-                                  : '1px dashed var(--border)',
-                                background: todayAlert
-                                  ? 'linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(245, 158, 11, 0.14) 100%)'
-                                  : hasFu
-                                  ? 'rgba(245, 158, 11, 0.08)'
-                                  : 'rgba(148, 163, 184, 0.06)',
-                                opacity: isFuDisabled ? 0.35 : 1,
-                                filter: hasFu ? 'none' : 'grayscale(1)',
-                                cursor: isFuDisabled ? 'not-allowed' : 'pointer',
-                                transition: 'all 0.15s ease',
-                                animation: (todayAlert || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
-                              }}
-                              title={
-                                todayAlert
-                                  ? `Perlu tindakan: ${todayAlert.type} ${todayAlert.time} - ${todayAlert.note}`
-                                  : hasFu
-                                  ? `${followUpList.length} follow-up (${pendingCount} menunggu)`
-                                  : 'Tambah follow-up'
-                              }
-                            >
-                              {todayAlert ? (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: -5,
-                                    right: -5,
-                                    width: 16,
-                                    height: 16,
-                                    borderRadius: '50%',
-                                    background: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 100%)',
-                                    border: '1.5px solid #ffffff',
-                                    boxShadow: '0 1px 4px rgba(180, 83, 9, 0.45)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    animation: 'operationalBadgePulse 1.8s infinite ease-in-out',
-                                    zIndex: 5
-                                  }}
-                                  title={`${todayAlert.type} ${todayAlert.time}`}
-                                >
-                                  <AlertTriangle size={9} color="#78350f" fill="#fef08a" />
-                                </span>
-                              ) : hasFu ? (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: -3,
-                                    right: -3,
-                                    minWidth: 14,
-                                    height: 14,
-                                    padding: '0 3px',
-                                    borderRadius: 9999,
-                                    background: '#f59e0b',
-                                    color: '#ffffff',
-                                    fontSize: 'var(--fs-s)',
-                                    fontWeight: 800,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1.5px solid #ffffff',
-                                    zIndex: 2
-                                  }}
-                                >
-                                  {pendingCount || followUpList.length}
-                                </span>
-                              ) : null}
-                              <CalendarClock size={15} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
-                                Follow Up
-                              </span>
-                            </button>
-                          );
-                        })()}
-
-                        {/* Icon 3: Group Booking Indicator */}
-                        {(() => {
-                          const hasGrp = isGroupBooking;
-                          const isGrpDisabled = readOnly;
-
-                          return (
-                            <button
-                              type="button"
-                              disabled={isGrpDisabled}
-                              onClick={isGrpDisabled ? undefined : () => setShowGroupModal(true)}
-                              style={{
-                                position: 'relative',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 3,
-                                padding: '5px 2px',
-                                borderRadius: 6,
-                                border: hasGrp ? '1px solid rgba(16, 185, 129, 0.45)' : '1px dashed var(--border)',
-                                background: hasGrp ? 'rgba(16, 185, 129, 0.08)' : 'rgba(148, 163, 184, 0.06)',
-                                opacity: isGrpDisabled ? 0.35 : 1,
-                                filter: hasGrp ? 'none' : 'grayscale(1)',
-                                cursor: isGrpDisabled ? 'not-allowed' : 'pointer',
-                                transition: 'all 0.15s ease',
-                                animation: hasGrp ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
-                              }}
-                              title={hasGrp ? `Group: ${groupData.groupName || 'Rombongan'} (${groupData.groupCode || 'GRP'})` : 'Klik untuk kelola / jadikan rombongan'}
-                            >
-                              {hasGrp && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: -3,
-                                    right: -3,
-                                    minWidth: 14,
-                                    height: 14,
-                                    padding: '0 3px',
-                                    borderRadius: 9999,
-                                    background: '#10b981',
-                                    color: '#ffffff',
-                                    fontSize: 'var(--fs-s)',
-                                    fontWeight: 800,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1.5px solid #ffffff',
-                                    zIndex: 2
-                                  }}
-                                >
-                                  {groupData.totalRooms || 'GRP'}
-                                </span>
-                              )}
-                              <Users size={15} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
-                                Group
-                              </span>
-                            </button>
-                          );
-                        })()}
-
-                        {/* Icon 4: Housekeeping Note/Status */}
-                        {(() => {
-                          const hasHk = Boolean(
-                            (remarks.hk && remarks.hk.trim()) ||
-                            (otherInfo?.pref_special_notes && otherInfo.pref_special_notes.trim()) ||
-                            ((selectedRoom as any)?.remark && (selectedRoom as any).remark.trim()) ||
-                            (initialReservation?.hk_notes && String(initialReservation.hk_notes).trim()) ||
-                            (initialReservation?.housekeeping_notes && String(initialReservation.housekeeping_notes).trim())
-                          );
-                          const isHkDisabled = readOnly;
-
-                          return (
-                            <button
-                              type="button"
-                              disabled={isHkDisabled}
-                              onClick={isHkDisabled ? undefined : () => {
-                                setActiveRemarkTab('hk');
-                                notify('Tab Housekeeping Remark di Kolom Kiri diaktifkan!');
-                              }}
-                              style={{
-                                position: 'relative',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 3,
-                                padding: '5px 2px',
-                                borderRadius: 6,
-                                border: hasHk ? '1px solid rgba(168, 85, 247, 0.45)' : '1px dashed var(--border)',
-                                background: hasHk ? 'rgba(168, 85, 247, 0.08)' : 'rgba(148, 163, 184, 0.06)',
-                                opacity: isHkDisabled ? 0.35 : 1,
-                                filter: hasHk ? 'none' : 'grayscale(1)',
-                                cursor: isHkDisabled ? 'not-allowed' : 'pointer',
-                                transition: 'all 0.15s ease',
-                                animation: hasHk ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
-                              }}
-                              title={hasHk ? `Catatan Housekeeping: ${remarks.hk || otherInfo?.pref_special_notes || (selectedRoom as any)?.remark || initialReservation?.hk_notes}` : 'Klik untuk buka / tambah catatan housekeeping'}
-                            >
-                              {hasHk && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: -3,
-                                    right: -3,
-                                    width: 8,
-                                    height: 8,
-                                    borderRadius: '50%',
-                                    background: '#a855f7',
-                                    border: '1.5px solid #ffffff',
-                                    zIndex: 2
-                                  }}
-                                />
-                              )}
-                              <Sparkles size={15} color={hasHk ? '#9333ea' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
-                                HK Note
-                              </span>
-                            </button>
-                          );
-                        })()}
-                      </div>
-                    </div>
-                    </div>
-
+                    <div className={form.rightPair}>
                     {/* Sumber bisnis dan aturan */}
                     <div className={form.col}>
                     {/* Business Source Settings & Flags Card (Matching Step 3) */}
@@ -8173,6 +7888,323 @@ export default function WalkInCheckInWizard({
                       )}
                     </div>
                     </div>
+                  {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
+                    <div className={`erp-card ${form.card} ${form.operationalActions}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', fontWeight: 700 }}>
+                          <Sparkles size={12} color="var(--brand)" />
+                          <span>Operational Actions</span>
+                        </div>
+                        {todayAlert && (
+                          <span
+                            style={{
+                              fontSize: 'var(--fs-s)',
+                              color: '#b45309',
+                              fontWeight: 700,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              background: 'rgba(245, 158, 11, 0.12)',
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              border: '1px solid rgba(245, 158, 11, 0.3)'
+                            }}
+                            title={`Hari H: ${todayAlert?.type} - ${todayAlert?.time || '04:00 WIB'}`}
+                          >
+                            <AlertTriangle size={10} color="#d97706" />
+                            <span>Hari H: {todayAlert?.type || 'Wake-Up Call'}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, paddingTop: 6 }}>
+                        {/* Icon 1: Guest Message */}
+                        {(() => {
+                          const hasMsg = guestMessages.length > 0;
+                          const hasUnread = hasMsg;
+                          const isMsgDisabled = readOnly;
+
+                          return (
+                            <button
+                              type="button"
+                              disabled={isMsgDisabled}
+                              onClick={isMsgDisabled ? undefined : () => setShowGuestMessageModal(true)}
+                              style={{
+                                position: 'relative',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 3,
+                                padding: '12px 8px', minHeight: 72, width: '100%',
+                                borderRadius: 6,
+                                border: hasMsg ? '1px solid rgba(37, 99, 235, 0.45)' : '1px dashed var(--border)',
+                                background: hasMsg
+                                  ? (hasUnread ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.05)')
+                                  : 'rgba(148, 163, 184, 0.06)',
+                                opacity: isMsgDisabled ? 0.35 : 1,
+                                filter: hasMsg ? 'none' : 'grayscale(1)',
+                                cursor: isMsgDisabled ? 'not-allowed' : 'pointer',
+                                transition: 'all 0.15s ease',
+                                animation: (hasUnread || hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              }}
+                              title={hasMsg ? `${guestMessages.length} Pesan Tamu (${guestMessages.length} belum dibaca)` : 'Klik untuk kelola / tulis pesan tamu'}
+                            >
+                              {hasMsg && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -3,
+                                    right: -3,
+                                    minWidth: 14,
+                                    height: 14,
+                                    padding: '0 3px',
+                                    borderRadius: 9999,
+                                    background: hasUnread ? '#ef4444' : '#2563eb',
+                                    color: '#ffffff',
+                                    fontSize: 'var(--fs-s)',
+                                    fontWeight: 800,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: '1.5px solid #ffffff',
+                                    boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+                                    zIndex: 2
+                                  }}
+                                >
+                                  {guestMessages.length}
+                                </span>
+                              )}
+                              <MessageCircle size={22} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
+                              <span style={{ fontSize: 'var(--fs)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                                Message
+                              </span>
+                            </button>
+                          );
+                        })()}
+
+                        {/* Icon 2: Follow-up Event & Wake-Up Call */}
+                        {(() => {
+                          const hasFu = followUpList.some(f => f.status !== 'VOID');
+                          const pendingCount = followUpList.filter(f => f.status === 'PENDING').length;
+                          const isFuDisabled = readOnly;
+
+                          return (
+                            <button
+                              type="button"
+                              disabled={isFuDisabled}
+                              onClick={isFuDisabled ? undefined : () => setShowFollowUpModal(true)}
+                              style={{
+                                position: 'relative',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 3,
+                                padding: '12px 8px', minHeight: 72, width: '100%',
+                                borderRadius: 6,
+                                border: todayAlert
+                                  ? '1.5px solid #f59e0b'
+                                  : hasFu
+                                  ? '1px solid rgba(245, 158, 11, 0.45)'
+                                  : '1px dashed var(--border)',
+                                background: todayAlert
+                                  ? 'linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(245, 158, 11, 0.14) 100%)'
+                                  : hasFu
+                                  ? 'rgba(245, 158, 11, 0.08)'
+                                  : 'rgba(148, 163, 184, 0.06)',
+                                opacity: isFuDisabled ? 0.35 : 1,
+                                filter: hasFu ? 'none' : 'grayscale(1)',
+                                cursor: isFuDisabled ? 'not-allowed' : 'pointer',
+                                transition: 'all 0.15s ease',
+                                animation: (todayAlert || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              }}
+                              title={
+                                todayAlert
+                                  ? `Perlu tindakan: ${todayAlert.type} ${todayAlert.time} - ${todayAlert.note}`
+                                  : hasFu
+                                  ? `${followUpList.length} follow-up (${pendingCount} menunggu)`
+                                  : 'Tambah follow-up'
+                              }
+                            >
+                              {todayAlert ? (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -5,
+                                    right: -5,
+                                    width: 16,
+                                    height: 16,
+                                    borderRadius: '50%',
+                                    background: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 100%)',
+                                    border: '1.5px solid #ffffff',
+                                    boxShadow: '0 1px 4px rgba(180, 83, 9, 0.45)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    animation: 'operationalBadgePulse 1.8s infinite ease-in-out',
+                                    zIndex: 5
+                                  }}
+                                  title={`${todayAlert.type} ${todayAlert.time}`}
+                                >
+                                  <AlertTriangle size={9} color="#78350f" fill="#fef08a" />
+                                </span>
+                              ) : hasFu ? (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -3,
+                                    right: -3,
+                                    minWidth: 14,
+                                    height: 14,
+                                    padding: '0 3px',
+                                    borderRadius: 9999,
+                                    background: '#f59e0b',
+                                    color: '#ffffff',
+                                    fontSize: 'var(--fs-s)',
+                                    fontWeight: 800,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: '1.5px solid #ffffff',
+                                    zIndex: 2
+                                  }}
+                                >
+                                  {pendingCount || followUpList.length}
+                                </span>
+                              ) : null}
+                              <CalendarClock size={22} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
+                              <span style={{ fontSize: 'var(--fs)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                                Follow Up
+                              </span>
+                            </button>
+                          );
+                        })()}
+
+                        {/* Icon 3: Group Booking Indicator */}
+                        {(() => {
+                          const hasGrp = isGroupBooking;
+                          const isGrpDisabled = readOnly;
+
+                          return (
+                            <button
+                              type="button"
+                              disabled={isGrpDisabled}
+                              onClick={isGrpDisabled ? undefined : () => setShowGroupModal(true)}
+                              style={{
+                                position: 'relative',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 3,
+                                padding: '12px 8px', minHeight: 72, width: '100%',
+                                borderRadius: 6,
+                                border: hasGrp ? '1px solid rgba(16, 185, 129, 0.45)' : '1px dashed var(--border)',
+                                background: hasGrp ? 'rgba(16, 185, 129, 0.08)' : 'rgba(148, 163, 184, 0.06)',
+                                opacity: isGrpDisabled ? 0.35 : 1,
+                                filter: hasGrp ? 'none' : 'grayscale(1)',
+                                cursor: isGrpDisabled ? 'not-allowed' : 'pointer',
+                                transition: 'all 0.15s ease',
+                                animation: hasGrp ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              }}
+                              title={hasGrp ? `Group: ${groupData.groupName || 'Rombongan'} (${groupData.groupCode || 'GRP'})` : 'Klik untuk kelola / jadikan rombongan'}
+                            >
+                              {hasGrp && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -3,
+                                    right: -3,
+                                    minWidth: 14,
+                                    height: 14,
+                                    padding: '0 3px',
+                                    borderRadius: 9999,
+                                    background: '#10b981',
+                                    color: '#ffffff',
+                                    fontSize: 'var(--fs-s)',
+                                    fontWeight: 800,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: '1.5px solid #ffffff',
+                                    zIndex: 2
+                                  }}
+                                >
+                                  {groupData.totalRooms || 'GRP'}
+                                </span>
+                              )}
+                              <Users size={22} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
+                              <span style={{ fontSize: 'var(--fs)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                                Group
+                              </span>
+                            </button>
+                          );
+                        })()}
+
+                        {/* Icon 4: Housekeeping Note/Status */}
+                        {(() => {
+                          const hasHk = Boolean(
+                            (remarks.hk && remarks.hk.trim()) ||
+                            (otherInfo?.pref_special_notes && otherInfo.pref_special_notes.trim()) ||
+                            ((selectedRoom as any)?.remark && (selectedRoom as any).remark.trim()) ||
+                            (initialReservation?.hk_notes && String(initialReservation.hk_notes).trim()) ||
+                            (initialReservation?.housekeeping_notes && String(initialReservation.housekeeping_notes).trim())
+                          );
+                          const isHkDisabled = readOnly;
+
+                          return (
+                            <button
+                              type="button"
+                              disabled={isHkDisabled}
+                              onClick={isHkDisabled ? undefined : () => {
+                                setActiveRemarkTab('hk');
+                                notify('Tab Housekeeping Remark di Kolom Kiri diaktifkan!');
+                              }}
+                              style={{
+                                position: 'relative',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 3,
+                                padding: '12px 8px', minHeight: 72, width: '100%',
+                                borderRadius: 6,
+                                border: hasHk ? '1px solid rgba(168, 85, 247, 0.45)' : '1px dashed var(--border)',
+                                background: hasHk ? 'rgba(168, 85, 247, 0.08)' : 'rgba(148, 163, 184, 0.06)',
+                                opacity: isHkDisabled ? 0.35 : 1,
+                                filter: hasHk ? 'none' : 'grayscale(1)',
+                                cursor: isHkDisabled ? 'not-allowed' : 'pointer',
+                                transition: 'all 0.15s ease',
+                                animation: hasHk ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              }}
+                              title={hasHk ? `Catatan Housekeeping: ${remarks.hk || otherInfo?.pref_special_notes || (selectedRoom as any)?.remark || initialReservation?.hk_notes}` : 'Klik untuk buka / tambah catatan housekeeping'}
+                            >
+                              {hasHk && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -3,
+                                    right: -3,
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: '50%',
+                                    background: '#a855f7',
+                                    border: '1.5px solid #ffffff',
+                                    zIndex: 2
+                                  }}
+                                />
+                              )}
+                              <Sparkles size={22} color={hasHk ? '#9333ea' : 'var(--text-sub)'} />
+                              <span style={{ fontSize: 'var(--fs)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                                HK Note
+                              </span>
+                            </button>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                    </div>
                   </div>
                 )}
 
@@ -8537,6 +8569,7 @@ export default function WalkInCheckInWizard({
                         type="button"
                         onClick={() => {
                           setShowMoreMenu(false);
+                          if (!guardPerm(canUpdate, 'mengubah kamar')) return;
                           if (flagStopRoomMove) {
                             notify('Stop Room Move Aktif: Kamar ini dilarang dipindahkan karena opsi "Stop Room Move" aktif.', false, 'Pindah Kamar Dilarang');
                             return;
@@ -8555,10 +8588,13 @@ export default function WalkInCheckInWizard({
                         type="button"
                         onClick={() => {
                           setShowMoreMenu(false);
+                          if (!guardPerm(canUpdate, 'mengubah kamar')) return;
                           if (flagStopRoomMove) {
                             notify('Stop Room Move Aktif: Kamar ini dilarang ditukar karena opsi "Stop Room Move" aktif.', false, 'Tukar Kamar Dilarang');
                             return;
                           }
+                          if (initialReservation?.status !== 'in_house') { notify('Exchange Room hanya untuk tamu in-house.', false); return; }
+                          setTargetExchangeRoomId('');
                           setShowExchangeRoomModal(true);
                         }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: flagStopRoomMove ? 'var(--text-sub)' : 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
@@ -8575,7 +8611,7 @@ export default function WalkInCheckInWizard({
                       </div>
                       <button
                         type="button"
-                        onClick={() => { setShowMoreMenu(false); setShowAddSettlementModal(true); }}
+                        disabled={!canUpdate || !!opBusy} onClick={() => { if (!guardPerm(canUpdate, "mengubah data reservasi")) return; setShowMoreMenu(false); setShowAddSettlementModal(true); }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -8585,7 +8621,7 @@ export default function WalkInCheckInWizard({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setShowMoreMenu(false); setShowAddExtraChargeModal(true); }}
+                        disabled={!canUpdate || !!opBusy} onClick={() => { if (!guardPerm(canUpdate, "mengubah data reservasi")) return; setShowMoreMenu(false); setShowAddExtraChargeModal(true); }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -8595,7 +8631,7 @@ export default function WalkInCheckInWizard({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setShowMoreMenu(false); setShowAddAllowanceModal(true); }}
+                        disabled={!canUpdate || !!opBusy} onClick={() => { if (!guardPerm(canUpdate, "mengubah data reservasi")) return; setShowMoreMenu(false); setShowAddAllowanceModal(true); }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -8609,7 +8645,7 @@ export default function WalkInCheckInWizard({
                       </div>
                       <button
                         type="button"
-                        onClick={() => { setShowMoreMenu(false); setShowFollowUpModal(true); }}
+                        disabled={!canUpdate || !!opBusy} onClick={() => { if (!guardPerm(canUpdate, "mengubah data reservasi")) return; setShowMoreMenu(false); setShowFollowUpModal(true); }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -10027,7 +10063,7 @@ export default function WalkInCheckInWizard({
       {/* 11. Change Stay Modal */}
       {showChangeStayModal && (
         <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowChangeStayModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+          <div className="erp-modal" style={{ maxWidth: 440, padding: 0, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Calendar size={18} color="#2563eb" />
@@ -10070,13 +10106,21 @@ export default function WalkInCheckInWizard({
                 />
               </div>
             </div>
+            <div style={{padding:'0 20px 12px'}}>
+              <ReservationChangeDetails source={{
+                reservation_no: initialReservation?.reservation_no || '—',
+                guest_name: (guestFirstName + ' ' + guestLastName).trim() || '—',
+                booking_source: businessSources.find(s=>s.id===selectedBusinessSourceId)?.name || selectedMarketPlace,
+                room_id: selectedRoom?.id, room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate, status: initialReservation?.status || 'draft'
+              }} target={{ room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: newChangeStayDeparture || checkOutDate }} />
+            </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
               <button type="button" className="erp-btn" onClick={() => setShowChangeStayModal(false)}>
-                Batal
+                No, batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeStay}>
-                Change Stay
-              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeStay}>Yes, proses</button>
             </div>
           </div>
         </div>
@@ -10085,7 +10129,7 @@ export default function WalkInCheckInWizard({
       {/* 12. Change Room Modal (Pindah Kamar Kosong) */}
       {showChangeRoomModal && (
         <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowChangeRoomModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <ArrowLeftRight size={18} color="#2563eb" />
@@ -10109,7 +10153,7 @@ export default function WalkInCheckInWizard({
                 >
                   <option value="">-- Pilih Kamar Tersedia --</option>
                   {allRooms
-                    .filter(r => r.front_desk_status === 'vacant' && (r.housekeeping_status === 'clean' || r.housekeeping_status === 'inspected') && r.id !== selectedRoom?.id)
+                    .filter(r => r.id !== selectedRoom?.id && getRoomPeriodStatus(r, initialReservation?.status === 'in_house' ? todayStr : checkInDate, checkOutDate).isAvailable && (initialReservation?.status !== 'in_house' || (r.front_desk_status === 'vacant' && ['clean','inspected'].includes(r.housekeeping_status))))
                     .map(r => (
                       <option key={r.id} value={r.id}>
                         Kamar {r.room_number} - {r.room_type_name} (Rp {(r.base_rate || nightlyRate).toLocaleString('id-ID')}) [{r.housekeeping_status.toUpperCase()}]
@@ -10127,13 +10171,21 @@ export default function WalkInCheckInWizard({
                 <span><strong>Override Rate:</strong> {initialReservation?.status === 'in_house' ? 'Pakai tarif kamar baru mulai malam ini' : 'Pakai tarif kamar baru'}</span>
               </label>
             </div>
+            <div style={{padding:'0 20px 12px'}}>
+              <ReservationChangeDetails source={{
+                reservation_no: initialReservation?.reservation_no || '—',
+                guest_name: (guestFirstName + ' ' + guestLastName).trim() || '—',
+                booking_source: businessSources.find(s=>s.id===selectedBusinessSourceId)?.name || selectedMarketPlace,
+                room_id: selectedRoom?.id, room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate, status: initialReservation?.status || 'draft'
+              }} target={{ room_number: (allRooms.find(r=>r.id===targetChangeRoomId))?.room_number, room_type_name: (allRooms.find(r=>r.id===targetChangeRoomId))?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate }} />
+            </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
               <button type="button" className="erp-btn" onClick={() => setShowChangeRoomModal(false)}>
-                Batal
+                No, batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeRoom}>
-                Pindahkan Kamar
-              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleChangeRoom}>Yes, proses</button>
             </div>
           </div>
         </div>
@@ -10142,7 +10194,7 @@ export default function WalkInCheckInWizard({
       {/* 13. Exchange Room Modal (Tukar Kamar Terisi) */}
       {showExchangeRoomModal && (
         <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowExchangeRoomModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+          <div className="erp-modal" style={{ maxWidth: 540, padding: 0, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Shuffle size={18} color="#2563eb" />
@@ -10187,13 +10239,21 @@ export default function WalkInCheckInWizard({
                 <span><strong>Override Rate:</strong> Pakai tarif kamar baru mulai malam ini</span>
               </label>
             </div>
+            <div style={{padding:'0 20px 12px'}}>
+              <ReservationChangeDetails source={{
+                reservation_no: initialReservation?.reservation_no || '—',
+                guest_name: (guestFirstName + ' ' + guestLastName).trim() || '—',
+                booking_source: businessSources.find(s=>s.id===selectedBusinessSourceId)?.name || selectedMarketPlace,
+                room_id: selectedRoom?.id, room_number: selectedRoom?.room_number, room_type_name: selectedRoom?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate, status: initialReservation?.status || 'draft'
+              }} target={{ room_number: (allRooms.find(r=>r.id===targetExchangeRoomId))?.room_number, room_type_name: (allRooms.find(r=>r.id===targetExchangeRoomId))?.room_type_name,
+                check_in_date: checkInDate, check_out_date: checkOutDate }} />
+            </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
               <button type="button" className="erp-btn" onClick={() => setShowExchangeRoomModal(false)}>
-                Batal
+                No, batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleExchangeRoom}>
-                Tukar Kamar
-              </button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleExchangeRoom}>Yes, proses</button>
             </div>
           </div>
         </div>
@@ -10238,11 +10298,10 @@ export default function WalkInCheckInWizard({
                   value={quickSettlementType}
                   onChange={e => setQuickSettlementType(e.target.value)}
                 >
-                  <option value="Cash">Cash (Tunai)</option>
-                  <option value="Credit Card">Credit Card (EDC)</option>
-                  <option value="Debit Card">Debit Card</option>
-                  <option value="QRIS">QRIS Statis/Dinamis</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="">Pilih Settlement Type</option>
+                  {settlementTypes.filter(t => t.is_active !== false).map(t =>
+                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{t.name}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
+                  )}
                 </select>
               </div>
 
@@ -10261,7 +10320,7 @@ export default function WalkInCheckInWizard({
               <button type="button" className="erp-btn" onClick={() => setShowAddSettlementModal(false)}>
                 Batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleAddSettlement}>
+              <button type="button" className="erp-btn erp-btn-primary" disabled={!quickSettlementType || quickSettlementAmount <= 0 || !!opBusy} onClick={handleAddSettlement}>
                 Posting Pembayaran
               </button>
             </div>
@@ -10271,7 +10330,7 @@ export default function WalkInCheckInWizard({
 
       {/* 15. Add Extra Charge Modal */}
       {showAddExtraChargeModal && (
-        <QuickExtraChargeModal types={extraChargeTypesCfg} zIndex={10400} onAdd={handleAddExtraCharge} onClose={() => setShowAddExtraChargeModal(false)} />
+        <QuickExtraChargeModal types={extraChargeTypesCfg} zIndex={10400} busy={!!opBusy} onAdd={handleAddExtraCharge} onClose={() => setShowAddExtraChargeModal(false)} />
       )}
 
       {/* 16. Add Allowance Modal */}
@@ -10321,7 +10380,7 @@ export default function WalkInCheckInWizard({
               <button type="button" className="erp-btn" onClick={() => setShowAddAllowanceModal(false)}>
                 Batal
               </button>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleAddAllowance}>
+              <button type="button" className="erp-btn erp-btn-primary" disabled={!!opBusy || allowanceAmount <= 0 || !allowanceReason.trim()} onClick={handleAddAllowance}>
                 Posting Allowance
               </button>
             </div>

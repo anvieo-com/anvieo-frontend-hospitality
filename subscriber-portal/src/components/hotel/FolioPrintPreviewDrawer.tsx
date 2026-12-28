@@ -435,7 +435,7 @@ export default function FolioPrintPreviewDrawer({
         {/* ── 95% Right Slider Drawer Container ── */}
         <div
           style={{
-            width: 'max(80vw, min(1000px, 100vw))',
+            width: '90vw',
             height: '100vh',
             background: 'var(--surface)',
             borderLeft: '1px solid var(--border)',
