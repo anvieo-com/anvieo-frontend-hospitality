@@ -67,17 +67,18 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     if (name === '@/components/PermissionGate') return { usePerm: () => ({ canCreate }) };
     if (name === '@/components/PermissionProvider') return { usePermission: () => ({ loading: false }) };
     if (name === '@/components/LoadingOverlay') return { __esModule: true, default: () => null };
+    if (name === './CashierShift.css') return {};
     if (name === 'react-dom' && parent?.filename.endsWith('/CashierShift.tsx')) return { createPortal: children => children };
     return load.apply(this, arguments);
   };
   let dialog, activePage, openingPage, reviewedPage, readOnlyPage, nextShiftPage;
   try {
-    const { CashierShiftGate, CloseCashierShiftDialog, countCash } = require('../src/components/hotel/CashierShift.tsx');
+    const { CashierShiftGate, CloseCashierShiftDialog, countCash, readShiftReview, rememberShiftReview } = require('../src/components/hotel/CashierShift.tsx');
     assert.deepEqual(countCash({'100000': '3', '500': '2'}).total, 301000);
     assert.equal(countCash({'500': '-2'}).valid, false);
     assert.equal(countCash({'500': '1.5'}).valid, false);
     const snapshot = {
-      as_of: '2026-12-28T08:45:00+00:00',
+      as_of: '2026-12-28T08:45:00+00:00', shift_required: true, review_key: 'a'.repeat(64),
       shift: { id: 'synthetic-shift', user_name: 'Cashier Synthetic', business_date: '2026-12-28',
         started_at: '2026-12-28T01:00:00+00:00', opening_balance: 172000, cash_in: 234000,
         cash_out: 12000, current_balance: 394000, non_cash: 65000, transaction_count: 2,
@@ -89,21 +90,30 @@ test('shift display and logout detail render actual snapshot with mandatory actu
       },
     };
     global.document = { body: {} };
+    const stored = new Map();
+    global.window = { localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) } };
     // Simulate the API snapshot already loaded by the provider.
     const originalPage = React.createElement('div', { className: 'stay-view-timeline' }, 'Tape Chart');
-    const renderGate = (loadedSnapshot, reviewedShiftId = '', error = '') => {
+    const renderGate = (loadedSnapshot, reviewedShiftId = readShiftReview(), error = '') => {
       gateStateQueue = [loadedSnapshot, error, '', false, reviewedShiftId];
       const html = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
       assert.equal(gateStateQueue.length, 0);
       return html;
     };
     activePage = renderGate(snapshot);
-    reviewedPage = renderGate(snapshot, snapshot.shift.id);
-    assert.equal(reviewedPage, renderToStaticMarkup(originalPage), 'acknowledged shift must not wrap or add a banner to the timeline');
-    nextShiftPage = renderGate({ ...snapshot, shift: { ...snapshot.shift, id: 'new-shift' } }, snapshot.shift.id);
+    rememberShiftReview(snapshot.review_key);
+    assert.equal(readShiftReview(), snapshot.review_key);
+    reviewedPage = renderGate(snapshot);
+    assert.equal(reviewedPage, renderToStaticMarkup(originalPage), 'acknowledgement survives route remount and refresh');
+    nextShiftPage = renderGate({ ...snapshot, review_key: 'b'.repeat(64) });
+    // Admin/manager permissions are not an operational cashier assignment.
+    canCreate = true;
+    readOnlyPage = renderGate({ ...snapshot, shift_required: false, shift: null });
+    assert.equal(readOnlyPage, renderToStaticMarkup(originalPage), 'non-front-desk users never open a shift despite having write access');
+    assert.equal(renderGate({ ...snapshot, shift_required: false }), renderToStaticMarkup(originalPage), 'legacy active shift does not open an entry popup for another role');
+    // Front office cashier may only have read access to Stay View itself.
     canCreate = false;
-    readOnlyPage = renderGate(snapshot);
-    assert.equal(readOnlyPage, renderToStaticMarkup(originalPage), 'read-only users are not required to open a cashier shift');
+    assert.match(renderGate({ ...snapshot, review_key: 'c'.repeat(64) }), /<dialog[^>]+aria-label="Shift Information"/);
     canCreate = true;
     openingPage = renderGate({ ...snapshot, shift: null });
     dialog = renderToStaticMarkup(React.createElement(CloseCashierShiftDialog, {
@@ -111,6 +121,7 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     }));
   } finally {
     delete global.document;
+    delete global.window;
     Module._load = load;
   }
   for (const value of ['Cashier Synthetic', 'Start Date', 'Start Time', 'Opening Balance', 'Current Balance', '172.000', '394.000']) {
@@ -121,6 +132,7 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     assert.ok(dialog.includes(value), value);
   }
   assert.match(dialog, /disabled=""[^>]*>Close Shift &amp; Logout/);
+  assert.match(dialog, /<dialog[^>]+class="erp-modal cashier-shift-dialog"[^>]+aria-label="Cashier Report"/);
   assert.match(activePage, /^<div class="stay-view-timeline">Tape Chart<\/div><dialog/);
   assert.match(activePage, /<dialog[^>]+aria-label="Shift Information"/);
   assert.match(activePage, /Lanjut ke Stay View/);
@@ -128,6 +140,7 @@ test('shift display and logout detail render actual snapshot with mandatory actu
   assert.match(openingPage, /^<div class="stay-view-timeline">Tape Chart<\/div><dialog/);
   assert.match(openingPage, /<dialog[^>]+aria-label="Shift Information — Open Shift"/);
   assert.match(openingPage, /disabled=""[^>]*>Open Shift/);
+  for (const html of [activePage, openingPage, dialog]) assert.match(html, /class="erp-modal cashier-shift-dialog"/);
 });
 
 test('Shift Information is owned exclusively by the cashier modal, never embedded in reservation or other screens', () => {
@@ -145,4 +158,6 @@ test('Shift Information is owned exclusively by the cashier modal, never embedde
   assert.equal((modalSource.match(/<ShiftInformationDialog\b/g) || []).length, 1);
   assert.match(modalSource, /dialog\.showModal\(\)/);
   assert.doesNotMatch(modalSource, /export function ShiftInformation|export function ShiftFields/);
+  const css = fs.readFileSync(path.join(root, 'components/hotel/CashierShift.css'), 'utf8');
+  assert.match(css, /\.cashier-shift-dialog::backdrop\s*\{[^}]*backdrop-filter:\s*blur\(6px\)/s);
 });

@@ -6,6 +6,7 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { usePermission } from '@/components/PermissionProvider';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import './CashierShift.css';
 
 const endpoint = '/hotel/cashier/current-shift';
 
@@ -39,12 +40,22 @@ export interface CashierShift {
   pos_revision?: string | null;
   transactions: { description: string; method: string; amount: number; occurred_at: string }[];
 }
-export interface ShiftSnapshot { shift: CashierShift | null; as_of: string }
+export interface ShiftSnapshot { shift: CashierShift | null; as_of: string; shift_required?: boolean; review_key?: string | null }
 export const fetchCashierShift = (includeTransactions = true) => api.get<ShiftSnapshot>(endpoint + '?include_transactions=' + includeTransactions);
 export const fetchLogoutShift = () => api.get<ShiftSnapshot>('/auth/logout-status');
 const money = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(value);
 const dateOnly = (value: string) => new Date(value).toLocaleDateString('id-ID');
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+const reviewStorageKey = 'anvieo:cashier-shift-reviewed';
+export function readShiftReview() {
+  try { return window.localStorage.getItem(reviewStorageKey) || ''; } catch { return ''; }
+}
+export function rememberShiftReview(key: string) {
+  // Only non-secret, server-generated session/shift fingerprints persist.
+  if (/^[a-f0-9]{64}$/.test(key)) {
+    try { window.localStorage.setItem(reviewStorageKey, key); } catch {}
+  }
+}
 function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
   const s = snapshot.shift;
   if (!s) return null;
@@ -73,7 +84,7 @@ function ShiftInformationDialog({ snapshot, error, onRefresh, onContinue }: {
     return () => { if (dialog.open) dialog.close(); };
   }, []);
   if (typeof document === 'undefined' || !snapshot.shift) return null;
-  return createPortal(<dialog ref={dialogRef} className="erp-modal" aria-label="Shift Information"
+  return createPortal(<dialog ref={dialogRef} className="erp-modal cashier-shift-dialog" aria-label="Shift Information"
     aria-modal="true" style={{ position: 'fixed', inset: 0, margin: 'auto', padding: 0, width: 520, maxWidth: 'calc(100vw - 40px)', border: '1px solid var(--border)', color: 'var(--text-main)' }}
     onCancel={e => e.preventDefault()}>
     <div className="erp-modal-header">
@@ -97,12 +108,12 @@ function ShiftInformationDialog({ snapshot, error, onRefresh, onContinue }: {
 export function CashierShiftGate({ children }: { children: React.ReactNode }) {
   const { canCreate, canUpdate, canVoid, canDelete } = usePerm('/hotel/stay-view');
   const { loading: permissionsLoading } = usePermission();
-  const required = canCreate || canUpdate || canVoid || canDelete;
+  const legacyRequired = canCreate || canUpdate || canVoid || canDelete;
   const [snapshot, setSnapshot] = useState<ShiftSnapshot | null>(null);
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reviewedShiftId, setReviewedShiftId] = useState('');
+  const [reviewedShiftKey, setReviewedShiftKey] = useState(readShiftReview);
   const requestSequence = useRef(0);
   const openingPending = useRef(false);
   const refresh = useCallback(async () => {
@@ -127,10 +138,21 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
       window.removeEventListener('anvieo:cashier-shift-refresh', refresh);
     };
   }, [refresh]);
-  if (permissionsLoading || (required && !snapshot && !error)) return <LoadingOverlay loading text="Memuat informasi shift..." fullScreen />;
+  useEffect(() => {
+    const syncReview = (event: StorageEvent) => {
+      if (event.key === reviewStorageKey) setReviewedShiftKey(readShiftReview());
+    };
+    window.addEventListener('storage', syncReview);
+    return () => window.removeEventListener('storage', syncReview);
+  }, []);
+  // The server knows the authenticated role and active group assignments.
+  // Preserve the old server's guard during a staggered backend rollout.
+  const required = snapshot?.shift_required ?? legacyRequired;
+  if (permissionsLoading || (!snapshot && !error)) return <LoadingOverlay loading text="Memuat informasi shift..." fullScreen />;
   // Both shift dialogs are independent portals. Acknowledge each active shift
-  // once per visit; refreshing its balance must not reopen the dialog.
+  // once per login and shift; navigating/reloading must not reopen the dialog.
   const activeShift = snapshot?.shift;
+  const reviewKey = snapshot?.review_key || activeShift?.id || '';
   return <>
     {children}
     {required && !activeShift && <OpenShiftDialog
@@ -144,9 +166,9 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
         catch (e) { setError(apiErrorMessage(e, 'Shift gagal dibuka.')); }
         finally { openingPending.current = false; setBusy(false); }
       }} />}
-    {required && snapshot && activeShift && reviewedShiftId !== activeShift.id && <ShiftInformationDialog
+    {required && snapshot && activeShift && reviewedShiftKey !== reviewKey && <ShiftInformationDialog
       key={activeShift.id} snapshot={snapshot} error={error} onRefresh={refresh}
-      onContinue={() => setReviewedShiftId(activeShift.id)} />}
+      onContinue={() => { rememberShiftReview(reviewKey); setReviewedShiftKey(reviewKey); }} />}
   </>;
 }
 
@@ -164,7 +186,7 @@ function OpenShiftDialog({ opening, setOpening, busy, error, canOpen, onRefresh,
     return () => { if (dialog.open) dialog.close(); };
   }, []);
   if (typeof document === 'undefined') return null;
-  return createPortal(<dialog ref={dialogRef} className="erp-modal" aria-label="Shift Information — Open Shift"
+  return createPortal(<dialog ref={dialogRef} className="erp-modal cashier-shift-dialog" aria-label="Shift Information — Open Shift"
     aria-modal="true" style={{ position: 'fixed', inset: 0, margin: 'auto', padding: 0, width: 480, maxWidth: 'calc(100vw - 40px)', border: '1px solid var(--border)', color: 'var(--text-main)' }}
     onCancel={e => e.preventDefault()}>
     <form onSubmit={e => { e.preventDefault(); void onOpen(); }}>
@@ -221,13 +243,23 @@ export function CloseCashierShiftDialog({ snapshot, onCancel, onClosed, onRefres
   const [busy, setBusy] = useState(false);
   const closingPending = useRef(false);
   const [error, setError] = useState('');
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const s = snapshot.shift;
-  if (!s) return null;
+  const hasShift = !!s;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !hasShift) return;
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [hasShift]);
+  if (!s || typeof document === 'undefined') return null;
   const { total, counts, valid } = countCash(quantities);
   const diff = valid ? Number((total - s.current_balance).toFixed(2)) : null;
   const canClose = !busy && confirmed && valid && !!s.pos_revision && (diff === 0 || !!note.trim());
-  return createPortal(<div className="erp-submodal-overlay" onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
-    <form className="erp-modal" role="dialog" aria-modal="true" aria-label="Cashier Report" style={{ width: 1100, maxWidth: '96vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onSubmit={async e => {
+  return createPortal(<dialog ref={dialogRef} className="erp-modal cashier-shift-dialog" aria-modal="true" aria-label="Cashier Report"
+    style={{ position: 'fixed', inset: 0, margin: 'auto', padding: 0, width: 1100, maxWidth: '96vw', maxHeight: '92vh', border: '1px solid var(--border)', color: 'var(--text-main)' }}
+    onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
+    <form style={{ maxHeight: '92vh', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onSubmit={async e => {
       e.preventDefault();
       if (closingPending.current || !canClose) return;
       closingPending.current = true;
@@ -296,5 +328,5 @@ export function CloseCashierShiftDialog({ snapshot, onCancel, onClosed, onRefres
         <button className="erp-btn erp-btn-primary" type="submit" disabled={!canClose}>{busy ? 'Memproses...' : 'Close Shift & Logout'}</button>
       </div>
     </form>
-  </div>, document.body);
+  </dialog>, document.body);
 }
