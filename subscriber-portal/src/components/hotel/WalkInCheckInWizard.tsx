@@ -1,6 +1,5 @@
 'use client';
 
-import { ShiftInformation } from '@/components/hotel/CashierShift';
 import { resolveProfileAvatar } from '@/lib/localAssets';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -4583,7 +4582,6 @@ export default function WalkInCheckInWizard({
           onClose={onClose}
           zIndex={9999}
         >
-                <ShiftInformation />
                 {/* ────────────────────────────────────────────────────────
                     STEP 1: SELECT WALK IN INFO (COMPACT PMS DESKTOP STYLE - BALANCED 2-ROW)
                     ──────────────────────────────────────────────────────── */}
@@ -6365,8 +6363,6 @@ export default function WalkInCheckInWizard({
                 </span>
               </div>
             )}
-
-            <ShiftInformation />
 
             {/* Tab Bar Navigation (Compact) */}
             <div

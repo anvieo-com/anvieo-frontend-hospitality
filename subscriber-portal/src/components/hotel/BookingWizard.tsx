@@ -1,6 +1,5 @@
 'use client';
 
-import { ShiftInformation } from '@/components/hotel/CashierShift';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
@@ -957,7 +956,6 @@ export default function BookingWizard({
           onClose={onClose}
           zIndex={110000}
         >
-                <ShiftInformation />
                 {/* ════════════════════════════════════════════════════════════════
                     STEP 1: SELECT BOOKING INFO
                     ════════════════════════════════════════════════════════════════ */}

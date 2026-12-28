@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
@@ -53,24 +54,25 @@ test('No does not send a mutation, Yes sends once after explicit decision', asyn
 test('shift display and logout detail render actual snapshot with mandatory actual cash', () => {
   const Module = require('node:module');
   const load = Module._load;
-  let gateSnapshot;
+  let gateStateQueue = [];
+  let canCreate = true;
   Module._load = function(name, parent, isMain) {
     if (name === 'react' && parent?.filename.endsWith('/CashierShift.tsx')) {
       return {
         ...React,
-        useState(initial) { return React.useState(initial === null && gateSnapshot !== undefined ? gateSnapshot : initial); },
+        useState(initial) { return React.useState(gateStateQueue.length ? gateStateQueue.shift() : initial); },
       };
     }
     if (name === '@/lib/api') return { api: {}, apiErrorMessage: (_, fallback) => fallback };
-    if (name === '@/components/PermissionGate') return { usePerm: () => ({ canCreate: true }) };
+    if (name === '@/components/PermissionGate') return { usePerm: () => ({ canCreate }) };
     if (name === '@/components/PermissionProvider') return { usePermission: () => ({ loading: false }) };
     if (name === '@/components/LoadingOverlay') return { __esModule: true, default: () => null };
     if (name === 'react-dom' && parent?.filename.endsWith('/CashierShift.tsx')) return { createPortal: children => children };
     return load.apply(this, arguments);
   };
-  let fields, dialog, activePage, openingPage, wizardDialog;
+  let dialog, activePage, openingPage, reviewedPage, readOnlyPage, nextShiftPage;
   try {
-    const { ShiftFields, ShiftInformation, CashierShiftGate, CloseCashierShiftDialog, countCash } = require('../src/components/hotel/CashierShift.tsx');
+    const { CashierShiftGate, CloseCashierShiftDialog, countCash } = require('../src/components/hotel/CashierShift.tsx');
     assert.deepEqual(countCash({'100000': '3', '500': '2'}).total, 301000);
     assert.equal(countCash({'500': '-2'}).valid, false);
     assert.equal(countCash({'500': '1.5'}).valid, false);
@@ -86,18 +88,24 @@ test('shift display and logout detail render actual snapshot with mandatory actu
           occurred_at: '2026-12-28T08:00:00+00:00' }],
       },
     };
-    fields = renderToStaticMarkup(React.createElement(ShiftFields, { snapshot }));
     global.document = { body: {} };
     // Simulate the API snapshot already loaded by the provider.
-    gateSnapshot = snapshot;
     const originalPage = React.createElement('div', { className: 'stay-view-timeline' }, 'Tape Chart');
-    activePage = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
-    assert.equal(activePage, renderToStaticMarkup(originalPage), 'active shift must not wrap or add a banner to the timeline');
-    wizardDialog = renderToStaticMarkup(React.createElement(CashierShiftGate, null,
-      React.createElement('div', { role: 'dialog' }, React.createElement(ShiftInformation))));
-    gateSnapshot = { ...snapshot, shift: null };
-    openingPage = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
-    gateSnapshot = undefined;
+    const renderGate = (loadedSnapshot, reviewedShiftId = '', error = '') => {
+      gateStateQueue = [loadedSnapshot, error, '', false, reviewedShiftId];
+      const html = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
+      assert.equal(gateStateQueue.length, 0);
+      return html;
+    };
+    activePage = renderGate(snapshot);
+    reviewedPage = renderGate(snapshot, snapshot.shift.id);
+    assert.equal(reviewedPage, renderToStaticMarkup(originalPage), 'acknowledged shift must not wrap or add a banner to the timeline');
+    nextShiftPage = renderGate({ ...snapshot, shift: { ...snapshot.shift, id: 'new-shift' } }, snapshot.shift.id);
+    canCreate = false;
+    readOnlyPage = renderGate(snapshot);
+    assert.equal(readOnlyPage, renderToStaticMarkup(originalPage), 'read-only users are not required to open a cashier shift');
+    canCreate = true;
+    openingPage = renderGate({ ...snapshot, shift: null });
     dialog = renderToStaticMarkup(React.createElement(CloseCashierShiftDialog, {
       snapshot, onCancel() {}, onClosed() {}, onRefresh() {},
     }));
@@ -106,15 +114,35 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     Module._load = load;
   }
   for (const value of ['Cashier Synthetic', 'Start Date', 'Start Time', 'Opening Balance', 'Current Balance', '172.000', '394.000']) {
-    assert.ok(fields.includes(value), value);
+    assert.ok(activePage.includes(value), value);
   }
   for (const value of ['Cashier Report', 'Shift In', 'Shift Out', 'Cash Count', 'Jumlah pecahan 100000', 'Jumlah pecahan 50', 'POS Retail', 'POS Restaurant', 'Payment Summary', 'Cash In', 'Cash Out', 'Expected Cash', 'Net Non-Cash', 'Actual Closing Balance',
     'Difference', 'Deposit Guest Test', 'Close Shift &amp; Logout']) {
     assert.ok(dialog.includes(value), value);
   }
   assert.match(dialog, /disabled=""[^>]*>Close Shift &amp; Logout/);
-  assert.match(wizardDialog, /role="dialog".*Shift Information.*Opening Balance.*Current Balance/);
+  assert.match(activePage, /^<div class="stay-view-timeline">Tape Chart<\/div><dialog/);
+  assert.match(activePage, /<dialog[^>]+aria-label="Shift Information"/);
+  assert.match(activePage, /Lanjut ke Stay View/);
+  assert.match(nextShiftPage, /<dialog[^>]+aria-label="Shift Information"/);
   assert.match(openingPage, /^<div class="stay-view-timeline">Tape Chart<\/div><dialog/);
   assert.match(openingPage, /<dialog[^>]+aria-label="Shift Information — Open Shift"/);
   assert.match(openingPage, /disabled=""[^>]*>Open Shift/);
+});
+
+test('Shift Information is owned exclusively by the cashier modal, never embedded in reservation or other screens', () => {
+  const root = path.resolve(__dirname, '../src');
+  const files = fs.readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.[jt]sx?$/.test(entry.name));
+  for (const file of files) {
+    const filename = path.join(file.parentPath || file.path, file.name);
+    if (filename === path.join(root, 'components/hotel/CashierShift.tsx')) continue;
+    const source = fs.readFileSync(filename, 'utf8');
+    assert.doesNotMatch(source, /\bShiftInformation(?:Dialog)?\b|<ShiftFields\b/, filename);
+  }
+  const modalSource = fs.readFileSync(path.join(root, 'components/hotel/CashierShift.tsx'), 'utf8');
+  assert.equal((modalSource.match(/<ShiftFields\b/g) || []).length, 1);
+  assert.equal((modalSource.match(/<ShiftInformationDialog\b/g) || []).length, 1);
+  assert.match(modalSource, /dialog\.showModal\(\)/);
+  assert.doesNotMatch(modalSource, /export function ShiftInformation|export function ShiftFields/);
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
@@ -45,9 +45,7 @@ export const fetchLogoutShift = () => api.get<ShiftSnapshot>('/auth/logout-statu
 const money = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(value);
 const dateOnly = (value: string) => new Date(value).toLocaleDateString('id-ID');
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
-const ShiftContext = createContext<{ snapshot: ShiftSnapshot | null; error: string }>({ snapshot: null, error: '' });
-
-export function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
+function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
   const s = snapshot.shift;
   if (!s) return null;
   const fields = [
@@ -55,7 +53,7 @@ export function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
     ['Start Time', timeOnly(s.started_at)], ['Opening Balance', money(s.opening_balance)],
     ['Current Balance', money(s.current_balance)], ['As of (waktu lokal)', dateOnly(snapshot.as_of) + ' ' + timeOnly(snapshot.as_of)],
   ];
-  return <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 22px' }}>
+  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '16px 22px' }}>
     {fields.map(([label, value]) => <div key={label}>
       <div className="erp-label" style={{ fontSize: 10 }}>{label}</div>
       <div style={{ fontSize: 12, fontWeight: 700, color: label === 'Current Balance' ? 'var(--brand)' : 'var(--text-main)' }}>{value}</div>
@@ -63,14 +61,37 @@ export function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
   </div>;
 }
 
-export function ShiftInformation() {
-  const { snapshot, error } = useContext(ShiftContext);
-  if (!snapshot?.shift) return null;
-  return <section aria-label="Shift Information" style={{ padding: '9px 14px', borderBottom: '1px solid var(--border)', background: 'var(--surface)', flexShrink: 0 }}>
-    <div style={{ fontSize: 11, fontWeight: 800, marginBottom: 5 }}>Shift Information · <span style={{ color: 'var(--success)' }}>OPEN</span></div>
-    <ShiftFields snapshot={snapshot} />
-    {error && <div role="alert" style={{ marginTop: 6, color: 'var(--danger)', fontSize: 11 }}>{error} (saldo terakhir yang berhasil dimuat)</div>}
-  </section>;
+function ShiftInformationDialog({ snapshot, error, onRefresh, onContinue }: {
+  snapshot: ShiftSnapshot; error: string; onRefresh: () => Promise<void>; onContinue: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
+  if (typeof document === 'undefined' || !snapshot.shift) return null;
+  return createPortal(<dialog ref={dialogRef} className="erp-modal" aria-label="Shift Information"
+    aria-modal="true" style={{ position: 'fixed', inset: 0, margin: 'auto', padding: 0, width: 520, maxWidth: 'calc(100vw - 40px)', border: '1px solid var(--border)', color: 'var(--text-main)' }}
+    onCancel={e => e.preventDefault()}>
+    <div className="erp-modal-header">
+      <div className="erp-modal-title">Shift Information</div>
+      <span style={{ color: 'var(--success)', fontSize: 12, fontWeight: 700 }}>OPEN</span>
+    </div>
+    <div className="erp-modal-body">
+      <ShiftFields snapshot={snapshot} />
+      {error && <div role="alert" style={{ marginTop: 12, color: 'var(--danger)', fontSize: 12 }}>{error} (saldo terakhir yang berhasil dimuat)</div>}
+    </div>
+    <div className="erp-modal-footer">
+      <button type="button" className="erp-btn" disabled={refreshing} onClick={async () => {
+        setRefreshing(true);
+        try { await onRefresh(); } finally { setRefreshing(false); }
+      }}>{refreshing ? 'Memuat...' : 'Refresh'}</button>
+      <button type="button" className="erp-btn erp-btn-primary" autoFocus disabled={refreshing || !!error} onClick={onContinue}>Lanjut ke Stay View</button>
+    </div>
+  </dialog>, document.body);
 }
 
 export function CashierShiftGate({ children }: { children: React.ReactNode }) {
@@ -81,6 +102,7 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reviewedShiftId, setReviewedShiftId] = useState('');
   const requestSequence = useRef(0);
   const openingPending = useRef(false);
   const refresh = useCallback(async () => {
@@ -106,11 +128,12 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
   if (permissionsLoading || (required && !snapshot && !error)) return <LoadingOverlay loading text="Memuat informasi shift..." fullScreen />;
-  // The context supplies the wizard dialogs without changing the Stay View DOM
-  // or consuming any timeline height. Opening a required shift is also a modal.
-  return <ShiftContext.Provider value={{ snapshot, error }}>
+  // Both shift dialogs are independent portals. Acknowledge each active shift
+  // once per visit; refreshing its balance must not reopen the dialog.
+  const activeShift = snapshot?.shift;
+  return <>
     {children}
-    {required && !snapshot?.shift && <OpenShiftDialog
+    {required && !activeShift && <OpenShiftDialog
       opening={opening} setOpening={setOpening} busy={busy} error={error}
       canOpen={!!snapshot} onRefresh={refresh} onOpen={async () => {
         if (openingPending.current || !snapshot || opening.trim() === '') return;
@@ -121,7 +144,10 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
         catch (e) { setError(apiErrorMessage(e, 'Shift gagal dibuka.')); }
         finally { openingPending.current = false; setBusy(false); }
       }} />}
-  </ShiftContext.Provider>;
+    {required && snapshot && activeShift && reviewedShiftId !== activeShift.id && <ShiftInformationDialog
+      key={activeShift.id} snapshot={snapshot} error={error} onRefresh={refresh}
+      onContinue={() => setReviewedShiftId(activeShift.id)} />}
+  </>;
 }
 
 function OpenShiftDialog({ opening, setOpening, busy, error, canOpen, onRefresh, onOpen }: {

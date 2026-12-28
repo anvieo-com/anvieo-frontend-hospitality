@@ -1,6 +1,5 @@
 'use client';
 
-import { ShiftInformation } from '@/components/hotel/CashierShift';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
@@ -1245,7 +1244,6 @@ export default function ReservationWizard({
           onClose={onClose}
           zIndex={110000}
         >
-                <ShiftInformation />
                 {/* ════════════════════════════════════════════════════════════════
                     STEP 1: SELECT RESERVATION INFO (SESUAI GAMBAR USER)
                     ════════════════════════════════════════════════════════════════ */}
@@ -1891,8 +1889,6 @@ export default function ReservationWizard({
                 </button>
               </div>
             </div>
-
-            <ShiftInformation />
 
             {/* Drawer Tabs Bar */}
             <div
