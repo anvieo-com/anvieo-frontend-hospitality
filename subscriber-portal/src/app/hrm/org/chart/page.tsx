@@ -1,507 +1,296 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Plus, Loader2, Save, X, Edit, Trash2, Users } from 'lucide-react';
-import { apiRequest } from '@/lib/api';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { AlertTriangle, Edit, Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
+import { api, apiErrorMessage } from '@/lib/api';
 import Select from '@/components/ThemedSelect';
+import { useEmployees } from '@/components/EmployeeSelect';
 import { useToast } from '@/components/ToastProvider';
-import LoadingOverlay from "@/components/LoadingOverlay";
-import styles from './org-chart.module.css';
+import LoadingOverlay from '@/components/LoadingOverlay';
 import { usePerm } from '@/components/PermissionGate';
+import { buildOrgTree, withDescendants, type OrgDepartment, type OrgPosition, type OrgView, type TreeNode } from './orgTree';
 
 const OrgChartCanvas = dynamic(() => import('./OrgChartCanvas'), {
   ssr: false,
-  loading: () => <div className="erp-empty"><Loader2 className="erp-spin" size={24} /></div>
+  loading: () => <div className="erp-empty"><Loader2 className="erp-spin" size={24} /></div>,
 });
 
-type TabType = 'canvas' | 'positions' | 'departments';
+type Tab = 'canvas' | 'positions' | 'departments';
+type Option = { value: string; label: string };
+type Form =
+  | { kind: 'department'; id?: string; name: string; description: string; parent_id: string }
+  | { kind: 'position'; id?: string; title: string; department_id: string; parent_id: string; employee_ids: string[]; sop_text: string };
 
-const TAB_CONFIG: Record<TabType, { label: string; color: string }> = {
-  canvas:      { label: 'Bagan Organisasi (Canvas)', color: '#6366f1' },
-  positions:   { label: 'Daftar Jabatan', color: '#f59e0b' },
-  departments: { label: 'Daftar Departemen', color: '#10b981' },
+const TABS: Record<Tab, string> = { canvas: 'Bagan Organisasi', positions: 'Daftar Jabatan', departments: 'Daftar Departemen' };
+
+const selectProps = {
+  isSearchable: true,
+  menuPortalTarget: typeof document !== 'undefined' ? document.body : undefined,
+  menuPosition: 'fixed' as const,
+  noOptionsMessage: () => 'Tidak ada data',
+  styles: {
+    control: (base: any) => ({ ...base, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 13, minHeight: 36 }),
+    menuPortal: (base: any) => ({ ...base, zIndex: 99999 }),
+  },
 };
 
 export default function OrgChartPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hrm/org/chart');
-  const [loading, setLoading] = useState(true);
-  const [chartData, setChartData] = useState<{ nodes: any[]; edges: any[] }>({ nodes: [], edges: [] });
-  
-  const [departments, setDepartments] = useState<any[]>([]);
-  const [positions, setPositions] = useState<any[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
-
-  const [activeTab, setActiveTab] = useState<TabType>('canvas');
-  
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalType, setModalType] = useState<'department' | 'position' | 'assign'>('department');
-  const [formData, setFormData] = useState<any>({});
-  
   const { showToast } = useToast();
+  const { employees } = useEmployees();
+  const [tab, setTab] = useState<Tab>('canvas');
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState('');
+  const [departments, setDepartments] = useState<OrgDepartment[]>([]);
+  const [positions, setPositions] = useState<OrgPosition[]>([]);
+  const [view, setView] = useState<OrgView>('department');
+  const [departmentId, setDepartmentId] = useState('');
+  const [form, setForm] = useState<Form | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [hotelName, setHotelName] = useState('');
 
-  const fetchChartData = async () => {
+  const fetchData = useCallback(async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const res = await apiRequest('/hrm/org/chart-data');
-      if (res) {
-        setChartData(res);
-      }
+      const [departmentRows, positionRows] = await Promise.all([api.get('/hrm/org/departments'), api.get('/hrm/org/positions')]);
+      setDepartments(departmentRows || []);
+      setPositions(positionRows || []);
+      setFailed('');
     } catch (error) {
-      console.error(error);
+      setFailed(apiErrorMessage(error, 'Struktur organisasi gagal dimuat.'));
     } finally {
       setLoading(false);
     }
-  };
-
-  const fetchAllData = async () => {
-    try {
-      setLoading(true);
-      const [deptRes, posRes, empRes] = await Promise.all([
-        apiRequest('/hrm/org/departments'),
-        apiRequest('/hrm/org/positions'),
-        apiRequest('/hrm/employees?limit=1000')
-      ]);
-      if (deptRes) setDepartments(deptRes);
-      if (posRes) setPositions(posRes);
-      if (empRes && empRes.items) setEmployees(empRes.items);
-      await fetchChartData();
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  useEffect(() => {
-    fetchAllData();
   }, []);
 
-  const handleNodeClick = (node: any) => {
-    setFormData({
-      id: node.id,
-      title: node.data.label,
-      employee_ids: node.data.employee_ids || []
-    });
-    setModalType('assign');
-    setModalOpen(true);
-  };
+  useEffect(() => {
+    // Tautan dari Daftar Jabatan di HCM membuka tabnya langsung.
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted && wanted in TABS) setTab(wanted as Tab);
+    api.get('/workspace/config').then((config) => setHotelName(config?.tenant?.name || '')).catch(() => {});
+    fetchData();
+  }, [fetchData]);
 
-  const handleSave = async () => {
+  const departmentName = useCallback((id?: string | null) => departments.find((d) => d.id === id)?.name || '', [departments]);
+  const tree = useMemo(
+    () => buildOrgTree(departments, positions, view, departmentId, hotelName || 'Struktur Organisasi'),
+    [departments, positions, view, departmentId, hotelName],
+  );
+  const withoutBoss = positions.filter((p) => !p.parent_id).length;
+
+  const openDepartment = useCallback((d?: OrgDepartment) => setForm({
+    kind: 'department', id: d?.id, name: d?.name || '', description: d?.description || '', parent_id: d?.parent_id || '',
+  }), []);
+  const openPosition = useCallback((p?: OrgPosition) => setForm({
+    kind: 'position', id: p?.id, title: p?.title || '', department_id: p?.department_id || '', parent_id: p?.parent_id || '',
+    employee_ids: p?.employee_ids || [], sop_text: p?.sop_text || '',
+  }), []);
+
+  // Departemen di bagan membuka bagan departemen itu; jabatan membuka datanya.
+  const canOpen = useCallback((item: TreeNode) => (
+    item.kind === 'department' ? !!item.recordId && item.recordId !== departmentId : item.kind === 'position' && canUpdate
+  ), [departmentId, canUpdate]);
+  const openCard = useCallback((item: TreeNode) => {
+    if (item.kind === 'department') setDepartmentId(item.recordId || '');
+    else openPosition(positions.find((p) => p.id === item.recordId));
+  }, [positions, openPosition]);
+
+  const save = async () => {
+    if (!form) return;
+    setSaving(true);
+    const { kind, id, ...values } = form;
+    const payload = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === '' ? null : value]));
     try {
-      let endpoint = '';
-      let method = formData.id && modalType !== 'assign' ? 'PUT' : 'POST';
-      let payload = { ...formData };
-      
-      if (modalType === 'department') {
-        endpoint = `/hrm/org/departments${formData.id ? `/${formData.id}` : ''}`;
-      } else if (modalType === 'position') {
-        endpoint = `/hrm/org/positions${formData.id ? `/${formData.id}` : ''}`;
-      } else if (modalType === 'assign') {
-        endpoint = `/hrm/org/positions/${formData.id}`;
-        method = 'PUT';
-        payload = { employee_ids: formData.employee_ids };
-      }
-
-      await apiRequest(endpoint, { method, body: JSON.stringify(payload) });
+      const url = `/hrm/org/${kind}s${id ? `/${id}` : ''}`;
+      await (id ? api.put(url, payload) : api.post(url, payload));
       showToast('Berhasil disimpan', 'success');
-      setModalOpen(false);
-      setFormData({});
-      fetchAllData();
-    } catch (error: any) {
-      showToast(error.message || 'Gagal menyimpan', 'error');
+      setForm(null);
+      fetchData();
+    } catch (error) {
+      showToast(apiErrorMessage(error, 'Gagal menyimpan'), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDelete = async (type: 'department' | 'position', id: string) => {
-    if (!confirm('Apakah Anda yakin ingin menghapus data ini?')) return;
+  const remove = async (kind: Form['kind'], id: string, name: string) => {
+    if (!confirm(`Hapus ${kind === 'department' ? 'departemen' : 'jabatan'} "${name}"?`)) return;
     try {
-      await apiRequest(`/hrm/org/${type}s/${id}`, { method: 'DELETE' });
+      await api.delete(`/hrm/org/${kind}s/${id}`);
       showToast('Berhasil dihapus', 'success');
-      fetchAllData();
-    } catch (error: any) {
-      showToast(error.message || 'Gagal menghapus', 'error');
+      if (id === departmentId) setDepartmentId('');
+      fetchData();
+    } catch (error) {
+      showToast(apiErrorMessage(error, 'Gagal menghapus'), 'error');
     }
   };
 
-  const handleSaveLayout = async (currentNodes: any[]) => {
-    try {
-      const layoutData = currentNodes.map(n => ({
-        id: n.id,
-        pos_x: n.position.x,
-        pos_y: n.position.y
-      }));
-      await apiRequest('/hrm/org/positions/layout', {
-        method: 'PUT',
-        body: JSON.stringify(layoutData)
-      });
-      showToast('Layout berhasil disimpan', 'success');
-      fetchAllData();
-    } catch (error: any) {
-      showToast(error.message || 'Gagal menyimpan layout', 'error');
-    }
+  const picker = (value: string, options: Option[], onChange: (id: string) => void, placeholder: string) => (
+    <Select {...selectProps} isClearable options={options} value={options.find((o) => o.value === value) || null}
+      onChange={(option) => onChange((option as Option | null)?.value || '')} placeholder={placeholder} />
+  );
+  // Diri sendiri dan bawahannya tidak bisa menjadi atasan.
+  const parentOptions = (): Option[] => {
+    if (!form) return [];
+    const rows = form.kind === 'department' ? departments : positions;
+    const blocked = form.id ? withDescendants(rows, form.id) : new Set<string>();
+    return form.kind === 'department'
+      ? departments.filter((d) => !blocked.has(d.id)).map((d) => ({ value: d.id, label: d.name }))
+      : positions.filter((p) => !blocked.has(p.id))
+        .map((p) => ({ value: p.id, label: [p.title, departmentName(p.department_id)].filter(Boolean).join(' · ') }));
   };
+  const departmentOptions = departments.map((d) => ({ value: d.id, label: d.name }));
+  // Karyawan nonaktif yang masih menempati jabatan ini tetap terlihat di isiannya.
+  const holders = form?.kind === 'position' ? positions.find((p) => p.id === form.id)?.employees || [] : [];
+  const employeeOptions = [...employees, ...holders.filter((h) => !employees.some((e) => e.id === h.id))]
+    .map((e) => ({ value: e.id, label: [e.emp_number, e.name].filter(Boolean).join(' - ') }));
 
-  const employeeDeptMap: Record<string, string> = {};
-  positions.forEach((pos: any) => {
-    const dept = departments.find((d: any) => d.id === pos.department_id);
-    if (dept) {
-      (pos.employee_ids || []).forEach((eid: string) => {
-        employeeDeptMap[eid] = dept.name;
-      });
-    }
-  });
-
-  const employeeOptions = employees.map((e: any) => ({
-    value: e.id,
-    label: `${e.emp_number} - ${e.name}`,
-    emp_number: e.emp_number,
-    name: e.name,
-    department: employeeDeptMap[e.id] || ''
-  }));
-  const departmentOptions = departments.map(d => ({ value: d.id, label: d.name }));
-  const positionOptions = positions.filter(p => p.id !== formData.id).map(p => ({ value: p.id, label: p.title }));
+  const actions = (kind: Form['kind'], id: string, name: string, edit: () => void) => (
+    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+      <div style={{ display: 'inline-flex', gap: 6 }}>
+        {canUpdate && <button className="erp-btn-icon" title={`Ubah ${name}`} onClick={edit}><Edit size={14} /></button>}
+        {canDelete && <button className="erp-btn-icon erp-btn-icon-danger" title={`Hapus ${name}`} onClick={() => remove(kind, id, name)}><Trash2 size={14} /></button>}
+      </div>
+    </td>
+  );
 
   return (
-<div className={styles.container}>
-        
-        {/* Tabs */}
-        <div className={styles.toolbar} style={{ paddingBottom: 0 }}>
-          <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #e2e8f0', width: '100%' }}>
-            {(Object.keys(TAB_CONFIG) as TabType[]).map(tab => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  padding: '8px 14px',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  border: 'none',
-                  background: 'none',
-                  borderBottom: activeTab === tab ? `2px solid ${TAB_CONFIG[tab].color}` : '2px solid transparent',
-                  color: activeTab === tab ? TAB_CONFIG[tab].color : '#64748b',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  transition: 'all 0.15s',
-                  marginBottom: -1,
-                }}
-              >
-                {TAB_CONFIG[tab].label}
-              </button>
-            ))}
-          </div>
+    <div className="erp-page">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 16px', background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
+        <div role="tablist" style={{ display: 'flex', gap: 4, marginRight: 'auto' }}>
+          {(Object.keys(TABS) as Tab[]).map((key) => (
+            <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} style={{
+              padding: '8px 14px', fontSize: 12.5, fontWeight: 600, border: 'none', background: 'none', cursor: 'pointer',
+              color: tab === key ? 'var(--brand)' : 'var(--text-sub)', borderBottom: `2px solid ${tab === key ? 'var(--brand)' : 'transparent'}`,
+            }}>{TABS[key]}</button>
+          ))}
         </div>
+        {tab === 'canvas' && (
+          <>
+            <select className="erp-select" style={{ width: 190 }} aria-label="Susunan bagan" value={view} onChange={(e) => setView(e.target.value as OrgView)}>
+              <option value="department">Per departemen</option>
+              <option value="reporting">Garis atasan jabatan</option>
+            </select>
+            <select className="erp-select" style={{ width: 200 }} aria-label="Departemen" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+              <option value="">Semua departemen</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </>
+        )}
+        {tab === 'positions' && canCreate && <button className="erp-btn erp-btn-primary" onClick={() => openPosition()}><Plus size={14} /> Jabatan</button>}
+        {tab === 'departments' && canCreate && <button className="erp-btn erp-btn-primary" onClick={() => openDepartment()}><Plus size={14} /> Departemen</button>}
+        <button className="erp-btn-icon" title="Muat ulang" onClick={fetchData}><RefreshCw size={14} /></button>
+      </div>
 
-        {/* Content */}
-        <div className={`${styles.gridContent} relative`}>
-          <LoadingOverlay loading={loading} text="Memuat data..." />
-          {activeTab === 'canvas' ? (
-            <div className={styles.tableWrapper} style={{ height: 'calc(100vh - 250px)' }}>
-               <OrgChartCanvas initialNodes={chartData.nodes} initialEdges={chartData.edges} onNodeClick={handleNodeClick} onSaveLayout={handleSaveLayout} />
-            </div>
-          ) : activeTab === 'positions' ? (
-            <div className={styles.tableWrapper}>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '16px', borderBottom: '1px solid #f1f5f9' }}>
-                {canCreate && (
-                  <button 
-                    onClick={() => { setModalType('position'); setFormData({}); setModalOpen(true); }} 
-                    className={styles.btnPrimary} 
-                    style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                  >
-                    <Plus size={15} /> Jabatan
-                  </button>
-                )}
-              </div>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Nama Jabatan</th>
-                    <th>Departemen</th>
-                    <th>Atasan</th>
-                    <th>Karyawan (Penyokong)</th>
-                    <th style={{ textAlign: 'right' }}>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {positions.map(pos => (
-                    <tr key={pos.id}>
-                      <td style={{ fontWeight: 500, color: '#0f172a' }}>{pos.title}</td>
-                      <td>{departments.find(d => d.id === pos.department_id)?.name || '-'}</td>
-                      <td>{positions.find(p => p.id === pos.parent_id)?.title || '-'}</td>
-                      <td>
-                        {pos.employee_name ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <Users size={14} color="#94a3b8"/>
-                            <span style={{ fontSize: 13, fontWeight: 500 }}>{pos.employee_name}</span>
-                          </div>
-                        ) : <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: 13 }}>Kosong</span>}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                          {canUpdate && (
-                            <button 
-                              onClick={() => { setFormData(pos); setModalType('position'); setModalOpen(true); }} 
-                              className={styles.btnSecondary}
-                              style={{ padding: '6px' }}
-                            >
-                              <Edit size={14}/>
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button 
-                              onClick={() => handleDelete('position', pos.id)} 
-                              className={styles.btnSecondary}
-                              style={{ padding: '6px', color: '#ef4444', borderColor: '#fee2e2' }}
-                            >
-                              <Trash2 size={14}/>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {positions.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', padding: '32px 0', color: '#94a3b8' }}>Belum ada data jabatan</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className={styles.tableWrapper}>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '16px', borderBottom: '1px solid #f1f5f9' }}>
-                {canCreate && (
-                  <button 
-                    onClick={() => { setModalType('department'); setFormData({}); setModalOpen(true); }} 
-                    className={styles.btnPrimary} 
-                    style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                  >
-                    <Plus size={15} /> Departemen
-                  </button>
-                )}
-              </div>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Nama Departemen</th>
-                    <th>Deskripsi</th>
-                    <th>Induk Departemen</th>
-                    <th style={{ textAlign: 'right' }}>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {departments.map(dept => (
-                    <tr key={dept.id}>
-                      <td style={{ fontWeight: 500, color: '#0f172a' }}>{dept.name}</td>
-                      <td style={{ color: '#64748b' }}>{dept.description || '-'}</td>
-                      <td>{departments.find(d => d.id === dept.parent_id)?.name || '-'}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                          {canUpdate && (
-                            <button 
-                              onClick={() => { setFormData(dept); setModalType('department'); setModalOpen(true); }} 
-                              className={styles.btnSecondary}
-                              style={{ padding: '6px' }}
-                            >
-                              <Edit size={14}/>
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button 
-                              onClick={() => handleDelete('department', dept.id)} 
-                              className={styles.btnSecondary}
-                              style={{ padding: '6px', color: '#ef4444', borderColor: '#fee2e2' }}
-                            >
-                              <Trash2 size={14}/>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {departments.length === 0 && <tr><td colSpan={4} style={{ textAlign: 'center', padding: '32px 0', color: '#94a3b8' }}>Belum ada data departemen</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
+      {tab === 'canvas' && !loading && view === 'reporting' && withoutBoss > 1 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px', fontSize: 12, color: 'var(--text-sub)', background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)' }}>
+          <AlertTriangle size={14} />
+          <span>{withoutBoss} dari {positions.length} jabatan belum punya atasan, jadi masih berdiri sendiri. Klik jabatannya untuk mengisi atasan langsung.</span>
         </div>
+      )}
 
-        {/* MODAL */}
-        {modalOpen && (
-          <div style={{
-            position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 16, backgroundColor: 'rgba(15, 23, 42, 0.5)', backdropFilter: 'blur(4px)'
-          }}>
-            <div style={{
-              backgroundColor: 'white', borderRadius: 12, boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-              width: '100%', maxWidth: 500, display: 'flex', flexDirection: 'column', maxHeight: '90vh', overflow: 'hidden'
-            }}>
-              <div style={{
-                padding: '16px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                backgroundColor: '#f8fafc'
-              }}>
-                <h3 style={{ fontWeight: 600, color: '#0f172a', margin: 0, fontSize: 16 }}>
-                  {modalType === 'department' ? (formData.id ? 'Edit Departemen' : 'Tambah Departemen') :
-                   modalType === 'position' ? (formData.id ? 'Edit Jabatan' : 'Tambah Jabatan') :
-                   `Tetapkan Karyawan - ${formData.title}`}
-                </h3>
-                <button onClick={() => setModalOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: 4 }}>
-                  <X size={20}/>
-                </button>
-              </div>
-              
-              <div style={{ padding: 24, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {modalType === 'department' && (
-                  <>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Nama Departemen</label>
-                      <input type="text" className="erp-input" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Cth: IT Development" />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Deskripsi</label>
-                      <textarea className="erp-input" style={{ minHeight: 100 }} value={formData.description || ''} onChange={e => setFormData({...formData, description: e.target.value})} placeholder="Deskripsi opsional..." />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Induk Departemen</label>
-                      <Select
-                        options={[{ value: '', label: '- Tidak ada (Root) -' }, ...departmentOptions.filter(d => d.value !== formData.id)]}
-                        value={departmentOptions.find(d => d.value === formData.parent_id) || { value: '', label: '- Tidak ada (Root) -' }}
-                        onChange={(opt: any) => setFormData({...formData, parent_id: opt?.value || null})}
-                        isSearchable
-                        menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
-                        menuPosition="fixed"
-                        placeholder="Cari departemen..."
-                        styles={{
-                          control: (base) => ({
-                            ...base,
-                            borderColor: 'var(--border-strong)',
-                            '&:hover': { borderColor: '#94a3b8' },
-                            boxShadow: 'none',
-                            fontSize: 13,
-                            minHeight: '36px'
-                          }),
-                          menuPortal: (base) => ({ ...base, zIndex: 99999 })
-                        }}
-                      />
-                    </div>
-                  </>
-                )}
-                
-                {modalType === 'position' && (
-                  <>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Nama Jabatan</label>
-                      <input type="text" className="erp-input" value={formData.title || ''} onChange={e => setFormData({...formData, title: e.target.value})} placeholder="Cth: Frontend Engineer" />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Departemen</label>
-                      <Select
-                        options={[{ value: '', label: '- Pilih Departemen -' }, ...departmentOptions]}
-                        value={departmentOptions.find(d => d.value === formData.department_id) || null}
-                        onChange={(opt: any) => setFormData({...formData, department_id: opt?.value || null})}
-                        isClearable
-                        isSearchable
-                        menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
-                        menuPosition="fixed"
-                        placeholder="Cari departemen..."
-                        styles={{
-                          control: (base) => ({
-                            ...base,
-                            borderColor: 'var(--border-strong)',
-                            '&:hover': { borderColor: '#94a3b8' },
-                            boxShadow: 'none',
-                            fontSize: 13,
-                            minHeight: '36px'
-                          }),
-                          menuPortal: (base) => ({ ...base, zIndex: 99999 })
-                        }}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Atasan Langsung (Reports To)</label>
-                      <Select
-                        options={[{ value: '', label: '- Pucuk Pimpinan (Root) -' }, ...positionOptions]}
-                        value={positionOptions.find(p => p.value === formData.parent_id) || null}
-                        onChange={(opt: any) => setFormData({...formData, parent_id: opt?.value || null})}
-                        isClearable
-                        isSearchable
-                        menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
-                        menuPosition="fixed"
-                        placeholder="Cari jabatan..."
-                        styles={{
-                          control: (base) => ({
-                            ...base,
-                            borderColor: 'var(--border-strong)',
-                            '&:hover': { borderColor: '#94a3b8' },
-                            boxShadow: 'none',
-                            fontSize: 13,
-                            minHeight: '36px'
-                          }),
-                          menuPortal: (base) => ({ ...base, zIndex: 99999 })
-                        }}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Standar Operasional Prosedur (SOP)</label>
-                      <textarea className="erp-input" style={{ minHeight: 120, resize: 'vertical' }} value={formData.sop_text || ''} onChange={e => setFormData({...formData, sop_text: e.target.value})} placeholder="Deskripsi tugas dan SOP untuk jabatan ini..." />
-                    </div>
-                  </>
-                )}
-  
-                {modalType === 'assign' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Pilih Karyawan untuk menempati "{formData.title}"</label>
-                    <Select
-                      isMulti
-                      options={employeeOptions}
-                      value={employeeOptions.filter(o => (formData.employee_ids || []).includes(o.value))}
-                      onChange={(vals: any) => setFormData({...formData, employee_ids: vals ? vals.map((v: any) => v.value) : []})}
-                      filterOption={(option: any, inputValue: string) => {
-                        if (inputValue.length < 3) return true;
-                        const search = inputValue.toLowerCase();
-                        return (
-                          (option.data.emp_number || '').toLowerCase().includes(search) ||
-                          (option.data.name || '').toLowerCase().includes(search)
-                        );
-                      }}
-                      formatOptionLabel={(option: any) => (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span style={{ fontWeight: 500, fontSize: 12 }}>{option.emp_number} - {option.name}</span>
-                          {option.department && (
-                            <span style={{ fontSize: 11, color: '#94a3b8' }}>{option.department}</span>
-                          )}
-                        </div>
-                      )}
-                      isSearchable
-                      menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
-                      menuPosition="fixed"
-                      placeholder="Ketik min. 3 karakter untuk mencari..."
-                      styles={{
-                        control: (base) => ({
-                          ...base,
-                          borderColor: 'var(--border-strong)',
-                          '&:hover': { borderColor: '#94a3b8' },
-                          boxShadow: 'none',
-                          fontSize: 13,
-                          minHeight: '36px'
-                        }),
-                        menuPortal: (base) => ({ ...base, zIndex: 99999 })
-                      }}
-                    />
-                    <p style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>Karyawan yang dipilih akan tampil di bagan organisasi pada posisi ini.</p>
-                  </div>
-                )}
-              </div>
-  
-              <div style={{
-                padding: '16px 24px', borderTop: '1px solid #f1f5f9', backgroundColor: '#f8fafc',
-                display: 'flex', justifyContent: 'flex-end', gap: 8
-              }}>
-                <button onClick={() => setModalOpen(false)} className={styles.btnSecondary}>Batal</button>
-                <button onClick={handleSave} className={styles.btnPrimary} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Save size={15} /> Simpan
-                </button>
-              </div>
-            </div>
-          </div>
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative', background: 'var(--surface)' }}>
+        <LoadingOverlay loading={loading} text="Memuat data..." />
+        {failed ? (
+          <div className="erp-empty"><AlertTriangle size={28} /><span>{failed}</span></div>
+        ) : tab === 'canvas' ? (
+          departments.length + positions.length > 0
+            ? <OrgChartCanvas tree={tree} view={view} canOpen={canOpen} onOpen={openCard} />
+            : !loading && <div className="erp-empty">Belum ada departemen atau jabatan.</div>
+        ) : tab === 'positions' ? (
+          <table className="erp-table">
+            <thead><tr><th>Nama Jabatan</th><th>Departemen</th><th>Atasan Langsung</th><th>Karyawan</th><th style={{ textAlign: 'right' }}>Aksi</th></tr></thead>
+            <tbody>
+              {positions.map((p) => (
+                <tr key={p.id}>
+                  <td style={{ fontWeight: 600 }}>{p.title}</td>
+                  <td>{departmentName(p.department_id) || '-'}</td>
+                  <td>{positions.find((boss) => boss.id === p.parent_id)?.title || '-'}</td>
+                  <td>{p.employees.map((e) => e.name).join(', ') || <em style={{ color: 'var(--text-faint)' }}>Belum terisi</em>}</td>
+                  {actions('position', p.id, p.title, () => openPosition(p))}
+                </tr>
+              ))}
+              {!positions.length && !loading && <tr><td colSpan={5} style={{ textAlign: 'center' }}>Belum ada data jabatan</td></tr>}
+            </tbody>
+          </table>
+        ) : (
+          <table className="erp-table">
+            <thead><tr><th>Nama Departemen</th><th>Deskripsi</th><th>Induk Departemen</th><th>Jabatan</th><th style={{ textAlign: 'right' }}>Aksi</th></tr></thead>
+            <tbody>
+              {departments.map((d) => (
+                <tr key={d.id}>
+                  <td style={{ fontWeight: 600 }}>{d.name}</td>
+                  <td>{d.description || '-'}</td>
+                  <td>{departmentName(d.parent_id) || '-'}</td>
+                  <td>{positions.filter((p) => p.department_id === d.id).length}</td>
+                  {actions('department', d.id, d.name, () => openDepartment(d))}
+                </tr>
+              ))}
+              {!departments.length && !loading && <tr><td colSpan={5} style={{ textAlign: 'center' }}>Belum ada data departemen</td></tr>}
+            </tbody>
+          </table>
         )}
       </div>
-);
+
+      {form && (
+        <div className="erp-modal-overlay" onClick={() => !saving && setForm(null)}>
+          <div className="erp-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <span className="erp-modal-title">{form.id ? 'Ubah' : 'Tambah'} {form.kind === 'department' ? 'Departemen' : 'Jabatan'}</span>
+              <button className="erp-modal-close" onClick={() => setForm(null)}><X size={18} /></button>
+            </div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {form.kind === 'department' ? (
+                <>
+                  <div className="erp-field">
+                    <label className="erp-label">Nama Departemen</label>
+                    <input className="erp-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Contoh: Front Office" />
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Induk Departemen</label>
+                    {picker(form.parent_id, parentOptions(), (id) => setForm({ ...form, parent_id: id }), 'Tidak ada (departemen utama)')}
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Deskripsi</label>
+                    <textarea className="erp-input erp-textarea" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="erp-field">
+                    <label className="erp-label">Nama Jabatan</label>
+                    <input className="erp-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Contoh: Front Desk Agent" />
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Departemen</label>
+                    {picker(form.department_id, departmentOptions, (id) => setForm({ ...form, department_id: id }), 'Pilih departemen...')}
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Atasan Langsung</label>
+                    {picker(form.parent_id, parentOptions(), (id) => setForm({ ...form, parent_id: id }), 'Tidak ada (pucuk pimpinan)')}
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Karyawan</label>
+                    <Select {...selectProps} isMulti options={employeeOptions}
+                      value={employeeOptions.filter((o) => form.employee_ids.includes(o.value))}
+                      onChange={(options) => setForm({ ...form, employee_ids: (options as readonly Option[]).map((o) => o.value) })}
+                      placeholder="Cari NIP atau nama..." />
+                  </div>
+                  <div className="erp-field">
+                    <label className="erp-label">Standar Operasional Prosedur (SOP)</label>
+                    <textarea className="erp-input erp-textarea" rows={4} value={form.sop_text} onChange={(e) => setForm({ ...form, sop_text: e.target.value })} />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="erp-modal-footer">
+              <button className="erp-btn erp-btn-secondary" onClick={() => setForm(null)}>Batal</button>
+              <button className="erp-btn erp-btn-primary" onClick={save} disabled={saving}><Save size={14} /> {saving ? 'Menyimpan...' : 'Simpan'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

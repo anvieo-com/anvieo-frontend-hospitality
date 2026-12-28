@@ -2,7 +2,7 @@
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest } from '@/lib/api';
-import Select from '@/components/ThemedSelect';
+import { placementFields, usePlacementLists } from '@/lib/placement';
 import {
   Plus, Search, Loader2, MapPin, X, Check, RefreshCw, FileText,
   Trash2, User, Navigation, Building2, Phone, Clock, Globe,
@@ -102,7 +102,7 @@ export default function TitikAbsensiPage() {
     loading?: boolean;
   } | null>(null);
 
-  const [masters, setMasters] = useState({ organisasi: [], wilayah: [], cabang: [] });
+  const placementLists = usePlacementLists();
 
   const [form, setForm] = useState({
     nama_lokasi: '', id_organisasi: '', id_wilayah: '', id_cabang: '',
@@ -120,18 +120,7 @@ export default function TitikAbsensiPage() {
     } finally { setLoading(false); }
   };
 
-  const fetchMasters = async () => {
-    try {
-      const [orgRes, wilRes, cabRes] = await Promise.all([
-        apiRequest('/hrm/masters/organisasi').catch(() => []),
-        apiRequest('/hrm/masters/wilayah').catch(() => []),
-        apiRequest('/hrm/masters/cabang').catch(() => []),
-      ]);
-      setMasters({ organisasi: orgRes || [], wilayah: wilRes || [], cabang: cabRes || [] });
-    } catch {}
-  };
-
-  useEffect(() => { fetchRequests(); fetchMasters(); fetchHistory(); }, []);
+  useEffect(() => { fetchRequests(); fetchHistory(); }, []);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
 
   const fetchHistory = async () => {
@@ -177,7 +166,7 @@ export default function TitikAbsensiPage() {
     setShowDrawer(true);
   };
 
-  const openView = async (item: any) => {
+  const openView = (item: any) => {
     setForm({
       nama_lokasi: item.nama_lokasi || '', id_organisasi: item.id_organisasi?.toString() || '',
       id_wilayah: item.id_wilayah?.toString() || '', id_cabang: item.id_cabang?.toString() || '',
@@ -187,7 +176,6 @@ export default function TitikAbsensiPage() {
     });
     setViewItem(item);
     setShowDrawer(true);
-    if (masters.organisasi.length === 0) await fetchMasters();
   };
 
   const handleSave = async () => {
@@ -200,9 +188,9 @@ export default function TitikAbsensiPage() {
         reason: form.reason || null, nama_lokasi: form.nama_lokasi || null,
         alamat: form.alamat || null, pic: form.pic || null, phone: form.phone || null,
         timezone: form.timezone || null,
-        id_organisasi: form.id_organisasi ? parseInt(form.id_organisasi) : null,
-        id_wilayah: form.id_wilayah ? parseInt(form.id_wilayah) : null,
-        id_cabang: form.id_cabang ? parseInt(form.id_cabang) : null,
+        id_organisasi: form.id_organisasi || null,
+        id_wilayah: form.id_wilayah || null,
+        id_cabang: form.id_cabang || null,
       };
       if (!viewItem) {
         try {
@@ -235,7 +223,6 @@ export default function TitikAbsensiPage() {
     if (!item.lat || !item.long) missing.push('Latitude/Longitude');
     if (!item.timezone) missing.push('Timezone');
     if (!item.id_organisasi) missing.push('Unit Bisnis');
-    if (!item.id_wilayah) missing.push('Wilayah');
     if (!item.id_cabang) missing.push('Cabang');
     if (missing.length > 0) {
       setToast({ message: `Lengkapi data berikut: ${missing.join(', ')}`, type: 'error' });
@@ -352,35 +339,6 @@ export default function TitikAbsensiPage() {
   });
 
   const formatDateTime = (d?: string) => d ? new Date(d).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
-
-  const orgOptions = masters.organisasi.map((o: any) => ({ value: o.id, label: o.name }));
-  const selectedOrg = masters.organisasi.find((o: any) => String(o.id) === String(form.id_organisasi)) as any;
-  const selectedWil = masters.wilayah.find((w: any) => String(w.id) === String(form.id_wilayah)) as any;
-
-  const wilOptions = masters.wilayah
-    .filter((w: any) => {
-      if (!form.id_organisasi) return true;
-      return selectedOrg && w.jenis_bisnis === selectedOrg.name;
-    })
-    .map((w: any) => ({ value: w.id, label: w.name }));
-
-  const cabOptions = masters.cabang
-    .filter((c: any) => {
-      if (!form.id_wilayah) return true;
-      return selectedWil && c.id_prov === selectedWil.id_prov && c.jenis_bisnis === selectedWil.jenis_bisnis;
-    })
-    .map((c: any) => ({ value: c.id, label: c.name }));
-
-  const ensureOption = (options: any[], value: string) => {
-    if (!value) return options;
-    if (options.some(o => String(o.value) === String(value))) return options;
-    const master = [...masters.organisasi, ...masters.wilayah, ...masters.cabang].find((m: any) => String(m.id) === String(value)) as any;
-    return [{ value: Number(value), label: master?.name || `ID: ${value}` }, ...options];
-  };
-
-  const finalOrgOptions = ensureOption(orgOptions, form.id_organisasi);
-  const finalWilOptions = ensureOption(wilOptions, form.id_wilayah);
-  const finalCabOptions = ensureOption(cabOptions, form.id_cabang);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 48px)', overflow: 'hidden', background: 'white' }}>
@@ -562,42 +520,20 @@ export default function TitikAbsensiPage() {
                   <input className="erp-input" value={form.nama_lokasi} onChange={e => setForm({ ...form, nama_lokasi: e.target.value })} placeholder="Cth: Gudang Mitra Maklom PB" />
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Unit Bisnis</label>
-                    <Select
-                      options={[{ value: '', label: 'Pilih Unit Bisnis' }, ...finalOrgOptions]}
-                      value={form.id_organisasi ? finalOrgOptions.find(o => String(o.value) === String(form.id_organisasi)) || null : null}
-                      onChange={(opt: any) => setForm({ ...form, id_organisasi: opt?.value?.toString() || '', id_wilayah: '', id_cabang: '' })}
-                    isSearchable placeholder="Cari unit bisnis..."
-                    menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                    styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Wilayah</label>
-                    <Select
-                      options={[{ value: '', label: 'Pilih Wilayah' }, ...finalWilOptions]}
-                      value={form.id_wilayah ? finalWilOptions.find(w => String(w.value) === String(form.id_wilayah)) || null : null}
-                      onChange={(opt: any) => setForm({ ...form, id_wilayah: opt?.value?.toString() || '', id_cabang: '' })}
-                      isSearchable isDisabled={!form.id_organisasi} placeholder="Cari wilayah..."
-                      menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                      styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
-                    />
-                  </div>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Cabang</label>
-                    <Select
-                      options={[{ value: '', label: 'Pilih Cabang' }, ...finalCabOptions]}
-                      value={form.id_cabang ? finalCabOptions.find(c => String(c.value) === String(form.id_cabang)) || null : null}
-                      onChange={(opt: any) => setForm({ ...form, id_cabang: opt?.value?.toString() || '' })}
-                      isSearchable isDisabled={!form.id_wilayah} placeholder="Cari cabang..."
-                      menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined} menuPosition="fixed"
-                      styles={{ control: (b) => ({ ...b, borderColor: 'var(--border-strong)', boxShadow: 'none', fontSize: 11, minHeight: '32px', padding: '0 2px' }), singleValue: (b) => ({ ...b, fontSize: 11 }), placeholder: (b) => ({ ...b, fontSize: 11 }), option: (b) => ({ ...b, fontSize: 11, padding: '4px 8px' }), menu: (b) => ({ ...b, fontSize: 11 }), menuPortal: (b) => ({ ...b, zIndex: 99999 }) }}
-                    />
-                  </div>
-                </div>
+                {placementFields(placementLists, { organisasi: form.id_organisasi, wilayah: form.id_wilayah, cabang: form.id_cabang, gudang: '' })
+                  .filter(field => field.level !== 'gudang')
+                  .map(field => (
+                    <div className="erp-field" key={field.level}>
+                      <label className="erp-label">{field.label}</label>
+                      <select className="erp-select" value={field.value} onChange={e => {
+                        const next = field.pick(e.target.value);
+                        setForm({ ...form, id_organisasi: next.organisasi, id_wilayah: next.wilayah, id_cabang: next.cabang });
+                      }}>
+                        <option value="">Pilih {field.label}</option>
+                        {field.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </div>
+                  ))}
 
                 <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: 12, fontSize: 10, fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Informasi Kontak</div>
 

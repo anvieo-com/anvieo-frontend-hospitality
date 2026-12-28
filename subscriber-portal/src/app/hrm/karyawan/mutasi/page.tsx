@@ -1,5 +1,6 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
+import { NO_PLACEMENT, PLACEMENT_LEVELS, placementFields, usePlacementLists, type PlacementValue } from '@/lib/placement';
 import { useState, useEffect, useCallback } from 'react';
 import { apiErrorMessage, apiRequest } from '@/lib/api';
 import EmployeeSelect, { useEmployees } from '@/components/EmployeeSelect';
@@ -10,14 +11,15 @@ export default function KaryawanMutasiPage() {
   const [items, setItems] = useState<any[]>([]);
   const { employees } = useEmployees();
   const [positions, setPositions] = useState<any[]>([]);
-  const [organisasi, setOrganisasi] = useState<any[]>([]);
+  const placementLists = usePlacementLists();
+  const [place, setPlace] = useState(NO_PLACEMENT);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showDrawer, setShowDrawer] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({
     employee_id: '', mutation_type: '', effective_date: '',
-    new_position_id: '', new_id_organisasi: '',
+    new_position_id: '',
     reason: '', document_url: ''
   });
   const [saving, setSaving] = useState(false);
@@ -44,14 +46,14 @@ export default function KaryawanMutasiPage() {
     const load = (path: string, set: (rows: any[]) => void) =>
       apiRequest(path).then((rows: any) => set(Array.isArray(rows) ? rows : [])).catch(() => {});
     load('/hrm/org/positions', setPositions);
-    load('/hrm/masters/organisasi', setOrganisasi);
   }, [fetchData]);
 
   const openAdd = () => {
     setEditId(null);
+    setPlace(NO_PLACEMENT);
     setForm({
       employee_id: '', mutation_type: '', effective_date: '',
-      new_position_id: '', new_id_organisasi: '',
+      new_position_id: '',
       reason: '', document_url: ''
     });
     setShowDrawer(true);
@@ -59,12 +61,12 @@ export default function KaryawanMutasiPage() {
 
   const openEdit = (item: any) => {
     setEditId(item.id);
+    setPlace(Object.fromEntries(PLACEMENT_LEVELS.map(level => [level, String(item[`new_id_${level}`] ?? '')])) as PlacementValue);
     setForm({
       employee_id: item.employee_id || '',
       mutation_type: item.mutation_type || '',
       effective_date: item.effective_date || '',
       new_position_id: item.new_position_id || '',
-      new_id_organisasi: String(item.new_id_organisasi ?? ''),
       reason: item.reason || '',
       document_url: item.document_url || ''
     });
@@ -87,7 +89,7 @@ export default function KaryawanMutasiPage() {
         ...(editId ? {} : {
           employee_id: form.employee_id,
           new_position_id: form.new_position_id || null,
-          new_id_organisasi: form.new_id_organisasi || null,
+          ...Object.fromEntries(PLACEMENT_LEVELS.map(level => [`new_id_${level}`, place[level] || null])),
         }),
       };
       const url = editId ? `${endpoint}/${editId}` : endpoint;
@@ -231,13 +233,15 @@ export default function KaryawanMutasiPage() {
                       {positions.map((o: any) => <option key={o.id} value={o.id}>{o.title}</option>)}
                     </select>
                   </div>
-                  <div className="erp-field">
-                    <label className="erp-label">Organisasi</label>
-                    <select className="erp-select" value={form.new_id_organisasi} disabled={!!editId} onChange={e => setForm({ ...form, new_id_organisasi: e.target.value })}>
-                      <option value="">Tidak berubah</option>
-                      {organisasi.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
-                  </div>
+                  {placementFields(placementLists, place).map(field => (
+                    <div className="erp-field" key={field.level}>
+                      <label className="erp-label">{field.label}</label>
+                      <select className="erp-select" value={field.value} disabled={!!editId} onChange={e => setPlace(field.pick(e.target.value))}>
+                        <option value="">Tidak berubah</option>
+                        {field.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </div>
+                  ))}
                 </div>
               </div>
               <div className="erp-field" style={{ marginBottom: 16 }}>
