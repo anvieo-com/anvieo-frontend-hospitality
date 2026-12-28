@@ -775,6 +775,8 @@ button { background: none; border: none; cursor: pointer; font-family: inherit; 
 .erp-drawer.erp-drawer-90, .erp-drawer-90 { width: 90vw !important; min-width: 90vw !important; max-width: 90vw !important; }
 /* Slider kerja front desk: 80% layar, tetapi tidak lebih sempit dari isi formulirnya */
 .erp-drawer.erp-drawer-wide { width: max(80vw, min(1000px, 100vw)) !important; min-width: 0 !important; max-width: none !important; }
+/* Lembar isian tamu (detail reservasi, walk-in, reservasi, booking): layar penuh */
+.erp-drawer.erp-drawer-full { width: 100vw !important; min-width: 0 !important; max-width: none !important; }
 @media (max-width: 768px) {
   .erp-drawer.erp-drawer-40, .erp-drawer-40,
   .erp-drawer.erp-drawer-60, .erp-drawer-60,

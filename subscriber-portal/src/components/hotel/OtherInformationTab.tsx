@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import form from './stayForm.module.css';
 import {
   Printer, Plus, Settings, UserCog, AlertTriangle, Check, X,
   ShieldAlert, BedDouble, FileText, CheckSquare, Square
@@ -292,35 +293,19 @@ export default function OtherInformationTab({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: '100%',
+        flex: 1,
         width: '100%',
-        overflow: 'hidden',
         boxSizing: 'border-box',
         gap: 6
       }}
     >
-      {/* 3-COLUMN COMPACT GRID MATCHING USER SCREENSHOT EXACTLY */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1.35fr 1fr',
-          gap: 8,
-          flex: 1,
-          minHeight: 0,
-          height: '100%',
-          overflow: 'hidden'
-        }}
-      >
-        {/* ============================================================== */}
-        {/* KOLOM 1: ARRIVAL INFORMATION & DEPARTURE INFORMATION           */}
-        {/* ============================================================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0, height: '100%' }}>
-          {/* BOX 1: ARRIVAL INFORMATION */}
+      <div className={`${form.sheet} ${form.cols} ${form.travel}`}>
+        <div className={form.col}>
+          {/* Arrival information */}
           <div
-            className="erp-card"
+            className={`erp-card ${form.narrow}`}
             style={{
-              flex: 1,
-              minHeight: 0,
+              flex: '1 0 auto',
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -331,10 +316,10 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
-                fontSize: 11,
+                fontSize: 'var(--fs-t)',
                 fontWeight: 700,
                 color: 'var(--text-main)',
                 flexShrink: 0
@@ -345,26 +330,21 @@ export default function OtherInformationTab({
 
             <div
               style={{
-                padding: '8px 10px',
-                flex: 1,
+                padding: 'var(--card-pad)',
+                flex: '1 0 auto',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'flex-start',
-                gap: 5,
-                overflowY: 'auto'
+                gap: 'var(--gap)',
               }}
             >
-              {/* Mode */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Mode
-                </label>
+              <div className={form.field}>
+                <label>Mode</label>
                 <select
                   className="erp-select"
                   value={data.arrival_mode || 'Select'}
                   onChange={e => update({ arrival_mode: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {MODE_OPTIONS.map(m => (
                     <option key={m} value={m}>{m}</option>
@@ -372,17 +352,13 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* Name (Carrier) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Name
-                </label>
+              <div className={form.field}>
+                <label>Name</label>
                 <select
                   className="erp-select"
                   value={data.arrival_name || 'Select'}
                   onChange={e => update({ arrival_name: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {CARRIER_OPTIONS.map(c => (
                     <option key={c} value={c}>{c}</option>
@@ -390,11 +366,8 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* No. */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  No.
-                </label>
+              <div className={form.field}>
+                <label>No.</label>
                 <input
                   type="text"
                   className="erp-input"
@@ -402,21 +375,16 @@ export default function OtherInformationTab({
                   value={data.arrival_no || ''}
                   onChange={e => update({ arrival_no: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 />
               </div>
 
-              {/* Station */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Station
-                </label>
+              <div className={form.field}>
+                <label>Station</label>
                 <select
                   className="erp-select"
                   value={data.arrival_station || 'Select'}
                   onChange={e => update({ arrival_station: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {STATION_OPTIONS.map(s => (
                     <option key={s} value={s}>{s}</option>
@@ -424,12 +392,9 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* Arrival Date & Time with Checkboxes */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Arrival Date
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+              <div className={form.field}>
+                <label>Arrival Date</label>
+                <div className={form.row}>
                   <input
                     type="checkbox"
                     checked={data.arrival_date_enabled !== false}
@@ -444,7 +409,6 @@ export default function OtherInformationTab({
                     value={data.arrival_date || checkInDate}
                     onChange={e => update({ arrival_date: e.target.value })}
                     disabled={readOnly || data.arrival_date_enabled === false}
-                    style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 4px', borderRadius: 2 }}
                   />
                   <input
                     type="checkbox"
@@ -460,17 +424,13 @@ export default function OtherInformationTab({
                     value={data.arrival_time || checkInTime || '14:00'}
                     onChange={e => update({ arrival_time: e.target.value })}
                     disabled={readOnly || data.arrival_time_enabled === false}
-                    style={{ height: 23, fontSize: 10, width: 62, flexShrink: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
               </div>
 
-              {/* Pick Up Date & Time with Checkboxes */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Pick Up Date
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+              <div className={form.field}>
+                <label>Pick Up Date</label>
+                <div className={form.row}>
                   <input
                     type="checkbox"
                     checked={Boolean(data.pickup_date_enabled)}
@@ -485,7 +445,6 @@ export default function OtherInformationTab({
                     value={data.pickup_date || checkInDate}
                     onChange={e => update({ pickup_date: e.target.value })}
                     disabled={readOnly || !data.pickup_date_enabled}
-                    style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 4px', borderRadius: 2 }}
                   />
                   <input
                     type="checkbox"
@@ -501,25 +460,22 @@ export default function OtherInformationTab({
                     value={data.pickup_time || '14:00'}
                     onChange={e => update({ pickup_time: e.target.value })}
                     disabled={readOnly || !data.pickup_time_enabled}
-                    style={{ height: 23, fontSize: 10, width: 62, flexShrink: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
               </div>
 
-              {/* Weekdays Display */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: 'var(--text-sub)' }}>
-                <span style={{ fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>Weekdays</span>
-                <span style={{ fontWeight: 600, color: 'var(--brand)', paddingLeft: 2 }}>{displayArrivalWeekday}</span>
+              <div className={form.field}>
+                <span className={form.label}>Weekdays</span>
+                <span style={{ fontWeight: 600, fontSize: 'var(--fs)', color: 'var(--brand)' }}>{displayArrivalWeekday}</span>
               </div>
             </div>
           </div>
 
-          {/* BOX 2: DEPARTURE INFORMATION */}
+          {/* Departure information */}
           <div
-            className="erp-card"
+            className={`erp-card ${form.narrow}`}
             style={{
-              flex: 1,
-              minHeight: 0,
+              flex: '1 0 auto',
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -530,10 +486,10 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
-                fontSize: 11,
+                fontSize: 'var(--fs-t)',
                 fontWeight: 700,
                 color: 'var(--text-main)',
                 flexShrink: 0
@@ -544,26 +500,21 @@ export default function OtherInformationTab({
 
             <div
               style={{
-                padding: '8px 10px',
-                flex: 1,
+                padding: 'var(--card-pad)',
+                flex: '1 0 auto',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'flex-start',
-                gap: 5,
-                overflowY: 'auto'
+                gap: 'var(--gap)',
               }}
             >
-              {/* Mode */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Mode
-                </label>
+              <div className={form.field}>
+                <label>Mode</label>
                 <select
                   className="erp-select"
                   value={data.departure_mode || 'Select'}
                   onChange={e => update({ departure_mode: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {MODE_OPTIONS.map(m => (
                     <option key={m} value={m}>{m}</option>
@@ -571,17 +522,13 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* Name (Carrier) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Name
-                </label>
+              <div className={form.field}>
+                <label>Name</label>
                 <select
                   className="erp-select"
                   value={data.departure_name || 'Select'}
                   onChange={e => update({ departure_name: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {CARRIER_OPTIONS.map(c => (
                     <option key={c} value={c}>{c}</option>
@@ -589,11 +536,8 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* No. */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  No.
-                </label>
+              <div className={form.field}>
+                <label>No.</label>
                 <input
                   type="text"
                   className="erp-input"
@@ -601,21 +545,16 @@ export default function OtherInformationTab({
                   value={data.departure_no || ''}
                   onChange={e => update({ departure_no: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 />
               </div>
 
-              {/* Station */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Station
-                </label>
+              <div className={form.field}>
+                <label>Station</label>
                 <select
                   className="erp-select"
                   value={data.departure_station || 'Select'}
                   onChange={e => update({ departure_station: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                 >
                   {STATION_OPTIONS.map(s => (
                     <option key={s} value={s}>{s}</option>
@@ -623,12 +562,9 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* Departure Dt. & Time with Checkboxes */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Departure Dt.
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+              <div className={form.field}>
+                <label>Departure Dt.</label>
+                <div className={form.row}>
                   <input
                     type="checkbox"
                     checked={data.departure_date_enabled !== false}
@@ -643,7 +579,6 @@ export default function OtherInformationTab({
                     value={data.departure_date || checkOutDate}
                     onChange={e => update({ departure_date: e.target.value })}
                     disabled={readOnly || data.departure_date_enabled === false}
-                    style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 4px', borderRadius: 2 }}
                   />
                   <input
                     type="checkbox"
@@ -659,17 +594,13 @@ export default function OtherInformationTab({
                     value={data.departure_time || checkOutTime || '12:00'}
                     onChange={e => update({ departure_time: e.target.value })}
                     disabled={readOnly || data.departure_time_enabled === false}
-                    style={{ height: 23, fontSize: 10, width: 62, flexShrink: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
               </div>
 
-              {/* Drop Off Dt. & Time with Checkboxes */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>
-                  Drop Off Dt.
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+              <div className={form.field}>
+                <label>Drop Off Dt.</label>
+                <div className={form.row}>
                   <input
                     type="checkbox"
                     checked={Boolean(data.dropoff_date_enabled)}
@@ -684,7 +615,6 @@ export default function OtherInformationTab({
                     value={data.dropoff_date || checkOutDate}
                     onChange={e => update({ dropoff_date: e.target.value })}
                     disabled={readOnly || !data.dropoff_date_enabled}
-                    style={{ height: 23, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 4px', borderRadius: 2 }}
                   />
                   <input
                     type="checkbox"
@@ -700,30 +630,24 @@ export default function OtherInformationTab({
                     value={data.dropoff_time || '12:00'}
                     onChange={e => update({ dropoff_time: e.target.value })}
                     disabled={readOnly || !data.dropoff_time_enabled}
-                    style={{ height: 23, fontSize: 10, width: 62, flexShrink: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
               </div>
 
-              {/* Weekdays Display */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: 'var(--text-sub)' }}>
-                <span style={{ fontWeight: 500, width: 84, minWidth: 84, flexShrink: 0, color: 'var(--text-main)' }}>Weekdays</span>
-                <span style={{ fontWeight: 600, color: 'var(--brand)', paddingLeft: 2 }}>{displayDepartureWeekday}</span>
+              <div className={form.field}>
+                <span className={form.label}>Weekdays</span>
+                <span style={{ fontWeight: 600, fontSize: 'var(--fs)', color: 'var(--brand)' }}>{displayDepartureWeekday}</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ============================================================== */}
-        {/* KOLOM 2: VISA INFORMATION, DNR, VEHICLE INFORMATION            */}
-        {/* ============================================================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0, height: '100%' }}>
-          {/* BOX 3: VISA INFORMATION WITH PRINT ICON */}
+        <div className={form.col}>
+          {/* Visa information with print icon */}
           <div
             className="erp-card"
             style={{
-              flex: 1.45,
-              minHeight: 0,
+              flex: '1 0 auto',
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -734,7 +658,7 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
                 display: 'flex',
@@ -743,7 +667,7 @@ export default function OtherInformationTab({
                 flexShrink: 0
               }}
             >
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-main)' }}>
+              <span style={{ fontSize: 'var(--fs-t)', fontWeight: 700, color: 'var(--text-main)' }}>
                 Visa Information
               </span>
               <button
@@ -765,49 +689,41 @@ export default function OtherInformationTab({
               </button>
             </div>
 
-            {/* TWO SUB-COLUMNS: LEFT (Serial, Visa, Date, Place, Origin) & RIGHT (Arrival in country, Purpose, Destination, Duration) */}
             <div
               style={{
-                padding: '8px 10px',
-                flex: 1,
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 12,
-                overflowY: 'auto'
+                padding: 'var(--card-pad)',
+                flex: '1 0 auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--gap)',
               }}
             >
-              {/* SUB-KOLOM KIRI VISA */}
-              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', gap: 5 }}>
-                {/* Serial No */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }}>Serial No</label>
+              <div className={form.rows}>
+                <div className={form.field}>
+                  <label>Serial No</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.visa_serial_no || ''}
                     onChange={e => update({ visa_serial_no: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Visa No */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }}>Visa No</label>
+                <div className={form.field}>
+                  <label>Visa No</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.visa_no || ''}
                     onChange={e => update({ visa_no: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Visa Date */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }}>Visa Date</label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+                <div className={form.field}>
+                  <label>Visa Date</label>
+                  <div className={form.row}>
                     <input
                       type="checkbox"
                       checked={Boolean(data.visa_date_enabled)}
@@ -822,82 +738,69 @@ export default function OtherInformationTab({
                       value={data.visa_date || ''}
                       onChange={e => update({ visa_date: e.target.value })}
                       disabled={readOnly || !data.visa_date_enabled}
-                      style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 3px', borderRadius: 2 }}
                     />
                   </div>
                 </div>
 
-                {/* Visa Issue Place */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Visa Issue Place">Issue Place</label>
+                <div className={form.field}>
+                  <label title="Visa Issue Place">Issue Place</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.visa_issue_place || ''}
                     onChange={e => update({ visa_issue_place: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Arrived From */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }}>Arrived From</label>
+                <div className={form.field}>
+                  <label>Arrived From</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.arrived_from || ''}
                     onChange={e => update({ arrived_from: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Arrival Transportation */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Arrival Transportation">Arrival Trans.</label>
+                <div className={form.field}>
+                  <label title="Arrival Transportation">Arrival Trans.</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.arrival_transportation || ''}
                     onChange={e => update({ arrival_transportation: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
               </div>
 
-              {/* SUB-KOLOM KANAN VISA */}
-              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', gap: 5 }}>
-                {/* Date of Arrival in */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Date of Arrival in Country">Arrival Date</label>
+              <div className={form.rows}>
+                <div className={form.field}>
+                  <label title="Date of Arrival in Country">Arrival Date</label>
                   <input
                     type="date"
                     className="erp-input"
                     value={data.date_of_arrival_in_country || ''}
                     onChange={e => update({ date_of_arrival_in_country: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Time of Arrival in */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Time of Arrival in Country">Arrival Time</label>
+                <div className={form.field}>
+                  <label title="Time of Arrival in Country">Arrival Time</label>
                   <input
                     type="time"
                     className="erp-input"
                     value={data.time_of_arrival_in_country || ''}
                     onChange={e => update({ time_of_arrival_in_country: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, padding: '1px 3px', borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Purpose of Visit */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Purpose of Visit">Visit Purpose</label>
+                <div className={form.field}>
+                  <label title="Purpose of Visit">Visit Purpose</label>
                   <input
                     type="text"
                     className="erp-input"
@@ -905,13 +808,11 @@ export default function OtherInformationTab({
                     value={data.purpose_of_visit || ''}
                     onChange={e => update({ purpose_of_visit: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Going To */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }}>Going To</label>
+                <div className={form.field}>
+                  <label>Going To</label>
                   <input
                     type="text"
                     className="erp-input"
@@ -919,26 +820,22 @@ export default function OtherInformationTab({
                     value={data.going_to || ''}
                     onChange={e => update({ going_to: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Depart. Transportation */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Departure Transportation">Depart Trans.</label>
+                <div className={form.field}>
+                  <label title="Departure Transportation">Depart Trans.</label>
                   <input
                     type="text"
                     className="erp-input"
                     value={data.depart_transportation || ''}
                     onChange={e => update({ depart_transportation: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
 
-                {/* Proposed Duration */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <label style={{ fontSize: 9.5, fontWeight: 500, color: 'var(--text-main)', width: 78, minWidth: 78, flexShrink: 0 }} title="Proposed Duration of Stay (Days)">Duration (D)</label>
+                <div className={form.field}>
+                  <label title="Proposed Duration of Stay (Days)">Duration (D)</label>
                   <input
                     type="number"
                     min={0}
@@ -946,19 +843,19 @@ export default function OtherInformationTab({
                     value={data.proposed_duration !== undefined && data.proposed_duration > 0 ? data.proposed_duration : (nights || 0)}
                     onChange={e => update({ proposed_duration: Math.max(0, parseInt(e.target.value || '0', 10)) })}
                     disabled={readOnly}
-                    style={{ height: 22, fontSize: 10, flex: 1, minWidth: 0, borderRadius: 2 }}
                   />
                 </div>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* BOX 4: DNR (DO NOT RENT) */}
+        <div className={form.col}>
+          {/* Dnr (do not rent) */}
           <div
             className="erp-card"
             style={{
-              flex: 0.85,
-              minHeight: 0,
+              flexShrink: 0,
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -970,7 +867,7 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: data.dnr_active ? 'rgba(239, 68, 68, 0.12)' : 'var(--surface-hover)',
                 borderBottom: data.dnr_active ? '1px solid #ef4444' : '1px solid var(--border)',
                 display: 'flex',
@@ -980,11 +877,11 @@ export default function OtherInformationTab({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: data.dnr_active ? '#ef4444' : 'var(--text-main)' }}>
+                <span style={{ fontSize: 'var(--fs-t)', fontWeight: 700, color: data.dnr_active ? '#ef4444' : 'var(--text-main)' }}>
                   DNR
                 </span>
                 {data.dnr_active && (
-                  <span className="chip chip-danger" style={{ fontSize: 8.5, padding: '1px 5px', borderRadius: 2 }}>
+                  <span className="chip chip-danger" style={{ fontSize: 'var(--fs-s)', padding: '1px 5px', borderRadius: 2 }}>
                     DO NOT RENT ACTIVE
                   </span>
                 )}
@@ -1010,20 +907,19 @@ export default function OtherInformationTab({
 
             <div
               style={{
-                padding: '4px 8px',
+                padding: 'var(--card-pad)',
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 3,
-                overflowY: 'auto'
+                gap: 'var(--gap)',
               }}
             >
-              <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              <div style={{ fontSize: 'var(--fs-s)', fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 Reason
               </div>
 
               {/* Checkboxes matching image: Mis Behave, Money Not Paid, Stole Inventory, etc. */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div className={form.rows}>
                 {dnrReasonList.slice(0, 3).map(reason => {
                   const isChecked = (data.dnr_reasons || []).includes(reason);
                   return (
@@ -1033,7 +929,7 @@ export default function OtherInformationTab({
                         display: 'flex',
                         alignItems: 'center',
                         gap: 6,
-                        fontSize: 10.5,
+                        fontSize: 'var(--fs-s)',
                         cursor: readOnly ? 'default' : 'pointer',
                         color: isChecked ? '#ef4444' : 'var(--text-main)',
                         fontWeight: isChecked ? 600 : 400
@@ -1057,7 +953,7 @@ export default function OtherInformationTab({
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
-                      fontSize: 10.5,
+                      fontSize: 'var(--fs-s)',
                       cursor: readOnly ? 'default' : 'pointer',
                       color: '#ef4444',
                       fontWeight: 600
@@ -1076,7 +972,7 @@ export default function OtherInformationTab({
               </div>
 
               {data.dnr_reasons && data.dnr_reasons.length > 0 && (
-                <div style={{ fontSize: 9.5, color: '#ef4444', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <div style={{ fontSize: 'var(--fs-s)', color: '#ef4444', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <AlertTriangle size={11} color="#ef4444" />
                   <span>Tamu ini akan diblokir &amp; dimunculkan pesan peringatan saat reservasi/check-in.</span>
                 </div>
@@ -1084,12 +980,11 @@ export default function OtherInformationTab({
             </div>
           </div>
 
-          {/* BOX 5: VEHICLE INFORMATION */}
+          {/* Vehicle information */}
           <div
             className="erp-card"
             style={{
-              flex: 1.1,
-              minHeight: 0,
+              flex: '1 0 auto',
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -1100,10 +995,10 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
-                fontSize: 11,
+                fontSize: 'var(--fs-t)',
                 fontWeight: 700,
                 color: 'var(--text-main)',
                 flexShrink: 0
@@ -1114,25 +1009,20 @@ export default function OtherInformationTab({
 
             <div
               style={{
-                padding: '8px 10px',
+                padding: 'var(--card-pad)',
                 flex: 1,
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '6px 10px',
-                alignItems: 'center',
-                alignContent: 'start',
-                overflowY: 'auto'
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--gap)',
               }}
             >
-              {/* Row 1: Company & Color */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 48, color: 'var(--text-main)' }}>Company</label>
+              <div className={form.field}>
+                <label>Company</label>
                 <select
                   className="erp-select"
                   value={data.vehicle_company || '--N/A--'}
                   onChange={e => update({ vehicle_company: e.target.value, vehicle_model: '--N/A--' })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2 }}
                 >
                   {CAR_COMPANY_OPTIONS.map(c => (
                     <option key={c} value={c}>{c}</option>
@@ -1140,8 +1030,8 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 35, color: 'var(--text-main)' }}>Color</label>
+              <div className={form.field}>
+                <label>Color</label>
                 <input
                   type="text"
                   className="erp-input"
@@ -1149,19 +1039,16 @@ export default function OtherInformationTab({
                   value={data.vehicle_color || ''}
                   onChange={e => update({ vehicle_color: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2 }}
                 />
               </div>
 
-              {/* Row 2: Model & Year */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 48, color: 'var(--text-main)' }}>Model</label>
+              <div className={form.field}>
+                <label>Model</label>
                 <select
                   className="erp-select"
                   value={data.vehicle_model || '--N/A--'}
                   onChange={e => update({ vehicle_model: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2 }}
                 >
                   {currentModelOptions.map(m => (
                     <option key={m} value={m}>{m}</option>
@@ -1169,14 +1056,13 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 35, color: 'var(--text-main)' }}>Year</label>
+              <div className={form.field}>
+                <label>Year</label>
                 <select
                   className="erp-select"
                   value={data.vehicle_year || 'Select Year'}
                   onChange={e => update({ vehicle_year: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2 }}
                 >
                   {YEAR_OPTIONS.map(y => (
                     <option key={y} value={y}>{y}</option>
@@ -1184,9 +1070,8 @@ export default function OtherInformationTab({
                 </select>
               </div>
 
-              {/* Row 3: Lic. Plate & State */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 48, color: 'var(--text-main)' }}>Lic. Plate</label>
+              <div className={form.field}>
+                <label>Lic. Plate</label>
                 <input
                   type="text"
                   className="erp-input"
@@ -1194,12 +1079,12 @@ export default function OtherInformationTab({
                   value={data.vehicle_lic_plate || ''}
                   onChange={e => update({ vehicle_lic_plate: e.target.value.toUpperCase() })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2, textTransform: 'uppercase' }}
+                  style={{ textTransform: 'uppercase' }}
                 />
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 10, fontWeight: 500, minWidth: 35, color: 'var(--text-main)' }}>State</label>
+              <div className={form.field}>
+                <label>State</label>
                 <input
                   type="text"
                   className="erp-input"
@@ -1207,23 +1092,18 @@ export default function OtherInformationTab({
                   value={data.vehicle_state || ''}
                   onChange={e => update({ vehicle_state: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 22, fontSize: 10, flex: 1, borderRadius: 2 }}
                 />
               </div>
             </div>
           </div>
         </div>
 
-        {/* ============================================================== */}
-        {/* KOLOM 3: GUEST PREFERENCES (FULL HEIGHT SPAN)                  */}
-        {/* ============================================================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-          {/* BOX 6: GUEST PREFERENCES */}
+        <div className={form.col}>
+          {/* Guest preferences */}
           <div
             className="erp-card"
             style={{
-              flex: 1,
-              minHeight: 0,
+              flex: '1 0 auto',
               display: 'flex',
               flexDirection: 'column',
               padding: 0,
@@ -1234,7 +1114,7 @@ export default function OtherInformationTab({
           >
             <div
               style={{
-                padding: '3px 8px',
+                padding: '6px 12px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
                 display: 'flex',
@@ -1243,7 +1123,7 @@ export default function OtherInformationTab({
                 flexShrink: 0
               }}
             >
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-main)' }}>
+              <span style={{ fontSize: 'var(--fs-t)', fontWeight: 700, color: 'var(--text-main)' }}>
                 Guest Preferences
               </span>
               <button
@@ -1267,17 +1147,16 @@ export default function OtherInformationTab({
 
             <div
               style={{
-                padding: '8px 10px',
+                padding: 'var(--card-pad)',
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'flex-start',
-                gap: 8,
-                overflowY: 'auto'
+                gap: 'var(--gap)',
               }}
             >
-              {/* GROUP 1: ROOM PREFERENCES */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {/* Room preferences */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
                 <div
                   style={{
                     display: 'flex',
@@ -1285,7 +1164,7 @@ export default function OtherInformationTab({
                     gap: 6,
                     borderBottom: '1px solid var(--border)',
                     paddingBottom: 2,
-                    fontSize: 10.5,
+                    fontSize: 'var(--fs-s)',
                     fontWeight: 700,
                     color: 'var(--text-main)'
                   }}
@@ -1293,35 +1172,34 @@ export default function OtherInformationTab({
                   <BedDouble size={12} color="var(--brand)" /> Room
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Room Floor</span>
+                <div className={form.field}>
+                  <span className={form.label}>Room Floor</span>
                   <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                     {floorNumber ? `Lantai ${floorNumber}` : (data.pref_room_floor || '-')}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Room Type</span>
-                  <span style={{ fontWeight: 600, color: 'var(--text-main)', textAlign: 'right' }}>
+                <div className={form.field}>
+                  <span className={form.label}>Room Type</span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
                     {roomTypeName || data.pref_room_type || '-'}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Room No</span>
+                <div className={form.field}>
+                  <span className={form.label}>Room No</span>
                   <span style={{ fontWeight: 700, color: 'var(--brand)' }}>
                     {roomNumber ? `Kamar ${roomNumber}` : (data.pref_room_no || '-')}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Smoking</span>
+                <div className={form.field}>
+                  <span className={form.label}>Smoking</span>
                   <select
                     className="erp-select"
                     value={data.pref_smoking || '-'}
                     onChange={e => update({ pref_smoking: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 21, fontSize: 10, width: 110, padding: '0 4px', borderRadius: 2 }}
                   >
                     <option value="-">-</option>
                     <option value="Non-Smoking">Non-Smoking</option>
@@ -1331,8 +1209,8 @@ export default function OtherInformationTab({
                 </div>
               </div>
 
-              {/* GROUP 2: ROOM AMENITIES */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+              {/* Room amenities */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)', marginTop: 4 }}>
                 <div
                   style={{
                     display: 'flex',
@@ -1340,7 +1218,7 @@ export default function OtherInformationTab({
                     gap: 6,
                     borderBottom: '1px solid var(--border)',
                     paddingBottom: 2,
-                    fontSize: 10.5,
+                    fontSize: 'var(--fs-s)',
                     fontWeight: 700,
                     color: 'var(--text-main)'
                   }}
@@ -1348,14 +1226,13 @@ export default function OtherInformationTab({
                   Room Amenities
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Bed Sheet</span>
+                <div className={form.field}>
+                  <span className={form.label}>Bed Sheet</span>
                   <select
                     className="erp-select"
                     value={data.pref_bed_sheet || '-'}
                     onChange={e => update({ pref_bed_sheet: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 21, fontSize: 10, width: 110, padding: '0 4px', borderRadius: 2 }}
                   >
                     <option value="-">-</option>
                     <option value="Cotton Deluxe">Cotton Deluxe</option>
@@ -1365,14 +1242,13 @@ export default function OtherInformationTab({
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Mattress</span>
+                <div className={form.field}>
+                  <span className={form.label}>Mattress</span>
                   <select
                     className="erp-select"
                     value={data.pref_mattress || '-'}
                     onChange={e => update({ pref_mattress: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 21, fontSize: 10, width: 110, padding: '0 4px', borderRadius: 2 }}
                   >
                     <option value="-">-</option>
                     <option value="Medium Firm">Medium Firm</option>
@@ -1381,14 +1257,13 @@ export default function OtherInformationTab({
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Quilt</span>
+                <div className={form.field}>
+                  <span className={form.label}>Quilt</span>
                   <select
                     className="erp-select"
                     value={data.pref_quilt || '-'}
                     onChange={e => update({ pref_quilt: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 21, fontSize: 10, width: 110, padding: '0 4px', borderRadius: 2 }}
                   >
                     <option value="-">-</option>
                     <option value="Duvet Warm">Duvet Warm</option>
@@ -1397,14 +1272,13 @@ export default function OtherInformationTab({
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '1px 0' }}>
-                  <span style={{ color: 'var(--text-sub)' }}>Pillow</span>
+                <div className={form.field}>
+                  <span className={form.label}>Pillow</span>
                   <select
                     className="erp-select"
                     value={data.pref_pillow || '-'}
                     onChange={e => update({ pref_pillow: e.target.value })}
                     disabled={readOnly}
-                    style={{ height: 21, fontSize: 10, width: 110, padding: '0 4px', borderRadius: 2 }}
                   >
                     <option value="-">-</option>
                     <option value="Goose Feather">Goose Feather</option>
@@ -1415,9 +1289,8 @@ export default function OtherInformationTab({
                 </div>
               </div>
 
-              {/* Special Preference Notes */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
-                <span style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--text-sub)' }}>Special Preference:</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                <span style={{ fontSize: 'var(--fs-s)', fontWeight: 600, color: 'var(--text-sub)' }}>Special Preference:</span>
                 <input
                   type="text"
                   className="erp-input"
@@ -1425,7 +1298,6 @@ export default function OtherInformationTab({
                   value={data.pref_special_notes || ''}
                   onChange={e => update({ pref_special_notes: e.target.value })}
                   disabled={readOnly}
-                  style={{ height: 21, fontSize: 10, borderRadius: 2 }}
                 />
               </div>
             </div>
@@ -1515,16 +1387,16 @@ export default function OtherInformationTab({
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   FORM C / POLICE REGISTRATION RECORD
                 </h3>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: '#475569' }}>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: '#475569' }}>
                   (Under Foreigners Registration Act &amp; Hospitality Regulation)
                 </p>
-                <div style={{ fontSize: 11, fontWeight: 600, marginTop: 4, color: '#0f172a' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginTop: 4, color: '#0f172a' }}>
                   HOTEL RECEPTION &amp; FRONT OFFICE MANAGEMENT
                 </div>
               </div>
 
               {/* Data Table */}
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5, marginBottom: 16 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginBottom: 16 }}>
                 <tbody>
                   <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={{ padding: '4px 6px', fontWeight: 600, width: '28%', color: '#475569' }}>Nama Tamu / Guest Name:</td>
@@ -1584,17 +1456,17 @@ export default function OtherInformationTab({
               {/* Signature block */}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32, paddingTop: 16 }}>
                 <div style={{ textAlign: 'center', width: 200 }}>
-                  <div style={{ fontSize: 11, color: '#475569' }}>Tanda Tangan Tamu / Guest Signature</div>
+                  <div style={{ fontSize: 12, color: '#475569' }}>Tanda Tangan Tamu / Guest Signature</div>
                   <div style={{ height: 50 }}></div>
-                  <div style={{ borderTop: '1px solid #94a3b8', fontWeight: 700, fontSize: 11.5, color: '#0f172a' }}>
+                  <div style={{ borderTop: '1px solid #94a3b8', fontWeight: 700, fontSize: 12, color: '#0f172a' }}>
                     ( {guestName || 'Tamu Terdaftar'} )
                   </div>
                 </div>
 
                 <div style={{ textAlign: 'center', width: 200 }}>
-                  <div style={{ fontSize: 11, color: '#475569' }}>Petugas Front Desk / Desk Clerk</div>
+                  <div style={{ fontSize: 12, color: '#475569' }}>Petugas Front Desk / Desk Clerk</div>
                   <div style={{ height: 50 }}></div>
-                  <div style={{ borderTop: '1px solid #94a3b8', fontWeight: 700, fontSize: 11.5, color: '#0f172a' }}>
+                  <div style={{ borderTop: '1px solid #94a3b8', fontWeight: 700, fontSize: 12, color: '#0f172a' }}>
                     ( Front Desk Staff )
                   </div>
                 </div>
@@ -1616,7 +1488,7 @@ export default function OtherInformationTab({
                 type="button"
                 className="erp-btn"
                 onClick={() => setIsVisaPrintOpen(false)}
-                style={{ height: 28, fontSize: 11, padding: '0 12px' }}
+                style={{ height: 28, fontSize: 12, padding: '0 12px' }}
               >
                 Tutup
               </button>
@@ -1626,7 +1498,7 @@ export default function OtherInformationTab({
                 onClick={() => {
                   window.print();
                 }}
-                style={{ height: 28, fontSize: 11, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 6 }}
+                style={{ height: 28, fontSize: 12, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 6 }}
               >
                 <Printer size={13} /> Cetak Formulir C (Print)
               </button>
@@ -1697,7 +1569,7 @@ export default function OtherInformationTab({
             </div>
 
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 11.5, color: 'var(--text-sub)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-sub)', lineHeight: 1.4 }}>
                 DNR (Do Not Rent) memuat daftar alasan mengapa tamu tidak diizinkan menginap di kemudian hari.
                 Centang alasan untuk mengaktifkan status DNR pada tamu ini.
               </div>
@@ -1713,13 +1585,13 @@ export default function OtherInformationTab({
                   onKeyDown={e => {
                     if (e.key === 'Enter') handleAddDnrReason();
                   }}
-                  style={{ height: 28, fontSize: 11.5, flex: 1 }}
+                  style={{ height: 28, fontSize: 12, flex: 1 }}
                 />
                 <button
                   type="button"
                   className="erp-btn erp-btn-primary"
                   onClick={handleAddDnrReason}
-                  style={{ height: 28, fontSize: 11, padding: '0 12px' }}
+                  style={{ height: 28, fontSize: 12, padding: '0 12px' }}
                 >
                   <Plus size={13} style={{ marginRight: 4 }} /> Tambah
                 </button>
@@ -1738,7 +1610,7 @@ export default function OtherInformationTab({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        fontSize: 11.5,
+                        fontSize: 12,
                         cursor: 'pointer',
                         background: isChecked ? 'rgba(239, 68, 68, 0.08)' : 'transparent'
                       }}
@@ -1755,7 +1627,7 @@ export default function OtherInformationTab({
                         </span>
                       </div>
                       {isChecked && (
-                        <span className="chip chip-danger" style={{ fontSize: 9, padding: '1px 5px' }}>
+                        <span className="chip chip-danger" style={{ fontSize: 12, padding: '1px 5px' }}>
                           AKTIF
                         </span>
                       )}
@@ -1778,7 +1650,7 @@ export default function OtherInformationTab({
                 type="button"
                 className="erp-btn erp-btn-primary"
                 onClick={() => setIsDnrConfigOpen(false)}
-                style={{ height: 28, fontSize: 11, padding: '0 14px' }}
+                style={{ height: 28, fontSize: 12, padding: '0 14px' }}
               >
                 Selesai
               </button>
@@ -1849,18 +1721,18 @@ export default function OtherInformationTab({
             </div>
 
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
                 Pengaturan preferensi ini akan tersimpan pada profil tamu untuk memberikan layanan personal pada kunjungan berikutnya.
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div className="erp-field" style={{ gap: 4 }}>
-                  <label className="erp-label" style={{ fontSize: 11 }}>Smoking Preference</label>
+                  <label className="erp-label" style={{ fontSize: 12 }}>Smoking Preference</label>
                   <select
                     className="erp-select"
                     value={data.pref_smoking || 'Non-Smoking'}
                     onChange={e => update({ pref_smoking: e.target.value })}
-                    style={{ height: 28, fontSize: 11.5 }}
+                    style={{ height: 28, fontSize: 12 }}
                   >
                     <option value="Non-Smoking">Non-Smoking</option>
                     <option value="Smoking Room">Smoking Room</option>
@@ -1869,12 +1741,12 @@ export default function OtherInformationTab({
                 </div>
 
                 <div className="erp-field" style={{ gap: 4 }}>
-                  <label className="erp-label" style={{ fontSize: 11 }}>Bed Sheet</label>
+                  <label className="erp-label" style={{ fontSize: 12 }}>Bed Sheet</label>
                   <select
                     className="erp-select"
                     value={data.pref_bed_sheet || 'Cotton Deluxe'}
                     onChange={e => update({ pref_bed_sheet: e.target.value })}
-                    style={{ height: 28, fontSize: 11.5 }}
+                    style={{ height: 28, fontSize: 12 }}
                   >
                     <option value="Cotton Deluxe">Cotton Deluxe</option>
                     <option value="Linen Soft">Linen Soft</option>
@@ -1884,12 +1756,12 @@ export default function OtherInformationTab({
                 </div>
 
                 <div className="erp-field" style={{ gap: 4 }}>
-                  <label className="erp-label" style={{ fontSize: 11 }}>Mattress</label>
+                  <label className="erp-label" style={{ fontSize: 12 }}>Mattress</label>
                   <select
                     className="erp-select"
                     value={data.pref_mattress || 'Medium Firm'}
                     onChange={e => update({ pref_mattress: e.target.value })}
-                    style={{ height: 28, fontSize: 11.5 }}
+                    style={{ height: 28, fontSize: 12 }}
                   >
                     <option value="Medium Firm">Medium Firm</option>
                     <option value="Soft Plush">Soft Plush</option>
@@ -1898,12 +1770,12 @@ export default function OtherInformationTab({
                 </div>
 
                 <div className="erp-field" style={{ gap: 4 }}>
-                  <label className="erp-label" style={{ fontSize: 11 }}>Pillow</label>
+                  <label className="erp-label" style={{ fontSize: 12 }}>Pillow</label>
                   <select
                     className="erp-select"
                     value={data.pref_pillow || 'Goose Feather'}
                     onChange={e => update({ pref_pillow: e.target.value })}
-                    style={{ height: 28, fontSize: 11.5 }}
+                    style={{ height: 28, fontSize: 12 }}
                   >
                     <option value="Goose Feather">Goose Feather</option>
                     <option value="Memory Foam">Memory Foam</option>
@@ -1914,14 +1786,14 @@ export default function OtherInformationTab({
               </div>
 
               <div className="erp-field" style={{ gap: 4 }}>
-                <label className="erp-label" style={{ fontSize: 11 }}>Catatan Preferensi Khusus</label>
+                <label className="erp-label" style={{ fontSize: 12 }}>Catatan Preferensi Khusus</label>
                 <textarea
                   className="erp-textarea"
                   rows={2}
                   placeholder="Contoh: Kamar tenang jauh dari lift, lantai tinggi, handuk ekstra..."
                   value={data.pref_special_notes || ''}
                   onChange={e => update({ pref_special_notes: e.target.value })}
-                  style={{ fontSize: 11.5, padding: 6 }}
+                  style={{ fontSize: 12, padding: 6 }}
                 />
               </div>
             </div>
@@ -1939,7 +1811,7 @@ export default function OtherInformationTab({
                 type="button"
                 className="erp-btn erp-btn-primary"
                 onClick={() => setIsPrefModalOpen(false)}
-                style={{ height: 28, fontSize: 11, padding: '0 14px' }}
+                style={{ height: 28, fontSize: 12, padding: '0 14px' }}
               >
                 Simpan Preferensi
               </button>

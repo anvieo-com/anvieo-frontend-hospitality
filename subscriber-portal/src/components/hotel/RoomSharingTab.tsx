@@ -7,6 +7,7 @@ import {
   ArrowLeft, Check, X, Shield, Clock, Car, Plane,
   Download, RefreshCw, AlertCircle
 } from 'lucide-react';
+import form from './stayForm.module.css';
 
 export interface SharedGuest {
   id: string;
@@ -859,26 +860,18 @@ export default function RoomSharingTab({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '100%', gap: 5, position: 'relative' }}>
-      {/* ─────────────────────────────────────────────────────────────
-          COMPACT 3-COLUMN MAIN LAYOUT (ZERO OVERFLOW / NO SCROLL)
-          ───────────────────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.02fr 1.05fr 0.93fr', gap: 5, alignItems: 'stretch', flex: 1, minHeight: 0 }}>
-        
-        {/* ══════════════════════════════════════════════════════════════
-            KOLOM 1: GUEST INFORMATION & VISA INFORMATION
-            ══════════════════════════════════════════════════════════════ */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, height: '100%' }}>
-          
-          {/* 1.1 GUEST INFORMATION CARD (COMPACT - NO PHONE, EMAIL, ID, ADDRESS) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 6, position: 'relative' }}>
+      <div className={`${form.sheet} ${form.cols}`}>
+        <div className={form.col}>
+          {/* Guest information */}
+          <div className={`erp-card ${form.card}`}>
             {/* Header: Title + Copy Address Checkbox */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                 <User size={12} color="var(--brand)" />
                 <span>Guest Information</span>
                 {formSelectedGuestDbId && (
-                  <span className="chip chip-success" style={{ fontSize: 8.5, padding: '0 4px', lineHeight: '13px' }}>
+                  <span className="chip chip-success" style={{ fontSize: 'var(--fs-s)', padding: '0 6px', lineHeight: '18px' }}>
                     DB Linked
                   </span>
                 )}
@@ -888,7 +881,7 @@ export default function RoomSharingTab({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 3,
-                  fontSize: 9.5,
+                  fontSize: 'var(--fs-s)',
                   fontWeight: 600,
                   color: 'var(--brand)',
                   cursor: 'pointer'
@@ -899,7 +892,7 @@ export default function RoomSharingTab({
                   type="checkbox"
                   checked={copyAddressChecked}
                   onChange={e => handleCopyAddressToggle(e.target.checked)}
-                  style={{ cursor: 'pointer', width: 11, height: 11 }}
+                  style={{ cursor: 'pointer', width: 14, height: 14 }}
                 />
                 <span>Copy Address</span>
               </label>
@@ -913,7 +906,7 @@ export default function RoomSharingTab({
                   border: '1px solid #ef4444',
                   borderRadius: 3,
                   padding: '2px 5px',
-                  fontSize: 9,
+                  fontSize: 'var(--fs-s)',
                   color: '#dc2626',
                   display: 'flex',
                   alignItems: 'center',
@@ -925,15 +918,13 @@ export default function RoomSharingTab({
               </div>
             )}
 
-            {/* Row 1: Salutation + First Name */}
-            <div style={{ display: 'grid', gridTemplateColumns: '62px 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Salutation</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Salutation</label>
                 <select
                   className="erp-select"
                   value={formSalutation}
                   onChange={e => setFormSalutation(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
                 >
                   <option value="Bpk.">Bpk.</option>
                   <option value="Ibu">Ibu</option>
@@ -947,40 +938,38 @@ export default function RoomSharingTab({
                 </select>
               </div>
 
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>First Name *</label>
+              <div className={form.field}>
+                <label>First Name *</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Nama Depan..."
                   value={formFirstName}
                   onChange={e => setFormFirstName(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 5px' }}
                   required
                 />
               </div>
             </div>
 
-            {/* Row 2: Last Name + Search DB + Add New */}
-            <div className="erp-field">
-              <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Last Name *</label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+            <div className={form.field}>
+              <label>Last Name *</label>
+              <div className={form.row}>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Nama Belakang..."
                   value={formLastName}
                   onChange={e => setFormLastName(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 5px', flex: 1, minWidth: 0 }}
+                  style={{ flex: 1, minWidth: 0 }}
                   required
                 />
                 <button
                   type="button"
                   className="erp-btn"
                   style={{
-                    height: 21,
-                    width: 21,
-                    minWidth: 21,
+                    height: 'var(--ctl)',
+                    width: 'var(--ctl)',
+                    minWidth: 'var(--ctl)',
                     padding: 0,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1004,9 +993,9 @@ export default function RoomSharingTab({
                   type="button"
                   className="erp-btn"
                   style={{
-                    height: 21,
-                    width: 21,
-                    minWidth: 21,
+                    height: 'var(--ctl)',
+                    width: 'var(--ctl)',
+                    minWidth: 'var(--ctl)',
                     padding: 0,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1026,15 +1015,13 @@ export default function RoomSharingTab({
               </div>
             </div>
 
-            {/* Row 3: Relationship & RFID Keycard */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Relationship</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Relationship</label>
                 <select
                   className="erp-select"
                   value={formRelationship}
                   onChange={e => setFormRelationship(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
                 >
                   <option value="Keluarga">Keluarga (Family)</option>
                   <option value="Suami / Istri">Suami / Istri (Spouse)</option>
@@ -1046,46 +1033,43 @@ export default function RoomSharingTab({
                 </select>
               </div>
 
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Kartu RFID Akses</label>
+              <div className={form.field}>
+                <label>Kartu RFID Akses</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Scan/No. RFID..."
                   value={formRfidKeycard}
                   onChange={e => setFormRfidKeycard(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
                 />
               </div>
             </div>
 
-            {/* Row 4: Breakfast & Separate Folio Options */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1px 2px' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, cursor: 'pointer' }}>
+            <div className={form.checks}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={formBreakfastIncluded}
                   onChange={e => setFormBreakfastIncluded(e.target.checked)}
-                  style={{ cursor: 'pointer', width: 11, height: 11 }}
+                  style={{ cursor: 'pointer', width: 14, height: 14 }}
                 />
                 <span style={{ fontWeight: 600 }}>Termasuk Sarapan</span>
               </label>
 
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, cursor: 'pointer' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={formGenerateFolio}
                   onChange={e => setFormGenerateFolio(e.target.checked)}
-                  style={{ cursor: 'pointer', width: 11, height: 11 }}
+                  style={{ cursor: 'pointer', width: 14, height: 14 }}
                 />
                 <span style={{ fontWeight: 600 }}>Pisah Tagihan (Folio)</span>
               </label>
             </div>
 
-            {/* Row 5: Photo Section (Ultra-compact inline row) */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 2, marginTop: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 'var(--fs-s)', fontWeight: 700, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
                   Photos ({formPictures.length}):
                 </span>
                 {formPictures.length > 0 && (
@@ -1095,8 +1079,8 @@ export default function RoomSharingTab({
                         key={idx}
                         style={{
                           position: 'relative',
-                          width: 20,
-                          height: 20,
+                          width: 26,
+                          height: 26,
                           borderRadius: 3,
                           overflow: 'hidden',
                           border: '1px solid var(--border)',
@@ -1116,8 +1100,8 @@ export default function RoomSharingTab({
                             color: '#fff',
                             border: 'none',
                             borderRadius: 1,
-                            width: 9,
-                            height: 9,
+                            width: 13,
+                            height: 13,
                             padding: 0,
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1130,7 +1114,7 @@ export default function RoomSharingTab({
                           }}
                           title="Hapus foto"
                         >
-                          <X size={7} />
+                          <X size={10} />
                         </button>
                       </div>
                     ))}
@@ -1151,9 +1135,9 @@ export default function RoomSharingTab({
                   type="button"
                   className="erp-btn"
                   style={{
-                    height: 18,
+                    height: 'var(--btn-s)',
                     padding: '0 5px',
-                    fontSize: 8.5,
+                    fontSize: 'var(--fs-s)',
                     fontWeight: 600,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1170,10 +1154,99 @@ export default function RoomSharingTab({
             </div>
           </div>
 
-          {/* 1.2 VISA INFORMATION CARD (COMPACT 3-ROW GRID) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {/* Vehicle information */}
+          <div className={`erp-card ${form.card} ${form.fill}`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+              <Car size={12} color="var(--brand)" />
+              <span>Vehicle Information</span>
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Company (Make)</label>
+                <select
+                  className="erp-select"
+                  value={formVehicleCompany}
+                  onChange={e => setFormVehicleCompany(e.target.value)}
+                >
+                  <option value="--N/A--">--N/A--</option>
+                  <option value="Toyota">Toyota</option>
+                  <option value="Honda">Honda</option>
+                  <option value="Daihatsu">Daihatsu</option>
+                  <option value="Mitsubishi">Mitsubishi</option>
+                  <option value="Suzuki">Suzuki</option>
+                  <option value="Hyundai">Hyundai</option>
+                  <option value="Wuling">Wuling</option>
+                  <option value="Mercedes-Benz">Mercedes-Benz</option>
+                  <option value="BMW">BMW</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className={form.field}>
+                <label>Model</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="Avanza, dll."
+                  value={formVehicleModel === '--N/A--' ? '' : formVehicleModel}
+                  onChange={e => setFormVehicleModel(e.target.value)}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Color</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="Hitam..."
+                  value={formVehicleColor}
+                  onChange={e => setFormVehicleColor(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Lic. Plate</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="B 1234 XYZ"
+                  value={formVehicleLicPlate}
+                  onChange={e => setFormVehicleLicPlate(e.target.value.toUpperCase())}
+                  style={{ fontWeight: 700 }}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Year</label>
+                <select
+                  className="erp-select"
+                  value={formVehicleYear}
+                  onChange={e => setFormVehicleYear(e.target.value)}
+                >
+                  {['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019'].map(yr => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
+                </select>
+              </div>
+              <div className={form.field}>
+                <label>State / Prov.</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="DKI Jakarta"
+                  value={formVehicleState}
+                  onChange={e => setFormVehicleState(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className={form.col}>
+          {/* Visa information */}
+          <div className={`erp-card ${form.card}`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                 <Shield size={12} color="var(--brand)" />
                 <span>Visa Information (C-Form)</span>
               </div>
@@ -1181,9 +1254,9 @@ export default function RoomSharingTab({
                 type="button"
                 className="erp-btn"
                 style={{
-                  height: 18,
+                  height: 'var(--btn-s)',
                   padding: '0 5px',
-                  fontSize: 8.5,
+                  fontSize: 'var(--fs-s)',
                   fontWeight: 600,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1199,41 +1272,37 @@ export default function RoomSharingTab({
               </button>
             </div>
 
-            {/* Row 1: Serial No & Visa No */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Serial No</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Serial No</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Ser-001..."
                   value={formVisaSerialNo}
                   onChange={e => setFormVisaSerialNo(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
                 />
               </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Visa No</label>
+              <div className={form.field}>
+                <label>Visa No</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="VSA-..."
                   value={formVisaNo}
                   onChange={e => setFormVisaNo(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
                 />
               </div>
             </div>
 
-            {/* Row 2: Visa Date & Arrived From */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 9, marginBottom: 1, cursor: 'pointer' }}>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>
                   <input
                     type="checkbox"
                     checked={formVisaDateEnabled}
                     onChange={e => setFormVisaDateEnabled(e.target.checked)}
-                    style={{ width: 10, height: 10 }}
+                    style={{ width: 14, height: 14, margin: 0 }}
                   />
                   <span>Visa Date</span>
                 </label>
@@ -1244,75 +1313,63 @@ export default function RoomSharingTab({
                   value={formVisaDate}
                   onChange={e => setFormVisaDate(e.target.value)}
                   style={{
-                    height: 21,
-                    fontSize: 9.5,
-                    padding: '1px 3px',
                     background: !formVisaDateEnabled ? 'var(--surface-hover)' : undefined,
                     opacity: !formVisaDateEnabled ? 0.6 : 1
                   }}
                 />
               </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Arrived From</label>
+              <div className={form.field}>
+                <label>Arrived From</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Asal kota/negara..."
                   value={formArrivedFrom}
                   onChange={e => setFormArrivedFrom(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
                 />
               </div>
             </div>
 
-            {/* Row 3: Date Arr. Country & Time Arr. */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 75px', gap: 3 }}>
-              <div className="erp-field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 9, marginBottom: 1, cursor: 'pointer' }}>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label title="Date Arr. Country">
                   <input
                     type="checkbox"
                     checked={formDateArrCountryEnabled}
                     onChange={e => setFormDateArrCountryEnabled(e.target.checked)}
-                    style={{ width: 10, height: 10 }}
+                    style={{ width: 14, height: 14, margin: 0 }}
                   />
-                  <span>Date Arr. Country</span>
+                  <span>Arr. Country</span>
                 </label>
-                <input
+                <div className={form.row}>
+                  <input
                   type="date"
                   className="erp-input"
                   disabled={!formDateArrCountryEnabled}
                   value={formDateArrCountry}
                   onChange={e => setFormDateArrCountry(e.target.value)}
                   style={{
-                    height: 21,
-                    fontSize: 9.5,
-                    padding: '1px 3px',
                     background: !formDateArrCountryEnabled ? 'var(--surface-hover)' : undefined,
                     opacity: !formDateArrCountryEnabled ? 0.6 : 1
                   }}
                 />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Time Arr.</label>
-                <input
-                  type="time"
+                  <input
+                  type="time" aria-label="Time Arr."
                   className="erp-input"
                   value={formTimeArrCountry}
                   onChange={e => setFormTimeArrCountry(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
                 />
+                </div>
               </div>
             </div>
 
-            {/* Row 4: Arr. Transport & Purpose of Visit */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Arr. Transport</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Arr. Transport</label>
                 <select
                   className="erp-select"
                   value={formArrivalTransport}
                   onChange={e => setFormArrivalTransport(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
                 >
                   <option value="Flight">Flight</option>
                   <option value="Train">Train</option>
@@ -1322,13 +1379,12 @@ export default function RoomSharingTab({
                   <option value="Other">Other</option>
                 </select>
               </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Purpose of Visit</label>
+              <div className={form.field}>
+                <label>Purpose of Visit</label>
                 <select
                   className="erp-select"
                   value={formPurposeOfVisit}
                   onChange={e => setFormPurposeOfVisit(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
                 >
                   <option value="Holiday">Holiday</option>
                   <option value="Business">Business</option>
@@ -1340,26 +1396,23 @@ export default function RoomSharingTab({
               </div>
             </div>
 
-            {/* Row 5: Going To & Depart. Transport */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Going To</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Going To</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Tujuan berikutnya..."
                   value={formGoingTo}
                   onChange={e => setFormGoingTo(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
                 />
               </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Depart. Transport</label>
+              <div className={form.field}>
+                <label>Depart. Transport</label>
                 <select
                   className="erp-select"
                   value={formDepartTransport}
                   onChange={e => setFormDepartTransport(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
                 >
                   <option value="Flight">Flight</option>
                   <option value="Train">Train</option>
@@ -1371,253 +1424,22 @@ export default function RoomSharingTab({
               </div>
             </div>
           </div>
-        </div>
 
-        {/* ══════════════════════════════════════════════════════════════
-            KOLOM 2: ARRIVAL INFORMATION & DEPARTURE INFORMATION
-            ══════════════════════════════════════════════════════════════ */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, height: '100%' }}>
-          
-          {/* 2.1 ARRIVAL INFORMATION CARD (COMPACT 2-ROW GRID) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}>
-                <Plane size={12} color="var(--brand)" />
-                <span>Arrival Information</span>
-              </div>
-              <span className="chip" style={{ fontSize: 8.5, padding: '0 4px', lineHeight: '13px', fontWeight: 600 }}>
-                {getWeekdayName(formArrivalDate)}
-              </span>
-            </div>
-
-            {/* Row 1: Mode, No., Carrier Name */}
-            <div style={{ display: 'grid', gridTemplateColumns: '85px 68px 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Mode</label>
-                <select
-                  className="erp-select"
-                  value={formArrivalMode}
-                  onChange={e => setFormArrivalMode(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
-                >
-                  <option value="Flight">Flight</option>
-                  <option value="Train">Train</option>
-                  <option value="Bus">Bus</option>
-                  <option value="Car">Car</option>
-                  <option value="Cruise">Cruise</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>No.</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="GA-123"
-                  value={formArrivalNo}
-                  onChange={e => setFormArrivalNo(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Carrier Name</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="Garuda..."
-                  value={formArrivalName}
-                  onChange={e => setFormArrivalName(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Station / Airport (disimpan di bawah mode) */}
-            <div className="erp-field">
-              <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Station / Airport</label>
-              <input
-                type="text"
-                className="erp-input"
-                placeholder="Stasiun / Bandara (contoh: CGK, Gambir, dll.)"
-                value={formArrivalStation}
-                onChange={e => setFormArrivalStation(e.target.value)}
-                style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-              />
-            </div>
-
-            {/* Row 3: Arrival Date & Time | Pick Up Date & Time */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 58px 1fr 58px', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Arrival Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formArrivalDate}
-                  onChange={e => setFormArrivalDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formArrivalTime}
-                  onChange={e => setFormArrivalTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Pick Up Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formArrivalPickupDate}
-                  onChange={e => setFormArrivalPickupDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Pick Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formArrivalPickupTime}
-                  onChange={e => setFormArrivalPickupTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 2.2 DEPARTURE INFORMATION CARD (COMPACT 3-ROW GRID) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}>
-                <Plane size={12} style={{ transform: 'rotate(45deg)' }} color="#f59e0b" />
-                <span>Departure Information</span>
-              </div>
-              <span className="chip" style={{ fontSize: 8.5, padding: '0 4px', lineHeight: '13px', fontWeight: 600 }}>
-                {getWeekdayName(formDepartureDate)}
-              </span>
-            </div>
-
-            {/* Row 1: Mode, No., Carrier Name */}
-            <div style={{ display: 'grid', gridTemplateColumns: '85px 68px 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Mode</label>
-                <select
-                  className="erp-select"
-                  value={formDepartureMode}
-                  onChange={e => setFormDepartureMode(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
-                >
-                  <option value="Flight">Flight</option>
-                  <option value="Train">Train</option>
-                  <option value="Bus">Bus</option>
-                  <option value="Car">Car</option>
-                  <option value="Cruise">Cruise</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>No.</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="GA-124"
-                  value={formDepartureNo}
-                  onChange={e => setFormDepartureNo(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Carrier Name</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="Garuda..."
-                  value={formDepartureName}
-                  onChange={e => setFormDepartureName(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Station / Airport (disimpan di bawah mode) */}
-            <div className="erp-field">
-              <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Station / Airport</label>
-              <input
-                type="text"
-                className="erp-input"
-                placeholder="Stasiun / Bandara (contoh: CGK, Gambir, dll.)"
-                value={formDepartureStation}
-                onChange={e => setFormDepartureStation(e.target.value)}
-                style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-              />
-            </div>
-
-            {/* Row 3: Departure Date & Time | Drop Off Date & Time */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 58px 1fr 58px', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Departure Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formDepartureDate}
-                  onChange={e => setFormDepartureDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formDepartureTime}
-                  onChange={e => setFormDepartureTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Drop Off Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formDepartureDropoffDate}
-                  onChange={e => setFormDepartureDropoffDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Drop Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formDepartureDropoffTime}
-                  onChange={e => setFormDepartureDropoffTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 2.3 SPECIAL REQUESTS & PREFERENCES CARD */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+          {/* Special requests & preferences */}
+          <div className={`erp-card ${form.card} ${form.fill}`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
               <Utensils size={12} color="var(--brand)" />
               <span>Diet &amp; Special Notes</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {/* Baris 1: Preferensi Diet / Alergi */}
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Preferensi Diet / Alergi</label>
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label title="Preferensi Diet / Alergi">Diet / Alergi</label>
                 <select
                   className="erp-select"
                   value={formDietaryPref}
                   onChange={e => setFormDietaryPref(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px', width: '100%' }}
+                  style={{ width: '100%' }}
                 >
                   <option value="None">Tidak Ada Pantangan (Reguler)</option>
                   <option value="Halal Only">Wajib 100% Halal</option>
@@ -1630,52 +1452,325 @@ export default function RoomSharingTab({
                 </select>
               </div>
 
-              {/* Baris 2: Catatan Khusus di bawah Preferensi Diet */}
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Catatan Khusus / Memo</label>
+              <div className={form.field}>
+                <label title="Catatan Khusus / Memo">Catatan / Memo</label>
                 <input
                   type="text"
                   className="erp-input"
                   placeholder="Catatan permintaan kamar / alergi tamu..."
                   value={formSpecialNotes}
                   onChange={e => setFormSpecialNotes(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px', width: '100%' }}
+                  style={{ width: '100%' }}
                 />
               </div>
             </div>
           </div>
         </div>
 
-        {/* ══════════════════════════════════════════════════════════════
-            KOLOM 3: SHARED GUESTS LIST, STAY INFO, & VEHICLE INFO
-            ══════════════════════════════════════════════════════════════ */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, height: '100%' }}>
-          
-          {/* 3.1 SHARED GUEST INFORMATION LIST (COMPACT TABLE - FIT HEIGHT) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minHeight: 110 }}>
+        <div className={form.col}>
+          {/* Arrival information */}
+          <div className={`erp-card ${form.card}`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                <Plane size={12} color="var(--brand)" />
+                <span>Arrival Information</span>
+              </div>
+              <span className="chip" style={{ fontSize: 'var(--fs-s)', padding: '0 6px', lineHeight: '18px', fontWeight: 600 }}>
+                {getWeekdayName(formArrivalDate)}
+              </span>
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Mode</label>
+                <select
+                  className="erp-select"
+                  value={formArrivalMode}
+                  onChange={e => setFormArrivalMode(e.target.value)}
+                >
+                  <option value="Flight">Flight</option>
+                  <option value="Train">Train</option>
+                  <option value="Bus">Bus</option>
+                  <option value="Car">Car</option>
+                  <option value="Cruise">Cruise</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className={form.field}>
+                <label>No.</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="GA-123"
+                  value={formArrivalNo}
+                  onChange={e => setFormArrivalNo(e.target.value)}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Carrier Name</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="Garuda..."
+                  value={formArrivalName}
+                  onChange={e => setFormArrivalName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className={form.field}>
+              <label>Station / Airport</label>
+              <input
+                type="text"
+                className="erp-input"
+                placeholder="Stasiun / Bandara (contoh: CGK, Gambir, dll.)"
+                value={formArrivalStation}
+                onChange={e => setFormArrivalStation(e.target.value)}
+              />
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Arrival Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formArrivalDate}
+                  onChange={e => setFormArrivalDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Time"
+                  className="erp-input"
+                  value={formArrivalTime}
+                  onChange={e => setFormArrivalTime(e.target.value)}
+                />
+                </div>
+              </div>
+              <div className={form.field}>
+                <label>Pick Up Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formArrivalPickupDate}
+                  onChange={e => setFormArrivalPickupDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Pick Time"
+                  className="erp-input"
+                  value={formArrivalPickupTime}
+                  onChange={e => setFormArrivalPickupTime(e.target.value)}
+                />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Departure information */}
+          <div className={`erp-card ${form.card} ${form.fill}`}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                <Plane size={12} style={{ transform: 'rotate(45deg)' }} color="#f59e0b" />
+                <span>Departure Information</span>
+              </div>
+              <span className="chip" style={{ fontSize: 'var(--fs-s)', padding: '0 6px', lineHeight: '18px', fontWeight: 600 }}>
+                {getWeekdayName(formDepartureDate)}
+              </span>
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Mode</label>
+                <select
+                  className="erp-select"
+                  value={formDepartureMode}
+                  onChange={e => setFormDepartureMode(e.target.value)}
+                >
+                  <option value="Flight">Flight</option>
+                  <option value="Train">Train</option>
+                  <option value="Bus">Bus</option>
+                  <option value="Car">Car</option>
+                  <option value="Cruise">Cruise</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className={form.field}>
+                <label>No.</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="GA-124"
+                  value={formDepartureNo}
+                  onChange={e => setFormDepartureNo(e.target.value)}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Carrier Name</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder="Garuda..."
+                  value={formDepartureName}
+                  onChange={e => setFormDepartureName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className={form.field}>
+              <label>Station / Airport</label>
+              <input
+                type="text"
+                className="erp-input"
+                placeholder="Stasiun / Bandara (contoh: CGK, Gambir, dll.)"
+                value={formDepartureStation}
+                onChange={e => setFormDepartureStation(e.target.value)}
+              />
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Departure Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formDepartureDate}
+                  onChange={e => setFormDepartureDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Time"
+                  className="erp-input"
+                  value={formDepartureTime}
+                  onChange={e => setFormDepartureTime(e.target.value)}
+                />
+                </div>
+              </div>
+              <div className={form.field}>
+                <label>Drop Off Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formDepartureDropoffDate}
+                  onChange={e => setFormDepartureDropoffDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Drop Time"
+                  className="erp-input"
+                  value={formDepartureDropoffTime}
+                  onChange={e => setFormDepartureDropoffTime(e.target.value)}
+                />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className={form.col}>
+          {/* Stay information */}
+          <div className={`erp-card ${form.card}`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+              <Clock size={12} color="var(--brand)" />
+              <span>Stay Information</span>
+            </div>
+
+            <div className={form.rows}>
+              <div className={form.field}>
+                <label>Arrival Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formStayArrivalDate}
+                  onChange={e => setFormStayArrivalDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Arr Time"
+                  className="erp-input"
+                  value={formStayArrivalTime}
+                  onChange={e => setFormStayArrivalTime(e.target.value)}
+                />
+                </div>
+              </div>
+              <div className={form.field}>
+                <label>Departure Date</label>
+                <div className={form.row}>
+                  <input
+                  type="date"
+                  className="erp-input"
+                  value={formStayDepartureDate}
+                  onChange={e => setFormStayDepartureDate(e.target.value)}
+                />
+                  <input
+                  type="time" aria-label="Dep Time"
+                  className="erp-input"
+                  value={formStayDepartureTime}
+                  onChange={e => setFormStayDepartureTime(e.target.value)}
+                />
+                </div>
+              </div>
+            </div>
+
+            <div className={form.pairs}>
+              <div className={form.field}>
+                <label>Nights</label>
+                <input
+                  type="number"
+                  min={1}
+                  className="erp-input"
+                  value={formNights}
+                  onChange={e => setFormNights(Math.max(1, parseInt(e.target.value) || 1))}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Adults</label>
+                <input
+                  type="number"
+                  min={1}
+                  className="erp-input"
+                  value={formAdults}
+                  onChange={e => setFormAdults(Math.max(1, parseInt(e.target.value) || 1))}
+                />
+              </div>
+              <div className={form.field}>
+                <label>Children</label>
+                <input
+                  type="number"
+                  min={0}
+                  className="erp-input"
+                  value={formChildren}
+                  onChange={e => setFormChildren(Math.max(0, parseInt(e.target.value) || 0))}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Shared guest information list */}
+          <div className={`erp-card ${form.card} ${form.fill}`}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                 <Users size={12} color="var(--brand)" />
                 <span>Shared Guests</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span className="chip" style={{ fontSize: 8.5, padding: '0 4px', fontWeight: 700, lineHeight: '13px' }}>
+                <span className="chip" style={{ fontSize: 'var(--fs-s)', padding: '0 6px', fontWeight: 700, lineHeight: '18px' }}>
                   {sharedGuests.length} Tamu
                 </span>
               </div>
             </div>
 
             {/* Compact Table (Fit height) */}
-            <div style={{ flex: 1, minHeight: 75, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 3, display: 'flex', flexDirection: 'column' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10, textAlign: 'left', flex: sharedGuests.length === 0 ? 1 : 'none' }}>
+            <div style={{ flex: 1, minHeight: 90, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 3, display: 'flex', flexDirection: 'column' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-s)', textAlign: 'left', flex: sharedGuests.length === 0 ? 1 : 'none' }}>
                 <thead>
                   <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)' }}>
-                    <th style={{ padding: '2px 4px', fontWeight: 700 }}>Last Name</th>
-                    <th style={{ padding: '2px 4px', fontWeight: 700 }}>First Name</th>
-                    <th style={{ padding: '2px 4px', fontWeight: 700 }}>Relasi</th>
-                    <th style={{ padding: '2px 4px', fontWeight: 700 }}>Status</th>
-                    <th style={{ padding: '2px 4px', fontWeight: 700 }}>Folio</th>
-                    <th style={{ padding: '2px 4px', fontWeight: 700, textAlign: 'center', width: 20 }}></th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, whiteSpace: 'nowrap' }}>Last Name</th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, whiteSpace: 'nowrap' }}>First Name</th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, whiteSpace: 'nowrap' }}>Relasi</th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, whiteSpace: 'nowrap' }}>Status</th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, whiteSpace: 'nowrap' }}>Folio</th>
+                    <th style={{ padding: '5px 4px', fontWeight: 700, textAlign: 'center', width: 20 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1696,23 +1791,23 @@ export default function RoomSharingTab({
                             fontWeight: isSelected ? 700 : 400
                           }}
                         >
-                          <td style={{ padding: '2px 4px', color: isSelected ? 'var(--brand)' : 'inherit' }}>
+                          <td style={{ padding: '5px 4px', color: isSelected ? 'var(--brand)' : 'inherit' }}>
                             {sg.last_name || '-'}
                           </td>
-                          <td style={{ padding: '2px 4px' }}>{sg.first_name || '-'}</td>
-                          <td style={{ padding: '2px 4px', fontSize: 9, color: 'var(--text-sub)' }}>
+                          <td style={{ padding: '5px 4px' }}>{sg.first_name || '-'}</td>
+                          <td style={{ padding: '5px 4px', fontSize: 'var(--fs-s)', color: 'var(--text-sub)' }}>
                             {sg.relationship || 'Keluarga'}
                           </td>
-                          <td style={{ padding: '2px 4px' }}>
+                          <td style={{ padding: '5px 4px' }}>
                             {sg.status === 'checked_in' ? (
-                              <span className="chip chip-success" style={{ fontSize: 8, padding: '0 3px', lineHeight: '11px' }}>In</span>
+                              <span className="chip chip-success" style={{ fontSize: 'var(--fs-s)', padding: '0 3px', lineHeight: '18px' }}>In</span>
                             ) : sg.status === 'checked_out' ? (
-                              <span className="chip" style={{ fontSize: 8, padding: '0 3px', opacity: 0.6, lineHeight: '11px' }}>Out</span>
+                              <span className="chip" style={{ fontSize: 'var(--fs-s)', padding: '0 3px', opacity: 0.6, lineHeight: '18px' }}>Out</span>
                             ) : (
-                              <span className="chip chip-info" style={{ fontSize: 8, padding: '0 3px', lineHeight: '11px' }}>Rsv</span>
+                              <span className="chip chip-info" style={{ fontSize: 'var(--fs-s)', padding: '0 3px', lineHeight: '18px' }}>Rsv</span>
                             )}
                           </td>
-                          <td style={{ padding: '2px 4px', fontSize: 9, color: 'var(--text-sub)' }}>
+                          <td style={{ padding: '5px 4px', fontSize: 'var(--fs-s)', color: 'var(--text-sub)' }}>
                             {sg.folio_number ? sg.folio_number.slice(-6) : '-'}
                           </td>
                           <td style={{ padding: '2px 3px', textAlign: 'center' }}>
@@ -1743,196 +1838,13 @@ export default function RoomSharingTab({
                     })
                   ) : (
                     <tr style={{ height: '100%' }}>
-                      <td colSpan={6} style={{ padding: '10px 4px', textAlign: 'center', color: 'var(--text-sub)', fontStyle: 'italic', fontSize: 9.5, verticalAlign: 'middle' }}>
+                      <td colSpan={6} style={{ padding: '10px 4px', textAlign: 'center', color: 'var(--text-sub)', fontStyle: 'italic', fontSize: 'var(--fs-s)', verticalAlign: 'middle' }}>
                         Belum ada tamu sharing.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
-            </div>
-          </div>
-
-          {/* 3.2 STAY INFORMATION CARD (COMPACT 2-ROW GRID) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <Clock size={12} color="var(--brand)" />
-              <span>Stay Information</span>
-            </div>
-
-            {/* Row 1: Check In (Date & Time) | Check Out (Date & Time) */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 58px 1fr 58px', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Arrival Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formStayArrivalDate}
-                  onChange={e => setFormStayArrivalDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Arr Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formStayArrivalTime}
-                  onChange={e => setFormStayArrivalTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Departure Date</label>
-                <input
-                  type="date"
-                  className="erp-input"
-                  value={formStayDepartureDate}
-                  onChange={e => setFormStayDepartureDate(e.target.value)}
-                  style={{ height: 21, fontSize: 9.5, padding: '1px 3px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Dep Time</label>
-                <input
-                  type="time"
-                  className="erp-input"
-                  value={formStayDepartureTime}
-                  onChange={e => setFormStayDepartureTime(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 3px' }}
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Duration: Nights, Adults, Children */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Nights</label>
-                <input
-                  type="number"
-                  min={1}
-                  className="erp-input"
-                  value={formNights}
-                  onChange={e => setFormNights(Math.max(1, parseInt(e.target.value) || 1))}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Adults</label>
-                <input
-                  type="number"
-                  min={1}
-                  className="erp-input"
-                  value={formAdults}
-                  onChange={e => setFormAdults(Math.max(1, parseInt(e.target.value) || 1))}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Children</label>
-                <input
-                  type="number"
-                  min={0}
-                  className="erp-input"
-                  value={formChildren}
-                  onChange={e => setFormChildren(Math.max(0, parseInt(e.target.value) || 0))}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 3.3 VEHICLE INFORMATION CARD (COMPACT 2-ROW GRID) */}
-          <div className="erp-card" style={{ padding: '5px 7px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-              <Car size={12} color="var(--brand)" />
-              <span>Vehicle Information</span>
-            </div>
-
-            {/* Row 1: Company, Model, Color */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Company (Make)</label>
-                <select
-                  className="erp-select"
-                  value={formVehicleCompany}
-                  onChange={e => setFormVehicleCompany(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
-                >
-                  <option value="--N/A--">--N/A--</option>
-                  <option value="Toyota">Toyota</option>
-                  <option value="Honda">Honda</option>
-                  <option value="Daihatsu">Daihatsu</option>
-                  <option value="Mitsubishi">Mitsubishi</option>
-                  <option value="Suzuki">Suzuki</option>
-                  <option value="Hyundai">Hyundai</option>
-                  <option value="Wuling">Wuling</option>
-                  <option value="Mercedes-Benz">Mercedes-Benz</option>
-                  <option value="BMW">BMW</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Model</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="Avanza, dll."
-                  value={formVehicleModel === '--N/A--' ? '' : formVehicleModel}
-                  onChange={e => setFormVehicleModel(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Color</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="Hitam..."
-                  value={formVehicleColor}
-                  onChange={e => setFormVehicleColor(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Lic. Plate, Year, State / Prov */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 62px 1fr', gap: 3 }}>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Lic. Plate</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="B 1234 XYZ"
-                  value={formVehicleLicPlate}
-                  onChange={e => setFormVehicleLicPlate(e.target.value.toUpperCase())}
-                  style={{ height: 21, fontSize: 10, fontWeight: 700, padding: '1px 4px' }}
-                />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>Year</label>
-                <select
-                  className="erp-select"
-                  value={formVehicleYear}
-                  onChange={e => setFormVehicleYear(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 2px' }}
-                >
-                  {['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019'].map(yr => (
-                    <option key={yr} value={yr}>{yr}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" style={{ fontSize: 9, marginBottom: 1 }}>State / Prov.</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="DKI Jakarta"
-                  value={formVehicleState}
-                  onChange={e => setFormVehicleState(e.target.value)}
-                  style={{ height: 21, fontSize: 10, padding: '1px 4px' }}
-                />
-              </div>
             </div>
           </div>
         </div>
@@ -1946,7 +1858,7 @@ export default function RoomSharingTab({
           position: 'sticky',
           bottom: 0,
           zIndex: 35,
-          padding: '6px 12px',
+          padding: '4px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -1973,8 +1885,8 @@ export default function RoomSharingTab({
               alignItems: 'center',
               gap: 5,
               padding: '3px 12px',
-              fontSize: 11,
-              height: 25,
+              fontSize: 13,
+              height: 28,
               borderRadius: 4,
               cursor: isReservationMode ? 'not-allowed' : 'pointer',
               opacity: isReservationMode ? 0.6 : 1
@@ -2011,8 +1923,8 @@ export default function RoomSharingTab({
               alignItems: 'center',
               gap: 5,
               padding: '3px 10px',
-              fontSize: 11,
-              height: 25,
+              fontSize: 13,
+              height: 28,
               borderRadius: 4,
               cursor: isReservationMode ? 'not-allowed' : 'pointer',
               opacity: isReservationMode ? 0.6 : 1
@@ -2034,7 +1946,7 @@ export default function RoomSharingTab({
           <button
             type="button"
             className="erp-btn"
-            style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 25 }}
+            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 28 }}
             onClick={handlePrintRegForm}
             title="Cetak Formulir Registrasi Tamu Sharing"
           >
@@ -2045,7 +1957,7 @@ export default function RoomSharingTab({
           <button
             type="button"
             className="erp-btn"
-            style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 25 }}
+            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 28 }}
             onClick={() => setIsVisaFormModalOpen(true)}
             title="Lihat / Cetak Formulir C Kepolisian"
           >
@@ -2056,7 +1968,7 @@ export default function RoomSharingTab({
           <button
             type="button"
             className="erp-btn"
-            style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 25 }}
+            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', height: 28 }}
             onClick={resetForm}
             title="Kosongkan form untuk menambah tamu sharing baru"
           >
@@ -2067,7 +1979,7 @@ export default function RoomSharingTab({
           <button
             type="button"
             className="erp-btn erp-btn-primary"
-            style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 10px', height: 25 }}
+            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 10px', height: 28 }}
             onClick={handleSaveGuest}
             disabled={readOnly || Boolean(duplicateValidation)}
             title="Simpan sebagai tamu sharing baru di kamar ini"
@@ -2080,12 +1992,12 @@ export default function RoomSharingTab({
             type="button"
             className="erp-btn"
             style={{
-              fontSize: 10.5,
+              fontSize: 13,
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
               padding: '2px 8px',
-              height: 25,
+              height: 28,
               background: 'var(--surface-hover)',
               color: 'var(--brand)',
               fontWeight: 600
@@ -2102,12 +2014,12 @@ export default function RoomSharingTab({
             type="button"
             className="erp-btn"
             style={{
-              fontSize: 10.5,
+              fontSize: 13,
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
               padding: '2px 8px',
-              height: 25,
+              height: 28,
               background: 'rgba(239, 68, 68, 0.08)',
               color: '#dc2626',
               borderColor: 'rgba(239, 68, 68, 0.25)'
@@ -2164,7 +2076,7 @@ export default function RoomSharingTab({
                     placeholder="Ketik inisial Last Name, First Name, NIK, atau No. HP..."
                     value={guestDbFilter}
                     onChange={e => setGuestDbFilter(e.target.value)}
-                    style={{ paddingLeft: 26, height: 28, fontSize: 11.5 }}
+                    style={{ paddingLeft: 26, height: 28, fontSize: 12 }}
                     autoFocus
                   />
                 </div>
@@ -2173,7 +2085,7 @@ export default function RoomSharingTab({
                     type="button"
                     className="erp-btn"
                     onClick={() => setGuestDbFilter('')}
-                    style={{ fontSize: 10.5, height: 28 }}
+                    style={{ fontSize: 12, height: 28 }}
                   >
                     Clear
                   </button>
@@ -2181,7 +2093,7 @@ export default function RoomSharingTab({
               </div>
 
               <div style={{ maxHeight: 280, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 5 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11, textAlign: 'left' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
                   <thead>
                     <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)' }}>
                       <th style={{ padding: '5px 7px' }}>Nama Lengkap</th>
@@ -2212,7 +2124,7 @@ export default function RoomSharingTab({
                                 {g.salutation} {g.first_name} {g.last_name}
                               </div>
                               {isMain && (
-                                <span style={{ fontSize: 9.5, color: '#dc2626', fontWeight: 600 }}>
+                                <span style={{ fontSize: 12, color: '#dc2626', fontWeight: 600 }}>
                                   (Tamu Utama)
                                 </span>
                               )}
@@ -2223,7 +2135,7 @@ export default function RoomSharingTab({
                               <button
                                 type="button"
                                 className="erp-btn erp-btn-primary"
-                                style={{ height: 22, fontSize: 10, padding: '0 7px' }}
+                                style={{ height: 22, fontSize: 12, padding: '0 7px' }}
                                 disabled={isMain}
                                 onClick={() => handleSelectGuestFromDb(g)}
                               >
@@ -2243,7 +2155,7 @@ export default function RoomSharingTab({
                   </tbody>
                 </table>
               </div>
-              <div style={{ fontSize: 10, color: 'var(--text-sub)', fontStyle: 'italic' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-sub)', fontStyle: 'italic' }}>
                 * Tips: Double-click pada baris tamu untuk langsung memilih dan mengisi data tamu sharing secara instan.
               </div>
             </div>
@@ -2277,7 +2189,7 @@ export default function RoomSharingTab({
                   <ArrowRight size={16} />
                   <span>Pax Check In Wizard</span>
                 </div>
-                <div style={{ fontSize: 10.5, opacity: 0.9, marginTop: 1 }}>
+                <div style={{ fontSize: 12, opacity: 0.9, marginTop: 1 }}>
                   Kamar: <strong>{roomNumber}</strong> &bull; Tipe: <strong>{roomTypeName}</strong> &bull; Step {paxWizardStep} of 2
                 </div>
               </div>
@@ -2294,53 +2206,53 @@ export default function RoomSharingTab({
             <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               {paxWizardStep === 1 ? (
                 <>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
                     Pilih periode tanggal kedatangan dan kepulangan tamu sharing ini. Anda juga dapat memilih apakah tamu ini memiliki folio terpisah (Generate Folio).
                   </div>
 
                   <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Arrival Date *</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Arrival Date *</label>
                         <input
                           type="date"
                           className="erp-input"
                           value={formStayArrivalDate}
                           onChange={e => setFormStayArrivalDate(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                         />
                       </div>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Arrival Time</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Arrival Time</label>
                         <input
                           type="time"
                           className="erp-input"
                           value={formStayArrivalTime}
                           onChange={e => setFormStayArrivalTime(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                         />
                       </div>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Departure Date *</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Departure Date *</label>
                         <input
                           type="date"
                           className="erp-input"
                           value={formStayDepartureDate}
                           onChange={e => setFormStayDepartureDate(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                         />
                       </div>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Departure Time</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Departure Time</label>
                         <input
                           type="time"
                           className="erp-input"
                           value={formStayDepartureTime}
                           onChange={e => setFormStayDepartureTime(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                         />
                       </div>
                     </div>
@@ -2357,7 +2269,7 @@ export default function RoomSharingTab({
                         gap: 4
                       }}
                     >
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700, fontSize: 11, color: 'var(--brand)' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700, fontSize: 12, color: 'var(--brand)' }}>
                         <input
                           type="checkbox"
                           checked={formGenerateFolio}
@@ -2370,12 +2282,12 @@ export default function RoomSharingTab({
                         />
                         <span>Generate Folio Terpisah (Separate Folio)</span>
                       </label>
-                      <div style={{ fontSize: 10, color: 'var(--text-sub)', paddingLeft: 18 }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-sub)', paddingLeft: 18 }}>
                         Sistem akan menerbitkan folio tagihan khusus terpisah untuk tamu sharing ini.
                       </div>
                       {formGenerateFolio && (
                         <div style={{ paddingLeft: 18, marginTop: 2 }}>
-                          <span className="chip chip-info" style={{ fontSize: 9.5 }}>
+                          <span className="chip chip-info" style={{ fontSize: 12 }}>
                             Folio: <strong>{formFolioNumber || `FOL-SH-${roomNumber}-AUTO`}</strong>
                           </span>
                         </div>
@@ -2385,19 +2297,19 @@ export default function RoomSharingTab({
                 </>
               ) : (
                 <>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
                     Verifikasi nama tamu sharing sebelum menyelesaikan proses Check-In:
                   </div>
 
                   <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr 1.2fr', gap: 6 }}>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Salutation</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Salutation</label>
                         <select
                           className="erp-select"
                           value={formSalutation}
                           onChange={e => setFormSalutation(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                         >
                           <option value="Bpk.">Bpk.</option>
                           <option value="Ibu">Ibu</option>
@@ -2407,24 +2319,24 @@ export default function RoomSharingTab({
                         </select>
                       </div>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>First Name *</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>First Name *</label>
                         <input
                           type="text"
                           className="erp-input"
                           value={formFirstName}
                           onChange={e => setFormFirstName(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                           required
                         />
                       </div>
                       <div className="erp-field">
-                        <label className="erp-label" style={{ fontSize: 10 }}>Last Name *</label>
+                        <label className="erp-label" style={{ fontSize: 12 }}>Last Name *</label>
                         <input
                           type="text"
                           className="erp-input"
                           value={formLastName}
                           onChange={e => setFormLastName(e.target.value)}
-                          style={{ height: 24, fontSize: 11 }}
+                          style={{ height: 24, fontSize: 12 }}
                           required
                         />
                       </div>
@@ -2448,7 +2360,7 @@ export default function RoomSharingTab({
               <button
                 type="button"
                 className="erp-btn"
-                style={{ fontSize: 11 }}
+                style={{ fontSize: 12 }}
                 onClick={() => {
                   if (paxWizardStep === 1) {
                     setIsPaxCheckInWizardOpen(false);
@@ -2465,7 +2377,7 @@ export default function RoomSharingTab({
                   type="button"
                   className="erp-btn erp-btn-primary"
                   onClick={() => setPaxWizardStep(2)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}
                 >
                   <span>Next &bull; Personal Details</span>
                   <ArrowRight size={13} />
@@ -2474,7 +2386,7 @@ export default function RoomSharingTab({
                 <button
                   type="button"
                   className="erp-btn"
-                  style={{ background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11 }}
+                  style={{ background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}
                   onClick={handlePaxCheckInFinish}
                 >
                   <CheckCircle2 size={14} />
@@ -2526,31 +2438,31 @@ export default function RoomSharingTab({
               >
                 <div style={{ textAlign: 'center', borderBottom: '1px solid #333', paddingBottom: 8, marginBottom: 10 }}>
                   <div style={{ fontSize: 13, fontWeight: 'bold' }}>KEPOLISIAN NEGARA REPUBLIK INDONESIA</div>
-                  <div style={{ fontSize: 11.5, fontWeight: 'bold' }}>SURAT PEMBERITAHUAN MENGINAP / FORMULIR C</div>
-                  <div style={{ fontSize: 9.5, color: '#555' }}>(LAPORAN DATA TAMU &amp; VISA RECORD ORANG ASING / DOMESTIK)</div>
+                  <div style={{ fontSize: 12, fontWeight: 'bold' }}>SURAT PEMBERITAHUAN MENGINAP / FORMULIR C</div>
+                  <div style={{ fontSize: 12, color: '#555' }}>(LAPORAN DATA TAMU &amp; VISA RECORD ORANG ASING / DOMESTIK)</div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 10.5, marginBottom: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, marginBottom: 8 }}>
                   <div><strong>Serial No:</strong> {formVisaSerialNo || '-'}</div>
                   <div><strong>Visa No:</strong> {formVisaNo || '-'}</div>
                   <div><strong>Visa Date:</strong> {formVisaDateEnabled ? formVisaDate : '-'}</div>
                   <div><strong>Kamar / Room:</strong> {roomNumber} ({roomTypeName})</div>
                 </div>
 
-                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, marginBottom: 6, fontSize: 10.5 }}>
+                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, marginBottom: 6, fontSize: 12 }}>
                   <div><strong>Nama Tamu Sharing:</strong> {formSalutation} {formFirstName} {formLastName}</div>
                   <div><strong>Nomor Identitas:</strong> {formIdNumber || '-'}</div>
                   <div><strong>Alamat Asal:</strong> {formAddress || '-'}, {formCity || '-'}, {formCountry || '-'}</div>
                 </div>
 
-                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, marginBottom: 6, fontSize: 10.5 }}>
+                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, marginBottom: 6, fontSize: 12 }}>
                   <div><strong>Tiba Dari (Arrived From):</strong> {formArrivedFrom || '-'} via {formArrivalTransport}</div>
                   <div><strong>Tgl Masuk RI:</strong> {formDateArrCountryEnabled ? `${formDateArrCountry} ${formTimeArrCountry}` : '-'}</div>
                   <div><strong>Tujuan Kunjungan:</strong> {formPurposeOfVisit}</div>
                   <div><strong>Tujuan Berikutnya:</strong> {formGoingTo || '-'} via {formDepartTransport}</div>
                 </div>
 
-                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, fontSize: 10.5, display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ borderTop: '1px dashed #666', paddingTop: 6, fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
                   <div>
                     <div>Tgl Tiba: {formStayArrivalDate} {formStayArrivalTime}</div>
                     <div>Tgl Berangkat: {formStayDepartureDate} {formStayDepartureTime}</div>
@@ -2566,7 +2478,7 @@ export default function RoomSharingTab({
               <button
                 type="button"
                 className="erp-btn"
-                style={{ fontSize: 11 }}
+                style={{ fontSize: 12 }}
                 onClick={() => {
                   const dataObj = buildCurrentGuestObject();
                   const blob = new Blob([JSON.stringify(dataObj, null, 2)], { type: 'application/json' });
@@ -2586,7 +2498,7 @@ export default function RoomSharingTab({
                 <button
                   type="button"
                   className="erp-btn"
-                  style={{ fontSize: 11 }}
+                  style={{ fontSize: 12 }}
                   onClick={() => setIsVisaFormModalOpen(false)}
                 >
                   Tutup
@@ -2594,7 +2506,7 @@ export default function RoomSharingTab({
                 <button
                   type="button"
                   className="erp-btn erp-btn-primary"
-                  style={{ fontSize: 11 }}
+                  style={{ fontSize: 12 }}
                   onClick={() => {
                     handlePrintRegForm();
                     setIsVisaFormModalOpen(false);
@@ -2625,13 +2537,13 @@ export default function RoomSharingTab({
             </div>
 
             <div className="erp-modal-body" style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 11.5, color: 'var(--text-main)', lineHeight: 1.3 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-main)', lineHeight: 1.3 }}>
                 Hapus data tamu sharing{' '}
                 <strong>{formSalutation} {formFirstName} {formLastName}</strong> dari Kamar {roomNumber}?
               </div>
 
               <div className="erp-field" style={{ width: '100%' }}>
-                <label className="erp-label" style={{ fontWeight: 600, color: '#dc2626', fontSize: 10 }}>
+                <label className="erp-label" style={{ fontWeight: 600, color: '#dc2626', fontSize: 12 }}>
                   Alasan Penghapusan (Wajib Diisi) *
                 </label>
                 <textarea
@@ -2640,7 +2552,7 @@ export default function RoomSharingTab({
                   placeholder="Tuliskan alasan mengapa tamu sharing ini dihapus..."
                   value={deleteReason}
                   onChange={e => setDeleteReason(e.target.value)}
-                  style={{ width: '100%', height: 'auto', padding: '4px 6px', fontSize: 11 }}
+                  style={{ width: '100%', height: 'auto', padding: '4px 6px', fontSize: 12 }}
                   autoFocus
                   required
                 />
@@ -2651,7 +2563,7 @@ export default function RoomSharingTab({
               <button
                 type="button"
                 className="erp-btn"
-                style={{ fontSize: 11 }}
+                style={{ fontSize: 12 }}
                 onClick={() => setIsDeleteModalOpen(false)}
               >
                 Batal
@@ -2659,7 +2571,7 @@ export default function RoomSharingTab({
               <button
                 type="button"
                 className="erp-btn"
-                style={{ background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, fontSize: 11 }}
+                style={{ background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, fontSize: 12 }}
                 disabled={!deleteReason.trim()}
                 onClick={handleDeleteGuestConfirm}
               >

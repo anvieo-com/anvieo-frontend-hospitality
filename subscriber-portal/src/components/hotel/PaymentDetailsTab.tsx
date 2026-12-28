@@ -290,7 +290,7 @@ export default function PaymentDetailsTab({
             flex: 1, padding: '7px 12px', borderRadius: 4, background: 'var(--surface)',
             border: '1px solid var(--border)', minWidth: 130
           }}>
-            <div style={{ fontSize: 11, color: 'var(--text-sub)', marginBottom: 3 }}>{label}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 3 }}>{label}</div>
             <div style={{ fontSize: 13.5, fontWeight: 700, color }}>{fmtMoney(value)}</div>
           </div>
         ))}
@@ -347,16 +347,16 @@ export default function PaymentDetailsTab({
                   <td style={{ padding: '5px 10px', whiteSpace: 'nowrap', fontSize: 12 }}>{pay.date}</td>
                   <td style={{ padding: '5px 10px', fontSize: 12 }}>{pay.folioNo}</td>
                   <td style={{ padding: '5px 10px', fontSize: 12, fontWeight: 500 }}>{pay.paymentTypeName}</td>
-                  <td style={{ padding: '5px 10px', fontSize: 11, color: 'var(--text-sub)' }}>{pay.referenceNo || '—'}</td>
+                  <td style={{ padding: '5px 10px', fontSize: 12, color: 'var(--text-sub)' }}>{pay.referenceNo || '—'}</td>
                   <td style={{ padding: '5px 10px', fontSize: 12 }}>{pay.currency}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontSize: 12 }}>{fmtMoney(pay.amount)}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontWeight: 600, fontSize: 12, color: pay.isRefund ? '#dc2626' : 'inherit' }}>{fmtMoney(pay.amountIDR)}</td>
-                  <td style={{ padding: '5px 10px', fontSize: 11, color: '#7c3aed' }}>{pay.depositTypeName || '—'}</td>
-                  <td style={{ padding: '5px 10px', fontSize: 11, color: '#059669' }}>{pay.cityLedgerAccountName || '—'}</td>
-                  <td style={{ padding: '5px 10px', fontSize: 11, color: 'var(--text-sub)', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pay.remark}</td>
-                  <td style={{ padding: '5px 10px', fontSize: 11 }}>
+                  <td style={{ padding: '5px 10px', fontSize: 12, color: '#7c3aed' }}>{pay.depositTypeName || '—'}</td>
+                  <td style={{ padding: '5px 10px', fontSize: 12, color: '#059669' }}>{pay.cityLedgerAccountName || '—'}</td>
+                  <td style={{ padding: '5px 10px', fontSize: 12, color: 'var(--text-sub)', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pay.remark}</td>
+                  <td style={{ padding: '5px 10px', fontSize: 12 }}>
                     <span style={{
-                      padding: '2px 6px', borderRadius: 2, fontWeight: 600, fontSize: 10,
+                      padding: '2px 6px', borderRadius: 2, fontWeight: 600, fontSize: 12,
                       background: pay.isVoided ? '#f3f4f6' : !saved ? '#fef3c7' : pay.isRefund ? '#fee2e2' : '#dcfce7',
                       color: pay.isVoided ? '#6b7280' : !saved ? '#92400e' : pay.isRefund ? '#b91c1c' : '#15803d'
                     }}>{pay.isVoided ? 'VOID' : !saved ? 'BELUM DISIMPAN' : pay.isRefund ? 'REFUND' : 'PAID'}</span>
@@ -411,7 +411,7 @@ export default function PaymentDetailsTab({
                   {currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
                 </select>
                 {mCurrency !== 'IDR' && (
-                  <span style={{ fontSize: 11.5, color: 'var(--text-sub)' }}>Rate: 1 {mCurrency} = Rp {fmtMoney(selectedCurrency?.rate || 0)}</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>Rate: 1 {mCurrency} = Rp {fmtMoney(selectedCurrency?.rate || 0)}</span>
                 )}
               </div>
 

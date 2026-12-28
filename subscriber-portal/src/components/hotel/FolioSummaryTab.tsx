@@ -269,13 +269,13 @@ export default function FolioSummaryTab({
                   color: f.isClosed ? 'var(--text-sub)' : 'var(--text-main)'
                 }}>
                   <td style={{ padding: '5px 10px' }}>
-                    {f.isMaster && <span style={{ fontSize: 9.5, background: '#3b82f6', color: '#fff', padding: '1px 4px', borderRadius: 2 }}>M</span>}
+                    {f.isMaster && <span style={{ fontSize: 12, background: '#3b82f6', color: '#fff', padding: '1px 4px', borderRadius: 2 }}>M</span>}
                     {f.isClosed && !f.isMaster && <Lock size={11} color="#888" />}
                     {!f.isClosed && !f.isMaster && f.parentFolioId && <SplitSquareHorizontal size={11} color="#a855f7" />}
                   </td>
                   <td style={{ padding: '5px 10px', fontWeight: 600, fontSize: 12 }}>{f.folioNo}</td>
                   <td style={{ padding: '5px 10px', fontSize: 12 }}>{f.guestName}</td>
-                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 11.5 }}>{f.description}</td>
+                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 12 }}>{f.description}</td>
                   <td style={{ padding: '5px 10px', whiteSpace: 'nowrap', fontSize: 12 }}>{f.checkIn}</td>
                   <td style={{ padding: '5px 10px', whiteSpace: 'nowrap', fontSize: 12 }}>{f.checkOut}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontSize: 12 }}>{fmtMoney(f.totalCharges)}</td>
@@ -284,12 +284,12 @@ export default function FolioSummaryTab({
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontWeight: 700, fontSize: 12, color: f.balance > 0 ? '#dc2626' : f.balance < 0 ? '#059669' : 'inherit' }}>{fmtMoney(f.balance)}</td>
                   <td style={{ padding: '5px 10px' }}>
                     <span style={{
-                      fontSize: 10, padding: '2px 6px', borderRadius: 2, fontWeight: 700,
+                      fontSize: 12, padding: '2px 6px', borderRadius: 2, fontWeight: 700,
                       background: f.isClosed ? '#f3f4f6' : '#dcfce7',
                       color: f.isClosed ? '#6b7280' : '#15803d'
                     }}>{f.isClosed ? 'CLOSED' : 'OPEN'}</span>
                   </td>
-                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 11.5 }}>{f.billNo || '—'}</td>
+                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 12 }}>{f.billNo || '—'}</td>
                 </tr>
               );
             })}
@@ -331,7 +331,7 @@ export default function FolioSummaryTab({
                     <input type="radio" name="creditType" checked={eCreditType === val} onChange={() => setECreditType(val)} style={{ marginTop: 2 }} />
                     <div>
                       <strong>{title}</strong>
-                      <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--text-sub)' }}>{desc}</p>
+                      <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-sub)' }}>{desc}</p>
                       {val === 'up_to_credit_limit' && eCreditType === 'up_to_credit_limit' && (
                         <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 7 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -352,7 +352,7 @@ export default function FolioSummaryTab({
               {/* Discount */}
               <div style={{ border: '1px solid var(--border)', borderRadius: 4, padding: '12px 16px' }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Discount</div>
-                <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--text-sub)' }}>Diskon flat pada folio yang dipilih.</p>
+                <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--text-sub)' }}>Diskon flat pada folio yang dipilih.</p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <label style={{ minWidth: 120, fontSize: 12, color: 'var(--text-sub)' }}>Discount Amount</label>
                   <input type="number" className="erp-input" value={eDiscount} min={0} onChange={e => setEDiscount(parseFloat(e.target.value) || 0)} style={{ height: 27, width: 160, textAlign: 'right' }} />
@@ -475,7 +475,7 @@ export default function FolioSummaryTab({
                   <span style={{ marginTop: 2, color: 'var(--brand)' }}>{opt.icon}</span>
                   <div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-main)' }}>{opt.label}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-sub)', marginTop: 2 }}>{opt.desc}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-sub)', marginTop: 2 }}>{opt.desc}</div>
                   </div>
                 </button>
               ))}

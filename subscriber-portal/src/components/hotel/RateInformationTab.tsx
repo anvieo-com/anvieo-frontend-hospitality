@@ -6,6 +6,7 @@ import {
   Check, X, AlertTriangle, ArrowRight, ShieldCheck, ChevronRight,
   Info, Sparkles, Filter, Edit3, CheckSquare, Square
 } from 'lucide-react';
+import form from './stayForm.module.css';
 import { priceStay, ratesPerNight, type NightRates, type TaxExempt } from '@/lib/stayRules';
 
 export interface DailyRateItem {
@@ -580,7 +581,7 @@ export default function RateInformationTab({
       {/* PANEL ATAS: RATE INFORMATION FORM CARD                        */}
       {/* ────────────────────────────────────────────────────────────── */}
       <div
-        className="erp-card"
+        className={`erp-card ${form.sheet} ${form.narrow}`}
         style={{
           padding: 0,
           borderRadius: 3,
@@ -594,7 +595,7 @@ export default function RateInformationTab({
         {/* Header Bar */}
         <div
           style={{
-            padding: '4px 10px',
+            padding: '6px 12px',
             background: 'var(--surface-hover)',
             borderBottom: '1px solid var(--border)',
             display: 'flex',
@@ -602,10 +603,10 @@ export default function RateInformationTab({
             alignItems: 'center'
           }}
         >
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)' }}>
+          <span style={{ fontSize: 'var(--fs-t)', fontWeight: 700, color: 'var(--text-main)' }}>
             Rate Information
           </span>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-sub)', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs)', color: 'var(--text-sub)', cursor: 'pointer' }}>
             <span>Show Close Folio Rent</span>
             <input
               type="checkbox"
@@ -621,18 +622,16 @@ export default function RateInformationTab({
           style={{
             padding: '8px 10px',
             display: 'grid',
-            gridTemplateColumns: '1.25fr 1.15fr 1.35fr 0.85fr 1fr',
-            gap: 10,
+            gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(0, 1.25fr) 160px 190px',
+            gap: 22,
             alignItems: 'start'
           }}
         >
           {/* GROUP 1: DATE & RATE TYPE */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className={form.rows}>
             {/* Date (Reference Only) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 62, color: 'var(--text-main)' }}>
-                Date
-              </label>
+            <div className={form.field}>
+              <label>Date</label>
               <input
                 type="text"
                 readOnly
@@ -640,22 +639,16 @@ export default function RateInformationTab({
                 value={formatDisplayDate(selectedRow?.dateStr || checkInDate)}
                 title="Malam yang dipilih di tabel"
                 style={{
-                  height: 23,
-                  fontSize: 11,
-                  flex: 1,
                   background: 'var(--surface-hover)',
-                  color: 'var(--text-main)',
-                  borderRadius: 2
-                }}
+                  color: 'var(--text-main)'
+                  }}
               />
             </div>
 
             {/* Rate Type with Search Icon */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 62, color: 'var(--text-main)' }}>
-                Rate Type
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1 }}>
+            <div className={form.field}>
+              <label>Rate Type</label>
+              <div className={form.row}>
                 <select
                   className="erp-select"
                   value={formRateType}
@@ -671,7 +664,6 @@ export default function RateInformationTab({
                     }
                   }}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 10.5, flex: 1, borderRadius: 2 }}
                 >
                   {standardRatePlans.map(p => (
                     <option key={p.id} value={p.name}>
@@ -684,8 +676,9 @@ export default function RateInformationTab({
                   onClick={() => setIsRatePlanSearchOpen(true)}
                   title="Cari Master Rencana Tarif (Search Rate Plan)"
                   style={{
-                    height: 23,
-                    width: 24,
+                    height: 'var(--ctl)',
+                    width: 'var(--ctl)',
+                    flexShrink: 0,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -702,7 +695,7 @@ export default function RateInformationTab({
             </div>
 
             {/* Apply new Rate Type Tariff */}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'var(--text-sub)', cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-s)', color: 'var(--text-sub)', cursor: 'pointer' }}>
               <span>Apply new Rate Type Tariff</span>
               <input
                 type="checkbox"
@@ -715,14 +708,12 @@ export default function RateInformationTab({
           </div>
 
           {/* GROUP 2: RATE, DISCOUNT & TAXABLE RATE */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className={form.rows}>
             {/* Rate */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 68, color: 'var(--text-main)' }}>
-                Rate
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
+            <div className={form.field}>
+              <label>Rate</label>
+              <div className={form.money}>
+                  <span>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -730,16 +721,14 @@ export default function RateInformationTab({
                   value={formRate}
                   onChange={e => setFormRate(parseFloat(e.target.value) || 0)}
                   disabled={readOnly}
-                  style={{ height: 23, fontSize: 11, flex: 1, borderRadius: 2, textAlign: 'right' }}
+                  style={{ textAlign: 'right' }}
                 />
               </div>
             </div>
 
             {/* Discount */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 68, color: 'var(--text-main)' }}>
-                Discount
-              </label>
+            <div className={form.field}>
+              <label>Discount</label>
               <input
                 type="number"
                 step="any"
@@ -747,27 +736,21 @@ export default function RateInformationTab({
                 value={formDiscount.toFixed(4)}
                 onChange={e => setFormDiscount(parseFloat(e.target.value) || 0)}
                 disabled={readOnly}
-                style={{ height: 23, fontSize: 11, flex: 1, borderRadius: 2, textAlign: 'right' }}
+                style={{ textAlign: 'right' }}
               />
             </div>
 
             {/* Taxable Rate */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 68, color: 'var(--text-sub)' }}>
-                Taxable Rate
-              </label>
+            <div className={form.field}>
+              <label>Taxable Rate</label>
               <input
                 type="text"
                 readOnly
                 className="erp-input"
                 value={formTaxableRate.toFixed(4)}
                 style={{
-                  height: 23,
-                  fontSize: 11,
-                  flex: 1,
                   background: 'var(--surface-hover)',
                   color: 'var(--text-main)',
-                  borderRadius: 2,
                   textAlign: 'right'
                 }}
               />
@@ -775,7 +758,7 @@ export default function RateInformationTab({
           </div>
 
           {/* GROUP 3: TAX EXEMPT FIELDSET & NET RATE */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className={form.rows}>
             <fieldset
               style={{
                 border: '1px solid var(--border)',
@@ -784,14 +767,14 @@ export default function RateInformationTab({
                 margin: 0
               }}
             >
-              <legend style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', padding: '0 4px' }}>
+              <legend style={{ fontSize: 'var(--fs-s)', fontWeight: 700, color: 'var(--text-sub)', padding: '0 4px' }}>
                 Tax Exempt
               </legend>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div className={form.rows}>
                 {/* Luxury Tax */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer', minWidth: 78 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', cursor: 'pointer', minWidth: 96 }}>
                     <input
                       type="checkbox"
                       checked={formTaxExemptLuxury}
@@ -806,13 +789,13 @@ export default function RateInformationTab({
                     readOnly
                     className="erp-input"
                     value={formLuxuryTaxAmount.toFixed(4)}
-                    style={{ height: 19, fontSize: 10, width: 72, textAlign: 'right', background: 'var(--surface-hover)' }}
+                    style={{ width: 110, textAlign: 'right', background: 'var(--surface-hover)' }}
                   />
                 </div>
 
                 {/* VAT */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer', minWidth: 78 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', cursor: 'pointer', minWidth: 96 }}>
                     <input
                       type="checkbox"
                       checked={formTaxExemptVat}
@@ -827,13 +810,13 @@ export default function RateInformationTab({
                     readOnly
                     className="erp-input"
                     value={formVatTaxAmount.toFixed(4)}
-                    style={{ height: 19, fontSize: 10, width: 72, textAlign: 'right', background: 'var(--surface-hover)' }}
+                    style={{ width: 110, textAlign: 'right', background: 'var(--surface-hover)' }}
                   />
                 </div>
 
                 {/* Service */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer', minWidth: 78 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', cursor: 'pointer', minWidth: 96 }}>
                     <input
                       type="checkbox"
                       checked={formTaxExemptService}
@@ -848,19 +831,17 @@ export default function RateInformationTab({
                     readOnly
                     className="erp-input"
                     value={formServiceTaxAmount.toFixed(4)}
-                    style={{ height: 19, fontSize: 10, width: 72, textAlign: 'right', background: 'var(--surface-hover)' }}
+                    style={{ width: 110, textAlign: 'right', background: 'var(--surface-hover)' }}
                   />
                 </div>
               </div>
             </fieldset>
 
             {/* Net Rate (editable & reactive) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-              <label style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-main)', minWidth: 52 }}>
-                Net Rate
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)' }}>Rp</span>
+            <div className={form.field}>
+              <label>Net Rate</label>
+              <div className={form.money}>
+                  <span>Rp</span>
                 <input
                   type="number"
                   step="any"
@@ -868,19 +849,17 @@ export default function RateInformationTab({
                   value={formNetRate.toFixed(2)}
                   onChange={e => handleNetRateChange(parseFloat(e.target.value) || 0)}
                   disabled={readOnly}
-                  style={{ height: 21, fontSize: 11, flex: 1, textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}
+                  style={{ textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}
                 />
               </div>
             </div>
           </div>
 
           {/* GROUP 4: PAX INFORMATION */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className={form.rows}>
             {/* Adult */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 38, color: 'var(--text-main)' }}>
-                Adult
-              </label>
+            <div className={form.field}>
+              <label>Adult</label>
               <input
                 type="number"
                 min={1}
@@ -889,15 +868,13 @@ export default function RateInformationTab({
                 value={formAdults}
                 onChange={e => setFormAdults(Math.max(1, parseInt(e.target.value || '1', 10)))}
                 disabled={readOnly}
-                style={{ height: 23, fontSize: 11, width: 50, textAlign: 'center', borderRadius: 2 }}
+                style={{ width: 70, textAlign: 'center' }}
               />
             </div>
 
             {/* Child */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 38, color: 'var(--text-main)' }}>
-                Child
-              </label>
+            <div className={form.field}>
+              <label>Child</label>
               <input
                 type="number"
                 min={0}
@@ -906,15 +883,13 @@ export default function RateInformationTab({
                 value={formChildren}
                 onChange={e => setFormChildren(Math.max(0, parseInt(e.target.value || '0', 10)))}
                 disabled={readOnly}
-                style={{ height: 23, fontSize: 11, width: 50, textAlign: 'center', borderRadius: 2 }}
+                style={{ width: 70, textAlign: 'center' }}
               />
             </div>
 
             {/* Baby */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 500, minWidth: 38, color: 'var(--text-main)' }}>
-                Baby
-              </label>
+            <div className={form.field}>
+              <label>Baby</label>
               <input
                 type="number"
                 min={0}
@@ -923,12 +898,12 @@ export default function RateInformationTab({
                 value={formInfants}
                 onChange={e => setFormInfants(Math.max(0, parseInt(e.target.value || '0', 10)))}
                 disabled={readOnly}
-                style={{ height: 23, fontSize: 11, width: 50, textAlign: 'center', borderRadius: 2 }}
+                style={{ width: 70, textAlign: 'center' }}
               />
             </div>
 
             {/* Change only pax info */}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9.5, color: 'var(--text-sub)', cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-s)', color: 'var(--text-sub)', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={formChangeOnlyPax}
@@ -942,7 +917,7 @@ export default function RateInformationTab({
 
           {/* GROUP 5: APPLY SCOPE RADIO BUTTONS */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingLeft: 4, borderLeft: '1px solid var(--border)' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, cursor: 'pointer', color: 'var(--text-main)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-s)', cursor: 'pointer', color: 'var(--text-main)' }}>
               <input
                 type="radio"
                 name="applyScope"
@@ -953,7 +928,7 @@ export default function RateInformationTab({
               <span>Apply to selected</span>
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, cursor: 'pointer', color: 'var(--text-main)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-s)', cursor: 'pointer', color: 'var(--text-main)' }}>
               <input
                 type="radio"
                 name="applyScope"
@@ -964,7 +939,7 @@ export default function RateInformationTab({
               <span>Apply to checked</span>
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, cursor: 'pointer', color: 'var(--text-main)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-s)', cursor: 'pointer', color: 'var(--text-main)' }}>
               <input
                 type="radio"
                 name="applyScope"
@@ -994,7 +969,7 @@ export default function RateInformationTab({
             className="erp-btn"
             onClick={() => setIsSplitBulkOpen(true)}
             title="Bagi rata tarif kamar untuk seluruh atau hari terpilih ke beberapa folio"
-            style={{ height: 25, fontSize: 10.5, padding: '0 10px' }}
+            style={{ height: 'var(--ctl)', fontSize: 'var(--fs)', padding: '0 10px' }}
           >
             Split Bulk Rent
           </button>
@@ -1004,7 +979,7 @@ export default function RateInformationTab({
             className="erp-btn"
             onClick={() => setIsMergeBulkOpen(true)}
             title="Gabungkan kembali tarif kamar yang terpisah menjadi satu folio utama"
-            style={{ height: 25, fontSize: 10.5, padding: '0 10px' }}
+            style={{ height: 'var(--ctl)', fontSize: 'var(--fs)', padding: '0 10px' }}
           >
             Merge Bulk Rent
           </button>
@@ -1014,7 +989,7 @@ export default function RateInformationTab({
             className="erp-btn"
             onClick={() => setIsEarlyCheckInOpen(true)}
             title="Hitung penyesuaian biaya kedatangan awal (Early Check-In) atau checkout terlambat (Late Check-Out)"
-            style={{ height: 25, fontSize: 10.5, padding: '0 10px' }}
+            style={{ height: 'var(--ctl)', fontSize: 'var(--fs)', padding: '0 10px' }}
           >
             Early Check In
           </button>
@@ -1024,7 +999,7 @@ export default function RateInformationTab({
             className="erp-btn"
             onClick={() => setIsDiscountModalOpen(true)}
             title="Buka dialog Group Discount untuk memberikan diskon persentase atau nominal"
-            style={{ height: 25, fontSize: 10.5, padding: '0 12px' }}
+            style={{ height: 'var(--ctl)', fontSize: 'var(--fs)', padding: '0 12px' }}
           >
             Apply Discount
           </button>
@@ -1035,7 +1010,7 @@ export default function RateInformationTab({
             onClick={handleApplyChanges}
             disabled={readOnly}
             title="Terapkan perubahan tarif ke baris yang dipilih/tercentang"
-            style={{ height: 25, fontSize: 10.5, padding: '0 14px', fontWeight: 600 }}
+            style={{ height: 'var(--ctl)', fontSize: 'var(--fs)', padding: '0 14px', fontWeight: 600 }}
           >
             Apply Changes
           </button>
@@ -1046,7 +1021,7 @@ export default function RateInformationTab({
       {/* PANEL BAWAH: NIGHTLY RATES BREAKDOWN TABLE                    */}
       {/* ────────────────────────────────────────────────────────────── */}
       <div
-        className="erp-card"
+        className={`erp-card ${form.sheet} ${form.narrow}`}
         style={{
           flex: 1,
           minHeight: 0,
@@ -1065,7 +1040,7 @@ export default function RateInformationTab({
             style={{
               width: '100%',
               borderCollapse: 'collapse',
-              fontSize: 10.5,
+              fontSize: 'var(--fs)',
               textAlign: 'left'
             }}
           >
@@ -1078,8 +1053,8 @@ export default function RateInformationTab({
                 borderBottom: '1px solid var(--border)'
               }}
             >
-              <tr style={{ height: 26 }}>
-                <th style={{ width: 28, textAlign: 'center', padding: '2px 4px' }}>
+              <tr style={{ height: 32 }}>
+                <th style={{ width: 28, textAlign: 'center', padding: '4px 6px' }}>
                   <input
                     type="checkbox"
                     checked={areAllChecked}
@@ -1088,20 +1063,20 @@ export default function RateInformationTab({
                     style={{ cursor: 'pointer', margin: 0 }}
                   />
                 </th>
-                <th style={{ padding: '2px 6px', fontWeight: 600 }}>Date</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600 }}>Day</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600 }}>Room</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600 }}>Rate Type</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>Rate</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>Dis.</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>Luxu...</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>VAT</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>Servi...</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600, textAlign: 'right' }}>Total</th>
-                <th style={{ padding: '2px 6px', fontWeight: 600 }}>Season</th>
-                <th style={{ padding: '2px 4px', fontWeight: 600, textAlign: 'center' }}>Adult</th>
-                <th style={{ padding: '2px 4px', fontWeight: 600, textAlign: 'center' }}>Child</th>
-                <th style={{ width: 28, textAlign: 'center', padding: '2px 4px', fontWeight: 600 }}>Split</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600 }}>Date</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600 }}>Day</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600 }}>Room</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600 }}>Rate Type</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>Rate</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>Dis.</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>Luxury Tax</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>VAT</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>Service</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600, textAlign: 'right' }}>Total</th>
+                <th style={{ padding: '4px 10px', fontWeight: 600 }}>Season</th>
+                <th style={{ padding: '4px 6px', fontWeight: 600, textAlign: 'center' }}>Adult</th>
+                <th style={{ padding: '4px 6px', fontWeight: 600, textAlign: 'center' }}>Child</th>
+                <th style={{ width: 28, textAlign: 'center', padding: '4px 6px', fontWeight: 600 }}>Split</th>
               </tr>
             </thead>
             <tbody>
@@ -1112,7 +1087,7 @@ export default function RateInformationTab({
                     key={row.id}
                     onClick={() => setSelectedRowIndex(idx)}
                     style={{
-                      height: 24,
+                      height: 30,
                       cursor: 'pointer',
                       borderBottom: '1px solid var(--border)',
                       background: isSelected
@@ -1122,7 +1097,7 @@ export default function RateInformationTab({
                   >
                     {/* Checkbox */}
                     <td
-                      style={{ textAlign: 'center', padding: '2px 4px' }}
+                      style={{ textAlign: 'center', padding: '4px 6px' }}
                       onClick={e => e.stopPropagation()}
                     >
                       <input
@@ -1136,73 +1111,73 @@ export default function RateInformationTab({
                     </td>
 
                     {/* Date */}
-                    <td style={{ padding: '2px 6px', fontWeight: isSelected ? 600 : 400 }}>
+                    <td style={{ padding: '4px 10px', fontWeight: isSelected ? 600 : 400 }}>
                       {row.displayDate}
                     </td>
 
                     {/* Day */}
-                    <td style={{ padding: '2px 6px', color: 'var(--text-sub)' }}>
+                    <td style={{ padding: '4px 10px', color: 'var(--text-sub)' }}>
                       {row.dayName}
                     </td>
 
                     {/* Room */}
-                    <td style={{ padding: '2px 6px', fontWeight: 600, color: 'var(--brand)' }}>
+                    <td style={{ padding: '4px 10px', fontWeight: 600, color: 'var(--brand)' }}>
                       {row.roomNumber}
                     </td>
 
                     {/* Rate Type */}
-                    <td style={{ padding: '2px 6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120 }}>
+                    <td style={{ padding: '4px 10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
                       {row.rateTypeName}
                     </td>
 
                     {/* Rate */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', fontWeight: 500 }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', fontWeight: 500 }}>
                       {row.baseRate.toLocaleString('id-ID', { minimumFractionDigits: 2 })}
                     </td>
 
                     {/* Discount */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', color: row.discount > 0 ? '#16a34a' : 'inherit' }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', color: row.discount > 0 ? '#16a34a' : 'inherit' }}>
                       {row.discount.toLocaleString('id-ID', { minimumFractionDigits: 2 })}
                     </td>
 
                     {/* Luxury Tax */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', color: 'var(--text-sub)' }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', color: 'var(--text-sub)' }}>
                       {row.luxuryTax.toLocaleString('id-ID', { minimumFractionDigits: 2 })}
                     </td>
 
                     {/* VAT */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', color: 'var(--text-sub)' }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', color: 'var(--text-sub)' }}>
                       {row.vatTax.toLocaleString('id-ID', { minimumFractionDigits: 2 })}
                     </td>
 
                     {/* Service */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', color: 'var(--text-sub)' }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', color: 'var(--text-sub)' }}>
                       {row.serviceCharge.toLocaleString('id-ID', { minimumFractionDigits: 2 })}
                     </td>
 
                     {/* Total */}
-                    <td style={{ padding: '2px 6px', textAlign: 'right', fontWeight: 700, color: 'var(--text-main)' }}>
+                    <td style={{ padding: '4px 10px', textAlign: 'right', fontWeight: 700, color: 'var(--text-main)' }}>
                       {`Rp ${row.total.toLocaleString('id-ID', { minimumFractionDigits: 2 })}`}
                     </td>
 
                     {/* Season */}
-                    <td style={{ padding: '2px 6px', color: 'var(--text-sub)' }}>
+                    <td style={{ padding: '4px 10px', color: 'var(--text-sub)' }}>
                       {row.season}
                     </td>
 
                     {/* Adult */}
-                    <td style={{ padding: '2px 4px', textAlign: 'center' }}>
+                    <td style={{ padding: '4px 6px', textAlign: 'center' }}>
                       {row.adults}
                     </td>
 
                     {/* Child */}
-                    <td style={{ padding: '2px 4px', textAlign: 'center' }}>
+                    <td style={{ padding: '4px 6px', textAlign: 'center' }}>
                       {row.children}
                     </td>
 
                     {/* S (Split Folio Button) */}
                     <td
-                      style={{ textAlign: 'center', padding: '2px 4px' }}
+                      style={{ textAlign: 'center', padding: '4px 6px' }}
                       onClick={e => {
                         e.stopPropagation();
                         setSplitTargetRowIndex(idx);
@@ -1217,9 +1192,9 @@ export default function RateInformationTab({
                           color: row.isSplit ? '#ffffff' : 'var(--brand)',
                           border: '1px solid var(--brand)',
                           borderRadius: 2,
-                          width: 18,
-                          height: 18,
-                          fontSize: 10,
+                          width: 22,
+                          height: 22,
+                          fontSize: 'var(--fs-s)',
                           fontWeight: 700,
                           cursor: 'pointer',
                           display: 'inline-flex',
@@ -1299,7 +1274,7 @@ export default function RateInformationTab({
                   <X size={15} color="var(--text-sub)" />
                 </button>
               </div>
-              <span style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>
                 This discount will be applicable to all transactions selected on previous dialogue.
               </span>
             </div>
@@ -1316,20 +1291,20 @@ export default function RateInformationTab({
                   gap: 10
                 }}
               >
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
                   Group Discount
                 </div>
 
                 {/* Discount Plan */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <label style={{ fontSize: 11, minWidth: 90, color: 'var(--text-main)' }}>
+                  <label style={{ fontSize: 12, minWidth: 90, color: 'var(--text-main)' }}>
                     Discount Plan
                   </label>
                   <select
                     className="erp-select"
                     value={discountPlan}
                     onChange={e => setDiscountPlan(e.target.value)}
-                    style={{ height: 26, fontSize: 11, flex: 1 }}
+                    style={{ height: 26, fontSize: 12, flex: 1 }}
                   >
                     <option value="% of all Nights">% of all Nights</option>
                     <option value="Flat Amount">Flat Amount (Total Stay)</option>
@@ -1341,7 +1316,7 @@ export default function RateInformationTab({
 
                 {/* Value */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <label style={{ fontSize: 11, minWidth: 90, color: 'var(--text-main)' }}>
+                  <label style={{ fontSize: 12, minWidth: 90, color: 'var(--text-main)' }}>
                     Value
                   </label>
                   <input
@@ -1350,13 +1325,13 @@ export default function RateInformationTab({
                     className="erp-input"
                     value={discountValue}
                     onChange={e => setDiscountValue(parseFloat(e.target.value) || 0)}
-                    style={{ height: 26, fontSize: 11, width: 120 }}
+                    style={{ height: 26, fontSize: 12, width: 120 }}
                   />
                 </div>
 
                 {/* Remark with Lookup Icon */}
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <label style={{ fontSize: 11, minWidth: 90, color: 'var(--text-main)', paddingTop: 4 }}>
+                  <label style={{ fontSize: 12, minWidth: 90, color: 'var(--text-main)', paddingTop: 4 }}>
                     Remark
                   </label>
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
@@ -1366,7 +1341,7 @@ export default function RateInformationTab({
                       placeholder="Enter discount remarks or approval note..."
                       value={discountRemark}
                       onChange={e => setDiscountRemark(e.target.value)}
-                      style={{ fontSize: 11, flex: 1 }}
+                      style={{ fontSize: 12, flex: 1 }}
                     />
                     <button
                       type="button"
@@ -1407,7 +1382,7 @@ export default function RateInformationTab({
                 type="button"
                 className="erp-btn erp-btn-primary"
                 onClick={handleApplyGroupDiscount}
-                style={{ height: 26, fontSize: 11, padding: '0 14px' }}
+                style={{ height: 26, fontSize: 12, padding: '0 14px' }}
               >
                 Apply Discount
               </button>
@@ -1415,7 +1390,7 @@ export default function RateInformationTab({
                 type="button"
                 className="erp-btn"
                 onClick={() => setIsDiscountModalOpen(false)}
-                style={{ height: 26, fontSize: 11, padding: '0 14px' }}
+                style={{ height: 26, fontSize: 12, padding: '0 14px' }}
               >
                 Cancel
               </button>
@@ -1492,12 +1467,12 @@ export default function RateInformationTab({
                   placeholder="Ketik nama rencana tarif atau kode..."
                   value={ratePlanSearchQuery}
                   onChange={e => setRatePlanSearchQuery(e.target.value)}
-                  style={{ height: 26, fontSize: 11.5, flex: 1 }}
+                  style={{ height: 26, fontSize: 12, flex: 1 }}
                 />
               </div>
 
               <div style={{ border: '1px solid var(--border)', borderRadius: 3, maxHeight: 220, overflowY: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
                     <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', height: 24 }}>
                       <th style={{ padding: '2px 8px', textAlign: 'left' }}>Kode</th>
@@ -1529,7 +1504,7 @@ export default function RateInformationTab({
                               }
                               setIsRatePlanSearchOpen(false);
                             }}
-                            style={{ height: 20, fontSize: 10, padding: '0 8px' }}
+                            style={{ height: 20, fontSize: 12, padding: '0 8px' }}
                           >
                             Pilih
                           </button>
@@ -1546,7 +1521,7 @@ export default function RateInformationTab({
                 type="button"
                 className="erp-btn"
                 onClick={() => setIsRatePlanSearchOpen(false)}
-                style={{ height: 25, fontSize: 11, padding: '0 12px' }}
+                style={{ height: 25, fontSize: 12, padding: '0 12px' }}
               >
                 Tutup
               </button>
@@ -1595,7 +1570,7 @@ export default function RateInformationTab({
               <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-main)' }}>Split Bulk Rent</span>
               <button type="button" onClick={() => setIsSplitBulkOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}><X size={15} color="var(--text-sub)" /></button>
             </div>
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 11.5 }}>
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
               <div>Opsi ini membagi sewa kamar (Room Rent) untuk seluruh masa inap atau hari terpilih secara massal:</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
@@ -1626,11 +1601,11 @@ export default function RateInformationTab({
                   setIsSplitBulkOpen(false);
                   if (notify) notify(`Bulk Rent berhasil di-split rata menjadi ${splitBulkCount} folio.`);
                 }}
-                style={{ height: 26, fontSize: 11, padding: '0 12px' }}
+                style={{ height: 26, fontSize: 12, padding: '0 12px' }}
               >
                 Terapkan Split Bulk
               </button>
-              <button type="button" className="erp-btn" onClick={() => setIsSplitBulkOpen(false)} style={{ height: 26, fontSize: 11, padding: '0 12px' }}>Batal</button>
+              <button type="button" className="erp-btn" onClick={() => setIsSplitBulkOpen(false)} style={{ height: 26, fontSize: 12, padding: '0 12px' }}>Batal</button>
             </div>
           </div>
         </div>
@@ -1673,7 +1648,7 @@ export default function RateInformationTab({
               <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-main)' }}>Merge Bulk Rent</span>
               <button type="button" onClick={() => setIsMergeBulkOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}><X size={15} color="var(--text-sub)" /></button>
             </div>
-            <div style={{ padding: 14, fontSize: 11.5, color: 'var(--text-sub)' }}>
+            <div style={{ padding: 14, fontSize: 12, color: 'var(--text-sub)' }}>
               Apakah Anda ingin menggabungkan kembali seluruh tagihan sewa kamar yang telah di-split ke satu folio utama?
             </div>
             <div style={{ padding: '8px 14px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 6, background: 'var(--surface-hover)' }}>
@@ -1685,11 +1660,11 @@ export default function RateInformationTab({
                   setIsMergeBulkOpen(false);
                   if (notify) notify('Seluruh sewa kamar berhasil digabungkan kembali ke Folio Utama.');
                 }}
-                style={{ height: 26, fontSize: 11, padding: '0 12px' }}
+                style={{ height: 26, fontSize: 12, padding: '0 12px' }}
               >
                 Gabungkan (Merge)
               </button>
-              <button type="button" className="erp-btn" onClick={() => setIsMergeBulkOpen(false)} style={{ height: 26, fontSize: 11, padding: '0 12px' }}>Batal</button>
+              <button type="button" className="erp-btn" onClick={() => setIsMergeBulkOpen(false)} style={{ height: 26, fontSize: 12, padding: '0 12px' }}>Batal</button>
             </div>
           </div>
         </div>
@@ -1803,7 +1778,7 @@ export default function RateInformationTab({
                   <span>
                     Half Tariff
                     {tariffOption === 'half' && (
-                      <span style={{ color: 'var(--text-sub)', fontSize: 11, marginLeft: 8 }}>
+                      <span style={{ color: 'var(--text-sub)', fontSize: 12, marginLeft: 8 }}>
                         = {((dailyRates[0]?.baseRate || formRate) * 0.5).toFixed(4)}
                       </span>
                     )}
@@ -1815,7 +1790,7 @@ export default function RateInformationTab({
                   <span>
                     Full Tariff
                     {tariffOption === 'full' && (
-                      <span style={{ color: 'var(--text-sub)', fontSize: 11, marginLeft: 8 }}>
+                      <span style={{ color: 'var(--text-sub)', fontSize: 12, marginLeft: 8 }}>
                         = {(dailyRates[0]?.baseRate || formRate).toFixed(4)}
                       </span>
                     )}
@@ -1835,7 +1810,7 @@ export default function RateInformationTab({
                     disabled={tariffOption !== 'manual'}
                     onChange={e => setManualTariffValue(parseFloat(e.target.value) || 0)}
                     style={{
-                      height: 24, width: 110, textAlign: 'right', fontSize: 11.5,
+                      height: 24, width: 110, textAlign: 'right', fontSize: 12,
                       marginLeft: 6, border: '1px solid #b0b0b0', borderRadius: 2,
                       padding: '0 6px', outline: 'none',
                       background: tariffOption === 'manual' ? '#fff' : '#f0f0f0',
@@ -1904,7 +1879,7 @@ export default function RateInformationTab({
               </span>
               <button type="button" onClick={() => setIsSplitRowModalOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}><X size={15} color="var(--text-sub)" /></button>
             </div>
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 11 }}>
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
               <div>Total biaya kamar malam ini: <strong>${dailyRates[splitTargetRowIndex]?.total.toFixed(2)}</strong></div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, border: '1px solid var(--border)', padding: 10, borderRadius: 3 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
@@ -1919,8 +1894,8 @@ export default function RateInformationTab({
               </div>
             </div>
             <div style={{ padding: '8px 14px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 6, background: 'var(--surface-hover)' }}>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveNightSplit} style={{ height: 26, fontSize: 11, padding: '0 12px' }}>Simpan Split Folio</button>
-              <button type="button" className="erp-btn" onClick={() => setIsSplitRowModalOpen(false)} style={{ height: 26, fontSize: 11, padding: '0 12px' }}>Batal</button>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={handleSaveNightSplit} style={{ height: 26, fontSize: 12, padding: '0 12px' }}>Simpan Split Folio</button>
+              <button type="button" className="erp-btn" onClick={() => setIsSplitRowModalOpen(false)} style={{ height: 26, fontSize: 12, padding: '0 12px' }}>Batal</button>
             </div>
           </div>
         </div>
