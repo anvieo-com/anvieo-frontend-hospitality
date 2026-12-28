@@ -2,6 +2,7 @@
 
 import ReservationChangeDetails from './ReservationChangeDetails';
 import { quickSettlementMethod, settlementMasterLabel } from './postedReport';
+import { pendingOperationalNotes, hasHousekeepingRemark, hasOperationalGroup, operationalGroupMetadata } from './operationalActions';
 
 import ReportPreviewSlider from './ReportPreviewSlider';
 
@@ -474,9 +475,8 @@ export default function ReservationWizard({
     today: todayStr,
     notify: (msg, ok) => notify(msg, ok),
   });
-  const guestMessages = stayNotes.notes.filter(n => n.kind === 'message');
-  const followUpList = stayNotes.notes.filter(n => n.kind !== 'message');
-  const todayAlert = followUpList.find(f => f.date <= todayStr);
+  const { messages: guestMessages, followUps: followUpList, dueFollowUp: todayAlert } = pendingOperationalNotes(stayNotes.notes, todayStr);
+  const canManageOperational = !readOnly && (initialReservation?.id ? canUpdate : canCreate);
 
   // 3. Group Booking State
   const [isGroupBooking, setIsGroupBooking] = useState(false);
@@ -488,6 +488,31 @@ export default function ReservationWizard({
     masterFolio: '',
     contactPerson: ''
   });
+  const groupBeforeEdit = useRef<{ active: boolean; data: typeof groupData } | null>(null);
+  const openGroupModal = () => {
+    groupBeforeEdit.current = { active: isGroupBooking, data: { ...groupData } };
+    setShowGroupModal(true);
+  };
+  const cancelGroupModal = () => {
+    const before = groupBeforeEdit.current;
+    if (before) {
+      setIsGroupBooking(before.active);
+      setGroupData(before.data);
+    }
+    groupBeforeEdit.current = null;
+    setShowGroupModal(false);
+  };
+  const saveGroupModal = () => {
+    if (isGroupBooking && !hasOperationalGroup(true, groupData)) {
+      notify('Isi kode atau nama rombongan terlebih dahulu.', false);
+      return;
+    }
+    if (groupBeforeEdit.current?.active !== isGroupBooking) {
+      addAuditLog('GROUP_TOGGLE', `Status group diubah ke: ${isGroupBooking ? 'AKTIF' : 'NON-AKTIF'}`);
+    }
+    groupBeforeEdit.current = null;
+    setShowGroupModal(false);
+  };
 
   // 4. Dropdown Menu States
   const [showPrintMenu, setShowPrintMenu] = useState(false);
@@ -650,7 +675,7 @@ export default function ReservationWizard({
   };
 
   const handleScheduleWakeUpCall = async () => {
-    if (!guardPerm(canCreate, 'menjadwalkan wake-up call')) return;
+    if (!guardPerm(canManageOperational, 'menjadwalkan wake-up call')) return;
     if (!wakeUpDateTime) {
       notify('Waktu wake-up call belum ditentukan.', false);
       return;
@@ -803,6 +828,9 @@ export default function ReservationWizard({
       if (!prevIsOpenRef.current) {
         fetchAllMasterData();
         setSuccessResult(null);
+        setIsGroupBooking(false);
+        setGroupData({ groupCode: '', groupName: '', totalRooms: 1, masterFolio: '', contactPerson: '' });
+        setRemarks(prev => ({ ...prev, hk: '' }));
         resetTariff();
 
         // Pre-fill initial reservation if provided (e.g. edit mode)
@@ -844,20 +872,20 @@ export default function ReservationWizard({
           if (res.special_requests) {
             setRemarks(prev => ({ ...prev, res: res.special_requests, guest: res.special_requests }));
           }
-          if (res.hk_note || res.housekeeping_remarks) {
-            setRemarks(prev => ({ ...prev, hk: res.hk_note || res.housekeeping_remarks }));
-          }
-          if (res.is_group_booking || res.group_code || res.group_name) {
-            setIsGroupBooking(true);
-            setGroupData(prev => ({
-              ...prev,
-              groupCode: res.group_code || prev.groupCode,
-              groupName: res.group_name || prev.groupName,
-              totalRooms: Number(res.total_rooms || res.group_rooms || 1),
-              masterFolio: res.master_folio || prev.masterFolio,
-              contactPerson: res.contact_person || prev.contactPerson
-            }));
-          }
+          setRemarks(prev => ({
+            ...prev,
+            hk: res.other_information?.remarks?.hk ?? res.remarks?.hk ?? res.hk_note ?? res.housekeeping_remarks ?? res.hk_notes ?? res.housekeeping_notes ?? ''
+          }));
+          const group = res.other_information || {};
+          const activeGroup = group.is_group_booking ?? Boolean(res.is_group_booking || res.group_code || res.group_name || group.group_booking_no || group.group_name);
+          setIsGroupBooking(Boolean(activeGroup));
+          setGroupData({
+            groupCode: group.group_booking_no || res.group_code || '',
+            groupName: group.group_name || res.group_name || '',
+            totalRooms: Number(group.group_total_rooms || res.total_rooms || res.group_rooms || 1),
+            masterFolio: group.group_master_folio || res.master_folio || '',
+            contactPerson: group.group_contact || res.contact_person || ''
+          });
           if (res.audit_logs && Array.isArray(res.audit_logs)) {
             setAuditLogs(res.audit_logs);
           }
@@ -1093,14 +1121,7 @@ export default function ReservationWizard({
             flat_discount: 0,
             nightly_rates: nightlyRates
           },
-          ...(isGroupBooking && {
-            is_group_booking: true,
-            group_booking_no: groupData.groupCode || undefined,
-            group_name: groupData.groupName || undefined,
-            group_total_rooms: groupData.totalRooms,
-            group_master_folio: groupData.masterFolio || undefined,
-            group_contact: groupData.contactPerson || undefined
-          }),
+          ...operationalGroupMetadata(isGroupBooking, groupData),
           is_comp_rate: isCompRate,
           market_place: selectedMarketPlace,
           remarks: remarks
@@ -2258,13 +2279,13 @@ export default function ReservationWizard({
                       {(() => {
                         const hasMsg = guestMessages.length > 0;
                         const hasUnread = hasMsg;
-                        const isMsgDisabled = readOnly;
+                        const isMsgDisabled = !canManageOperational || !hasMsg;
 
                         return (
                           <button
                             type="button"
                             disabled={isMsgDisabled}
-                            onClick={() => setShowGuestMessageModal(true)}
+                            onClick={isMsgDisabled ? undefined : () => setShowGuestMessageModal(true)}
                             style={{
                               position: 'relative',
                               display: 'flex',
@@ -2282,9 +2303,9 @@ export default function ReservationWizard({
                               filter: hasMsg ? 'none' : 'grayscale(1)',
                               cursor: isMsgDisabled ? 'not-allowed' : 'pointer',
                               transition: 'all 0.15s ease',
-                              animation: (hasUnread || hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              animation: (!isMsgDisabled && hasMsg) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                             }}
-                            title={`${guestMessages.length} Pesan Tamu (${guestMessages.length} belum dibaca)`}
+                            title={hasMsg ? `${guestMessages.length} pesan menunggu tindak lanjut` : 'Tidak ada pesan tamu yang menunggu. Tambah melalui More.'}
                           >
                             {hasMsg && (
                               <span
@@ -2321,15 +2342,15 @@ export default function ReservationWizard({
 
                       {/* Icon 2: Follow-up & Wake-Up Call */}
                       {(() => {
-                        const hasFu = followUpList.some(f => f.status !== 'VOID');
-                        const pendingCount = followUpList.filter(f => f.status === 'PENDING').length;
-                        const isFuDisabled = readOnly;
+                        const hasFu = followUpList.length > 0;
+                        const pendingCount = followUpList.length;
+                        const isFuDisabled = !canManageOperational || !hasFu;
 
                         return (
                           <button
                             type="button"
                             disabled={isFuDisabled}
-                            onClick={() => setShowFollowUpModal(true)}
+                            onClick={isFuDisabled ? undefined : () => setShowFollowUpModal(true)}
                             style={{
                               position: 'relative',
                               display: 'flex',
@@ -2353,12 +2374,12 @@ export default function ReservationWizard({
                               filter: hasFu ? 'none' : 'grayscale(1)',
                               cursor: isFuDisabled ? 'not-allowed' : 'pointer',
                               transition: 'all 0.15s ease',
-                              animation: (todayAlert || (hasFu && pendingCount > 0)) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              animation: (!isFuDisabled && hasFu) ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                             }}
                             title={
                               todayAlert
                                 ? `Perlu tindakan: ${todayAlert.type} ${todayAlert.time} - ${todayAlert.note}`
-                                : `${followUpList.length} Jadwal Follow Up (${pendingCount} pending)`
+                                : hasFu ? `${pendingCount} follow-up menunggu` : 'Tidak ada follow-up atau wake-up call yang menunggu. Tambah melalui More.'
                             }
                           >
                             {todayAlert ? (
@@ -2403,7 +2424,7 @@ export default function ReservationWizard({
                                   zIndex: 2
                                 }}
                               >
-                                {pendingCount || followUpList.length}
+                                {pendingCount}
                               </span>
                             ) : null}
                             <CalendarClock size={22} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
@@ -2416,14 +2437,14 @@ export default function ReservationWizard({
 
                       {/* Icon 3: Group Booking Indicator */}
                       {(() => {
-                        const hasGrp = Boolean(isGroupBooking);
-                        const isGrpDisabled = readOnly;
+                        const hasGrp = hasOperationalGroup(isGroupBooking, groupData);
+                        const isGrpDisabled = !canManageOperational || !hasGrp;
 
                         return (
                           <button
                             type="button"
                             disabled={isGrpDisabled}
-                            onClick={() => setShowGroupModal(true)}
+                            onClick={isGrpDisabled ? undefined : openGroupModal}
                             style={{
                               position: 'relative',
                               display: 'flex',
@@ -2439,9 +2460,9 @@ export default function ReservationWizard({
                               filter: hasGrp ? 'none' : 'grayscale(1)',
                               cursor: isGrpDisabled ? 'not-allowed' : 'pointer',
                               transition: 'all 0.15s ease',
-                              animation: hasGrp ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              animation: !isGrpDisabled ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                             }}
-                            title={hasGrp ? `Group: ${groupData.groupName} (${groupData.groupCode})` : 'Klik untuk kelola / jadikan rombongan'}
+                            title={hasGrp ? `Group: ${groupData.groupName} (${groupData.groupCode})` : 'Tidak ada data rombongan. Atur melalui More.'}
                           >
                             {hasGrp && (
                               <span
@@ -2477,14 +2498,14 @@ export default function ReservationWizard({
 
                       {/* Icon 4: Housekeeping Note */}
                       {(() => {
-                        const hasHk = Boolean((remarks.hk && remarks.hk.trim()) || (otherInfo.pref_special_notes && otherInfo.pref_special_notes.trim()));
-                        const isHkDisabled = readOnly;
+                        const hasHk = hasHousekeepingRemark(remarks.hk);
+                        const isHkDisabled = !canManageOperational || !hasHk;
 
                         return (
                           <button
                             type="button"
                             disabled={isHkDisabled}
-                            onClick={() => {
+                            onClick={isHkDisabled ? undefined : () => {
                               setActiveRemarkTab('hk');
                               notify('Tab Housekeeping Remark diaktifkan!');
                             }}
@@ -2503,9 +2524,9 @@ export default function ReservationWizard({
                               filter: hasHk ? 'none' : 'grayscale(1)',
                               cursor: isHkDisabled ? 'not-allowed' : 'pointer',
                               transition: 'all 0.15s ease',
-                              animation: hasHk ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
+                              animation: !isHkDisabled ? 'operationalSonarPulse 1.8s infinite ease-out' : 'none'
                             }}
-                            title={hasHk ? `Catatan HK: ${remarks.hk || otherInfo.pref_special_notes}` : 'Klik untuk buka catatan housekeeping'}
+                            title={hasHk ? `Catatan HK: ${remarks.hk}` : 'Tidak ada catatan HK. Tambah melalui tab HK pada Remarks.'}
                           >
                             {hasHk && (
                               <span
@@ -2982,8 +3003,31 @@ export default function ReservationWizard({
                       </div>
                       <button
                         type="button"
+                        disabled={!canManageOperational}
+                        onClick={() => { if (!canManageOperational) return; setShowMoreMenu(false); setShowGuestMessageModal(true); }}
+                        style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: canManageOperational ? 'pointer' : 'not-allowed', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
+                        onMouseEnter={e => { if (canManageOperational) e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <MessageCircle size={13} color="var(--brand)" />
+                        <span>Add Guest Message</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canManageOperational}
+                        onClick={() => { if (!canManageOperational) return; setShowMoreMenu(false); openGroupModal(); }}
+                        style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: canManageOperational ? 'pointer' : 'not-allowed', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
+                        onMouseEnter={e => { if (canManageOperational) e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <Users size={13} color="var(--brand)" />
+                        <span>Set Group Booking</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canManageOperational}
                         onClick={() => {
-                          if (!guardPerm(canCreate, 'menambah follow-up')) return;
+                          if (!guardPerm(canManageOperational, 'menambah follow-up')) return;
                           setShowMoreMenu(false);
                           setShowFollowUpModal(true);
                         }}
@@ -2996,8 +3040,9 @@ export default function ReservationWizard({
                       </button>
                       <button
                         type="button"
+                        disabled={!canManageOperational}
                         onClick={() => {
-                          if (!guardPerm(canCreate, 'menjadwalkan wake-up call')) return;
+                          if (!guardPerm(canManageOperational, 'menjadwalkan wake-up call')) return;
                           setShowMoreMenu(false);
                           setShowWakeUpCallModal(true);
                         }}
@@ -3262,14 +3307,14 @@ export default function ReservationWizard({
 
       {/* 8. GROUP BOOKING MODAL */}
       {showGroupModal && (
-        <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={() => setShowGroupModal(false)}>
+        <div className="erp-overlay" style={{ zIndex: 121000 }} onClick={cancelGroupModal}>
           <div className="erp-modal" style={{ maxWidth: 520, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Users size={18} color="#059669" />
                 <span style={{ fontSize: 15, fontWeight: 700 }}>Group Booking Wizard</span>
               </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowGroupModal(false)}>
+              <button type="button" className="erp-modal-close" onClick={cancelGroupModal}>
                 <X size={16} />
               </button>
             </div>
@@ -3279,10 +3324,7 @@ export default function ReservationWizard({
                 <input
                   type="checkbox"
                   checked={isGroupBooking}
-                  onChange={e => {
-                    setIsGroupBooking(e.target.checked);
-                    addAuditLog('GROUP_TOGGLE', `Status group diubah ke: ${e.target.checked ? 'AKTIF' : 'NON-AKTIF'}`);
-                  }}
+                  onChange={e => setIsGroupBooking(e.target.checked)}
                 />
                 <span>Kamar ini merupakan bagian dari Group / Rombongan</span>
               </label>
@@ -3346,7 +3388,7 @@ export default function ReservationWizard({
             </div>
 
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn erp-btn-primary" onClick={() => setShowGroupModal(false)}>
+              <button type="button" className="erp-btn erp-btn-primary" onClick={saveGroupModal}>
                 Simpan
               </button>
             </div>
