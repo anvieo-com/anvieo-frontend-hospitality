@@ -59,8 +59,8 @@ export interface FrontDeskGuestMessage {
 
 
 /** Akhir batang di timeline: tamu in-house yang lewat tanggal keluar tetap tampil sampai hari ini */
-const stayEndOnTimeline = (res: { status: string; check_out_date?: string | null }, today: string): string => {
-  const end = (res.check_out_date || '').slice(0, 10);
+const stayEndOnTimeline = (res: { status: string; check_out_date?: string | null; checked_out_business_date?: string | null }, today: string): string => {
+  const end = ((res.status === 'checked_out' && res.checked_out_business_date) || res.check_out_date || '').slice(0, 10);
   return res.status === 'in_house' && end < today ? today : end;
 };
 
@@ -157,10 +157,10 @@ interface Room {
   max_occupancy?: number | null;
   remark?: string | null;
   notes?: string | null;
-  base_rate?: number;
+  base_rate?: number | null;
   updated_at?: string | null;
   created_at?: string | null;
-  blocks?: RoomBlock[];
+  blocks?: (RoomBlock & { id?: string | null; reason?: string | null; reported_by?: string | null })[];
 }
 
 interface CashierSummary {
@@ -217,6 +217,9 @@ interface FloorItem {
   rooms_count?: number;
 }
 
+const roomFloorKey = (room: Room) => room.floor_id || `floor:${room.building_name || ''}:${room.floor_number}`;
+const roomOnFloor = (room: Room, floor: FloorItem) => roomFloorKey(room) === floor.id;
+
 interface Reservation extends GuestTierFields {
   id: string;
   reservation_no: string;
@@ -237,6 +240,11 @@ interface Reservation extends GuestTierFields {
   room_type_name?: string;
   check_in_date: string;
   check_out_date: string;
+  checked_out_business_date?: string | null;
+  folio_no?: string | null;
+  folio_total_charges?: number | null;
+  folio_total_payments?: number | null;
+  folio_balance?: number | null;
   status: string; // confirmed, in_house, checked_out, cancelled, no_show, void, optioned, wait_for_payment
   special_requests?: string | null;
   grand_total?: number;
@@ -485,10 +493,7 @@ function StayView() {
         housekeeping_status: newStatus
       }).catch(() => {});
     }
-    setTimelineData((prev) => ({
-      ...prev,
-      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
-    }));
+    await fetchTimeline(undefined, true, true);
   };
 
   const handleToggleInspection = async (room: Room) => {
@@ -502,10 +507,7 @@ function StayView() {
         return;
       }
     }
-    setTimelineData((prev) => ({
-      ...prev,
-      rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, housekeeping_status: newStatus } : r)),
-    }));
+    await fetchTimeline(undefined, true, true);
   };
 
   // View Modes: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary'
@@ -517,13 +519,7 @@ function StayView() {
   const [printPreviewOpen, setPrintPreviewOpen] = useState<boolean>(false);
   const [printPreviewData, setPrintPreviewData] = useState<ReservationPrintData | null>(null);
 
-  // Daily Summary real-time database state
-  const [dailySummaryApiData, setDailySummaryApiData] = useState<any>(null);
-  const [isSummaryLoading, setIsSummaryLoading] = useState<boolean>(false);
-
-  // Inventory View real-time database state
-  const [inventoryApiData, setInventoryApiData] = useState<any>(null);
-  const [isInventoryLoading, setIsInventoryLoading] = useState<boolean>(false);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
   // Smooth view switch handler with instant DOM swap and transient loader feedback
   const handleSwitchView = useCallback((nextMode: 'timeline' | 'table' | 'floorplan' | 'inventory' | 'summary') => {
@@ -553,7 +549,7 @@ function StayView() {
 
   // Search & Filters state
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterTower, setFilterTower] = useState<string>('MRT');
+  const [filterTower, setFilterTower] = useState<string>('all');
   const [filterFloor, setFilterFloor] = useState<string>('all');
   const [filterRoomType, setFilterRoomType] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -584,7 +580,7 @@ function StayView() {
   // Active filter counter for filter trigger button badge (including grouping)
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (filterTower !== 'MRT' && filterTower !== 'all' && filterTower !== '') count++;
+    if (filterTower !== 'all' && filterTower !== '') count++;
     if (filterFloor !== 'all' && filterFloor !== '') count++;
     if (filterRoomType !== 'all' && filterRoomType !== '') count++;
     if (filterStatus !== 'all' && filterStatus !== '') count++;
@@ -593,7 +589,6 @@ function StayView() {
   }, [filterTower, filterFloor, filterRoomType, filterStatus, tableGrouping]);
 
   // Floors & Landmarks state for Floor Plan View
-  const [floors, setFloors] = useState<FloorItem[]>([]);
   const [selectedFloorId, setSelectedFloorId] = useState<string>('all');
   const [landmarks, setLandmarks] = useState<any[]>([]);
 
@@ -614,6 +609,12 @@ function StayView() {
     d.setDate(d.getDate() + 13);
     return getLocalDateIso(d);
   });
+
+  useEffect(() => {
+    const end = parseLocalDate(startDate);
+    end.setDate(end.getDate() + daysCount - 1);
+    setEndDate(getLocalDateIso(end));
+  }, [startDate, daysCount]);
 
   // Room List View (eZee FrontDesk Style) States
   const [miniCalDate, setMiniCalDate] = useState<Date>(() => parseLocalDate(getHotelToday()));
@@ -647,12 +648,18 @@ function StayView() {
   }, [searchQuery, filterTower, filterFloor, filterRoomType, filterStatus, startDate, tableSortKey, tableSortDir, tableGrouping, tablePageSize]);
   const [loading, setLoading] = useState<boolean>(true);
   const [timelineData, setTimelineData] = useState<{
+    start_date?: string;
     rooms: Room[];
     reservations: Reservation[];
+    room_days?: Record<string, Record<string, { status: string; is_free: boolean; reservation_id: string | null; severity?: string }>>;
+    inventory?: any;
+    floors?: FloorItem[];
+    daily_summary?: any;
     reservations_by_room?: Record<string, Reservation[]>;
     daily_stats?: any[];
     vacant_by_type_date?: Record<string, Record<string, number>>;
   }>({ rooms: [], reservations: [] });
+  const floors = useMemo(() => timelineData.floors ?? [], [timelineData.floors]);
 
   // Accordion state: Set of collapsed room type names
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
@@ -966,7 +973,10 @@ function StayView() {
     changes: Record<string, unknown>,
     failTitle: string
   ): Promise<boolean> => {
-    if (!isRealId(id)) return true;
+    if (!isRealId(id)) {
+      showToast(failTitle, 'Reservasi belum tersimpan di server.', 'warn');
+      return false;
+    }
     try {
       await api.patch(`/hotel/reservations/${id}`, changes);
       return true;
@@ -1726,17 +1736,7 @@ function StayView() {
     if (!releaseRequest) return;
     const { kind, res } = releaseRequest;
     setReleaseRequest(null);
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) => r.id === res.id ? {
-        ...r,
-        status: kind,
-        cancellation_no: result.number,
-        cancellation_date: getHotelToday(),
-        cancellation_reason: reason,
-      } : r),
-    }));
-    fetchTimeline(startDate, true, true);
+    fetchTimeline(undefined, true, true);
     const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
     const money = [
       result.fee > 0 && `Biaya ${rp(result.fee)} masuk folio.`,
@@ -1863,21 +1863,8 @@ function StayView() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch Floors & Landmarks for Floor Plan View
+  // Dekorasi denah tersimpan sebagai preferensi layout lokal, bukan data operasional.
   useEffect(() => {
-    const fetchFloors = async () => {
-      try {
-        const res: any = await api.get('/hotel/floors');
-        if (Array.isArray(res) && res.length > 0) {
-          setFloors(res);
-          setSelectedFloorId((prev) => (prev === 'all' ? res[0].id : prev));
-        }
-      } catch (err) {
-        console.warn('Failed to load floors:', err);
-      }
-    };
-    fetchFloors();
-
     try {
       const saved = localStorage.getItem('hotel_floorplan_landmarks');
       if (saved) {
@@ -1892,20 +1879,16 @@ function StayView() {
   const getRoomDailyStatus = useCallback((room: Room, targetDate: string) => {
     const todayIso = getHotelToday();
 
-    // 1. Cek reservasi aktif: in-house diprioritaskan
-    const inHouseRes = timelineData.reservations.find((r) => {
-      if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-      if (r.status !== 'in_house') return false;
-      // Menginap normal: targetDate berada di dalam rentang check-in s/d check-out
-      if (targetDate >= r.check_in_date && targetDate <= r.check_out_date) return true;
-      // Overstay aktif: hanya berlaku hingga hari ini jika tamu belum checkout
-      if (targetDate > r.check_out_date && targetDate <= todayIso) return true;
-      return false;
-    });
+    const canonicalDay = timelineData.room_days?.[targetDate]?.[room.id];
+    const reservations = timelineData.reservations;
+    const inHouseRes = canonicalDay?.status === 'occupied'
+      ? reservations.find(r => r.id === canonicalDay.reservation_id)
+      : undefined;
 
     if (inHouseRes) {
-      const isDueOut = targetDate === inHouseRes.check_out_date;
-      const isOverstay = targetDate > inHouseRes.check_out_date;
+      const historical = inHouseRes.status === 'checked_out' || targetDate !== todayIso;
+      const isDueOut = !historical && targetDate === inHouseRes.check_out_date;
+      const isOverstay = !historical && targetDate > inHouseRes.check_out_date;
 
       if (isOverstay) {
         return {
@@ -1929,8 +1912,8 @@ function StayView() {
         subStatus: isDueOut ? 'due_out' : 'in_house',
         isDueOut,
         isOverstay: false,
-        label: isDueOut ? 'Due Out (Jatuh Tempo Check-Out)' : 'Occupied (In-House)',
-        shortLabel: isDueOut ? 'Due Out' : 'Occupied',
+        label: inHouseRes.status === 'checked_out' ? 'Riwayat Menginap (Checked Out)' : isDueOut ? 'Due Out (Jatuh Tempo Check-Out)' : 'Occupied (In-House)',
+        shortLabel: inHouseRes.status === 'checked_out' ? 'History' : isDueOut ? 'Due Out' : 'Occupied',
         bg: isDueOut ? 'rgba(245, 158, 11, 0.12)' : 'rgba(2, 132, 199, 0.12)',
         border: isDueOut ? '#f59e0b' : '#0284c7',
         color: isDueOut ? '#b45309' : '#0369a1',
@@ -1941,20 +1924,9 @@ function StayView() {
       };
     }
 
-    // 2. Cek reservasi booking (confirmed / guaranteed / tentative / due in / due out)
-    let bookRes = timelineData.reservations.find((r) => {
-      if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-      if (!occupiesRoom(r.status)) return false;
-      return targetDate >= r.check_in_date && targetDate < r.check_out_date;
-    });
-    // Jika tidak ada yang menginap/check-in, cek apakah ada yang checkout pada targetDate
-    if (!bookRes) {
-      bookRes = timelineData.reservations.find((r) => {
-        if (r.room_number !== room.room_number && r.room_id !== room.id) return false;
-        if (!occupiesRoom(r.status)) return false;
-        return targetDate === r.check_out_date;
-      });
-    }
+    const bookRes = canonicalDay?.status === 'reserved'
+      ? reservations.find(r => r.id === canonicalDay.reservation_id)
+      : undefined;
 
     if (bookRes) {
       const isDueIn = targetDate === bookRes.check_in_date;
@@ -1974,12 +1946,12 @@ function StayView() {
     }
 
     const block = roomBlockOn(room, targetDate);
-    if (block) {
+    if (canonicalDay?.status === 'ooo' && block) {
       const record = oooRecords.find(
-        (o) => o.room_number === room.room_number && o.start_date === block.start_date
+        (o) => o.room_id === room.id && o.start_date === block.start_date
       );
       const isOos = block.severity === 'out_of_service';
-      const why = record?.reason || room.remark || 'tanpa keterangan';
+      const why = record?.reason || (block as RoomBlock & { reason?: string | null }).reason || room.remark || 'tanpa keterangan';
       return {
         code: 'ooo',
         label: isOos ? `Out of Service (${why})` : `Out of Order (${why})`,
@@ -1994,7 +1966,7 @@ function StayView() {
       };
     }
 
-    if (room.housekeeping_status === 'dirty') {
+    if (['dirty', 'vacant_dirty', 'occupied_dirty'].includes(room.housekeeping_status)) {
       return {
         code: 'vacant_dirty',
         label: 'Vacant Dirty (VD)',
@@ -2021,7 +1993,7 @@ function StayView() {
       reservation: null,
       guestName: null,
     };
-  }, [timelineData.reservations, oooRecords]);
+  }, [timelineData.reservations, timelineData.room_days, oooRecords]);
 
   // Helper functions for Room List View (eZee FrontDesk Style)
   const splitGuestName = useCallback((fullName?: string | null) => {
@@ -2112,15 +2084,7 @@ function StayView() {
 
       // Tower / Building
       if (filterTower !== 'all' && filterTower !== '') {
-        const b = (room.building_name || '').toLowerCase();
-        const rNo = (room.room_number || '').toUpperCase();
-        const fl = room.floor_number;
-        const matchTower =
-          b.includes(filterTower.toLowerCase()) ||
-          (filterTower === 'MRT' && (b.includes('tower a') || b.includes('main resort') || fl <= 3 || rNo.startsWith('A-') || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320))) ||
-          (filterTower === 'SKY' && (b.includes('tower b') || b.includes('skyline') || fl === 4 || rNo.startsWith('B-') || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420))) ||
-          (filterTower === 'LAG' && (b.includes('tower c') || b.includes('lagoon') || fl === 5 || rNo.startsWith('C-') || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)));
-        if (!matchTower) return false;
+        if ((room.building_name || '') !== filterTower) return false;
       }
 
       // Room Type
@@ -2140,13 +2104,7 @@ function StayView() {
       }
 
       // Floor
-      if (filterFloor !== 'all') {
-        const fl = floors.find(f => f.id === filterFloor || String(f.floor_number) === filterFloor);
-        const matchFl = (room.floor_id && room.floor_id === filterFloor) ||
-                        (fl && room.floor_number === fl.floor_number && (!fl.building_name || !room.building_name || room.building_name === fl.building_name)) ||
-                        String(room.floor_number) === filterFloor;
-        if (!matchFl) return false;
-      }
+      if (filterFloor !== 'all' && roomFloorKey(room) !== filterFloor) return false;
 
       return true;
     });
@@ -2161,20 +2119,15 @@ function StayView() {
     return Array.from(set);
   }, [timelineData.rooms]);
 
-  // Unique Floors
+  // Real floors and rooms without an assigned floor; do not merge different buildings.
   const allFloors: FloorItem[] = useMemo(() => {
-    if (floors.length > 0) return floors;
-    const floorMap = new Map<string, FloorItem>();
-    timelineData.rooms.forEach((r) => {
-      const key = `${r.building_name || 'Main'}_${r.floor_number}`;
-      if (!floorMap.has(key)) {
-        floorMap.set(key, {
-          id: r.floor_id || String(r.floor_number),
-          floor_number: r.floor_number,
-          floor_name: r.floor_name || `Lantai ${r.floor_number}`,
-          building_name: r.building_name,
-        });
-      }
+    const floorMap = new Map(floors.map(f => [f.id, f]));
+    timelineData.rooms.forEach(r => {
+      const key = roomFloorKey(r);
+      if (!floorMap.has(key)) floorMap.set(key, {
+        id: key, floor_number: r.floor_number, floor_name: r.floor_name || `Lantai ${r.floor_number}`,
+        building_name: r.building_name,
+      });
     });
     return Array.from(floorMap.values()).sort((a, b) => a.floor_number - b.floor_number);
   }, [floors, timelineData.rooms]);
@@ -2194,58 +2147,29 @@ function StayView() {
       }
     });
 
-    if (buildingMap.size > 0) {
-      return Array.from(buildingMap.entries()).map(([name, data]) => {
-        let val = name;
-        if (name.includes('Tower A') || name.includes('Main Resort')) val = 'MRT';
-        else if (name.includes('Tower B') || name.includes('Skyline')) val = 'SKY';
-        else if (name.includes('Tower C') || name.includes('Lagoon')) val = 'LAG';
-
-        return {
-          value: val,
-          label: name,
-          subLabel: `${data.count} Kamar • ${data.floors.size} Lantai`,
-          badge: `${data.count} rm`
-        };
-      });
-    }
-
     return [
-      { value: 'MRT', label: 'Main Resort Tower (Tower A)', subLabel: '60 Kamar • 3 Lantai (101 s/d 320)', badge: '60 rm' },
-      { value: 'SKY', label: 'Skyline Executive Wing (Tower B)', subLabel: '20 Kamar • Lantai 4 (401 s/d 420)', badge: '20 rm' },
-      { value: 'LAG', label: 'Lagoon Suites & Penthouse (Tower C)', subLabel: '20 Kamar • Lantai 5 (501 s/d 520)', badge: '20 rm' },
+      { value: 'all', label: 'Semua Gedung', subLabel: `${timelineData.rooms.length} Kamar` },
+      ...Array.from(buildingMap.entries()).map(([name, data]) => ({
+        value: name, label: name, subLabel: `${data.count} Kamar • ${data.floors.size} Lantai`, badge: `${data.count} rm`
+      }))
     ];
   }, [timelineData.rooms]);
 
-  // Pastikan Tower / Gedung selalu terpilih secara default dan tidak boleh kosong
   useEffect(() => {
-    if (towerOptions.length > 0) {
-      const isValid = towerOptions.some((opt) => String(opt.value) === String(filterTower));
-      if (!isValid || filterTower === 'all' || !filterTower) {
-        setFilterTower(String(towerOptions[0].value));
-      }
-    }
+    if (!towerOptions.some(opt => String(opt.value) === filterTower)) setFilterTower('all');
   }, [towerOptions, filterTower]);
 
   const floorOptions: Select2Option[] = useMemo(() => {
     let targetFloors = allFloors;
     if (filterTower !== 'all' && filterTower !== '') {
-      targetFloors = allFloors.filter(f => {
-        const b = (f.building_name || '').toLowerCase();
-        const a = (f.alias || '').toUpperCase();
-        const flNum = f.floor_number;
-        if (filterTower === 'MRT') return b.includes('tower a') || b.includes('main resort') || a.startsWith('A-') || (flNum >= 1 && flNum <= 3);
-        if (filterTower === 'SKY') return b.includes('tower b') || b.includes('skyline') || a.startsWith('B-') || flNum === 4;
-        if (filterTower === 'LAG') return b.includes('tower c') || b.includes('lagoon') || a.startsWith('C-') || a.startsWith('LAG') || flNum === 5;
-        return b.includes(filterTower.toLowerCase());
-      });
+      targetFloors = allFloors.filter(f => f.building_name === filterTower);
     }
 
     return [
       { value: 'all', label: 'Semua Lantai', subLabel: `${timelineData.rooms.length} Total Kamar Hotel` },
       ...targetFloors.map(fl => {
         const count = timelineData.rooms.filter(
-          (r) => (r.floor_id && r.floor_id === fl.id) || (r.floor_number === fl.floor_number && (!fl.building_name || r.building_name === fl.building_name)) || String(r.floor_number) === fl.id
+          (r) => roomOnFloor(r, fl)
         ).length;
         return {
           value: fl.id,
@@ -2319,37 +2243,26 @@ function StayView() {
       };
     }
     if (groupingMode === 'tower') {
-      const b = (room.building_name || '').toLowerCase();
-      const rNo = (room.room_number || '').toUpperCase();
-      const fl = room.floor_number;
-      if (b.includes('tower a') || b.includes('main resort') || rNo.startsWith('A-') || (fl >= 1 && fl <= 3) || (parseInt(rNo, 10) >= 101 && parseInt(rNo, 10) <= 320)) {
-        return { key: 'tower_a', title: 'Main Resort Tower (Tower A)', subtitle: 'Resort Wing Utama (60 Kamar)', badge: 'Tower A', icon: Building2, order: 1 };
-      } else if (b.includes('tower b') || b.includes('skyline') || rNo.startsWith('B-') || fl === 4 || (parseInt(rNo, 10) >= 401 && parseInt(rNo, 10) <= 420)) {
-        return { key: 'tower_b', title: 'Skyline Executive Wing (Tower B)', subtitle: 'Sayap Eksekutif Bisnis (20 Kamar)', badge: 'Tower B', icon: Building2, order: 2 };
-      } else if (b.includes('tower c') || b.includes('lagoon') || rNo.startsWith('C-') || rNo.startsWith('V-') || fl === 5 || (parseInt(rNo, 10) >= 501 && parseInt(rNo, 10) <= 520)) {
-        return { key: 'tower_c', title: 'Lagoon Suites & Penthouse (Tower C)', subtitle: 'Klaster Luxury Suites (20 Kamar)', badge: 'Tower C', icon: Building2, order: 3 };
-      } else {
-        const title = room.building_name || 'Gedung Utama';
-        return { key: 'general', title, subtitle: 'Area Kompleks Properti', badge: title, icon: Building2, order: 4 };
-      }
+      const title = room.building_name || 'Gedung belum dikonfigurasi';
+      return { key: `tower_${title}`, title, subtitle: '', badge: title, icon: Building2, order: 1 };
     }
     if (groupingMode === 'room_type') {
       const typeName = room.room_type_name || 'Standard Room';
       return {
         key: typeName.toLowerCase().replace(/\s+/g, '_'),
         title: typeName,
-        subtitle: `${room.bed_type || 'Double / Twin'} • Kapasitas ${room.max_occupancy || 2} Orang`,
+        subtitle: [room.bed_type, room.max_occupancy != null ? `Kapasitas ${room.max_occupancy} Orang` : null].filter(Boolean).join(' • '),
         badge: typeName,
         icon: BedDouble,
         order: 1,
       };
     }
     if (groupingMode === 'floor') {
-      const fl = allFloors.find(f => f.id === room.floor_id || String(f.floor_number) === String(room.floor_number));
+      const fl = allFloors.find(f => roomOnFloor(room, f));
       const flNo = room.floor_number || 1;
       const title = fl ? (fl.floor_name || `Lantai ${fl.floor_number}`) : `Lantai ${flNo}`;
       return {
-        key: `floor_${flNo}`,
+        key: roomFloorKey(room),
         title,
         subtitle: fl?.building_name || room.building_name || 'Gedung Hotel',
         badge: `Lt ${flNo}`,
@@ -2650,9 +2563,9 @@ function StayView() {
       let amountPaid = 0;
       let balance = 0;
       if (res) {
-        total = Number(res.grand_total || (res.total_nights && room.base_rate ? res.total_nights * room.base_rate : (room.base_rate || 500000)));
-        amountPaid = Number(res.deposit_amount || 0);
-        balance = total - amountPaid;
+        total = Number(res.folio_total_charges ?? res.grand_total ?? 0);
+        amountPaid = Number(res.folio_total_payments ?? res.deposit_amount ?? 0);
+        balance = res.folio_balance ?? (total - amountPaid);
       }
 
       // Remarks
@@ -2660,18 +2573,18 @@ function StayView() {
       let checkOutRemarks = '';
       let reservationRemarks = res?.special_requests || '';
       if (isOoo) {
-        checkInRemarks = room.remark || 'Electricity / Maintenance';
+        checkInRemarks = room.remark || '';
       }
 
       // Rate Type & Source & Folio & Res. No
-      const rateType = (res as any)?.rate_type_name || (res as any)?.meal_plan || (res ? 'American Plan' : '');
-      const source = res?.booking_source || (res ? 'Booking.com' : '');
-      const folioNo = (res as any)?.folio_no || (res ? `FN${res.reservation_no?.replace(/\D/g, '').slice(-2) || res.room_number}` : '');
-      const resNo = res?.reservation_no || (res ? `RESN${res.room_number}` : '');
+      const rateType = (res as any)?.rate_type_name || '';
+      const source = res?.booking_source || '';
+      const folioNo = res?.folio_no || '';
+      const resNo = res?.reservation_no || '';
 
       // Floor label
-      const fl = allFloors.find(f => f.id === room.floor_id || String(f.floor_number) === String(room.floor_number));
-      const floorLabel = fl?.floor_name || (room.floor_number === 1 ? 'Ground Floor' : room.floor_number === 2 ? 'First Floor' : `Floor ${room.floor_number}`);
+      const fl = allFloors.find(f => roomOnFloor(room, f));
+      const floorLabel = room.floor_name || fl?.floor_name || `Lantai ${room.floor_number}`;
 
       return {
         room,
@@ -2803,279 +2716,58 @@ function StayView() {
     searchCancelNo,
   ]);
 
-  // ── Fetch Real Database Inventory for Inventory View ────────────────────
-  useEffect(() => {
-    let isCancelled = false;
-    setIsInventoryLoading(true);
-    api.get(`/hotel/stay-view/inventory?start_date=${startDate}&days=11`)
-      .then((data: any) => {
-        if (!isCancelled && data) {
-          setInventoryApiData(data);
-        }
-      })
-      .catch((err) => {
-        console.warn('[StayView] Failed to fetch inventory from backend:', err);
-      })
-      .finally(() => {
-        if (!isCancelled) setIsInventoryLoading(false);
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [startDate]);
+  // Inventory dan Summary hanya dari snapshot yang sama; tidak mengisi angka jika
+  // tanggal belum dimuat atau server gagal.
+  const inventoryApiData = timelineData.start_date === startDate ? timelineData.inventory : null;
+  const inventoryDays: { dateStr: string; dayMonthStr: string; weekdayStr: string }[] =
+    inventoryApiData?.dates?.slice(0, 11) ?? [];
 
-  // ── Inventory View Days (11 days from real database or date math) ─────────
-  const inventoryDays: { dateStr: string; dayMonthStr: string; weekdayStr: string; dateObj: Date }[] = useMemo(() => {
-    if (inventoryApiData?.dates && Array.isArray(inventoryApiData.dates) && inventoryApiData.dates.length > 0) {
-      return inventoryApiData.dates.map((d: any) => ({
-        dateStr: String(d.dateStr),
-        dayMonthStr: String(d.dayMonthStr),
-        weekdayStr: String(d.weekdayStr),
-        dateObj: parseLocalDate(d.dateStr),
-      }));
-    }
-    const days: { dateStr: string; dayMonthStr: string; weekdayStr: string; dateObj: Date }[] = [];
-    const startD = parseLocalDate(startDate);
-    for (let i = 0; i < 11; i++) {
-      const d = new Date(startD);
-      d.setDate(d.getDate() + i);
-      const iso = getLocalDateIso(d);
-      const day = d.getDate();
-      const monthName = d.toLocaleDateString('en-GB', { month: 'long' });
-      const weekday = d.toLocaleDateString('en-GB', { weekday: 'short' });
-      days.push({
-        dateStr: iso,
-        dayMonthStr: `${day} - ${monthName}`,
-        weekdayStr: weekday,
-        dateObj: d,
-      });
-    }
-    return days;
-  }, [inventoryApiData, startDate]);
-
-  // ── Inventory View Room Types (from real database rooms) ───────────────────
-  const inventoryRoomTypes: string[] = useMemo(() => {
-    if (inventoryApiData?.room_types && Array.isArray(inventoryApiData.room_types) && inventoryApiData.room_types.length > 0) {
-      return inventoryApiData.room_types.map((rt: any) => String(rt.name));
-    }
-    const typesSet = new Set<string>();
-    timelineData.rooms.forEach((r) => {
-      if (r.room_type_name) typesSet.add(r.room_type_name);
-    });
-    return Array.from(typesSet);
-  }, [inventoryApiData, timelineData.rooms]);
-
-  // ── Fetch Real Database Daily Summary for Summary View ──────────────────
-  useEffect(() => {
-    let isCancelled = false;
-    setIsSummaryLoading(true);
-    api.get(`/hotel/stay-view/daily-summary?target_date=${startDate}`)
-      .then((data: any) => {
-        if (!isCancelled && data) {
-          setDailySummaryApiData(data);
-        }
-      })
-      .catch((err) => {
-        console.warn('[StayView] Failed to fetch daily summary from backend:', err);
-      })
-      .finally(() => {
-        if (!isCancelled) setIsSummaryLoading(false);
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [startDate]);
-
-  // ── Daily Summary View Data (Prioritizing Real Database API) ─────────────
+  const dailySummaryApiData = timelineData.start_date === startDate ? timelineData.daily_summary : null;
   const dailySummaryData = useMemo(() => {
-    // 1. If real database API data for this exact target date is loaded, prioritize it!
-    if (dailySummaryApiData && (dailySummaryApiData.target_date === startDate || dailySummaryApiData.target_date?.slice(0, 10) === startDate)) {
+    if (!dailySummaryApiData || dailySummaryApiData.target_date !== startDate) return null;
       return {
         todayIso: startDate,
         targetMonthName: dailySummaryApiData.target_month_name || parseLocalDate(startDate).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
-        totalRooms: Number(dailySummaryApiData.total_rooms || 0),
-        occupied: Number(dailySummaryApiData.occupied || 0),
-        reserved: Number(dailySummaryApiData.reserved || 0),
-        ooo: Number(dailySummaryApiData.ooo || 0),
-        vacant: Number(dailySummaryApiData.vacant || 0),
-        expectedArrivals: Number(dailySummaryApiData.expected_arrivals || 0),
-        bookingArrivals: Number(dailySummaryApiData.booking_arrivals || 0),
-        directArrivals: Number(dailySummaryApiData.direct_arrivals || 0),
-        noOfCancel: Number(dailySummaryApiData.no_of_cancel || 0),
-        noOfNoShow: Number(dailySummaryApiData.no_of_no_show || 0),
-        noOfVoid: Number(dailySummaryApiData.no_of_void || 0),
-        bookedReservedCount: Number(dailySummaryApiData.booked_reserved_count || 0),
-        currentAdr: Number(dailySummaryApiData.current_adr || 0),
-        projectedRevenue: Number(dailySummaryApiData.projected_revenue || 0),
-        roomRevenue: Number(dailySummaryApiData.room_revenue || 0),
-        extraCharges: Number(dailySummaryApiData.extra_charges || 0),
-        taxCollected: Number(dailySummaryApiData.tax_collected || 0),
-        soldRoom: Number(dailySummaryApiData.sold_room || 0),
-        complimentaryRoom: Number(dailySummaryApiData.complimentary_room || 0),
-        expectedCheckOut: Number(dailySummaryApiData.expected_check_out || 0),
-        paxAdults: Number(dailySummaryApiData.pax_adults || 0),
-        paxChildren: Number(dailySummaryApiData.pax_children || 0),
-        cashCollection: Number(dailySummaryApiData.cash_collection || 0),
-        checkCollection: Number(dailySummaryApiData.check_collection || 0),
-        cardCollection: Number(dailySummaryApiData.card_collection || 0),
-        accountPosting: Number(dailySummaryApiData.account_posting || 0),
-        folioTransfer: Number(dailySummaryApiData.folio_transfer || 0),
-        paymentOnHold: Number(dailySummaryApiData.payment_on_hold || 0),
-        todayVoid: Number(dailySummaryApiData.today_void || 0),
-        luxuryTax: Number(dailySummaryApiData.luxury_tax || 0),
-        vat: Number(dailySummaryApiData.vat || 0),
-        serviceCharge: Number(dailySummaryApiData.service_charge || 0),
-        hourlyCheckIns: Array.isArray(dailySummaryApiData.hourly_check_ins) ? dailySummaryApiData.hourly_check_ins : new Array(24).fill(0),
-        todayCheckInsCount: Number(dailySummaryApiData.today_check_ins_count || 0),
-        monthlyOccupancy: Array.isArray(dailySummaryApiData.monthly_occupancy)
-          ? (dailySummaryApiData.monthly_occupancy as Array<{ day: number; dateStr: string; occupied: number; percent: number }>)
-          : ([] as Array<{ day: number; dateStr: string; occupied: number; percent: number }>),
+        totalRooms: dailySummaryApiData.total_rooms as number,
+        occupied: dailySummaryApiData.occupied as number,
+        reserved: dailySummaryApiData.reserved as number,
+        ooo: dailySummaryApiData.ooo as number,
+        vacant: dailySummaryApiData.vacant as number,
+        expectedArrivals: dailySummaryApiData.expected_arrivals as number,
+        bookingArrivals: dailySummaryApiData.booking_arrivals as number,
+        directArrivals: dailySummaryApiData.direct_arrivals as number,
+        noOfCancel: dailySummaryApiData.no_of_cancel as number,
+        noOfNoShow: dailySummaryApiData.no_of_no_show as number,
+        noOfVoid: dailySummaryApiData.no_of_void as number,
+        bookedReservedCount: dailySummaryApiData.booked_reserved_count as number,
+        currentAdr: dailySummaryApiData.current_adr as number,
+        projectedRevenue: dailySummaryApiData.projected_revenue as number,
+        roomRevenue: dailySummaryApiData.room_revenue as number,
+        extraCharges: dailySummaryApiData.extra_charges as number,
+        taxCollected: dailySummaryApiData.tax_collected as number,
+        soldRoom: dailySummaryApiData.sold_room as number,
+        complimentaryRoom: dailySummaryApiData.complimentary_room as number,
+        expectedCheckOut: dailySummaryApiData.expected_check_out as number,
+        paxAdults: dailySummaryApiData.pax_adults as number,
+        paxChildren: dailySummaryApiData.pax_children as number,
+        cashCollection: dailySummaryApiData.cash_collection as number,
+        checkCollection: dailySummaryApiData.check_collection,
+        qrisCollection: dailySummaryApiData.qris_collection as number,
+        bankTransferCollection: dailySummaryApiData.bank_transfer_collection as number,
+        otherCollection: dailySummaryApiData.other_collection as number,
+        cardCollection: dailySummaryApiData.card_collection as number,
+        accountPosting: dailySummaryApiData.account_posting as number,
+        folioTransfer: dailySummaryApiData.folio_transfer as number,
+        paymentOnHold: dailySummaryApiData.payment_on_hold,
+        todayVoid: dailySummaryApiData.today_void as number,
+        luxuryTax: dailySummaryApiData.luxury_tax,
+        vat: dailySummaryApiData.vat,
+        serviceCharge: dailySummaryApiData.service_charge as number,
+        hourlyCheckIns: dailySummaryApiData.hourly_check_ins as number[],
+        todayCheckInsCount: dailySummaryApiData.today_check_ins_count as number,
+        monthlyOccupancy: dailySummaryApiData.monthly_occupancy as Array<{ day: number; dateStr: string; occupied: number; percent: number }>,
       };
-    }
-
-    // 2. Fallback: Pure calculation from loaded timelineData (zero dummy multipliers)
-    const totalRooms = timelineData.rooms.length;
-    const todayIso = startDate;
-    const targetD = parseLocalDate(todayIso);
-    const targetMonth = targetD.getMonth();
-    const targetYear = targetD.getFullYear();
-    const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
-
-    let occupied = 0;
-    let reserved = 0;
-    let ooo = 0;
-    let vacant = 0;
-
-    timelineData.rooms.forEach((room) => {
-      const daily = getRoomDailyStatus(room, todayIso);
-      if (daily.code === 'occupied') occupied++;
-      else if (daily.code === 'reserved') reserved++;
-      else if (daily.code === 'ooo') ooo++;
-      else vacant++;
-    });
-
-    let expectedArrivals = 0;
-    let bookingArrivals = 0;
-    let directArrivals = 0;
-    let expectedDepartures = 0;
-    let noOfCancel = 0;
-    let noOfNoShow = 0;
-    let noOfVoid = 0;
-
-    let paxAdults = 0;
-    let paxChildren = 0;
-
-    const hourlyCheckIns: number[] = new Array(24).fill(0);
-    let todayCheckInsCount = 0;
-    let roomRevenue = 0;
-
-    timelineData.reservations.forEach((r) => {
-      const inDate = (r.check_in_date || '').slice(0, 10);
-      const outDate = (r.check_out_date || '').slice(0, 10);
-
-      if (r.status === 'cancelled' && ((r as any).cancellation_date || inDate) === todayIso) {
-        noOfCancel++;
-      }
-      if (r.status === 'no_show' && inDate === todayIso) {
-        noOfNoShow++;
-      }
-
-      // Expected arrivals today
-      if (inDate === todayIso && r.status !== 'cancelled') {
-        expectedArrivals++;
-        const src = (r.booking_source || '').toLowerCase();
-        if (src && src !== 'direct' && src !== 'walk_in' && src !== 'direct walk-in') {
-          bookingArrivals++;
-        } else {
-          directArrivals++;
-        }
-      }
-
-      // Expected checkouts today
-      if (outDate === todayIso && r.status !== 'cancelled') {
-        expectedDepartures++;
-      }
-
-      // Active in-house today
-      if (r.status === 'in_house' && todayIso >= inDate && todayIso <= outDate) {
-        const nights = Math.max(1, Number(r.total_nights || 1));
-        const nightly = Number((r as any).nightly_rate) || (Number(r.grand_total || 0) / nights);
-        roomRevenue += nightly;
-        paxAdults += Number((r as any).num_adults || (r as any).adults || (r as any).pax_adults || 1);
-        paxChildren += Number((r as any).num_children || (r as any).children || (r as any).pax_children || 0);
-
-        // Hourly check-in timestamp
-        if (inDate === todayIso) {
-          todayCheckInsCount++;
-          const createdStr = (r as any).created_at;
-          if (createdStr) {
-            const checkInHour = new Date(createdStr).getHours();
-            if (checkInHour >= 0 && checkInHour < 24) {
-              hourlyCheckIns[checkInHour] = (hourlyCheckIns[checkInHour] || 0) + 1;
-            }
-          }
-        }
-      }
-    });
-
-    const currentAdr = occupied > 0 ? roomRevenue / occupied : 0;
-    const projectedRevenue = roomRevenue + (expectedArrivals * currentAdr);
-    const extraCharges = 0;
-    const taxCollected = Math.round(roomRevenue * 0.1);
-
-    // Monthly Occupancy Day-by-Day (Occupancy Chart % for the Month)
-    const monthlyOccupancy: { day: number; dateStr: string; occupied: number; percent: number }[] = [];
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      let dayOcc = 0;
-      timelineData.rooms.forEach((room) => {
-        const dStat = getRoomDailyStatus(room, dateStr);
-        if (dStat.code === 'occupied') dayOcc++;
-      });
-      const pct = totalRooms > 0 ? Math.round((dayOcc / totalRooms) * 100) : 0;
-      monthlyOccupancy.push({ day: d, dateStr, occupied: dayOcc, percent: pct });
-    }
-
-    return {
-      todayIso,
-      targetMonthName: targetD.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
-      totalRooms,
-      occupied,
-      reserved,
-      ooo,
-      vacant,
-      expectedArrivals,
-      bookingArrivals,
-      directArrivals,
-      noOfCancel,
-      noOfNoShow,
-      noOfVoid,
-      bookedReservedCount: reserved || (occupied + expectedArrivals),
-      currentAdr,
-      projectedRevenue,
-      roomRevenue,
-      extraCharges,
-      taxCollected,
-      soldRoom: occupied,
-      complimentaryRoom: 0,
-      expectedCheckOut: expectedDepartures,
-      paxAdults,
-      paxChildren,
-      cashCollection: 0,
-      checkCollection: 0,
-      cardCollection: 0,
-      accountPosting: 0,
-      folioTransfer: 0,
-      paymentOnHold: 0,
-      todayVoid: 0,
-      luxuryTax: 0,
-      vat: 0,
-      serviceCharge: 0,
-      hourlyCheckIns,
-      todayCheckInsCount,
-      monthlyOccupancy,
-    };
-  }, [dailySummaryApiData, timelineData.rooms, timelineData.reservations, startDate, getRoomDailyStatus]);
+  }, [dailySummaryApiData, startDate]);
 
   // Helper to render modern donut chart for Availability Summary
   const renderAvailabilityPieChart = useCallback((
@@ -3084,8 +2776,9 @@ function StayView() {
     ooo: number,
     reserved: number
   ) => {
-    const total = Math.max(1, vacant + occupied + ooo + reserved);
-    const occupiedPercent = Math.round((occupied / total) * 100);
+    const total = vacant + occupied + ooo + reserved;
+    const denominator = Math.max(1, total);
+    const occupiedPercent = Math.round(((occupied + reserved) / denominator) * 100);
     const slices = [
       { label: 'Vacant', count: vacant, color: '#3b82f6' },
       { label: 'Occupied', count: occupied, color: '#f97316' },
@@ -3101,7 +2794,7 @@ function StayView() {
     let cumulativeAngle = -Math.PI / 2;
 
     const paths = slices.filter((s) => s.count > 0).map((slice) => {
-      const angle = (slice.count / total) * 2 * Math.PI;
+      const angle = (slice.count / denominator) * 2 * Math.PI;
       const startAngle = cumulativeAngle;
       const endAngle = cumulativeAngle + angle;
       cumulativeAngle = endAngle;
@@ -3122,7 +2815,7 @@ function StayView() {
       return {
         ...slice,
         d,
-        percent: Math.round((slice.count / total) * 100),
+        percent: Math.round((slice.count / denominator) * 100),
       };
     });
 
@@ -3182,7 +2875,7 @@ function StayView() {
                 whiteSpace: 'nowrap',
               }}
             >
-              {occupied} / {total} Kamar
+              {occupied + reserved} / {total} Kamar
             </div>
 
             {/* Keterangan di bawahnya */}
@@ -3196,7 +2889,7 @@ function StayView() {
                 marginTop: 2,
               }}
             >
-              Occupied
+              Occupied + Reserved
             </div>
           </div>
         </div>
@@ -3204,7 +2897,7 @@ function StayView() {
         {/* Modern Pill Legend */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, width: '100%' }}>
           {slices.map((s) => {
-            const pct = Math.round((s.count / total) * 100);
+            const pct = Math.round((s.count / denominator) * 100);
             return (
               <div
                 key={s.label}
@@ -3237,8 +2930,7 @@ function StayView() {
   // Active Floor Rooms for Floor Plan
   const activeFloorRooms = useMemo(() => {
     if (selectedFloorId === 'all') return filteredRooms;
-    const fl = allFloors.find(f => f.id === selectedFloorId || String(f.floor_number) === selectedFloorId);
-    return filteredRooms.filter(r => (r.floor_id && r.floor_id === selectedFloorId) || (fl && r.floor_number === fl.floor_number) || String(r.floor_number) === selectedFloorId);
+    return filteredRooms.filter(r => roomFloorKey(r) === selectedFloorId);
   }, [filteredRooms, selectedFloorId, allFloors]);
 
   // Active Floor Landmarks for Floor Plan
@@ -3273,16 +2965,8 @@ function StayView() {
     let maxBoxWidth = 1080;
 
     const floorMetrics = sortedFloors.map(fl => {
-      const flRooms = filteredRooms.filter(r =>
-        (r.floor_id && r.floor_id === fl.id) ||
-        (r.floor_number === fl.floor_number) ||
-        String(r.floor_number) === fl.id
-      );
-      const flLms = landmarks.filter(l =>
-        l.floor_id === fl.id ||
-        String(l.floor_number) === fl.id ||
-        l.floor_number === fl.floor_number
-      );
+      const flRooms = filteredRooms.filter(r => roomOnFloor(r, fl));
+      const flLms = landmarks.filter(l => l.floor_id ? l.floor_id === fl.id : String(l.floor_number) === fl.id);
 
       let maxR = 600;
       let maxB = 220;
@@ -3438,13 +3122,7 @@ function StayView() {
       };
     }
 
-    const fl = allFloors.find(f => f.id === floorId || String(f.floor_number) === floorId);
-    const floorRooms = timelineData.rooms.filter(r => {
-      if (floorId === 'all') return true;
-      return (r.floor_id && r.floor_id === floorId) ||
-             (fl && r.floor_number === fl.floor_number) ||
-             String(r.floor_number) === floorId;
-    });
+    const floorRooms = timelineData.rooms.filter(r => floorId === 'all' || roomFloorKey(r) === floorId);
     const floorLms = landmarks.filter(l => floorId === 'all' || l.floor_id === floorId);
 
     if (floorRooms.length === 0 && floorLms.length === 0) {
@@ -4059,11 +3737,11 @@ function StayView() {
   // 2. Fetch Timeline Data
   const hasLoadedOnceRef = useRef<boolean>(false);
   const initialScrollDoneRef = useRef<boolean>(false);
-  const lastFetchedDateRef = useRef<string>('');
-  const lastFetchedDaysRef = useRef<number>(0);
   const timelineSeqRef = useRef<number>(0);
+  const currentRangeRef = useRef({ startDate, daysCount });
+  currentRangeRef.current = { startDate, daysCount };
 
-  const fetchTimeline = useCallback(async (forcedDate?: string | React.MouseEvent | unknown, forceRefresh = false, silent = false) => {
+  const fetchTimeline = useCallback(async (forcedDate?: string | React.MouseEvent | unknown, _forceRefresh = false, silent = false) => {
     // Load pertama membekukan layar (loader branded); sesudahnya cukup overlay standar
     const isInitial = !hasLoadedOnceRef.current;
     if (isInitial) {
@@ -4071,30 +3749,41 @@ function StayView() {
     } else if (!silent) {
       setRefreshing(true);
     }
-    let seq = 0;
-    const isEvent = Boolean(forcedDate && typeof forcedDate === 'object' && ('preventDefault' in forcedDate || 'nativeEvent' in forcedDate));
-    const resolvedForceRefresh = forceRefresh || isEvent;
-    let targetDate = (typeof forcedDate === 'string' && forcedDate) ? forcedDate : startDate;
+    const seq = ++timelineSeqRef.current;
+    const targetDate = typeof forcedDate === 'string' && forcedDate ? forcedDate : currentRangeRef.current.startDate;
+    const targetDays = currentRangeRef.current.daysCount;
     try {
-      // Cegah eksekusi ganda jika data untuk tanggal & hari ini sudah baru saja dimuat
-      if (
-        !resolvedForceRefresh &&
-        hasLoadedOnceRef.current &&
-        targetDate === lastFetchedDateRef.current &&
-        daysCount === lastFetchedDaysRef.current
-      ) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-
-      seq = ++timelineSeqRef.current;
-      const res: any = await api.get(`/hotel/stay-view/timeline?start_date=${targetDate}&days=${daysCount}`);
+      const res: any = await api.get(`/hotel/stay-view/timeline?start_date=${targetDate}&days=${targetDays}&include_views=true`);
       // Jawaban lama tidak boleh menimpa permintaan yang lebih baru
       if (seq !== timelineSeqRef.current) return;
 
-      setHotelToday(res?.business_date);
+      const summaryNumberFields = [
+        'total_rooms', 'occupied', 'reserved', 'ooo', 'vacant', 'expected_arrivals',
+        'booking_arrivals', 'direct_arrivals', 'no_of_cancel', 'no_of_no_show', 'no_of_void',
+        'booked_reserved_count', 'current_adr', 'projected_revenue', 'room_revenue', 'extra_charges',
+        'tax_collected', 'sold_room', 'complimentary_room', 'expected_check_out', 'pax_adults',
+        'pax_children', 'cash_collection', 'card_collection', 'qris_collection',
+        'bank_transfer_collection', 'other_collection', 'account_posting', 'folio_transfer',
+        'today_void', 'service_charge', 'today_check_ins_count',
+      ];
+      if (res?.start_date !== targetDate || !Array.isArray(res.rooms) || !Array.isArray(res.reservations)
+          || !res.room_days || !Array.isArray(res.daily_stats) || res.daily_stats.length !== targetDays
+          || res.inventory?.start_date !== targetDate || !Array.isArray(res.inventory?.room_types)
+          || !res.inventory.summary || !Array.isArray(res.inventory.dates) || res.inventory.dates.length < 11
+          || res.daily_summary?.target_date !== targetDate || !Array.isArray(res.floors)
+          || !Array.isArray(res.daily_summary.hourly_check_ins) || res.daily_summary.hourly_check_ins.length !== 24
+          || !Array.isArray(res.daily_summary.monthly_occupancy)
+          || summaryNumberFields.some(key => typeof res.daily_summary[key] !== 'number' || !Number.isFinite(res.daily_summary[key]))) {
+        throw new Error('Respons data Stay View tidak lengkap. Pastikan backend sudah diperbarui.');
+      }
+      setHotelToday(res.business_date);
+      setSnapshotError(null);
       setTimelineData({
+        start_date: res.start_date,
+        room_days: res.room_days,
+        inventory: res.inventory,
+        floors: res.floors,
+        daily_summary: res.daily_summary,
         rooms: res?.rooms || [],
         reservations: res?.reservations || [],
         reservations_by_room: res?.reservations_by_room,
@@ -4107,26 +3796,19 @@ function StayView() {
       // daftar resminya, lengkap dengan alasan, periode, dan pelapor.
 
       fetchRegisteredGuests();
-      // Always pre-sync real database inventory and daily summary for seamless instant view switching
-      api.get(`/hotel/stay-view/daily-summary?target_date=${targetDate}`)
-        .then((d: any) => { if (d) setDailySummaryApiData(d); })
-        .catch(() => null);
-      api.get(`/hotel/stay-view/inventory?start_date=${targetDate}&days=11`)
-        .then((d: any) => { if (d) setInventoryApiData(d); })
-        .catch(() => null);
+      hasLoadedOnceRef.current = true;
     } catch (e) {
-      console.error('Failed to load stay view timeline:', e);
-      showToast('Gagal Memuat Timeline', apiErrorMessage(e, 'Data kamar dan reservasi tidak dapat dimuat. Coba muat ulang.'), 'warn');
+      if (seq !== timelineSeqRef.current) return;
+      const message = apiErrorMessage(e, 'Data kamar dan reservasi tidak dapat dimuat. Coba muat ulang.');
+      setSnapshotError(message);
+      showToast('Gagal Memuat Stay View', message, 'warn');
     } finally {
-      if (!seq || seq === timelineSeqRef.current) {
-        hasLoadedOnceRef.current = true;
-        lastFetchedDateRef.current = targetDate;
-        lastFetchedDaysRef.current = daysCount;
+      if (seq === timelineSeqRef.current) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [startDate, daysCount, fetchRegisteredGuests, viewMode]);
+  }, [fetchRegisteredGuests]);
 
   // 3.5 Fetch OOO / OOS — daftar blokir aktif + jejak audit
   const fetchOooData = useCallback(async () => {
@@ -4173,7 +3855,7 @@ function StayView() {
     fetchTimeline();
     fetchGuestMessages();
     fetchOooData();
-  }, [fetchTimeline, fetchGuestMessages, fetchOooData]);
+  }, [startDate, daysCount, viewMode, hotelToday, fetchTimeline, fetchGuestMessages, fetchOooData]);
 
   useEffect(() => {
     const handleGuestMsgChanged = () => {
@@ -4203,7 +3885,6 @@ function StayView() {
     const previous = shownTodayRef.current;
     if (previous === hotelToday) return;
     shownTodayRef.current = hotelToday;
-    lastFetchedDateRef.current = '';
     setWalkInForm((prev) => ({ ...prev, check_in_date: hotelToday, check_out_date: getHotelDay(1) }));
     setStartDate((current) => {
       if (current !== previous) return current;
@@ -4274,35 +3955,11 @@ function StayView() {
               return;
             }
 
-            // 1. Optimistic patch jika ada perubahan status fisik / housekeeping kamar
             const eventType = payload.type || payload.event_type || '';
             const action = payload.action || '';
             const evtData = payload.data || {};
-
-            if (
-              eventType === 'HOTEL_ROOM_STATUS_CHANGED' ||
-              action === 'update_room' ||
-              action === 'update_status' ||
-              action === 'housekeeping_status_changed'
-            ) {
-              if (evtData.room_id || evtData.room_number) {
-                setTimelineData((prev) => ({
-                  ...prev,
-                  rooms: prev.rooms.map((r) => {
-                    if (r.id === evtData.room_id || r.room_number === evtData.room_number) {
-                      return {
-                        ...r,
-                        housekeeping_status: evtData.housekeeping_status !== undefined ? evtData.housekeeping_status : r.housekeeping_status,
-                        front_desk_status: evtData.front_desk_status !== undefined ? evtData.front_desk_status : r.front_desk_status,
-                        remark: evtData.remark !== undefined ? evtData.remark : (evtData.notes !== undefined ? evtData.notes : r.remark),
-                        notes: evtData.notes !== undefined ? evtData.notes : r.notes,
-                      };
-                    }
-                    return r;
-                  }),
-                }));
-              }
-            }
+            // Status kamar/reservasi tidak ditambal sebagian. Refresh snapshot di bawah
+            // sekaligus memperbarui denah, timeline, daftar kamar, inventory, dan summary.
 
             // 2. Optimistic sync jika ada pesan tamu (Guest Message / Special Request FO)
             if (
@@ -4721,186 +4378,28 @@ function StayView() {
     return map;
   }, [dateList]);
 
-  const { reservationsByRoomId, reservationsByRoomNumber, bookedSlotsSet } = useMemo(() => {
+  const { reservationsByRoomId, reservationsByRoomNumber } = useMemo(() => {
     const byId = new Map<string, Reservation[]>();
     const byNumber = new Map<string, Reservation[]>();
-    const bookedSet = new Set<string>();
-
-    const winStart = dateList[0]?.dateStr || '';
-    const winEnd = dateList[dateList.length - 1]?.dateStr || '';
-
-    timelineData.reservations.forEach((res) => {
+    const counts = new Map<string, number>();
+    timelineData.rooms.forEach(room => counts.set(room.room_number, (counts.get(room.room_number) || 0) + 1));
+    timelineData.reservations.forEach(res => {
       if (!occupiesRoom(res.status) && res.status !== 'checked_out') return;
-
-      const resStart = (res.check_in_date || '').slice(0, 10);
-      const resEnd = (res.check_out_date || '').slice(0, 10);
-
-      if (res.room_id) {
-        let list = byId.get(res.room_id);
-        if (!list) {
-          list = [];
-          byId.set(res.room_id, list);
-        }
-        list.push(res);
-      }
-      if (res.room_number) {
-        let list = byNumber.get(res.room_number);
-        if (!list) {
-          list = [];
-          byNumber.set(res.room_number, list);
-        }
-        list.push(res);
-      }
-
-      // Mark booked dates within dateList window for O(1) vacant count check
-      if (winStart && winEnd && (resEnd > winStart || res.status === 'in_house') && resStart <= winEnd) {
-        dateList.forEach((d) => {
-          // Kamar tamu yang lewat waktu belum kosong malam ini
-          const overstaying = res.status === 'in_house' && resEnd < hotelToday && d.dateStr === hotelToday;
-          if ((d.dateStr >= resStart && d.dateStr < resEnd) || overstaying) {
-            if (res.room_id) bookedSet.add(`${res.room_id}_${d.dateStr}`);
-            if (res.room_number) bookedSet.add(`${res.room_number}_${d.dateStr}`);
-          }
-        });
-      }
+      if (res.room_id) byId.set(res.room_id, [...(byId.get(res.room_id) || []), res]);
+      else if (res.room_number && counts.get(res.room_number) === 1) byNumber.set(res.room_number, [...(byNumber.get(res.room_number) || []), res]);
     });
+    return { reservationsByRoomId: byId, reservationsByRoomNumber: byNumber };
+  }, [timelineData.reservations, timelineData.rooms]);
 
-    return { reservationsByRoomId: byId, reservationsByRoomNumber: byNumber, bookedSlotsSet: bookedSet };
-  }, [timelineData.reservations, dateList, hotelToday]);
+  // Angka Timeline berasal dari proyeksi yang sama dengan Inventory/Summary.
+  const getVacantCountForType = useCallback((typeRooms: Room[], dateStr: string, _roomTypeName?: string) => {
+    const states = timelineData.room_days?.[dateStr];
+    return typeRooms.filter(r => states?.[r.id]?.is_free).length;
+  }, [timelineData.room_days]);
 
-  const oooByRoomNumber = useMemo(() => {
-    const map = new Map<string, OooRecord[]>();
-    oooRecords.forEach((o) => {
-      if (!o.room_number) return;
-      let list = map.get(o.room_number);
-      if (!list) {
-        list = [];
-        map.set(o.room_number, list);
-      }
-      list.push(o.end_date < hotelToday ? { ...o, end_date: hotelToday } : o);
-    });
-    return map;
-  }, [oooRecords, hotelToday]);
-
-  // Calculate Vacant Count per Date for a Room Type / Floor (Backend Fast-Path + O(1) Set lookup)
-  const getVacantCountForType = useCallback((typeRooms: Room[], dateStr: string, roomTypeName?: string) => {
-    // 1. FAST-PATH: Jika backend telah menghitungkan angka kamar kosong untuk tipe ini, pakai langsung tanpa loop!
-    if (
-      timelineGrouping === 'room_type' &&
-      roomTypeName &&
-      timelineData.vacant_by_type_date?.[roomTypeName]?.[dateStr] !== undefined &&
-      !searchQuery.trim() &&
-      (filterTower === 'all' || filterTower === '') &&
-      (filterFloor === 'all' || filterFloor === '')
-    ) {
-      return timelineData.vacant_by_type_date[roomTypeName][dateStr];
-    }
-
-    let vacant = 0;
-    typeRooms.forEach((rm) => {
-      const hasBooking = bookedSlotsSet.has(`${rm.id}_${dateStr}`) || bookedSlotsSet.has(`${rm.room_number}_${dateStr}`);
-      if (!hasBooking && !roomBlockOn(rm, dateStr)) {
-        vacant++;
-      }
-    });
-    return vacant;
-  }, [bookedSlotsSet, timelineData.vacant_by_type_date, searchQuery, filterTower, filterFloor, timelineGrouping]);
-
-  // Calculate Overall Daily Occupancy % & Arrival/Departure Metrics (Optimized Single Pass O(N) with Backend Fast-Path)
   const dailyStats = useMemo(() => {
-    // 1. FAST-PATH: Gunakan data siap saji dari backend jika tersedia dan tidak ada filter lokal khusus
-    if (
-      timelineData.daily_stats &&
-      timelineData.daily_stats.length > 0 &&
-      !searchQuery.trim() &&
-      filterStatus === 'all' &&
-      (filterTower === 'all' || filterTower === '') &&
-      (filterFloor === 'all' || filterFloor === '') &&
-      filterRoomType === 'all'
-    ) {
-      return timelineData.daily_stats;
-    }
-
-    const totalRooms = timelineData.rooms.length || 1;
-
-    // Siapkan bucket statistik per dateStr
-    const statsMap = new Map<string, {
-      occupiedRooms: Set<string>;
-      oooRooms: Set<string>;
-      dueInCount: number;
-      dueOutCount: number;
-    }>();
-
-    dateList.forEach((d) => {
-      statsMap.set(d.dateStr, {
-        occupiedRooms: new Set<string>(),
-        oooRooms: new Set<string>(),
-        dueInCount: 0,
-        dueOutCount: 0,
-      });
-    });
-
-    // 1. Catat OOO records & Auto OOO
-    timelineData.rooms.forEach((rm) => {
-      dateList.forEach((d) => {
-        if (roomBlockOn(rm, d.dateStr)) {
-          statsMap.get(d.dateStr)?.oooRooms.add(rm.room_number || rm.id);
-        }
-      });
-    });
-
-    // 2. Catat Reservasi (Single Pass)
-    timelineData.reservations.forEach((res) => {
-      if (!occupiesRoom(res.status) && res.status !== 'checked_out') return;
-      const resStart = (res.check_in_date || '').slice(0, 10);
-      const resEnd = (res.check_out_date || '').slice(0, 10);
-      const rKey = res.room_number || res.room_id;
-
-      const startEntry = statsMap.get(resStart);
-      if (startEntry && (res.status === 'confirmed' || res.status === 'reserved' || res.status === 'in_house')) {
-        startEntry.dueInCount++;
-      }
-
-      const endEntry = statsMap.get(resEnd);
-      if (endEntry && (res.status === 'in_house' || res.status === 'confirmed' || res.status === 'checked_out')) {
-        endEntry.dueOutCount++;
-      }
-
-      // Tandai kamar terisi untuk setiap hari menginap
-      if (rKey) {
-        dateList.forEach((d) => {
-          if (d.dateStr >= resStart && d.dateStr < resEnd) {
-            const entry = statsMap.get(d.dateStr);
-            if (entry && !entry.oooRooms.has(rKey)) {
-              entry.occupiedRooms.add(rKey);
-            }
-          }
-        });
-      }
-    });
-
-    return dateList.map((d) => {
-      const entry = statsMap.get(d.dateStr);
-      const occupiedCount = entry ? entry.occupiedRooms.size : 0;
-      const oooCount = entry ? entry.oooRooms.size : 0;
-      const dueInCount = entry ? entry.dueInCount : 0;
-      const dueOutCount = entry ? entry.dueOutCount : 0;
-
-      const occPercent = Math.round((occupiedCount / totalRooms) * 100);
-      const vacantCount = Math.max(0, totalRooms - occupiedCount - oooCount);
-      return {
-        dateStr: d.dateStr,
-        isToday: d.isToday,
-        occupiedCount,
-        vacantCount,
-        oooCount,
-        occPercent,
-        totalRooms,
-        dueInCount,
-        dueOutCount,
-      };
-    });
-  }, [dateList, timelineData.rooms, timelineData.reservations, oooByRoomNumber]);
+    return dateList.map(d => timelineData.daily_stats?.find(s => s.dateStr === d.dateStr)).filter(Boolean);
+  }, [dateList, timelineData.daily_stats]);
 
   // Click empty slot handler (Quick booking)
   // Slot cell click — dibungkus useCallback agar handler stabil untuk ribuan sel
@@ -4967,7 +4466,7 @@ function StayView() {
       );
       setActiveModal(null);
       fetchOooData();
-      fetchTimeline(startDate, true, true);
+      fetchTimeline(undefined, true, true);
     } catch (err: any) {
       // Jangan pernah tampilkan sukses bila backend menolak (mis. 409 karena
       // kamar sudah terblokir aktif) — lebih baik user tahu alasannya.
@@ -5014,7 +4513,7 @@ function StayView() {
       });
 
       await fetchOooData();
-      fetchTimeline(startDate, true, true);
+      fetchTimeline(undefined, true, true);
 
       const statusDesc =
         targetHkStatus === 'clean'
@@ -5335,19 +4834,7 @@ function StayView() {
     );
     if (!saved) return;
 
-    setTimelineData((prev) => {
-      const exists = prev.reservations.some((r) => r.id === sourceRes.id);
-      if (exists) {
-        return {
-          ...prev,
-          reservations: prev.reservations.map((r) => (r.id === sourceRes.id ? updatedRes : r)),
-        };
-      }
-      return {
-        ...prev,
-        reservations: [...prev.reservations, updatedRes],
-      };
-    });
+    await fetchTimeline(undefined, true, true);
 
     setRoomMoveModalOpen(false);
     showToast(
@@ -5504,12 +4991,7 @@ function StayView() {
     );
     if (!saved) return;
 
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) =>
-        r.id === res.id ? { ...r, check_out_date: newCheckOutStr } : r
-      ),
-    }));
+    await fetchTimeline(undefined, true, true);
 
     showToast(
       daysToAdd > 0 ? 'Perpanjang Menginap (+1 Malam)' : 'Perpendek Menginap (-1 Malam)',
@@ -5523,7 +5005,11 @@ function StayView() {
     if (!guardPerm(canCreate, 'melakukan proses check-in')) return;
 
     // Status di layar baru berubah setelah server menerima check-in
-    if (isRealId(res.id)) {
+    if (!isRealId(res.id)) {
+      showToast('Check-In Gagal', 'Reservasi belum tersimpan di server.', 'warn');
+      return;
+    }
+    {
       const roomId = res.room_id || timelineData.rooms.find((rm) => rm.room_number === res.room_number)?.id;
       if (!roomId) {
         showToast('Kamar Belum Dipilih', `Pilih kamar untuk ${res.guest_name} terlebih dahulu melalui detail reservasi.`, 'warn');
@@ -5537,11 +5023,7 @@ function StayView() {
       }
     }
 
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) => (r.id === res.id ? { ...r, status: 'in_house' } : r)),
-      rooms: prev.rooms.map((rm) => (rm.room_number === res.room_number ? { ...rm, front_desk_status: 'occupied' } : rm)),
-    }));
+    await fetchTimeline(undefined, true, true);
     showToast('Fast Check-In Berhasil', `Tamu ${res.guest_name} kini berstatus In-House di Kamar ${res.room_number}.`, 'success');
   };
 
@@ -5601,19 +5083,7 @@ function StayView() {
       'Aktivasi Gagal'
     );
     if (!saved) return;
-    setTimelineData(prev => ({
-      ...prev,
-      reservations: prev.reservations.map(r => r.id === resActionTarget.id ? {
-        ...r,
-        status: 'confirmed',
-        check_in_date: reinstateForm.checkInDate,
-        check_out_date: reinstateForm.checkOutDate,
-        room_number: reinstateForm.roomNumber || r.room_number,
-        cancellation_no: undefined,
-        cancellation_date: undefined,
-      } : r)
-    }));
-    fetchTimeline(startDate, true, true);
+    await fetchTimeline(undefined, true, true);
     showToast('Aktivasi Berhasil', `Reservasi ${resActionTarget.reservation_no} berhasil diaktifkan kembali (Make Active).`, 'success');
     setResActionWizard('none');
   };
@@ -5688,13 +5158,7 @@ function StayView() {
       return;
     }
 
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) => (r.id === res.id ? updatedRes : r)),
-      rooms: prev.rooms.map((rm) =>
-        isSameRoom(res, rm) ? { ...rm, front_desk_status: 'vacant', housekeeping_status: 'dirty' } : rm
-      ),
-    }));
+    await fetchTimeline(undefined, true, true);
     setCheckOutModalOpen(false);
     showToast(
       isEarly ? 'Early Check-Out Sukses' : 'Check-Out Sukses',
@@ -5708,7 +5172,6 @@ function StayView() {
     } else if (refund > 0) {
       showToast('Kelebihan Bayar', `Kembalikan Rp ${refund.toLocaleString('id-ID')} kepada ${res.guest_name}: pembayaran melebihi tagihan aktual.`, 'warn');
     }
-    fetchTimeline(startDate, true, true);
   };
 
   // Toggle Room Move Lock Handler
@@ -5718,19 +5181,7 @@ function StayView() {
     const newLock = !currentLock;
     const saved = await saveReservation(res.id, { stop_room_move: newLock }, 'Kunci Kamar Gagal');
     if (!saved) return;
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: prev.reservations.map((r) =>
-        r.id === res.id
-          ? {
-              ...r,
-              stop_room_move: newLock,
-              is_blocked: newLock,
-              flags: { ...(r.flags || {}), stop_room_move: newLock, is_blocked: newLock },
-            }
-          : r
-      ),
-    }));
+    await fetchTimeline(undefined, true, true);
     showToast(
       newLock ? 'Kamar Dikunci (Locked)' : 'Kunci Kamar Dibuka (Unlocked)',
       newLock
@@ -5833,19 +5284,7 @@ function StayView() {
     );
     if (!saved) return;
 
-    setTimelineData((prev) => {
-      const exists = prev.reservations.some((r) => r.id === res.id);
-      if (exists) {
-        return {
-          ...prev,
-          reservations: prev.reservations.map((r) => (r.id === res.id ? updatedRes : r)),
-        };
-      }
-      return {
-        ...prev,
-        reservations: [...prev.reservations, updatedRes],
-      };
-    });
+    await fetchTimeline(undefined, true, true);
 
     showToast('Kamar Berhasil Ditugaskan', `${res.guest_name} dialokasikan ke Kamar ${vacantRoom.room_number}.`, 'success');
   };
@@ -5899,10 +5338,7 @@ function StayView() {
       }
     }
 
-    setTimelineData((prev) => ({
-      ...prev,
-      reservations: currentResList,
-    }));
+    await fetchTimeline(undefined, true, true);
 
     if (failures.length > 0) {
       showToast(
@@ -5916,8 +5352,22 @@ function StayView() {
     showToast('Auto-Assign Berhasil', `${assignedCount} reservasi berhasil ditempatkan ke kamar kosong.`, 'success');
   };
 
+  if (!loading && (timelineData.start_date !== startDate || timelineData.daily_stats?.length !== daysCount)) {
+    return <div className="erp-page">
+      <LoadingOverlay loading={refreshing || !snapshotError} text="Memuat data tanggal bisnis..." />
+      {snapshotError && <div className="erp-card" style={{ padding: 16 }}>
+        <p>{snapshotError}</p>
+        <button className="erp-btn" onClick={() => fetchTimeline(startDate, true)}>Muat ulang</button>
+      </div>}
+    </div>;
+  }
+
   return (
     <div className={styles.container}>
+      {snapshotError && <div role="alert" style={{ padding: '8px 12px', color: 'var(--danger)' }}>
+        Gagal memperbarui data; menampilkan snapshot terakhir. {snapshotError}
+        <button className="erp-btn" onClick={() => fetchTimeline(startDate, true)}>Muat ulang</button>
+      </div>}
       {/* ════════════════════════════════════════════════════════════════
           1. HEADER TOOLBAR: MENU UTAMA RINGKAS DENGAN DROPDOWN & VIEW TOGGLE
           ════════════════════════════════════════════════════════════════ */}
@@ -6408,7 +5858,7 @@ function StayView() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => { if (e.target.value) handleStartDateChange(e.target.value); }}
                   title="Pilih tanggal status kamar pada denah"
                 />
                 <button
@@ -6721,7 +6171,7 @@ function StayView() {
                   type="date"
                   className={styles.dateInput}
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => { if (e.target.value) handleStartDateChange(e.target.value); }}
                   title="Tanggal untuk status kamar pada tabel"
                 />
                 <button
@@ -7172,8 +6622,7 @@ function StayView() {
                           const isInspected = room.housekeeping_status === 'inspected';
 
                           // Find reservations for this room within the current timeline window (Backend Fast-Path + O(1) Map Lookup)
-                          const backendRoomRes = timelineData.reservations_by_room?.[room.id] || timelineData.reservations_by_room?.[room.room_number];
-                          const candidateReservations = backendRoomRes || reservationsByRoomId.get(room.id) || reservationsByRoomNumber.get(room.room_number) || [];
+                          const candidateReservations = [...(reservationsByRoomId.get(room.id) || []), ...(reservationsByRoomNumber.get(room.room_number) || []).filter(r => !r.room_id)];
                           const winStart = dateList[0]?.dateStr || '';
                           const winEnd = dateList[dateList.length - 1]?.dateStr || '';
                           const roomReservations = candidateReservations.filter((res) => {
@@ -7213,33 +6662,18 @@ function StayView() {
                           // Lacak semua slot yang terisi atau terblokir
                           const slotOccupant: Record<number, { res?: Reservation; isOOO?: boolean; oooRecord?: OooRecord }> = {};
 
-                          // 1. OOO / MAINTENANCE BLOCKING (O(1) Map Lookup)
-                          const rawRoomOoos = [...(oooByRoomNumber.get(room.room_number) || [])];
-                          // Catatan (28 Sep 2026): tidak lagi dibuat record OOO
-                          // sintetis dari front_desk_status. Jika status kamar
-                          // OOO tapi tidak ada baris di hotel_rooms_ooo, kamar
-                          // tetap ditandai terblokir namun TANPA alasan/datum —
-                          // lebih baik daripada menampilkan alasan palsu karangan.
-
-                          // Sanitasi Kamar: Kamar OOO (rusak total) TIDAK BOLEH menimpa tamu in-house/confirmed!
-                          const roomOoos = rawRoomOoos.map((o) => {
-                            const oooStartStr = (o.start_date || '').slice(0, 10);
-                            const oooEndStr = (o.end_date || '').slice(0, 10);
-                            const overlapsRes = roomReservations.some((r) => {
-                              const rStart = (r.check_in_date || '').slice(0, 10);
-                              const rEnd = (r.check_out_date || '').slice(0, 10);
-                              return rStart < oooEndStr && rEnd > oooStartStr;
-                            });
-
-                            if (overlapsRes && o.severity === 'out_of_order') {
-                              return {
-                                ...o,
-                                severity: 'out_of_service' as const,
-                                reason: o.reason.includes('Perbaikan') ? o.reason : `Perbaikan Ringan: ${o.reason}`,
-                              };
-                            }
-                            return o;
-                          });
+                          // Periode dan severity memakai blokir dari snapshot yang juga
+                          // dipakai Room View, Inventory dan Summary. Tanpa menebak alasan.
+                          const roomOoos: OooRecord[] = (room.blocks || []).map(block => ({
+                            id: block.id || '',
+                            room_id: room.id,
+                            room_number: room.room_number,
+                            severity: block.severity === 'out_of_service' ? 'out_of_service' : 'out_of_order',
+                            reason: block.reason || '',
+                            start_date: block.start_date < winStart ? winStart : block.start_date,
+                            end_date: !block.end_date || block.end_date > winEnd ? winEnd : block.end_date,
+                            reported_by: block.reported_by || undefined,
+                          }));
 
                           const totalSlots = dateList.length * 2;
 
@@ -7261,7 +6695,7 @@ function StayView() {
 
                             let endSlot = totalSlots;
                             if (endDayIdx >= 0) {
-                              endSlot = endDayIdx * 2 + 1;
+                              endSlot = endDayIdx * 2 + 2;
                             } else if (oooEndStr > winEnd) {
                               endSlot = totalSlots;
                             }
@@ -8298,8 +7732,8 @@ function StayView() {
                         <span className={badgeClass}>{st.occPercent}%</span>
                         <span className={styles.occVacantText}>{st.vacantCount} Kosong</span>
                         <div className={styles.occMetricsLine}>
-                          <span className={styles.occDueInText} title={`Due In (Tamu Tiba): ${st.dueInCount} Kamar`}>In: {st.dueInCount}</span>
-                          <span className={styles.occDueOutText} title={`Due Out (Tamu Berangkat): ${st.dueOutCount} Kamar`}>Out: {st.dueOutCount}</span>
+                          <span className={styles.occDueInText} title={`Due In (Tamu Tiba): ${st.dueInCount} reservasi`}>In: {st.dueInCount}</span>
+                          <span className={styles.occDueOutText} title={`Due Out (Tamu Berangkat): ${st.dueOutCount} reservasi`}>Out: {st.dueOutCount}</span>
                         </div>
                       </div>
                     </td>
@@ -8626,7 +8060,7 @@ function StayView() {
                     <th style={{ width: 100 }}>First Name</th>
                     <th style={{ width: 85 }}>Check In</th>
                     <th style={{ width: 85 }}>Check Out</th>
-                    <th style={{ width: 85, textAlign: 'right' }}>Total</th>
+                    <th style={{ width: 85, textAlign: 'right' }}>Total Folio / Booking</th>
                     <th style={{ width: 85, textAlign: 'right' }}>Amount Paid</th>
                     <th style={{ width: 115 }}>CheckIn Remark</th>
                     <th style={{ width: 110 }}>CheckOut Remark</th>
@@ -9337,8 +8771,11 @@ function StayView() {
       )}
 
       {/* VIEW MODE 4: INVENTORY VIEW (eZee FrontDesk Style) */}
-      {viewMode === 'inventory' && (
+      {viewMode === 'inventory' && inventoryApiData && (
         <div className={styles.inventoryViewContainer}>
+          <div style={{ padding: '6px 12px', fontSize: 11, color: 'var(--text-sub)' }}>
+            Seluruh hotel · Ketersediaan kamar fisik; reservasi tanpa alokasi belum menempati kamar tertentu.
+          </div>
           <div className={styles.inventoryTableWrapper}>
             <table className={styles.inventoryTable}>
               <thead>
@@ -9368,7 +8805,7 @@ function StayView() {
                       </div>
                       <div className={styles.inventoryRoomTypeLabel}>
                         Room Type
-                        {isInventoryLoading && (
+                        {refreshing && (
                           <RefreshCw size={10} className="erp-spin" style={{ marginLeft: 5, verticalAlign: 'middle', display: 'inline', color: 'var(--brand)' }} />
                         )}
                       </div>
@@ -9394,23 +8831,20 @@ function StayView() {
                 </tr>
               </thead>
               <tbody>
-                {inventoryRoomTypes.map((rType, rIdx) => {
+                {inventoryApiData.room_types.map((rtApiObj: any, rIdx: number) => {
+                  const rType = rtApiObj.name;
+                  const typeKey = rtApiObj.id;
                   const isPeachRow = rIdx % 2 === 1;
-                  const isExpanded = !!expandedRoomTypes[rType];
-                  const roomsOfType = timelineData.rooms.filter((r) => r.room_type_name === rType);
-                  const rtApiObj = inventoryApiData?.room_types?.find((rt: any) => rt.name === rType);
-
-                  const subRooms = rtApiObj?.rooms && rtApiObj.rooms.length > 0
-                    ? rtApiObj.rooms
-                    : roomsOfType;
+                  const isExpanded = !!expandedRoomTypes[typeKey];
+                  const subRooms = rtApiObj.rooms;
 
                   return (
-                    <React.Fragment key={rType}>
+                    <React.Fragment key={typeKey}>
                       <tr className={`${styles.inventoryRow} ${isPeachRow ? styles.inventoryRowPeach : styles.inventoryRowWhite}`}>
                         <td
                           className={styles.inventoryTypeCell}
                           onClick={() => {
-                            setExpandedRoomTypes((prev) => ({ ...prev, [rType]: !prev[rType] }));
+                            setExpandedRoomTypes((prev) => ({ ...prev, [typeKey]: !prev[typeKey] }));
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
@@ -9421,33 +8855,18 @@ function StayView() {
                           </div>
                         </td>
                         {inventoryDays.map((col, dIdx) => {
-                          let availableCount = 0;
-                          let totalOfType = 0;
-
-                          if (rtApiObj) {
-                            totalOfType = rtApiObj.total_rooms ?? subRooms.length;
-                            availableCount = rtApiObj.availability?.[col.dateStr] ?? 0;
-                          } else {
-                            totalOfType = roomsOfType.length;
-                            let occupiedCount = 0;
-                            roomsOfType.forEach((room) => {
-                              const daily = getRoomDailyStatus(room, col.dateStr);
-                              if (daily.code === 'occupied' || daily.code === 'reserved' || daily.code === 'ooo') {
-                                occupiedCount++;
-                              }
-                            });
-                            availableCount = Math.max(0, totalOfType - occupiedCount);
-                          }
+                          const totalOfType = rtApiObj.total_rooms;
+                          const availableCount = rtApiObj.availability[col.dateStr];
 
                           const isSelected = selectedInventoryCell
-                            ? (selectedInventoryCell.roomType === rType && selectedInventoryCell.dateStr === col.dateStr)
+                            ? (selectedInventoryCell.roomType === typeKey && selectedInventoryCell.dateStr === col.dateStr)
                             : (rIdx === 0 && dIdx === 0);
 
                           return (
                             <td
                               key={col.dateStr}
                               className={`${styles.inventoryCell} ${isSelected ? styles.inventoryCellSelected : ''}`}
-                              onClick={() => setSelectedInventoryCell({ roomType: rType, dateStr: col.dateStr })}
+                              onClick={() => setSelectedInventoryCell({ roomType: typeKey, dateStr: col.dateStr })}
                               title={`${rType} pada ${col.dayMonthStr}: ${availableCount} kamar tersedia dari ${totalOfType} kamar`}
                             >
                               {availableCount}
@@ -9468,20 +8887,10 @@ function StayView() {
                               </span>
                             </td>
                             {inventoryDays.map((col) => {
-                              let isFree = true;
-                              let statusLabel = 'vacant';
-                              let guestName = '';
-
-                              if (rm.daily_status && rm.daily_status[col.dateStr]) {
-                                const st = rm.daily_status[col.dateStr];
-                                isFree = !!st.is_free;
-                                statusLabel = st.status || (isFree ? 'vacant' : 'occupied');
-                                guestName = st.guest_name ? ` (${st.guest_name})` : '';
-                              } else {
-                                const daily = getRoomDailyStatus(rm, col.dateStr);
-                                isFree = daily.code === 'vacant';
-                                statusLabel = daily.label || daily.code;
-                              }
+                              const st = rm.daily_status[col.dateStr];
+                              const isFree = st.is_free;
+                              const statusLabel = st.status === 'ooo' ? st.severity || 'ooo' : st.status;
+                              const guestName = st.guest_name ? ` (${st.guest_name})` : '';
 
                               return (
                                 <td
@@ -9515,25 +8924,9 @@ function StayView() {
 
                 {/* Summary Row 1: Total Room */}
                 <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowPeach}`}>
-                  <td className={styles.inventorySummaryLabelCell}>Total Room</td>
+                  <td className={styles.inventorySummaryLabelCell}>Kamar Tersedia</td>
                   {inventoryDays.map((col) => {
-                    let totalAvail = 0;
-                    if (inventoryApiData?.summary?.total_available?.[col.dateStr] !== undefined) {
-                      totalAvail = inventoryApiData.summary.total_available[col.dateStr];
-                    } else {
-                      inventoryRoomTypes.forEach((rType) => {
-                        const roomsOfType = timelineData.rooms.filter((r) => r.room_type_name === rType);
-                        let occ = 0;
-                        roomsOfType.forEach((room) => {
-                          const daily = getRoomDailyStatus(room, col.dateStr);
-                          if (daily.code === 'occupied' || daily.code === 'reserved' || daily.code === 'ooo') {
-                            occ++;
-                          }
-                        });
-                        totalAvail += Math.max(0, roomsOfType.length - occ);
-                      });
-                    }
-
+                    const totalAvail = inventoryApiData.summary.total_available[col.dateStr];
                     return (
                       <td key={col.dateStr} className={styles.inventorySummaryCell}>
                         {totalAvail}
@@ -9544,14 +8937,9 @@ function StayView() {
 
                 {/* Summary Row 2: Total Bed */}
                 <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowWhite}`}>
-                  <td className={styles.inventorySummaryLabelCell}>Total Bed</td>
+                  <td className={styles.inventorySummaryLabelCell}>Kapasitas Tamu</td>
                   {inventoryDays.map((col) => {
-                    let totalBeds = 0;
-                    if (inventoryApiData?.summary?.total_beds !== undefined) {
-                      totalBeds = inventoryApiData.summary.total_beds;
-                    } else {
-                      totalBeds = timelineData.rooms.reduce((acc, r) => acc + (Number((r as any).capacity || (r as any).bed_count) || 2), 0) || 52;
-                    }
+                    const totalBeds = inventoryApiData.summary.total_beds;
                     return (
                       <td key={col.dateStr} className={styles.inventorySummaryCell}>
                         {totalBeds}
@@ -9562,20 +8950,9 @@ function StayView() {
 
                 {/* Summary Row 3: Occu(%) */}
                 <tr className={`${styles.inventorySummaryRow} ${styles.inventoryRowPeach}`}>
-                  <td className={styles.inventorySummaryLabelCell}>Occu(%)</td>
+                  <td className={styles.inventorySummaryLabelCell}>Occu + Reserved (%)</td>
                   {inventoryDays.map((col) => {
-                    let pct = 0;
-                    if (inventoryApiData?.summary?.occupancy_pct?.[col.dateStr] !== undefined) {
-                      pct = inventoryApiData.summary.occupancy_pct[col.dateStr];
-                    } else {
-                      const totalPhysical = Math.max(1, timelineData.rooms.length || 26);
-                      let occCount = 0;
-                      timelineData.rooms.forEach((room) => {
-                        const daily = getRoomDailyStatus(room, col.dateStr);
-                        if (daily.code === 'occupied') occCount++;
-                      });
-                      pct = Math.round((occCount / totalPhysical) * 100);
-                    }
+                    const pct = inventoryApiData.summary.occupancy_pct[col.dateStr];
                     return (
                       <td key={col.dateStr} className={styles.inventorySummaryCell}>
                         {pct}
@@ -9590,8 +8967,11 @@ function StayView() {
       )}
 
       {/* VIEW MODE 5: DAILY SUMMARY VIEW (Anvieo ERP Modern Style) */}
-      {viewMode === 'summary' && (
+      {viewMode === 'summary' && dailySummaryData && (
         <div className={styles.summaryViewContainer}>
+          <div style={{ fontSize: 11, color: 'var(--text-sub)', padding: '2px 4px 8px' }}>
+            Seluruh hotel · Tanggal bisnis yang dipilih. Tanda — berarti sumber data belum tersedia.
+          </div>
           {/* TOP 4 CARDS GRID */}
           <div className={styles.summaryTopGrid}>
             {/* Card 1: Booking / Reservation */}
@@ -9626,26 +9006,26 @@ function StayView() {
                     </tr>
                     <tr>
                       <td>No of Cancel</td>
-                      <td>0</td>
-                      <td>0</td>
+                      <td>—</td>
+                      <td>—</td>
                       <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfCancel}</td>
                     </tr>
                     <tr>
                       <td>No. of No-Show</td>
-                      <td>0</td>
-                      <td>0</td>
+                      <td>—</td>
+                      <td>—</td>
                       <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfNoShow}</td>
                     </tr>
                     <tr>
                       <td>No of Void</td>
-                      <td>0</td>
-                      <td>0</td>
+                      <td>—</td>
+                      <td>—</td>
                       <td style={{ fontWeight: 700 }}>{dailySummaryData.noOfVoid}</td>
                     </tr>
                     <tr style={{ borderTop: '1px solid var(--border)' }}>
                       <td style={{ fontWeight: 700, color: 'var(--brand)' }}>Booked / Reserved</td>
-                      <td style={{ fontWeight: 700 }}>{dailySummaryData.bookingArrivals}</td>
-                      <td style={{ fontWeight: 700 }}>{dailySummaryData.directArrivals}</td>
+                      <td>—</td>
+                      <td>—</td>
                       <td style={{ fontWeight: 800, color: 'var(--brand)' }}>{dailySummaryData.bookedReservedCount}</td>
                     </tr>
                   </tbody>
@@ -9733,11 +9113,23 @@ function StayView() {
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Check Collection</span>
-                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.checkCollection)}</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.checkCollection == null ? "—" : formatPmsAmount(dailySummaryData.checkCollection)}</span>
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Card Collection</span>
                     <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.cardCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>QRIS</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.qrisCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Transfer Bank</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.bankTransferCollection)}</span>
+                  </div>
+                  <div className={styles.summaryValueRow}>
+                    <span className={styles.summaryValueRowLabel}>Penerimaan Lainnya</span>
+                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.otherCollection)}</span>
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Account Posting</span>
@@ -9749,7 +9141,7 @@ function StayView() {
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Payment On Hold</span>
-                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.paymentOnHold)}</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.paymentOnHold == null ? "—" : formatPmsAmount(dailySummaryData.paymentOnHold)}</span>
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Today&apos;s Void</span>
@@ -9761,11 +9153,11 @@ function StayView() {
                   <div className={styles.summarySubHeader}>Exempted Tariff</div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Luxury Tax</span>
-                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.luxuryTax)}</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.luxuryTax == null ? "—" : formatPmsAmount(dailySummaryData.luxuryTax)}</span>
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>VAT</span>
-                    <span className={styles.summaryValueRowVal}>{formatPmsAmount(dailySummaryData.vat)}</span>
+                    <span className={styles.summaryValueRowVal}>{dailySummaryData.vat == null ? "—" : formatPmsAmount(dailySummaryData.vat)}</span>
                   </div>
                   <div className={styles.summaryValueRow}>
                     <span className={styles.summaryValueRowLabel}>Service Charge</span>
@@ -9845,7 +9237,7 @@ function StayView() {
                     border: '1px solid rgba(249, 115, 22, 0.25)',
                   }}
                 >
-                  {Math.round((dailySummaryData.occupied / Math.max(1, dailySummaryData.totalRooms)) * 100)}% Occupied ({dailySummaryData.occupied}/{dailySummaryData.totalRooms})
+                  {Math.round(((dailySummaryData.occupied + dailySummaryData.reserved) / Math.max(1, dailySummaryData.totalRooms)) * 100)}% Occupied + Reserved ({dailySummaryData.occupied + dailySummaryData.reserved}/{dailySummaryData.totalRooms})
                 </span>
               </div>
               <div className={`${styles.summaryCardBody} ${styles.summaryPieArea}`}>
@@ -9869,7 +9261,7 @@ function StayView() {
                 </div>
                 {(() => {
                   const occList = dailySummaryData.monthlyOccupancy || [];
-                  const validList = occList.filter((b: any) => b.percent > 0);
+                  const validList = occList;
                   const avg = validList.length > 0
                     ? Math.round(validList.reduce((acc: number, b: any) => acc + b.percent, 0) / validList.length)
                     : 0;
@@ -9884,7 +9276,7 @@ function StayView() {
                 <div className={styles.summaryBarChartContainer}>
                   {dailySummaryData.monthlyOccupancy.map((bar: { day: number; dateStr: string; occupied: number; percent: number }) => {
                     const isSelected = bar.dateStr === startDate;
-                    const heightPct = Math.max(8, Math.min(100, bar.percent * 2.8));
+                    const heightPct = Math.max(0, Math.min(100, bar.percent));
                     return (
                       <div
                         key={bar.day}
@@ -11072,7 +10464,7 @@ function StayView() {
                 className="erp-btn erp-btn-outline"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 34 }}
                 onClick={() => {
-                  const defaultTower = towerOptions[0]?.value ? String(towerOptions[0].value) : 'MRT';
+                  const defaultTower = 'all';
                   setFilterTower(defaultTower);
                   setFilterFloor('all');
                   setSelectedFloorId('all');
@@ -18363,7 +17755,7 @@ function StayView() {
                   <div style={{ fontSize: 9.5, color: 'var(--text-sub)', fontWeight: 600 }}>SUMBER BOOKING</div>
                   <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, marginTop: 1 }}>
                     <Globe size={11} color="#6366f1" />
-                    <span>{hoveredTooltip.res.booking_source || 'Direct Front Desk'}</span>
+                    <span>{hoveredTooltip.res.booking_source || '—'}</span>
                   </div>
                 </div>
 
