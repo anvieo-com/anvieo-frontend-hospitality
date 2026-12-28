@@ -69,7 +69,7 @@ test('all report viewers are right-aligned 90% sliders and print only document p
   assert.match(fs.readFileSync(path.join(base,'StayDocumentPreview.tsx'),'utf8'), /<ReportPreviewSlider/);
   for(const file of ['ReservationWizard.tsx','WalkInCheckInWizard.tsx']){
     const s=fs.readFileSync(path.join(base,file),'utf8');
-    assert.match(s,/form\.rightPair/);assert.match(s,/form\.operationalActions/);assert.match(s,/settlementTypes\.filter\(t => t\.is_active !== false\)/);
+    assert.match(s,file==='WalkInCheckInWizard.tsx'?/form\.stayRulesPair/:/form\.rightPair/);assert.match(s,/form\.operationalActions/);assert.match(s,/settlementTypes\.filter\(t => t\.is_active !== false\)/);
     assert.ok(s.includes('<ReservationChangeDetails source='));
   }
 });
@@ -84,4 +84,25 @@ test('duplicate settlement names keep distinct master identities', () => {
   assert.deepEqual(methods.map(m=>settlementMasterLabel(m, methods)), [
     'Tunai [CASH · first]', 'Tunai [CASH · second]', 'Tunai [CASH_IDR]', 'QRIS'
   ]);
+});
+
+test('Operational Actions spans the season and release rules columns, not Rate Summary', () => {
+  const file = path.join(base, 'WalkInCheckInWizard.tsx');
+  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  assert.equal(source.parseDiagnostics.length, 0);
+  let rulesPair;
+  function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.attributes.getText(source).includes('className={form.stayRulesPair}')) rulesPair = node;
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(rulesPair);
+  const elements = rulesPair.children.filter(ts.isJsxElement);
+  assert.equal(elements.length, 3);
+  assert.match(elements[0].getText(source), /Season &amp; Rate Type Information/);
+  assert.match(elements[1].getText(source), /Release &amp; Extension Rules/);
+  assert.match(elements[2].getText(source), /form\.operationalActions/);
+  assert.doesNotMatch(rulesPair.getText(source), /<span>Rate Summary<\/span>/);
+  const siblings = rulesPair.parent.children.filter(ts.isJsxElement);
+  assert.match(siblings[siblings.indexOf(rulesPair)+1].getText(source), /<span>Rate Summary<\/span>/);
 });

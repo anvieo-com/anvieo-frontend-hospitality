@@ -6992,6 +6992,7 @@ export default function WalkInCheckInWizard({
                     </div>
                     </div>
 
+                    <div className={form.stayRulesPair}>
                     {/* Masa inap, tarif, dan aksi */}
                     <div className={form.col}>
                     {/* Stay Information Card with Read-Only Guard */}
@@ -7417,7 +7418,6 @@ export default function WalkInCheckInWizard({
 
                       </div>
 
-                    <div className={form.rightPair}>
                     {/* Sumber bisnis dan aturan */}
                     <div className={form.col}>
                     {/* Business Source Settings & Flags Card (Matching Step 3) */}
@@ -7706,188 +7706,6 @@ export default function WalkInCheckInWizard({
                     </div>
                     </div>
 
-                    {/* Tagihan dan dokumen */}
-                    <div className={form.col}>
-                    {/* Billing & Folio Calculation Sheet (Compact - PALING ATAS) */}
-                    <div
-                      className={`erp-card ${form.card}`}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 5,
-                          fontSize: 'var(--fs-t)',
-                          fontWeight: 700,
-                          color: 'var(--brand)',
-                          borderBottom: '1px solid var(--border)',
-                          paddingBottom: 4
-                        }}
-                      >
-                        <DollarSign size={13} />
-                        <span>Rate Summary</span>
-                      </div>
-
-                      {/* 2-Column Bordered Calculation Sheet Grid (Matching Reference Accounting Image) */}
-                      <table className={`folio-calc-table ${form.calc}`}>
-                        <tbody>
-                          <tr>
-                            <td className="folio-calc-label">Total Charges</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(rateMode === 'inclusive' ? billingCalculations.totalRoomNet : billingCalculations.baseRoomCharge)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Discount</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(roomDiscount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Total Tax</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalTax)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Total Rate</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalRate)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Extra Charges</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.extraCharges)}</td>
-                          </tr>
-                          <tr className="folio-calc-bold">
-                            <td className="folio-calc-label folio-calc-bold">Total</td>
-                            <td className="folio-calc-val folio-calc-bold">Rp {fmtMoney(billingCalculations.total)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Flat Discount</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(flatDiscount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Amount Paid</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.amountPaid)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Deposit</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Round Off</td>
-                            <td className="folio-calc-val folio-calc-roundoff-val" style={{ padding: '1px 6px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 3 }}>
-                                <span style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', fontWeight: 600 }}>Rp</span>
-                                <input
-                                  type="text"
-                                  value={roundOffStr}
-                                  onFocus={() => {
-                                    if (roundOff === 0) setRoundOffStr('');
-                                    else setRoundOffStr(String(roundOff));
-                                  }}
-                                  onChange={e => {
-                                    setRoundOffStr(e.target.value);
-                                    const val = parseFloat(e.target.value);
-                                    setRoundOff(isNaN(val) ? 0 : val);
-                                  }}
-                                  onBlur={() => {
-                                    setRoundOffStr(fmtMoney(roundOff));
-                                  }}
-                                  style={{
-                                    width: '100%',
-                                    border: 'none',
-                                    background: 'transparent',
-                                    textAlign: 'right',
-                                    fontSize: 'var(--fs)',
-                                    fontFamily: 'inherit',
-                                    fontWeight: 500,
-                                    outline: 'none',
-                                    padding: 0,
-                                    color: 'inherit',
-                                    fontVariantNumeric: 'tabular-nums'
-                                  }}
-                                  title="Klik & ketik untuk mengubah nilai Round Off penyesuaian tagihan"
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                          <tr className="folio-calc-balance">
-                            <td className="folio-calc-label folio-calc-balance">Balance</td>
-                            <td className="folio-calc-val folio-calc-balance">Rp {fmtMoney(billingCalculations.balance)}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Documentation Information Box */}
-                    <div className={`erp-card ${form.card} ${form.narrow} ${form.fill}`}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
-                          <FileText size={13} color="var(--brand)" />
-                          <span>Documentation Info</span>
-                        </div>
-                      </div>
-
-                      {/* Row 1: Folio # & Voucher # */}
-                      <div className={form.rows}>
-                        <div className={form.field}>
-                          <label>
-                            Folio #
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={serverFolio?.folio_no || docFolioNo}
-                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
-                            onChange={e => setDocFolioNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : 'Terbit saat Check-In'}
-                            title="Folio number will be generated automatically after Check In."
-                            style={{ fontWeight: 600, cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
-                          />
-                        </div>
-                        <div className={form.field}>
-                          <label title="Agent / Corporate">Voucher #</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docVoucherNo}
-                            onChange={e => setDocVoucherNo(e.target.value)}
-                            placeholder="AGD-99812-JKT"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
-                      <div className={form.rows}>
-                        <div className={form.field}>
-                          <label>
-                            Cancellation #
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
-                            disabled={initialReservation?.status !== 'cancelled'}
-                            onChange={e => setDocCancellationNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
-                            title="Cancellation number is displayed when a reservation has been cancelled."
-                            style={{ cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
-                          />
-                        </div>
-                        <div className={form.field}>
-                          <label>Reg #</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docRegistrationNo}
-                            onChange={e => setDocRegistrationNo(e.target.value)}
-                            placeholder="REG-..."
-                            style={{ fontWeight: 600 }}
-                          />
-                        </div>
-                      </div>
-                      {initialReservation?.id && (
-                        <div className={form.rows} style={{ fontSize: 'var(--fs-s)', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
-                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-In</span><div style={{ fontWeight: 600 }}>{actualStay.in ? formatAuditTimestamp(actualStay.in) : '—'}</div></div>
-                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-Out</span><div style={{ fontWeight: 600 }}>{actualStay.out ? formatAuditTimestamp(actualStay.out) : '—'}</div></div>
-                        </div>
-                      )}
-                    </div>
-                    </div>
                   {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
                     <div className={`erp-card ${form.card} ${form.operationalActions}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
@@ -8203,6 +8021,188 @@ export default function WalkInCheckInWizard({
                           );
                         })()}
                       </div>
+                    </div>
+                    </div>
+                    {/* Tagihan dan dokumen */}
+                    <div className={form.col}>
+                    {/* Billing & Folio Calculation Sheet (Compact - PALING ATAS) */}
+                    <div
+                      className={`erp-card ${form.card}`}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          fontSize: 'var(--fs-t)',
+                          fontWeight: 700,
+                          color: 'var(--brand)',
+                          borderBottom: '1px solid var(--border)',
+                          paddingBottom: 4
+                        }}
+                      >
+                        <DollarSign size={13} />
+                        <span>Rate Summary</span>
+                      </div>
+
+                      {/* 2-Column Bordered Calculation Sheet Grid (Matching Reference Accounting Image) */}
+                      <table className={`folio-calc-table ${form.calc}`}>
+                        <tbody>
+                          <tr>
+                            <td className="folio-calc-label">Total Charges</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(rateMode === 'inclusive' ? billingCalculations.totalRoomNet : billingCalculations.baseRoomCharge)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Discount</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(roomDiscount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Total Tax</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalTax)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Total Rate</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalRate)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Extra Charges</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.extraCharges)}</td>
+                          </tr>
+                          <tr className="folio-calc-bold">
+                            <td className="folio-calc-label folio-calc-bold">Total</td>
+                            <td className="folio-calc-val folio-calc-bold">Rp {fmtMoney(billingCalculations.total)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Flat Discount</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(flatDiscount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Amount Paid</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.amountPaid)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Deposit</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Round Off</td>
+                            <td className="folio-calc-val folio-calc-roundoff-val" style={{ padding: '1px 6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 3 }}>
+                                <span style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', fontWeight: 600 }}>Rp</span>
+                                <input
+                                  type="text"
+                                  value={roundOffStr}
+                                  onFocus={() => {
+                                    if (roundOff === 0) setRoundOffStr('');
+                                    else setRoundOffStr(String(roundOff));
+                                  }}
+                                  onChange={e => {
+                                    setRoundOffStr(e.target.value);
+                                    const val = parseFloat(e.target.value);
+                                    setRoundOff(isNaN(val) ? 0 : val);
+                                  }}
+                                  onBlur={() => {
+                                    setRoundOffStr(fmtMoney(roundOff));
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    textAlign: 'right',
+                                    fontSize: 'var(--fs)',
+                                    fontFamily: 'inherit',
+                                    fontWeight: 500,
+                                    outline: 'none',
+                                    padding: 0,
+                                    color: 'inherit',
+                                    fontVariantNumeric: 'tabular-nums'
+                                  }}
+                                  title="Klik & ketik untuk mengubah nilai Round Off penyesuaian tagihan"
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                          <tr className="folio-calc-balance">
+                            <td className="folio-calc-label folio-calc-balance">Balance</td>
+                            <td className="folio-calc-val folio-calc-balance">Rp {fmtMoney(billingCalculations.balance)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Documentation Information Box */}
+                    <div className={`erp-card ${form.card} ${form.narrow} ${form.fill}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                          <FileText size={13} color="var(--brand)" />
+                          <span>Documentation Info</span>
+                        </div>
+                      </div>
+
+                      {/* Row 1: Folio # & Voucher # */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
+                            Folio #
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={serverFolio?.folio_no || docFolioNo}
+                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
+                            onChange={e => setDocFolioNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : 'Terbit saat Check-In'}
+                            title="Folio number will be generated automatically after Check In."
+                            style={{ fontWeight: 600, cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
+                          />
+                        </div>
+                        <div className={form.field}>
+                          <label title="Agent / Corporate">Voucher #</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docVoucherNo}
+                            onChange={e => setDocVoucherNo(e.target.value)}
+                            placeholder="AGD-99812-JKT"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
+                            Cancellation #
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
+                            disabled={initialReservation?.status !== 'cancelled'}
+                            onChange={e => setDocCancellationNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
+                            title="Cancellation number is displayed when a reservation has been cancelled."
+                            style={{ cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
+                          />
+                        </div>
+                        <div className={form.field}>
+                          <label>Reg #</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docRegistrationNo}
+                            onChange={e => setDocRegistrationNo(e.target.value)}
+                            placeholder="REG-..."
+                            style={{ fontWeight: 600 }}
+                          />
+                        </div>
+                      </div>
+                      {initialReservation?.id && (
+                        <div className={form.rows} style={{ fontSize: 'var(--fs-s)', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
+                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-In</span><div style={{ fontWeight: 600 }}>{actualStay.in ? formatAuditTimestamp(actualStay.in) : '—'}</div></div>
+                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-Out</span><div style={{ fontWeight: 600 }}>{actualStay.out ? formatAuditTimestamp(actualStay.out) : '—'}</div></div>
+                        </div>
+                      )}
                     </div>
                     </div>
                   </div>

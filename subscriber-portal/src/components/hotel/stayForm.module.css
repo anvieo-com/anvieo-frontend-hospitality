@@ -256,8 +256,9 @@
   }
 }
 
-/* Operational Actions occupies the full width of the adjacent source/rate columns. */
-.rightPair {
+/* Operational Actions spans the two stay/policy columns, never the billing column. */
+.rightPair,
+.stayRulesPair {
   display: grid;
   grid-column: span 2;
   grid-template-columns: minmax(0, 1fr) minmax(0, .92fr);
@@ -265,7 +266,15 @@
   align-content: start;
   min-width: 0;
 }
+.stayRulesPair { grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); }
+@supports (grid-template-columns: subgrid) {
+  .stayRulesPair { grid-template-columns: subgrid; }
+}
 .operationalActions { grid-column: 1 / -1; }
+/* Keep the grouped rules together without leaving an empty desktop column on tablets. */
+@media (max-width: 1180px) {
+  .general > .col, .general > .stayRulesPair { grid-column: 1 / -1; }
+}
 @media (max-width: 720px) {
-  .rightPair { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+  .rightPair, .stayRulesPair { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
 }
