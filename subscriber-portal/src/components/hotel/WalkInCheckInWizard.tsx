@@ -36,8 +36,7 @@ import VoucherEmailModal from './VoucherEmailModal';
 import { PAYMENT_METHODS } from './ReleaseReservationModal';
 import FolioSummaryTab, { FolioEntry } from './FolioSummaryTab';
 import { chargeTotal, paidTotal, savedFolioOf, type SavedFolio } from './folioEntries';
-import FolioPrintPreviewDrawer, { FolioPrintMode } from './FolioPrintPreviewDrawer';
-import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrintPreview';
+import StayDocumentPreview, { type StayDocumentMode } from './StayDocumentPreview';
 
 // Local date formatting helpers to prevent timezone offset bugs (e.g. UTC+7)
 const formatYmd = (year: number, month: number, day: number): string => {
@@ -519,7 +518,7 @@ export default function WalkInCheckInWizard({
   };
 
   const formatAuditTimestamp = (ts?: string) => {
-    if (!ts) return 'Operasional Aktif (Realtime)';
+    if (!ts) return 'Waktu tidak tercatat';
     try {
       const d = new Date(ts);
       if (isNaN(d.getTime())) return ts;
@@ -529,7 +528,7 @@ export default function WalkInCheckInWizard({
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit'
-      }) + ' WIB';
+      });
     } catch {
       return ts;
     }
@@ -915,53 +914,15 @@ export default function WalkInCheckInWizard({
     pref_special_notes: ''
   }));
 
+  // Server owns these identities. Never substitute the user who is viewing the drawer.
+  const [staffTrail, setStaffTrail] = useState<Record<string, any> | null>(null);
+  const [actualStay, setActualStay] = useState<{ in?: string; out?: string }>({});
   const resolvedAuditTrail = useMemo(() => {
-    const auditFromOther = (otherInfo?.audit_trail || initialReservation?.other_information?.audit_trail || {}) as any;
-    const isCheckedIn = initialReservation?.status === 'in_house' || initialReservation?.status === 'checked_out';
-    const isCheckedOut = initialReservation?.status === 'checked_out';
-
-    const nowIso = new Date().toISOString();
-    const createdTime = initialReservation?.created_at ? new Date(initialReservation.created_at).toISOString() : nowIso;
-
-    // Booked By
-    const bookedBy = auditFromOther.booked_by?.name ? {
-      ...currentUserStaff,
-      ...auditFromOther.booked_by
-    } : {
-      ...currentUserStaff,
-      timestamp: createdTime
-    };
-
-    // Reserved By
-    const reservedBy = auditFromOther.reserved_by?.name ? {
-      ...currentUserStaff,
-      ...auditFromOther.reserved_by
-    } : {
-      ...currentUserStaff,
-      timestamp: createdTime
-    };
-
-    // Check In By
-    const checkInBy = (isCheckedIn || auditFromOther.check_in_by?.name) ? {
-      ...currentUserStaff,
-      ...(auditFromOther.check_in_by || {}),
-      timestamp: auditFromOther.check_in_by?.timestamp || nowIso
-    } : null;
-
-    // Check Out By
-    const checkOutBy = (isCheckedOut || auditFromOther.check_out_by?.name) ? {
-      ...currentUserStaff,
-      ...(auditFromOther.check_out_by || {}),
-      timestamp: auditFromOther.check_out_by?.timestamp || nowIso
-    } : null;
-
-    return {
-      booked_by: bookedBy,
-      reserved_by: reservedBy,
-      check_in_by: checkInBy,
-      check_out_by: checkOutBy,
-    };
-  }, [otherInfo, initialReservation, currentUserStaff, isDirectDrawer]);
+    const trail = staffTrail ?? initialReservation?.other_information?.server_audit_trail ?? {};
+    const actor = (key: string) => trail[key]?.name ? { jabatan: '—', department: '—', ...trail[key] } : null;
+    return { booked_by: actor('booked_by'), reserved_by: actor('reserved_by'),
+      check_in_by: actor('check_in_by'), check_out_by: actor('check_out_by') };
+  }, [staffTrail, initialReservation?.other_information?.server_audit_trail]);
 
   const formatAuditName = (name?: string, maxChars = 18) => {
     if (!name) return '--';
@@ -2193,18 +2154,8 @@ export default function WalkInCheckInWizard({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   // Sub-Modals for Print & More Operations
-  const [printDocType, setPrintDocType] = useState<{ title: string; subtitle: string; content: string } | null>(null);
+  const [stayDocumentMode, setStayDocumentMode] = useState<StayDocumentMode | null>(null);
 
-  // Folio 95% Slider Drawer Print Preview
-  const [folioDrawerOpen, setFolioDrawerOpen] = useState(false);
-  const [folioDrawerMode, setFolioDrawerMode] = useState<FolioPrintMode>('folio_summary');
-
-  // Registration Card 95% Slider Drawer Print Preview
-  const [showReservationPrintDrawer, setShowReservationPrintDrawer] = useState(false);
-  const [reservationPrintData, setReservationPrintData] = useState<ReservationPrintData | null>(null);
-
-  // Foreign Currency Modal
-  const [showForeignCurrencyModal, setShowForeignCurrencyModal] = useState(false);
 
   // Key Card Encoder Modal
   const [showKeyCardModal, setShowKeyCardModal] = useState(false);
@@ -2261,6 +2212,9 @@ export default function WalkInCheckInWizard({
   // Audit Trail Modal
   const [showAuditTrailModal, setShowAuditTrailModal] = useState(false);
   const [auditTrailLoading, setAuditTrailLoading] = useState(false);
+  const [auditTrailError, setAuditTrailError] = useState('');
+  const [auditTrailPage, setAuditTrailPage] = useState(1);
+  const [auditTrailPages, setAuditTrailPages] = useState(1);
   const [auditLogs, setAuditLogs] = useState<Array<{
     id: string;
     timestamp: string;
@@ -2358,6 +2312,25 @@ export default function WalkInCheckInWizard({
   }, [initialReservation?.status, lastNightAuditDate]);
 
   const activeReservationId: string | null = initialReservation?.id || null;
+  useEffect(() => {
+    setStaffTrail(null);
+    setActualStay({});
+    if (!isOpen || !activeReservationId) return;
+    let active = true;
+    api.get<any>(`/hotel/reservations/${activeReservationId}/stay-detail`).then(detail => {
+      if (!active) return;
+      setStaffTrail(detail.reservation?.other_information?.server_audit_trail || {});
+      setActualStay({ in: detail.actual_check_in, out: detail.actual_check_out });
+      if (detail.guest) {
+        if (!detail.reservation?.other_information?.guest_id_type) setGuestIdType(detail.guest.identity_type_code || 'KTP');
+        setGuestPhoto(detail.reservation?.guest_photo_url || detail.guest.photo_url || null);
+        setGuestVipTier(normalizeVipTier(detail.guest.vip_tier));
+      }
+    }).catch(e => {
+      if (active) notify(apiErrorMessage(e, 'Gagal memuat detail reservasi terkini.'), false, 'Detail Reservasi');
+    });
+    return () => { active = false; };
+  }, [isOpen, activeReservationId]);
 
   const resolveFolio = useCallback(async (): Promise<{ id: string; folio_no: string; status: string } | null> => {
     if (serverFolio) return serverFolio;
@@ -2540,77 +2513,14 @@ export default function WalkInCheckInWizard({
 
   const handlePrintDocument = (docKey: string) => {
     setShowPrintMenu(false);
-    switch (docKey) {
-      case 'master_summary':
-      case 'master_details':
-      case 'folio_summary':
-      case 'folio_details':
-        setFolioDrawerMode(docKey as FolioPrintMode);
-        setFolioDrawerOpen(true);
-        break;
-      case 'foreign_currency':
-        setShowForeignCurrencyModal(true);
-        break;
-      case 'reg_card': {
-        setReservationPrintData({
-          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
-          voucherNo: docVoucherNo,
-          guestName: `${guestLastName}, ${guestFirstName}`.trim().replace(/^,\s*/, '') || 'Guest',
-          guestPhone: guestPhone || undefined,
-          roomNumber: selectedRoom?.room_number || initialRoomNumber || '-',
-          roomTypeName: selectedRoom?.room_type_name || 'Standard',
-          checkInDate,
-          checkOutDate,
-          nights,
-          adults,
-          children,
-          bookingSource: selectedMarketPlace || 'Walk-In',
-          status: initialReservation?.status?.replace(/_/g, ' '),
-          nightlyRate: flagShowRateOnReg ? nightlyRate : undefined,
-          grandTotal: flagShowRateOnReg ? billingCalculations.totalRate : undefined,
-          depositAmount: depositAmount || undefined,
-          specialRequests: remarks?.res || undefined,
-          arrivalTime: checkInTime || '14:00',
-          departureTime: checkOutTime || '12:00',
-          folioNo: docFolioNo || undefined,
-        });
-        setShowReservationPrintDrawer(true);
-        break;
-      }
-      case 'settlement_details':
-        setPrintDocType({
-          title: 'SETTLEMENT & PAYMENT LOGS',
-          subtitle: `Folio: ${docFolioNo} | Settlement Type: ${settlementCategory}`,
-          content: `Total Deposit Recorded: Rp ${depositAmount.toLocaleString('id-ID')}\nSettlement Mode: ${settlementCategory}\nCard Info: ${cardNumber ? `****-****-****-${cardNumber.slice(-4)}` : 'N/A'}`
-        });
-        break;
-      case 'extra_charge_details':
-        setPrintDocType({
-          title: 'EXTRA CHARGES ITEMIZATION',
-          subtitle: `Room: ${selectedRoom?.room_number || '-'}`,
-          content: extraCharges > 0 ? `Extra Charges Amount: Rp ${extraCharges.toLocaleString('id-ID')}` : 'No extra charges currently posted to this folio.'
-        });
-        break;
-      case 'commission_form':
-        setPrintDocType({
-          title: 'BUSINESS SOURCE COMMISSION FORM',
-          subtitle: `Market Place: ${selectedMarketPlace} | Source: Direct Walk-In`,
-          content: `Commission Plan: ${commissionPlan}\nCommission Value: ${commissionValue}\nTotal Commission Payable: Rp ${((nightlyRate * commissionValue) / 100).toLocaleString('id-ID')}`
-        });
-        break;
-      case 'key_card':
-      case 'email_voucher':
-        if (!initialReservation?.id) {
-          notify('Simpan reservasinya dulu.', false, 'Belum Disimpan');
-        } else if (docKey === 'key_card') {
-          setShowKeyCardModal(true);
-        } else {
-          setShowVoucherEmail(true);
-        }
-        break;
-      default:
-        break;
+    if (!guardPerm(canPrint, 'mencetak dokumen')) return;
+    if (!initialReservation?.id) {
+      notify('Simpan reservasi terlebih dahulu agar dokumen memakai data resmi.', false, 'Belum Disimpan');
+      return;
     }
+    if (docKey === 'key_card') setShowKeyCardModal(true);
+    else if (docKey === 'email_voucher') setShowVoucherEmail(true);
+    else setStayDocumentMode(docKey as StayDocumentMode);
   };
 
   // Permission guard — konsisten dengan page.tsx & ReservationWizard
@@ -3057,17 +2967,22 @@ export default function WalkInCheckInWizard({
   };
 
   // 11. Audit Trail History → GET /hotel/stay-audit-logs
-  const openAuditTrail = async () => {
+  const openAuditTrail = async (page = 1) => {
+    if (!activeReservationId) { notify('Simpan reservasi terlebih dahulu.', false); return; }
     setShowMoreMenu(false);
     setShowAuditTrailModal(true);
     setAuditTrailLoading(true);
+    setAuditTrailError('');
+    setAuditLogsFromServer([]);
     try {
       const res: any = await api.get(
-        `/hotel/stay-audit-logs?limit=200${activeReservationId ? `&reservation_id=${activeReservationId}` : ''}`
+        `/hotel/stay-audit-logs?limit=100&page=${page}&reservation_id=${activeReservationId}`
       );
+      setAuditTrailPage(page);
+      setAuditTrailPages(res.total_pages || 1);
       setAuditLogsFromServer(Array.isArray(res?.data) ? res.data : []);
     } catch (e: any) {
-      console.warn('Gagal memuat riwayat audit dari server:', e);
+      setAuditTrailError(apiErrorMessage(e, 'Riwayat audit gagal dimuat.'));
       setAuditLogsFromServer([]);
     } finally {
       setAuditTrailLoading(false);
@@ -3628,7 +3543,7 @@ export default function WalkInCheckInWizard({
       // Normalize Business Sources
       const bsList: BusinessSourceItem[] = Array.isArray(bsRes) ? bsRes : [];
       setBusinessSources(bsList);
-      setSelectedBusinessSourceId(defaultBusinessSource(bsList)?.id || '');
+      if (!initialReservation) setSelectedBusinessSourceId(defaultBusinessSource(bsList)?.id || '');
 
       // Normalize Settlement Types
       const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
@@ -3818,7 +3733,8 @@ export default function WalkInCheckInWizard({
             setGuestLastName(lName);
             setGuestPhone(res.guest_phone || res.phone || '');
             setGuestEmail(res.guest_email || res.email || '');
-            setGuestIdType(res.guest_id_type || 'KTP');
+            setGuestIdType(res.other_information?.guest_id_type || res.guest_id_type || 'KTP');
+            setGuestPhoto(res.guest_photo_url || null);
             setGuestIdNumber(res.guest_id_number || '');
             if (res.guest_id) {
               setSelectedGuestId(res.guest_id);
@@ -3879,8 +3795,23 @@ export default function WalkInCheckInWizard({
             if (res.extra_charges !== undefined) {
               setExtraCharges(Number(res.extra_charges));
             }
-            setDocFolioNo(res.folio_no || (res.status === 'in_house' ? (res.folio_number || `FOL-${res.reservation_no || res.id || ''}`) : ''));
-            setDocRegistrationNo(res.registration_no || (res.reservation_no ? `REG-${res.reservation_no}` : ''));
+            const savedInfo = res.other_information || {};
+            setDocFolioNo(res.folio_no || '');
+            setDocRegistrationNo(savedInfo.registration_no || res.registration_no || '');
+            setDocVoucherNo(savedInfo.voucher_no || res.voucher_no || '');
+            setDocCancellationNo(savedInfo.release?.number || res.cancellation_no || '');
+            setCheckInTime(savedInfo.check_in_time || savedInfo.arrival_time || '14:00');
+            setCheckOutTime(savedInfo.check_out_time || savedInfo.departure_time || '12:00');
+            setFlagGenerateBill(savedInfo.flags?.generate_bill_no ?? true);
+            setFlagShowRateOnReg(savedInfo.flags?.show_rate_on_reg_card ?? true);
+            setSuiteWith(savedInfo.flags?.suite_with ?? false);
+            if (savedInfo.extended_profile) setExtendedProfile(prev => ({ ...prev, ...savedInfo.extended_profile }));
+            setSelectedBusinessSourceId(savedInfo.business_source_id || '');
+            setCommissionPlan(savedInfo.commission_plan || res.commission_plan || '% of all Nights');
+            setCommissionValue(Number(savedInfo.commission_value ?? res.commission_value ?? 0));
+            setSelectedSubSource(savedInfo.sub_source || res.sub_source || '');
+            setApplySourceRate(Boolean(savedInfo.apply_source_rate ?? res.apply_source_rate));
+            setRemarks({ guest: '', res: res.special_requests || '', in: '', out: '', cancel: '', hk: '', ...(savedInfo.remarks || {}) });
             if (res.booking_source) {
               setSelectedMarketPlace(res.booking_source);
             }
@@ -3914,7 +3845,7 @@ export default function WalkInCheckInWizard({
             if (res.sub_source) setSelectedSubSource(res.sub_source);
             if (res.apply_source_rate !== undefined) setApplySourceRate(Boolean(res.apply_source_rate));
             if (res.special_requests) {
-              setRemarks(prev => ({ ...prev, res: res.special_requests, guest: res.special_requests }));
+              setRemarks(prev => ({ ...prev, res: savedInfo.remarks?.res ?? res.special_requests }));
             }
 
             // Operational Actions: Messages
@@ -3951,7 +3882,7 @@ export default function WalkInCheckInWizard({
             if (res.remarks?.hk || res.hk_notes || res.housekeeping_notes) {
               setRemarks(prev => ({
                 ...prev,
-                hk: res.remarks?.hk || res.hk_notes || res.housekeeping_notes || ''
+                hk: savedInfo.remarks?.hk ?? res.remarks?.hk ?? res.hk_notes ?? res.housekeeping_notes ?? ''
               }));
             }
             const sourceRooms = (timelineRooms && timelineRooms.length > 0) ? timelineRooms : allRooms;
@@ -4350,21 +4281,6 @@ export default function WalkInCheckInWizard({
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const updatedAuditTrail = {
-      ...(otherInfo?.audit_trail || initialReservation?.other_information?.audit_trail || {}),
-      booked_by: (otherInfo?.audit_trail?.booked_by || initialReservation?.other_information?.audit_trail?.booked_by) || {
-        ...currentUserStaff,
-        timestamp: initialReservation?.created_at || nowIso
-      },
-      reserved_by: (otherInfo?.audit_trail?.reserved_by || initialReservation?.other_information?.audit_trail?.reserved_by) || {
-        ...currentUserStaff,
-        timestamp: initialReservation?.created_at || nowIso
-      },
-      ...(initialReservation?.status === 'in_house' || checkInDate > todayStr
-        ? {}
-        : { check_in_by: { ...currentUserStaff, timestamp: nowIso } })
-    };
     const offer: RateOffer = {
       rate: isCompRate ? 0 : nightlyRate,
       mode: rateMode,
@@ -4383,7 +4299,19 @@ export default function WalkInCheckInWizard({
         group_master_folio: groupData.masterFolio || undefined,
         group_contact: groupData.contactPerson || undefined
       }),
-      audit_trail: updatedAuditTrail,
+      remarks,
+      voucher_no: docVoucherNo,
+      registration_no: docRegistrationNo,
+      guest_id_type: guestIdType,
+      extended_profile: extendedProfile,
+      check_in_time: checkInTime,
+      check_out_time: checkOutTime,
+      commission_plan: commissionPlan,
+      commission_value: commissionValue,
+      business_source_id: selectedBusinessSourceId,
+      sub_source: selectedSubSource,
+      apply_source_rate: applySourceRate,
+      flags: { generate_bill_no: flagGenerateBill, show_rate_on_reg_card: flagShowRateOnReg, suite_with: suiteWith },
       rate_offer: offer
     };
     setOtherInfo(finalOtherInfo);
@@ -4417,6 +4345,9 @@ export default function WalkInCheckInWizard({
           guest_phone: guestPhone,
           guest_email: guestEmail,
           guest_id_number: guestIdNumber,
+          special_requests: remarks.res,
+          booking_source: selectedMarketPlace,
+          stop_room_move: flagStopRoomMove,
           num_adults: Math.max(1, adults),
           num_children: children,
           shared_guests: sharedGuests,
@@ -8311,99 +8242,93 @@ export default function WalkInCheckInWizard({
                         </div>
                       </div>
 
-                      {/* Group Box: Tax Exempt (Sesuai Referensi PMS) */}
+                    </div>
+
+                    {/* Tax Exempt Card */}
+                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div
                         style={{
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          overflow: 'hidden',
-                          background: 'var(--surface)'
+                          paddingBottom: 4,
+                          borderBottom: '1px solid var(--border)',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: 'var(--text-main)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
                         }}
                       >
-                        <div
-                          style={{
-                            padding: '3px 8px',
-                            background: 'var(--surface-hover)',
-                            borderBottom: '1px solid var(--border)',
-                            fontSize: 11,
-                            fontWeight: 700,
-                            color: 'var(--text-main)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <Shield size={12} color="var(--brand)" />
-                            <span>Tax Exempt</span>
-                          </div>
-                          <button
-                            type="button"
-                            className="erp-btn erp-btn-primary"
-                            style={{
-                              height: 20,
-                              fontSize: 10,
-                              padding: '0 8px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                              fontWeight: 600
-                            }}
-                            onClick={() => {
-                              const exempts = [];
-                              if (taxExemptLuxury) exempts.push('Luxury Tax');
-                              if (taxExemptVat) exempts.push('VAT 10%');
-                              if (taxExemptService) exempts.push('Service Charge 5%');
-                              const desc = exempts.length > 0 ? exempts.join(', ') : 'None (Semua Pajak Aktif)';
-                              notify(`Pengecualian Pajak (Tax Exempt) diperbarui: ${desc}. Perubahan tarif telah diterapkan!`, true);
-                            }}
-                            title="Hit on update button to implement the changes made in Tax Exempt"
-                          >
-                            <Check size={10} /> Update
-                          </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <Shield size={14} color="var(--brand)" />
+                          <span>Tax Exempt</span>
                         </div>
-                        <div
+                        <button
+                          type="button"
+                          className="erp-btn erp-btn-primary"
                           style={{
-                            padding: '5px 8px',
-                            display: 'flex',
-                            gap: 14,
+                            height: 20,
+                            fontSize: 10,
+                            padding: '0 8px',
+                            display: 'inline-flex',
                             alignItems: 'center',
-                            flexWrap: 'wrap'
+                            gap: 3,
+                            fontWeight: 600
                           }}
+                          onClick={() => {
+                            const exempts = [];
+                            if (taxExemptLuxury) exempts.push('Luxury Tax');
+                            if (taxExemptVat) exempts.push(`VAT ${taxRates.vat}%`);
+                            if (taxExemptService) exempts.push(`Service Charge ${taxRates.service}%`);
+                            const desc = exempts.length > 0 ? exempts.join(', ') : 'None (Semua Pajak Aktif)';
+                            notify(`Pengecualian Pajak (Tax Exempt) diperbarui: ${desc}. Perubahan tarif telah diterapkan!`, true);
+                          }}
+                          title="Hit on update button to implement the changes made in Tax Exempt"
                         >
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptLuxury}
-                              onChange={e => setTaxExemptLuxury(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>Luxury Tax ({taxRates.luxury}%)</span>
-                          </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptVat}
-                              onChange={e => setTaxExemptVat(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>VAT ({taxRates.vat}%)</span>
-                          </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptService}
-                              onChange={e => setTaxExemptService(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>Service Charge ({taxRates.service}%)</span>
-                          </label>
-                        </div>
+                          <Check size={10} /> Update
+                        </button>
                       </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 14,
+                          alignItems: 'center',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptLuxury}
+                            onChange={e => setTaxExemptLuxury(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>Luxury Tax ({taxRates.luxury}%)</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptVat}
+                            onChange={e => setTaxExemptVat(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>VAT ({taxRates.vat}%)</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptService}
+                            onChange={e => setTaxExemptService(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>Service Charge ({taxRates.service}%)</span>
+                        </label>
+                      </div>
+                    </div>
 
-                      {/* Section Title: Season & Rate Type Information */}
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <CalendarClock size={12} color="var(--brand)" />
+                    {/* Season & Rate Type Information Card */}
+                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 5, borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                        <CalendarClock size={14} color="var(--brand)" />
                         <span>Season &amp; Rate Type Information</span>
                       </div>
 
@@ -8802,90 +8727,6 @@ export default function WalkInCheckInWizard({
                       </table>
                     </div>
 
-                    {/* Documentation Information Box */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
-                          <FileText size={13} color="var(--brand)" />
-                          <span>Documentation Info</span>
-                        </div>
-                      </div>
-
-                      {/* Row 1: Folio # & Voucher # */}
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label
-                            className="erp-label"
-                            style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            Folio #
-                            {(!initialReservation || initialReservation.status !== 'in_house') && (
-                              <span
-                                style={{ fontSize: 9, background: 'rgba(239,68,68,0.1)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 600 }}
-                                title="Folio number will be generated automatically after Check In."
-                              >
-                                After C/I
-                              </span>
-                            )}
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={initialReservation?.status === 'in_house' ? docFolioNo : ''}
-                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
-                            onChange={e => setDocFolioNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : '(Generated after Check In)'}
-                            title="Folio number will be generated automatically after Check In."
-                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px', cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
-                          />
-                        </div>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Voucher # (Agent / Corporate)</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docVoucherNo}
-                            onChange={e => setDocVoucherNo(e.target.value)}
-                            placeholder="AGD-99812-JKT"
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            Cancellation #
-                            {initialReservation?.status === 'cancelled' && (
-                              <span style={{ fontSize: 9, background: 'rgba(239,68,68,0.12)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 700 }}>CANCELLED</span>
-                            )}
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
-                            disabled={initialReservation?.status !== 'cancelled'}
-                            onChange={e => setDocCancellationNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
-                            title="Cancellation number is displayed when a reservation has been cancelled."
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px', cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
-                          />
-                        </div>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Reg #</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docRegistrationNo}
-                            onChange={e => setDocRegistrationNo(e.target.value)}
-                            placeholder="REG-..."
-                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px' }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
                     {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
                     <div className="erp-card" style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
@@ -9202,6 +9043,95 @@ export default function WalkInCheckInWizard({
                         })()}
                       </div>
                     </div>
+
+                    {/* Documentation Information Box */}
+                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
+                          <FileText size={13} color="var(--brand)" />
+                          <span>Documentation Info</span>
+                        </div>
+                      </div>
+
+                      {/* Row 1: Folio # & Voucher # */}
+                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
+                        <div className="erp-field" style={{ flex: 1 }}>
+                          <label
+                            className="erp-label"
+                            style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}
+                          >
+                            Folio #
+                            {(!initialReservation || initialReservation.status !== 'in_house') && (
+                              <span
+                                style={{ fontSize: 9, background: 'rgba(239,68,68,0.1)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 600 }}
+                                title="Folio number will be generated automatically after Check In."
+                              >
+                                After C/I
+                              </span>
+                            )}
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={serverFolio?.folio_no || docFolioNo}
+                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
+                            onChange={e => setDocFolioNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : '(Generated after Check In)'}
+                            title="Folio number will be generated automatically after Check In."
+                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px', cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
+                          />
+                        </div>
+                        <div className="erp-field" style={{ flex: 1 }}>
+                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Voucher # (Agent / Corporate)</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docVoucherNo}
+                            onChange={e => setDocVoucherNo(e.target.value)}
+                            placeholder="AGD-99812-JKT"
+                            style={{ height: 24, fontSize: 11, padding: '1px 6px' }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
+                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
+                        <div className="erp-field" style={{ flex: 1 }}>
+                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            Cancellation #
+                            {initialReservation?.status === 'cancelled' && (
+                              <span style={{ fontSize: 9, background: 'rgba(239,68,68,0.12)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 700 }}>CANCELLED</span>
+                            )}
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
+                            disabled={initialReservation?.status !== 'cancelled'}
+                            onChange={e => setDocCancellationNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
+                            title="Cancellation number is displayed when a reservation has been cancelled."
+                            style={{ height: 24, fontSize: 11, padding: '1px 6px', cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
+                          />
+                        </div>
+                        <div className="erp-field" style={{ flex: 1 }}>
+                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Reg #</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docRegistrationNo}
+                            onChange={e => setDocRegistrationNo(e.target.value)}
+                            placeholder="REG-..."
+                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px' }}
+                          />
+                        </div>
+                      </div>
+                      {initialReservation?.id && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 10.5, paddingTop: 5, borderTop: '1px solid var(--border)' }}>
+                        <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-In</span><div style={{ fontWeight: 600 }}>{actualStay.in ? formatAuditTimestamp(actualStay.in) : '—'}</div></div>
+                        <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-Out</span><div style={{ fontWeight: 600 }}>{actualStay.out ? formatAuditTimestamp(actualStay.out) : '—'}</div></div>
+                      </div>}
+                    </div>
+
                   </div>
                 </div>
               )}
@@ -9371,8 +9301,7 @@ export default function WalkInCheckInWizard({
                     businessDate={todayStr}
                     notify={(msg, ok) => notify(msg, ok !== false)}
                     onOpenFolioPrint={(mode) => {
-                      setFolioDrawerMode(mode);
-                      setFolioDrawerOpen(true);
+                      handlePrintDocument(mode);
                     }}
                   />
                 </div>
@@ -9383,8 +9312,8 @@ export default function WalkInCheckInWizard({
             <div
               className="erp-drawer-footer"
               style={{
-                height: 48,
-                padding: '0 18px',
+                minHeight: 48,
+                padding: '6px 18px',
                 borderTop: '1px solid var(--border)',
                 display: 'flex',
                 alignItems: 'center',
@@ -9393,171 +9322,22 @@ export default function WalkInCheckInWizard({
                 background: 'var(--surface)'
               }}
             >
-              {/* Audit Trail Info */}
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 11, color: 'var(--text-sub)', flexWrap: 'nowrap', overflow: 'hidden' }}>
-                {/* Booked By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Booked By:</span>
-                  <button
-                    type="button"
-                    onClick={(e) => handleClickAuditUser('booked_by', e)}
-                    title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.booked_by.name} (${resolvedAuditTrail.booked_by.jabatan})`}
-                    style={{
-                      background: 'var(--surface-hover)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 4,
-                      padding: '2px 7px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      cursor: 'pointer',
-                      color: 'var(--text-main)',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      maxWidth: 125,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      transition: 'all 0.15s ease'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--brand)';
-                      e.currentTarget.style.color = 'var(--brand)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--border)';
-                      e.currentTarget.style.color = 'var(--text-main)';
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {formatAuditName(resolvedAuditTrail.booked_by.name, 18)}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Reserved By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Reserved By:</span>
-                  <button
-                    type="button"
-                    onClick={(e) => handleClickAuditUser('reserved_by', e)}
-                    title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.reserved_by.name} (${resolvedAuditTrail.reserved_by.jabatan})`}
-                    style={{
-                      background: 'var(--surface-hover)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 4,
-                      padding: '2px 7px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      cursor: 'pointer',
-                      color: 'var(--text-main)',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      maxWidth: 125,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      transition: 'all 0.15s ease'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--brand)';
-                      e.currentTarget.style.color = 'var(--brand)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--border)';
-                      e.currentTarget.style.color = 'var(--text-main)';
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {formatAuditName(resolvedAuditTrail.reserved_by.name, 18)}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Check In By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Check In By:</span>
-                  {resolvedAuditTrail.check_in_by ? (
-                    <button
-                      type="button"
-                      onClick={(e) => handleClickAuditUser('check_in_by', e)}
-                      title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.check_in_by.name} (${resolvedAuditTrail.check_in_by.jabatan})`}
-                      style={{
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 4,
-                        padding: '2px 7px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        cursor: 'pointer',
-                        color: 'var(--text-main)',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        maxWidth: 125,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        transition: 'all 0.15s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--brand)';
-                        e.currentTarget.style.color = 'var(--brand)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--border)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }}
-                    >
-                      <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {formatAuditName(resolvedAuditTrail.check_in_by.name, 18)}
-                      </span>
-                    </button>
-                  ) : (
-                    <span style={{ color: 'var(--text-sub)', fontWeight: 500, padding: '2px 4px', whiteSpace: 'nowrap' }}>--</span>
-                  )}
-                </div>
-
-                {/* Check Out By */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Check Out By:</span>
-                  {resolvedAuditTrail.check_out_by ? (
-                    <button
-                      type="button"
-                      onClick={(e) => handleClickAuditUser('check_out_by', e)}
-                      title={`Klik untuk melihat detail profil: ${resolvedAuditTrail.check_out_by.name} (${resolvedAuditTrail.check_out_by.jabatan})`}
-                      style={{
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 4,
-                        padding: '2px 7px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        cursor: 'pointer',
-                        color: 'var(--text-main)',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        maxWidth: 125,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        transition: 'all 0.15s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--brand)';
-                        e.currentTarget.style.color = 'var(--brand)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--border)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }}
-                    >
-                      <span style={{ display: 'inline-block', maxWidth: 115, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {formatAuditName(resolvedAuditTrail.check_out_by.name, 18)}
-                      </span>
-                    </button>
-                  ) : (
-                    <span style={{ color: 'var(--text-sub)', fontWeight: 500, padding: '2px 4px', whiteSpace: 'nowrap' }}>--</span>
-                  )}
-                </div>
+              {/* Server-owned staff attribution (wrap instead of clipping). */}
+              <div style={{ display: 'flex', gap: '4px 12px', alignItems: 'center', fontSize: 11, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                {([
+                  ['booked_by', 'Booked By'], ['reserved_by', 'Reserved By'],
+                  ['check_in_by', 'Check In By'], ['check_out_by', 'Check Out By'],
+                ] as const).map(([key, label]) => {
+                  const actor = resolvedAuditTrail[key];
+                  return <div key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>{label}:</span>
+                    {actor ? <button className="erp-btn" type="button" title={`${actor.name} · ${formatAuditTimestamp(actor.timestamp)}`}
+                      style={{ height: 23, padding: '2px 6px', fontSize: 11, maxWidth: 125, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      onClick={e => handleClickAuditUser(key, e)}>{formatAuditName(actor.name, 22)}</button>
+                      : <span title="Petugas belum tercatat atau belum dapat diverifikasi">--</span>}
+                  </div>;
+                })}
+                {initialReservation?.id && <button type="button" className="erp-btn" title="Riwayat perubahan data dari server" style={{ fontSize: 11, height: 23 }} onClick={() => void openAuditTrail()}><History size={12} /> Riwayat</button>}
               </div>
 
               {/* Action Buttons with Dropdowns */}
@@ -10066,20 +9846,6 @@ export default function WalkInCheckInWizard({
                           {initials}
                         </div>
                       )}
-                      {/* Active status pulse dot */}
-                      <div
-                        title="Staf Aktif"
-                        style={{
-                          position: 'absolute',
-                          bottom: 1,
-                          right: 1,
-                          width: 11,
-                          height: 11,
-                          borderRadius: '50%',
-                          background: '#10b981',
-                          border: '2px solid var(--surface)'
-                        }}
-                      />
                     </div>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -12393,177 +12159,12 @@ export default function WalkInCheckInWizard({
         </div>
       )}
 
-      {/* 8. 95% Slider Kanan Folio Print Preview Drawer */}
-      <FolioPrintPreviewDrawer
-        isOpen={folioDrawerOpen}
-        onClose={() => setFolioDrawerOpen(false)}
-        initialMode={folioDrawerMode}
-        data={{
-          reservationNo: successResult?.reservation_no || initialReservation?.reservation_no || docRegistrationNo || 'WALK-IN',
-          voucherNo: docVoucherNo,
-          folioNo: docFolioNo || (folioEntries?.[0]?.folioNo ?? 'FN1'),
-          registrationNo: docRegistrationNo,
-          billNo: folioEntries?.[0]?.billNo,
-          guestFirstName,
-          guestLastName,
-          guestPhone,
-          guestEmail,
-          guestAddress: extendedProfile.address,
-          guestCity: extendedProfile.city,
-          guestCountry: extendedProfile.country,
-          guestIdType,
-          guestIdNumber,
-          roomNumber: selectedRoom?.room_number || initialRoomNumber || '-',
-          roomTypeName: selectedRoom?.room_type_name || 'Standard',
-          checkInDate,
-          checkInTime: checkInTime || '14:00',
-          checkOutDate,
-          checkOutTime: checkOutTime || '12:00',
-          nights,
-          adults,
-          children,
-          nightlyRate,
-          nightly: ratesPerNight(checkInDate, nights, isCompRate ? 0 : nightlyRate, isCompRate ? {} : nightRates),
-          rateMode,
-          billTo,
-          isGroupBooking,
-          groupData,
-          billingCalculations,
-          extraCharges: [...(savedFolio?.charges || []), ...extraChargeItems],
-          payments: [...(savedFolio?.payments || []), ...paymentItems],
-          folios: folioEntries,
-          currencies: currenciesCfg,
-          businessDate: todayStr,
-          cashierName: getCurrentUserLabel()
-        }}
-      />
-
-      {/* 8b. Registration Card 95% Drawer */}
-      <ReservationPrintPreview
-        open={showReservationPrintDrawer}
-        data={reservationPrintData}
-        onClose={() => setShowReservationPrintDrawer(false)}
-      />
-
-      {/* 8c. Print Document Preview Modal (Non-Folio documents fallback) */}
-      {printDocType && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setPrintDocType(null)}>
-          <div className="erp-modal" style={{ maxWidth: 580, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Printer size={18} color="var(--brand)" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>{printDocType.title}</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setPrintDocType(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>{printDocType.subtitle}</div>
-              <div
-                style={{
-                  background: 'var(--surface-hover)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 8,
-                  padding: 16,
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  whiteSpace: 'pre-wrap',
-                  lineHeight: 1.6,
-                  color: 'var(--text-main)'
-                }}
-              >
-                {printDocType.content}
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setPrintDocType(null)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  window.print();
-                  setPrintDocType(null);
-                }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <Printer size={14} /> Cetak Sekarang
-              </button>
-            </div>
-          </div>
-        </div>
+      {stayDocumentMode && initialReservation?.id && (
+        <StayDocumentPreview reservationId={initialReservation.id} mode={stayDocumentMode}
+          currencies={currenciesCfg}
+          onClose={() => setStayDocumentMode(null)} />
       )}
 
-      {/* 9. Foreign Currency Modal */}
-      {showForeignCurrencyModal && (
-        <div className="erp-overlay" style={{ zIndex: 10400 }} onClick={() => setShowForeignCurrencyModal(false)}>
-          <div className="erp-modal" style={{ maxWidth: 520, padding: 0, overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div className="erp-modal-header" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <DollarSign size={18} color="#10b981" />
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Foreign Currency Folio Conversion</span>
-              </div>
-              <button type="button" className="erp-modal-close" onClick={() => setShowForeignCurrencyModal(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
-                Total tagihan kamar (Balance: <strong>Rp {billingCalculations.balance.toLocaleString('id-ID')}</strong>) dikonversi ke mata uang asing berdasarkan Master Exchange Rate hotel hari ini:
-              </div>
-
-              <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                      <th style={{ padding: '8px 12px' }}>Currency</th>
-                      <th style={{ padding: '8px 12px' }}>Exchange Rate</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Converted Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      { code: 'USD', name: 'US Dollar', rate: 15800, symbol: '$' },
-                      { code: 'EUR', name: 'Euro', rate: 17100, symbol: '€' },
-                      { code: 'SGD', name: 'Singapore Dollar', rate: 11900, symbol: 'S$' },
-                      { code: 'JPY', name: 'Japanese Yen', rate: 106, symbol: '¥' },
-                      { code: 'AUD', name: 'Australian Dollar', rate: 10300, symbol: 'A$' }
-                    ].map(c => (
-                      <tr key={c.code} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '8px 12px', fontWeight: 600 }}>{c.code} - {c.name}</td>
-                        <td style={{ padding: '8px 12px', color: 'var(--text-sub)' }}>Rp {c.rate.toLocaleString('id-ID')}</td>
-                        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: 'var(--brand)' }}>
-                          {c.symbol} {(billingCalculations.balance / c.rate).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8, background: 'var(--surface)' }}>
-              <button type="button" className="erp-btn" onClick={() => setShowForeignCurrencyModal(false)}>
-                Tutup
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn-primary"
-                onClick={() => {
-                  window.print();
-                  setShowForeignCurrencyModal(false);
-                }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <Printer size={14} /> Cetak Folio Kurs
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 10. Kartu Kunci */}
       {showKeyCardModal && initialReservation?.id && (
         <KeyCardModal
           reservationId={initialReservation.id}
@@ -13387,16 +12988,8 @@ export default function WalkInCheckInWizard({
             </div>
             <div className="erp-modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
               {(() => {
-                const displayAuditLogs = auditLogsFromServer.length > 0
-                  ? auditLogsFromServer
-                  : auditLogs.map(l => ({
-                      id: l.id,
-                      action: l.action,
-                      action_label: l.action,
-                      details: l.details,
-                      performed_at: l.timestamp,
-                      performed_by: l.user || getCurrentUserLabel(),
-                    }));
+                const displayAuditLogs = auditLogsFromServer;
+                if (auditTrailError) return <div style={{ padding: 20, color: 'var(--danger)' }}>{auditTrailError}</div>;
 
                 if (auditTrailLoading) {
                   return (
@@ -13456,7 +13049,7 @@ export default function WalkInCheckInWizard({
                               minWidth: 118,
                             }}
                           >
-                            {log.performed_at ? String(log.performed_at).slice(0, 19).replace('T', ' ') : '-'}
+                            {formatAuditTimestamp(log.performed_at)}
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 12, fontWeight: 700, color: color }}>
@@ -13469,7 +13062,7 @@ export default function WalkInCheckInWizard({
                             )}
                             {(log.old_value || log.new_value) && (
                               <div style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 3, fontFamily: 'monospace' }}>
-                                {log.old_value ? `${log.old_value}  →  ` : ''}{log.new_value || ''}
+                                <div style={{ overflowWrap: 'anywhere' }}><b>Sebelum:</b> {log.old_value || '—'}</div><div style={{ overflowWrap: 'anywhere' }}><b>Sesudah:</b> {log.new_value || '—'}</div>
                               </div>
                             )}
                           </div>
@@ -13494,7 +13087,9 @@ export default function WalkInCheckInWizard({
               }}
             >
               <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                Total <strong>{auditLogsFromServer.length > 0 ? auditLogsFromServer.length : auditLogs.length}</strong> entri riwayat ({auditLogsFromServer.length > 0 ? 'Database PMS' : 'Sesi Ini'})
+                <strong>{auditLogsFromServer.length}</strong> entri riwayat · Database PMS · Halaman {auditTrailPage}/{auditTrailPages}
+                <button type="button" className="erp-btn" disabled={auditTrailLoading || auditTrailPage <= 1} onClick={() => void openAuditTrail(auditTrailPage - 1)}>Sebelumnya</button>
+                <button type="button" className="erp-btn" disabled={auditTrailLoading || auditTrailPage >= auditTrailPages} onClick={() => void openAuditTrail(auditTrailPage + 1)}>Berikutnya</button>
               </div>
               <button type="button" className="erp-btn" onClick={() => setShowAuditTrailModal(false)}>
                 Tutup
