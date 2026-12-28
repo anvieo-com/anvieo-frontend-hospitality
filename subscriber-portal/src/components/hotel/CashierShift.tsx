@@ -45,7 +45,7 @@ export const fetchLogoutShift = () => api.get<ShiftSnapshot>('/auth/logout-statu
 const money = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(value);
 const dateOnly = (value: string) => new Date(value).toLocaleDateString('id-ID');
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
-const ShiftContext = createContext<ShiftSnapshot | null>(null);
+const ShiftContext = createContext<{ snapshot: ShiftSnapshot | null; error: string }>({ snapshot: null, error: '' });
 
 export function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
   const s = snapshot.shift;
@@ -64,11 +64,12 @@ export function ShiftFields({ snapshot }: { snapshot: ShiftSnapshot }) {
 }
 
 export function ShiftInformation() {
-  const snapshot = useContext(ShiftContext);
+  const { snapshot, error } = useContext(ShiftContext);
   if (!snapshot?.shift) return null;
   return <section aria-label="Shift Information" style={{ padding: '9px 14px', borderBottom: '1px solid var(--border)', background: 'var(--surface)', flexShrink: 0 }}>
     <div style={{ fontSize: 11, fontWeight: 800, marginBottom: 5 }}>Shift Information · <span style={{ color: 'var(--success)' }}>OPEN</span></div>
     <ShiftFields snapshot={snapshot} />
+    {error && <div role="alert" style={{ marginTop: 6, color: 'var(--danger)', fontSize: 11 }}>{error} (saldo terakhir yang berhasil dimuat)</div>}
   </section>;
 }
 
@@ -105,36 +106,57 @@ export function CashierShiftGate({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
   if (permissionsLoading || (required && !snapshot && !error)) return <LoadingOverlay loading text="Memuat informasi shift..." fullScreen />;
-  if (required && !snapshot?.shift) return <div className="erp-page" style={{ alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-    <form className="erp-card" style={{ width: 450, maxWidth: '100%', padding: 24, display: 'grid', gap: 14 }} onSubmit={async e => {
-      e.preventDefault();
-      if (openingPending.current || !snapshot || opening.trim() === '') return;
-      openingPending.current = true;
-      ++requestSequence.current;
-      setBusy(true);
-      try { setSnapshot(await api.post<ShiftSnapshot>(endpoint + '/open', { opening_balance: opening })); setError(''); }
-      catch (e) { setError(apiErrorMessage(e, 'Shift gagal dibuka.')); }
-      finally { openingPending.current = false; setBusy(false); }
-    }}>
-      <div className="erp-topbar-title">Shift Information — Open Shift</div>
-      <p style={{ margin: 0, color: 'var(--text-sub)', fontSize: 13 }}>Masukkan jumlah uang tunai yang benar-benar ada di laci kasir sebelum memulai operasional Stay View.</p>
-      <label className="erp-field"><span className="erp-label">Opening Balance (Rp)</span>
-        <input className="erp-input" required type="number" min="0" max="9999999999999.99" step="0.01" placeholder="Masukkan saldo awal, 0 jika kosong" value={opening} onChange={e => setOpening(e.target.value)} />
-      </label>
-      {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button type="button" className="erp-btn" onClick={refresh}>Muat ulang</button>
-        <button type="submit" className="erp-btn erp-btn-primary" disabled={busy || !snapshot || opening.trim() === ''}>{busy ? 'Membuka...' : 'Open Shift'}</button>
+  // The context supplies the wizard dialogs without changing the Stay View DOM
+  // or consuming any timeline height. Opening a required shift is also a modal.
+  return <ShiftContext.Provider value={{ snapshot, error }}>
+    {children}
+    {required && !snapshot?.shift && <OpenShiftDialog
+      opening={opening} setOpening={setOpening} busy={busy} error={error}
+      canOpen={!!snapshot} onRefresh={refresh} onOpen={async () => {
+        if (openingPending.current || !snapshot || opening.trim() === '') return;
+        openingPending.current = true;
+        ++requestSequence.current;
+        setBusy(true);
+        try { setSnapshot(await api.post<ShiftSnapshot>(endpoint + '/open', { opening_balance: opening })); setError(''); }
+        catch (e) { setError(apiErrorMessage(e, 'Shift gagal dibuka.')); }
+        finally { openingPending.current = false; setBusy(false); }
+      }} />}
+  </ShiftContext.Provider>;
+}
+
+function OpenShiftDialog({ opening, setOpening, busy, error, canOpen, onRefresh, onOpen }: {
+  opening: string; setOpening: (value: string) => void; busy: boolean; error: string;
+  canOpen: boolean; onRefresh: () => Promise<void>; onOpen: () => Promise<void>;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    // Native modal blocks keyboard and pointer input on the underlying Stay View
+    // without introducing an extra layout wrapper around the timeline.
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
+  if (typeof document === 'undefined') return null;
+  return createPortal(<dialog ref={dialogRef} className="erp-modal" aria-label="Shift Information — Open Shift"
+    aria-modal="true" style={{ position: 'fixed', inset: 0, margin: 'auto', padding: 0, width: 480, maxWidth: 'calc(100vw - 40px)', border: '1px solid var(--border)', color: 'var(--text-main)' }}
+    onCancel={e => e.preventDefault()}>
+    <form onSubmit={e => { e.preventDefault(); void onOpen(); }}>
+      <div className="erp-modal-header"><div className="erp-modal-title">Shift Information — Open Shift</div></div>
+      <div className="erp-modal-body" style={{ display: 'grid', gap: 14 }}>
+        <p style={{ margin: 0, color: 'var(--text-sub)', fontSize: 13 }}>Masukkan jumlah uang tunai yang benar-benar ada di laci kasir sebelum memulai operasional Stay View.</p>
+        <label className="erp-field"><span className="erp-label">Opening Balance (Rp)</span>
+          <input autoFocus className="erp-input" required type="number" min="0" max="9999999999999.99" step="0.01" placeholder="Masukkan saldo awal, 0 jika kosong" value={opening} disabled={busy} onChange={e => setOpening(e.target.value)} />
+        </label>
+        {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
+      </div>
+      <div className="erp-modal-footer" style={{ flexWrap: 'wrap' }}>
+        <button type="button" className="erp-btn" disabled={busy} onClick={() => window.location.assign('/dashboard')}>Kembali ke Dashboard</button>
+        <button type="button" className="erp-btn" disabled={busy} onClick={onRefresh}>Muat ulang</button>
+        <button type="submit" className="erp-btn erp-btn-primary" disabled={busy || !canOpen || opening.trim() === ''}>{busy ? 'Membuka...' : 'Open Shift'}</button>
       </div>
     </form>
-  </div>;
-  return <ShiftContext.Provider value={snapshot}>
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {snapshot?.shift && <ShiftInformation />}
-      {error && <div role="alert" style={{ padding: 8, color: 'var(--danger)' }}>{error} (saldo terakhir yang berhasil dimuat)</div>}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>{children}</div>
-    </div>
-  </ShiftContext.Provider>;
+  </dialog>, document.body);
 }
 
 const dateTime = (value: string) => dateOnly(value) + ' ' + timeOnly(value);

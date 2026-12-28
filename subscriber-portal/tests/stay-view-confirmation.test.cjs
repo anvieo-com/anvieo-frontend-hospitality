@@ -53,7 +53,14 @@ test('No does not send a mutation, Yes sends once after explicit decision', asyn
 test('shift display and logout detail render actual snapshot with mandatory actual cash', () => {
   const Module = require('node:module');
   const load = Module._load;
+  let gateSnapshot;
   Module._load = function(name, parent, isMain) {
+    if (name === 'react' && parent?.filename.endsWith('/CashierShift.tsx')) {
+      return {
+        ...React,
+        useState(initial) { return React.useState(initial === null && gateSnapshot !== undefined ? gateSnapshot : initial); },
+      };
+    }
     if (name === '@/lib/api') return { api: {}, apiErrorMessage: (_, fallback) => fallback };
     if (name === '@/components/PermissionGate') return { usePerm: () => ({ canCreate: true }) };
     if (name === '@/components/PermissionProvider') return { usePermission: () => ({ loading: false }) };
@@ -61,9 +68,9 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     if (name === 'react-dom' && parent?.filename.endsWith('/CashierShift.tsx')) return { createPortal: children => children };
     return load.apply(this, arguments);
   };
-  let fields, dialog;
+  let fields, dialog, activePage, openingPage, wizardDialog;
   try {
-    const { ShiftFields, CloseCashierShiftDialog, countCash } = require('../src/components/hotel/CashierShift.tsx');
+    const { ShiftFields, ShiftInformation, CashierShiftGate, CloseCashierShiftDialog, countCash } = require('../src/components/hotel/CashierShift.tsx');
     assert.deepEqual(countCash({'100000': '3', '500': '2'}).total, 301000);
     assert.equal(countCash({'500': '-2'}).valid, false);
     assert.equal(countCash({'500': '1.5'}).valid, false);
@@ -81,6 +88,16 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     };
     fields = renderToStaticMarkup(React.createElement(ShiftFields, { snapshot }));
     global.document = { body: {} };
+    // Simulate the API snapshot already loaded by the provider.
+    gateSnapshot = snapshot;
+    const originalPage = React.createElement('div', { className: 'stay-view-timeline' }, 'Tape Chart');
+    activePage = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
+    assert.equal(activePage, renderToStaticMarkup(originalPage), 'active shift must not wrap or add a banner to the timeline');
+    wizardDialog = renderToStaticMarkup(React.createElement(CashierShiftGate, null,
+      React.createElement('div', { role: 'dialog' }, React.createElement(ShiftInformation))));
+    gateSnapshot = { ...snapshot, shift: null };
+    openingPage = renderToStaticMarkup(React.createElement(CashierShiftGate, null, originalPage));
+    gateSnapshot = undefined;
     dialog = renderToStaticMarkup(React.createElement(CloseCashierShiftDialog, {
       snapshot, onCancel() {}, onClosed() {}, onRefresh() {},
     }));
@@ -96,4 +113,8 @@ test('shift display and logout detail render actual snapshot with mandatory actu
     assert.ok(dialog.includes(value), value);
   }
   assert.match(dialog, /disabled=""[^>]*>Close Shift &amp; Logout/);
+  assert.match(wizardDialog, /role="dialog".*Shift Information.*Opening Balance.*Current Balance/);
+  assert.match(openingPage, /^<div class="stay-view-timeline">Tape Chart<\/div><dialog/);
+  assert.match(openingPage, /<dialog[^>]+aria-label="Shift Information — Open Shift"/);
+  assert.match(openingPage, /disabled=""[^>]*>Open Shift/);
 });
