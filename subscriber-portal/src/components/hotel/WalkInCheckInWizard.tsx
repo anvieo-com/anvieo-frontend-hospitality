@@ -8242,99 +8242,93 @@ export default function WalkInCheckInWizard({
                         </div>
                       </div>
 
-                      {/* Group Box: Tax Exempt (Sesuai Referensi PMS) */}
+                    </div>
+
+                    {/* Tax Exempt Card */}
+                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div
                         style={{
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          overflow: 'hidden',
-                          background: 'var(--surface)'
+                          paddingBottom: 4,
+                          borderBottom: '1px solid var(--border)',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: 'var(--text-main)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
                         }}
                       >
-                        <div
-                          style={{
-                            padding: '3px 8px',
-                            background: 'var(--surface-hover)',
-                            borderBottom: '1px solid var(--border)',
-                            fontSize: 11,
-                            fontWeight: 700,
-                            color: 'var(--text-main)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <Shield size={12} color="var(--brand)" />
-                            <span>Tax Exempt</span>
-                          </div>
-                          <button
-                            type="button"
-                            className="erp-btn erp-btn-primary"
-                            style={{
-                              height: 20,
-                              fontSize: 10,
-                              padding: '0 8px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                              fontWeight: 600
-                            }}
-                            onClick={() => {
-                              const exempts = [];
-                              if (taxExemptLuxury) exempts.push('Luxury Tax');
-                              if (taxExemptVat) exempts.push('VAT 10%');
-                              if (taxExemptService) exempts.push('Service Charge 5%');
-                              const desc = exempts.length > 0 ? exempts.join(', ') : 'None (Semua Pajak Aktif)';
-                              notify(`Pengecualian Pajak (Tax Exempt) diperbarui: ${desc}. Perubahan tarif telah diterapkan!`, true);
-                            }}
-                            title="Hit on update button to implement the changes made in Tax Exempt"
-                          >
-                            <Check size={10} /> Update
-                          </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <Shield size={14} color="var(--brand)" />
+                          <span>Tax Exempt</span>
                         </div>
-                        <div
+                        <button
+                          type="button"
+                          className="erp-btn erp-btn-primary"
                           style={{
-                            padding: '5px 8px',
-                            display: 'flex',
-                            gap: 14,
+                            height: 20,
+                            fontSize: 10,
+                            padding: '0 8px',
+                            display: 'inline-flex',
                             alignItems: 'center',
-                            flexWrap: 'wrap'
+                            gap: 3,
+                            fontWeight: 600
                           }}
+                          onClick={() => {
+                            const exempts = [];
+                            if (taxExemptLuxury) exempts.push('Luxury Tax');
+                            if (taxExemptVat) exempts.push(`VAT ${taxRates.vat}%`);
+                            if (taxExemptService) exempts.push(`Service Charge ${taxRates.service}%`);
+                            const desc = exempts.length > 0 ? exempts.join(', ') : 'None (Semua Pajak Aktif)';
+                            notify(`Pengecualian Pajak (Tax Exempt) diperbarui: ${desc}. Perubahan tarif telah diterapkan!`, true);
+                          }}
+                          title="Hit on update button to implement the changes made in Tax Exempt"
                         >
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptLuxury}
-                              onChange={e => setTaxExemptLuxury(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>Luxury Tax ({taxRates.luxury}%)</span>
-                          </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptVat}
-                              onChange={e => setTaxExemptVat(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>VAT ({taxRates.vat}%)</span>
-                          </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
-                            <input
-                              type="checkbox"
-                              checked={taxExemptService}
-                              onChange={e => setTaxExemptService(e.target.checked)}
-                              style={{ margin: 0, cursor: 'pointer' }}
-                            />
-                            <span>Service Charge ({taxRates.service}%)</span>
-                          </label>
-                        </div>
+                          <Check size={10} /> Update
+                        </button>
                       </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 14,
+                          alignItems: 'center',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptLuxury}
+                            onChange={e => setTaxExemptLuxury(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>Luxury Tax ({taxRates.luxury}%)</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptVat}
+                            onChange={e => setTaxExemptVat(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>VAT ({taxRates.vat}%)</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <input
+                            type="checkbox"
+                            checked={taxExemptService}
+                            onChange={e => setTaxExemptService(e.target.checked)}
+                            style={{ margin: 0, cursor: 'pointer' }}
+                          />
+                          <span>Service Charge ({taxRates.service}%)</span>
+                        </label>
+                      </div>
+                    </div>
 
-                      {/* Section Title: Season & Rate Type Information */}
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <CalendarClock size={12} color="var(--brand)" />
+                    {/* Season & Rate Type Information Card */}
+                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 5, borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                        <CalendarClock size={14} color="var(--brand)" />
                         <span>Season &amp; Rate Type Information</span>
                       </div>
 

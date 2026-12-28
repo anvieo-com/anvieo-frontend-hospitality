@@ -18665,53 +18665,17 @@ function StayView() {
         }
       />
 
-      {/* BACKGROUND REFRESH — LoadingOverlay standar (tidak membekukan loader branded) */}
-      <LoadingOverlay loading={refreshing} text="Memperbarui data operasional hotel..." />
-
-      {/* FULL SCREEN MODAL LOADER & PAGE FREEZE */}
+      {/* Use the same loader as the other ERP pages. */}
+      <LoadingOverlay
+        loading={refreshing && !loading && !viewSwitchLoading}
+        text="Memperbarui data operasional hotel..."
+      />
       {(loading || viewSwitchLoading) && typeof document !== 'undefined' && createPortal(
-        <div
-          className={styles.loaderOverlay}
-          onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
-          onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-          onKeyDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-        >
-          <div className={styles.loaderCard}>
-            <div className={styles.loaderTopBar} />
-
-            <div className={styles.loaderIconWrapper}>
-              <div className={styles.loaderOuterRing} />
-              <div className={styles.loaderInnerRing} />
-              <div className={styles.loaderCenterIcon}>
-                {viewSwitchLoading ? <RefreshCw size={22} className="erp-spin" /> : <Building2 size={22} />}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
-                {loading ? 'Memuat Data Operasional Hotel' : 'Menyiapkan Tampilan...'}
-              </h3>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-sub)', lineHeight: 1.4 }}>
-                {loading
-                  ? 'Menyelaraskan 100 kamar, jadwal reservasi, dan denah lantai...'
-                  : 'Menyiapkan data tampilan dan visualisasi operasional...'}
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-              <span className="chip chip-info" style={{ fontSize: 10, padding: '2px 8px', borderRadius: 12 }}>
-                {filteredRooms.length} Kamar Aktif
-              </span>
-              <span className="chip chip-neutral" style={{ fontSize: 10, padding: '2px 8px', borderRadius: 12 }}>
-                {viewMode === 'timeline' ? 'Stay View' : viewMode === 'table' ? 'Room List View' : viewMode === 'floorplan' ? 'Room View' : viewMode === 'inventory' ? 'Inventory View' : 'Summary View'}
-              </span>
-            </div>
-
-            <div className={styles.loaderProgressBar}>
-              <div className={styles.loaderProgressTrack} />
-            </div>
-          </div>
-        </div>,
+        <LoadingOverlay
+          fullScreen
+          className={styles.operationalLoading}
+          text={loading ? 'Memuat data operasional hotel...' : 'Menyiapkan tampilan...'}
+        />,
         document.body
       )}
     </div>
