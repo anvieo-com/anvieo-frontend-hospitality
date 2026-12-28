@@ -238,7 +238,7 @@ export function FollowUpDrawer({ notes, today, title, zIndex = 10450, onClose }:
 
   return (
     <div className="erp-drawer-overlay" style={{ zIndex }} onClick={onClose}>
-      <div className="erp-drawer" style={{ zIndex: zIndex + 1, width: 'min(760px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
+      <div className="erp-drawer erp-drawer-60" style={{ zIndex: zIndex + 1 }} onClick={(e) => e.stopPropagation()}>
         <div className="erp-drawer-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: 700 }}>

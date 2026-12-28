@@ -459,10 +459,6 @@
     [style*="linear-gradient(135deg, #fff1f2" i]
   ):not(:where([data-keep-color], [data-keep-color] *, [data-paper], [data-paper] *, .rc-print-area, .rc-print-area *)) { background-image: none !important; background-color: color-mix(in srgb, #f43f5e 16%, #0f172a) !important; }
   [data-theme="dark"] :is(
-    [style*="linear-gradient(rgb(239, 246, 255)"],
-    [style*="linear-gradient(180deg, #eff6ff" i]
-  ):not(:where([data-keep-color], [data-keep-color] *, [data-paper], [data-paper] *, .rc-print-area, .rc-print-area *)) { background-image: none !important; background-color: color-mix(in srgb, #3b82f6 16%, #0f172a) !important; }
-  [data-theme="dark"] :is(
     [style*="linear-gradient(90deg, rgb(239, 246, 255)"],
     [style*="linear-gradient(90deg, #eff6ff" i]
   ):not(:where([data-keep-color], [data-keep-color] *, [data-paper], [data-paper] *, .rc-print-area, .rc-print-area *)) { background-image: none !important; background-color: color-mix(in srgb, #3b82f6 16%, #0f172a) !important; }
