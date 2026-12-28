@@ -21,3 +21,15 @@ export function quickSettlementMethod(t: { alias: string; name: string; is_activ
   if (['bank','transfer'].some(w=>words.has(w))) return 'transfer';
   return null;
 }
+
+type SettlementLabelItem = { id: string; alias: string; name: string };
+
+/** Keep master IDs distinct even when administrators reuse the same display name. */
+export function settlementMasterLabel(item: SettlementLabelItem, items: SettlementLabelItem[]): string {
+  const normalize = (value: string) => (value || '').trim().toLowerCase();
+  const sameName = items.filter(other => normalize(other.name) === normalize(item.name));
+  if (sameName.length < 2) return item.name;
+  const suffix = item.alias?.trim() || 'Master';
+  const sameAlias = sameName.filter(other => normalize(other.alias) === normalize(item.alias));
+  return `${item.name} [${suffix}${sameAlias.length > 1 ? ' · ' + item.id : ''}]`;
+}

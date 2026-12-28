@@ -11,7 +11,7 @@ const compile = (module, filename) => module._compile(ts.transpileModule(fs.read
 require.extensions['.ts']=compile;
 require.extensions['.tsx']=compile;
 
-const { balanceMovement, reportSettlement, quickSettlementMethod } = require('../src/components/hotel/postedReport.ts');
+const { balanceMovement, reportSettlement, quickSettlementMethod, settlementMasterLabel } = require('../src/components/hotel/postedReport.ts');
 
 test('posted ledger preserves debit, payment, refund, allowance and room transfer direction',()=>{
   const txs=[['charge',350000],['payment',100000],['payment',-20000],['allowance',10000],['transfer',-30000],['transfer',15000]];
@@ -72,4 +72,16 @@ test('all report viewers are right-aligned 90% sliders and print only document p
     assert.match(s,/form\.rightPair/);assert.match(s,/form\.operationalActions/);assert.match(s,/settlementTypes\.filter\(t => t\.is_active !== false\)/);
     assert.ok(s.includes('<ReservationChangeDetails source='));
   }
+});
+
+test('duplicate settlement names keep distinct master identities', () => {
+  const methods = [
+    {id:'first', alias:'CASH', name:'Tunai'},
+    {id:'second', alias:'CASH', name:'Tunai'},
+    {id:'third', alias:'CASH_IDR', name:'Tunai'},
+    {id:'fourth', alias:'QRIS', name:'QRIS'}
+  ];
+  assert.deepEqual(methods.map(m=>settlementMasterLabel(m, methods)), [
+    'Tunai [CASH · first]', 'Tunai [CASH · second]', 'Tunai [CASH_IDR]', 'QRIS'
+  ]);
 });

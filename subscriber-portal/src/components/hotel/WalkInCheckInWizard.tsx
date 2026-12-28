@@ -1,7 +1,7 @@
 'use client';
 
 import ReservationChangeDetails from './ReservationChangeDetails';
-import { quickSettlementMethod } from './postedReport';
+import { quickSettlementMethod, settlementMasterLabel } from './postedReport';
 
 import { resolveProfileAvatar } from '@/lib/localAssets';
 
@@ -6750,7 +6750,7 @@ export default function WalkInCheckInWizard({
                           >
                             {settlementTypes.map(st => (
                               <option key={st.id} value={st.id}>
-                                {st.name}
+                                {settlementMasterLabel(st, settlementTypes)}
                               </option>
                             ))}
                           </select>
@@ -10300,7 +10300,7 @@ export default function WalkInCheckInWizard({
                 >
                   <option value="">Pilih Settlement Type</option>
                   {settlementTypes.filter(t => t.is_active !== false).map(t =>
-                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{t.name}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
+                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{settlementMasterLabel(t, settlementTypes.filter(t => t.is_active !== false))}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
                   )}
                 </select>
               </div>

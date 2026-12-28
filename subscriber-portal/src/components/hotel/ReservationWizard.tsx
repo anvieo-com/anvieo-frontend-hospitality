@@ -1,7 +1,7 @@
 'use client';
 
 import ReservationChangeDetails from './ReservationChangeDetails';
-import { quickSettlementMethod } from './postedReport';
+import { quickSettlementMethod, settlementMasterLabel } from './postedReport';
 
 import ReportPreviewSlider from './ReportPreviewSlider';
 
@@ -763,7 +763,7 @@ export default function ReservationWizard({
       setSelectedMarketPlace(firstSource?.market_place?.trim() || mpList[0]);
 
       // Normalize Settlement Types
-      const stList: SettlementTypeItem[] = uniqueByName(Array.isArray(settlementRes) ? settlementRes : []);
+      const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
       setSettlementTypes(stList);
       if (stList[0]) setSelectedSettlementTypeId(stList[0].id);
 
@@ -2150,7 +2150,7 @@ export default function ReservationWizard({
                         <label>Settlement Type</label>
                         <select className="erp-select" value={selectedSettlementTypeId} onChange={e => setSelectedSettlementTypeId(e.target.value)}>
                           {settlementTypes.map(st => (
-                            <option key={st.id} value={st.id}>{st.name}</option>
+                            <option key={st.id} value={st.id}>{settlementMasterLabel(st, settlementTypes)}</option>
                           ))}
                         </select>
                       </div>
@@ -2706,8 +2706,8 @@ export default function ReservationWizard({
                     guestName={`${guestFirstName} ${guestLastName}`.trim() || 'Guest'}
                     balanceDue={calculations.grandTotal}
                     folioList={[{ id: 'FN1', label: 'Master Folio' }]}
-                    paymentTypes={settlementTypes.map(s => ({ id: String(s.id), name: s.name }))}
-                    depositTypes={settlementTypes.map(s => ({ id: String(s.id), name: `${s.name} (Deposit)` }))}
+                    paymentTypes={uniqueByName(settlementTypes).map(s => ({ id: String(s.id), name: s.name }))}
+                    depositTypes={uniqueByName(settlementTypes).map(s => ({ id: String(s.id), name: `${s.name} (Deposit)` }))}
                     cityLedgerAccounts={cityLedgerAccounts}
                     currencies={currencies}
                     payments={paymentItems}
@@ -3526,7 +3526,7 @@ export default function ReservationWizard({
                 >
                   <option value="">Pilih Settlement Type</option>
                   {settlementTypes.filter(t => t.is_active !== false).map(t =>
-                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{t.name}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
+                    <option key={t.id} value={String(t.id)} disabled={!quickSettlementMethod(t) || quickSettlementMethod(t) === 'city_ledger'}>{settlementMasterLabel(t, settlementTypes.filter(t => t.is_active !== false))}{!quickSettlementMethod(t) ? ' (pemetaan belum tersedia)' : quickSettlementMethod(t) === 'city_ledger' ? ' (gunakan City Ledger)' : ''}</option>
                   )}
                 </select>
               </div>
