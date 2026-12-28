@@ -31,6 +31,7 @@ import ReservationPrintPreview, { ReservationPrintData } from './ReservationPrin
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
 import TariffNote from './TariffNote';
+import form from './stayForm.module.css';
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
 import ExtraChargesTab, { ExtraChargeItem, ExtraChargeType, ExtraChargePackage } from './ExtraChargesTab';
 import VoucherEmailModal from './VoucherEmailModal';
@@ -199,6 +200,8 @@ export const DEFAULT_REMARK_TEMPLATES: Record<string, { id: string; label: strin
 
 // Tetap satu objek agar hook tidak menganggap datanya berubah di setiap render
 const NO_RESERVATIONS: any[] = [];
+
+const REMARK_LABELS = { res: 'Resv', in: 'Check In', out: 'Check Out', cancel: 'Cancel', hk: 'HK', guest: 'Guest' } as const;
 
 export default function ReservationWizard({
   isOpen,
@@ -1828,12 +1831,12 @@ export default function ReservationWizard({
       )}
 
       {/* ────────────────────────────────────────────────────────
-          2. MAIN RESERVATION DRAWER (95% SLIDE-OVER DRAWER)
+          2. LEMBAR RESERVASI (LAYAR PENUH)
           ──────────────────────────────────────────────────────── */}
       {effectiveDrawerOpen && (
         <div className="erp-drawer-overlay" style={{ zIndex: 112000 }} onClick={() => setIsDrawerOpen(false)}>
           <div
-            className="erp-drawer erp-drawer-wide"
+            className="erp-drawer erp-drawer-full"
             style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}
             onClick={e => e.stopPropagation()}
           >
@@ -1844,13 +1847,13 @@ export default function ReservationWizard({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '10px 18px',
+                padding: '6px 18px',
                 borderBottom: '1px solid var(--border)',
                 background: 'var(--surface)'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="chip chip-warning" style={{ fontWeight: 800, fontSize: 11 }}>
+                <span className="chip chip-warning" style={{ fontWeight: 800, fontSize: 12 }}>
                   RESERVATION WIZARD
                 </span>
                 <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
@@ -1860,7 +1863,7 @@ export default function ReservationWizard({
                   Tamu: <strong>{guestLastName ? `${guestLastName}, ${guestFirstName}` : 'Tamu Baru'}</strong>
                 </div>
                 {docReservationNo && (
-                  <span className="chip chip-info" style={{ fontFamily: 'monospace', fontSize: 11 }}>
+                  <span className="chip chip-info" style={{ fontFamily: 'monospace', fontSize: 12 }}>
                     {docReservationNo}
                   </span>
                 )}
@@ -1892,7 +1895,7 @@ export default function ReservationWizard({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 4,
-                padding: '6px 14px',
+                padding: '4px 14px',
                 background: 'var(--surface-hover)',
                 borderBottom: '1px solid var(--border)',
                 overflowX: 'auto'
@@ -1902,7 +1905,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'general' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('general')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
               >
                 1. General Information
               </button>
@@ -1911,7 +1914,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'sharing' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('sharing')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap', opacity: 0.9 }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap', opacity: 0.9 }}
                 title="Room Sharing — Pax Check-In / Check-Out non-aktif hingga Check-In resmi"
               >
                 <span>2. Room Sharing</span>
@@ -1921,7 +1924,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'other' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('other')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
               >
                 3. Other Information
               </button>
@@ -1930,7 +1933,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'rates' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('rates')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
               >
                 4. Rate Information
               </button>
@@ -1939,7 +1942,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'extra' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('extra')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
               >
                 5. Extra Charge
               </button>
@@ -1948,7 +1951,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'payment' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('payment')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap' }}
               >
                 6. Payment Details (Deposit)
               </button>
@@ -1957,7 +1960,7 @@ export default function ReservationWizard({
                 type="button"
                 className={`erp-btn ${activeTab === 'folio' ? 'erp-btn-primary' : ''}`}
                 onClick={() => setActiveTab('folio')}
-                style={{ fontSize: 11.5, height: 28, padding: '0 10px', flex: '0 0 auto', whiteSpace: 'nowrap', opacity: 0.7 }}
+                style={{ fontSize: 13, height: 30, padding: '0 14px', flex: '0 0 auto', whiteSpace: 'nowrap', opacity: 0.7 }}
                 title="Folio Summary tidak aktif selama fase Reservasi (folio diterbitkan saat Check-In)"
               >
                 <span>7. Folio Summary</span>
@@ -1971,7 +1974,7 @@ export default function ReservationWizard({
                   padding: '6px 14px',
                   background: 'rgba(245, 158, 11, 0.12)',
                   borderBottom: '1px solid #f59e0b',
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: '#b45309',
                   display: 'flex',
                   alignItems: 'center',
@@ -1987,21 +1990,217 @@ export default function ReservationWizard({
             )}
 
             {/* Drawer Body Rendering Active Tab */}
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 18px', background: 'var(--surface)' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 14px', background: 'var(--surface)', display: 'flex', flexDirection: 'column' }}>
               {/* TAB 1: GENERAL INFORMATION */}
               {activeTab === 'general' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className={`${form.sheet} ${form.cols} ${form.three}`}>
+                  <div className={form.col}>
+                  {/* Guest Identity Card */}
+                  <div className={`erp-card ${form.card} ${form.fill}`}>
+                    <div style={{ fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <User size={14} />
+                      <span>Guest Profile &amp; Contact</span>
+                    </div>
+
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label>Sapaan</label>
+                        <select className="erp-select" value={guestSalutation} onChange={e => setGuestSalutation(e.target.value)}>
+                          <option value="Bpk.">Bpk.</option>
+                          <option value="Ibu">Ibu</option>
+                          <option value="Sdr.">Sdr.</option>
+                          <option value="Mr.">Mr.</option>
+                          <option value="Mrs.">Mrs.</option>
+                          <option value="Ms.">Ms.</option>
+                        </select>
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Nama Depan *</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="Nama depan tamu..."
+                          value={guestFirstName}
+                          onChange={e => setGuestFirstName(e.target.value)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Nama Belakang *</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="Nama keluarga..."
+                          value={guestLastName}
+                          onChange={e => setGuestLastName(e.target.value)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label title="No. Handphone / WA">No. HP / WA *</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="081234567890"
+                          value={guestPhone}
+                          onChange={e => setGuestPhone(e.target.value)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Email</label>
+                        <input
+                          type="email"
+                          className="erp-input"
+                          placeholder="tamu@example.com"
+                          value={guestEmail}
+                          onChange={e => setGuestEmail(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label>Jenis ID</label>
+                        <select className="erp-select" value={guestIdType} onChange={e => setGuestIdType(e.target.value)}>
+                          <option value="KTP">KTP (NIK)</option>
+                          <option value="SIM">SIM</option>
+                          <option value="PASSPORT">Passport</option>
+                        </select>
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Nomor Identitas</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="Nomor KTP/Passport..."
+                          value={guestIdNumber}
+                          onChange={e => setGuestIdNumber(e.target.value)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Alamat Lengkap</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="Alamat asal tamu..."
+                          value={guestAddress}
+                          onChange={e => setGuestAddress(e.target.value)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Kota / Negara</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          value={guestCity || guestCountry}
+                          onChange={e => setGuestCity(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  </div>
+
+                  <div className={form.col}>
+                  {/* Stay & Policy Card */}
+                  <div className={`erp-card ${form.card}`}>
+                    <div style={{ fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Calendar size={14} />
+                      <span>Stay Schedule &amp; Release Policy</span>
+                    </div>
+
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label>Arrival Date</label>
+                        <input type="date" className="erp-input" value={checkInDate} onChange={e => handleArrivalDateChange(e.target.value)} />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Departure Date</label>
+                        <input type="date" className="erp-input" value={checkOutDate} min={checkInDate} onChange={e => handleDepartureDateChange(e.target.value)} />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Nights</label>
+                        <input type="number" className="erp-input" value={nights} min={1} onChange={e => handleNightsChange(e.target.value)} />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Tipe &amp; No Kamar</label>
+                        <div className={form.row}>
+                          <input type="text" className="erp-input" readOnly value={`${selectedRoom?.room_number || '-'} (${selectedRoom?.room_type_name || 'Standard'})`} />
+                          <button type="button" className="erp-btn" onClick={() => { setWizardStep(2); setChangingRoom(true); }} title="Ubah Kamar">
+                            Ubah
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Release Date & Release Amount Row */}
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label title="Hari sebelum Arrival">
+                          <input type="checkbox" checked={isReleaseBeforeActive} onChange={e => setIsReleaseBeforeActive(e.target.checked)} />
+                          <span>Release Before</span>
+                        </label>
+                        <input
+                          type="number"
+                          className="erp-input"
+                          disabled={!isReleaseBeforeActive}
+                          value={releaseBeforeDays}
+                          onChange={e => setReleaseBeforeDays(Number(e.target.value) || 0)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label title="Release Amount Required (%)">Release Amt (%)</label>
+                        <input
+                          type="number"
+                          className="erp-input"
+                          value={releaseAmountPercent}
+                          min={0}
+                          max={100}
+                          onChange={e => setReleaseAmountPercent(Number(e.target.value) || 0)}
+                        />
+                      </div>
+
+                      <div className={form.field}>
+                        <label>Settlement Type</label>
+                        <select className="erp-select" value={selectedSettlementTypeId} onChange={e => setSelectedSettlementTypeId(e.target.value)}>
+                          {settlementTypes.map(st => (
+                            <option key={st.id} value={st.id}>{st.name}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className={form.field}>
+                        <label title="City Ledger / Corporate">Bill To</label>
+                        <input
+                          type="text"
+                          className="erp-input"
+                          placeholder="PT Bank Mandiri..."
+                          value={cityLedgerAccount}
+                          onChange={e => setCityLedgerAccount(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
-                  <div className="erp-card" style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div className={`erp-card ${form.card} ${form.fill}`}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 700 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                         <Sparkles size={12} color="var(--brand)" />
                         <span>Operational Actions &amp; Alerts</span>
                       </div>
                       {todayAlert && (
                         <span
                           style={{
-                            fontSize: 9,
+                            fontSize: 'var(--fs-s)',
                             color: '#b45309',
                             fontWeight: 700,
                             display: 'flex',
@@ -2065,7 +2264,7 @@ export default function ReservationWizard({
                                   borderRadius: 9999,
                                   background: hasUnread ? '#ef4444' : '#2563eb',
                                   color: '#ffffff',
-                                  fontSize: 8.5,
+                                  fontSize: 'var(--fs-s)',
                                   fontWeight: 800,
                                   display: 'flex',
                                   alignItems: 'center',
@@ -2079,7 +2278,7 @@ export default function ReservationWizard({
                               </span>
                             )}
                             <MessageCircle size={15} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 9.5, fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Message
                             </span>
                           </button>
@@ -2161,7 +2360,7 @@ export default function ReservationWizard({
                                   borderRadius: 9999,
                                   background: '#f59e0b',
                                   color: '#ffffff',
-                                  fontSize: 8.5,
+                                  fontSize: 'var(--fs-s)',
                                   fontWeight: 800,
                                   display: 'flex',
                                   alignItems: 'center',
@@ -2174,7 +2373,7 @@ export default function ReservationWizard({
                               </span>
                             ) : null}
                             <CalendarClock size={15} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 9.5, fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Follow Up
                             </span>
                           </button>
@@ -2222,7 +2421,7 @@ export default function ReservationWizard({
                                   borderRadius: 9999,
                                   background: '#10b981',
                                   color: '#ffffff',
-                                  fontSize: 8.5,
+                                  fontSize: 'var(--fs-s)',
                                   fontWeight: 800,
                                   display: 'flex',
                                   alignItems: 'center',
@@ -2235,7 +2434,7 @@ export default function ReservationWizard({
                               </span>
                             )}
                             <Users size={15} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 9.5, fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               Group
                             </span>
                           </button>
@@ -2286,7 +2485,7 @@ export default function ReservationWizard({
                                   borderRadius: 9999,
                                   background: '#8b5cf6',
                                   color: '#ffffff',
-                                  fontSize: 8.5,
+                                  fontSize: 'var(--fs-s)',
                                   fontWeight: 800,
                                   display: 'flex',
                                   alignItems: 'center',
@@ -2299,7 +2498,7 @@ export default function ReservationWizard({
                               </span>
                             )}
                             <Sparkles size={15} color={hasHk ? '#7c3aed' : 'var(--text-sub)'} />
-                            <span style={{ fontSize: 9.5, fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                            <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                               HK Note
                             </span>
                           </button>
@@ -2307,258 +2506,70 @@ export default function ReservationWizard({
                       })()}
                     </div>
                   </div>
-
-                  {/* Guest Identity Card */}
-                  <div className="erp-card" style={{ padding: '12px 16px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <User size={14} />
-                      <span>1. Guest Profile &amp; Contact</span>
-                    </div>
-
-                    <div className="erp-form-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-                      <div className="erp-field">
-                        <label className="erp-label">Sapaan</label>
-                        <select className="erp-select" value={guestSalutation} onChange={e => setGuestSalutation(e.target.value)}>
-                          <option value="Bpk.">Bpk.</option>
-                          <option value="Ibu">Ibu</option>
-                          <option value="Sdr.">Sdr.</option>
-                          <option value="Mr.">Mr.</option>
-                          <option value="Mrs.">Mrs.</option>
-                          <option value="Ms.">Ms.</option>
-                        </select>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Nama Depan *</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Nama depan tamu..."
-                          value={guestFirstName}
-                          onChange={e => setGuestFirstName(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Nama Belakang *</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Nama keluarga..."
-                          value={guestLastName}
-                          onChange={e => setGuestLastName(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">No. Handphone / WA *</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="081234567890"
-                          value={guestPhone}
-                          onChange={e => setGuestPhone(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Email</label>
-                        <input
-                          type="email"
-                          className="erp-input"
-                          placeholder="tamu@example.com"
-                          value={guestEmail}
-                          onChange={e => setGuestEmail(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="erp-form-row" style={{ marginTop: 8 }}>
-                      <div className="erp-field">
-                        <label className="erp-label">Jenis ID</label>
-                        <select className="erp-select" value={guestIdType} onChange={e => setGuestIdType(e.target.value)}>
-                          <option value="KTP">KTP (NIK)</option>
-                          <option value="SIM">SIM</option>
-                          <option value="PASSPORT">Passport</option>
-                        </select>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Nomor Identitas</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Nomor KTP/Passport..."
-                          value={guestIdNumber}
-                          onChange={e => setGuestIdNumber(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="erp-field" style={{ flex: 2 }}>
-                        <label className="erp-label">Alamat Lengkap</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="Alamat asal tamu..."
-                          value={guestAddress}
-                          onChange={e => setGuestAddress(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Kota / Negara</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          value={guestCity || guestCountry}
-                          onChange={e => setGuestCity(e.target.value)}
-                        />
-                      </div>
-                    </div>
                   </div>
 
-                  {/* Stay & Policy Card */}
-                  <div className="erp-card" style={{ padding: '12px 16px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Calendar size={14} />
-                      <span>2. Stay Schedule &amp; Release Policy</span>
-                    </div>
-
-                    <div className="erp-form-row">
-                      <div className="erp-field">
-                        <label className="erp-label">Arrival Date</label>
-                        <input type="date" className="erp-input" value={checkInDate} onChange={e => handleArrivalDateChange(e.target.value)} />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Departure Date</label>
-                        <input type="date" className="erp-input" value={checkOutDate} min={checkInDate} onChange={e => handleDepartureDateChange(e.target.value)} />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Nights</label>
-                        <input type="number" className="erp-input" value={nights} min={1} onChange={e => handleNightsChange(e.target.value)} />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Tipe &amp; No Kamar</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <input type="text" className="erp-input" readOnly value={`${selectedRoom?.room_number || '-'} (${selectedRoom?.room_type_name || 'Standard'})`} />
-                          <button type="button" className="erp-btn" onClick={() => { setWizardStep(2); setChangingRoom(true); }} title="Ubah Kamar">
-                            Ubah
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Release Date & Release Amount Row */}
-                    <div className="erp-form-row" style={{ marginTop: 8 }}>
-                      <div className="erp-field">
-                        <label className="erp-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <input type="checkbox" checked={isReleaseBeforeActive} onChange={e => setIsReleaseBeforeActive(e.target.checked)} />
-                          <span>Release Before (Hari sebelum Arrival)</span>
-                        </label>
-                        <input
-                          type="number"
-                          className="erp-input"
-                          disabled={!isReleaseBeforeActive}
-                          value={releaseBeforeDays}
-                          onChange={e => setReleaseBeforeDays(Number(e.target.value) || 0)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Release Amount Required (%)</label>
-                        <input
-                          type="number"
-                          className="erp-input"
-                          value={releaseAmountPercent}
-                          min={0}
-                          max={100}
-                          onChange={e => setReleaseAmountPercent(Number(e.target.value) || 0)}
-                        />
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Settlement / Payment Type</label>
-                        <select className="erp-select" value={selectedSettlementTypeId} onChange={e => setSelectedSettlementTypeId(e.target.value)}>
-                          {settlementTypes.map(st => (
-                            <option key={st.id} value={st.id}>{st.name}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="erp-field">
-                        <label className="erp-label">Bill To (City Ledger / Corporate)</label>
-                        <input
-                          type="text"
-                          className="erp-input"
-                          placeholder="PT Bank Mandiri..."
-                          value={cityLedgerAccount}
-                          onChange={e => setCityLedgerAccount(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
+                  <div className={form.col}>
                   {/* Documentation & Remark Card */}
-                  <div className="erp-card" style={{ padding: '12px 16px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div className={`erp-card ${form.card} ${form.fill}`}>
+                    <div style={{ fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <FileText size={14} />
-                      <span>3. Documentation &amp; Remarks</span>
+                      <span>Documentation &amp; Remarks</span>
                     </div>
 
-                    <div className="erp-form-row">
-                      <div className="erp-field">
-                        <label className="erp-label">Folio # (Non-Aktif di Reservasi)</label>
-                        <input type="text" className="erp-input" readOnly disabled value="[Belum Diterbitkan - Terbit saat Check-In]" style={{ background: 'var(--surface-hover)', cursor: 'not-allowed' }} />
+                    <div className={form.rows}>
+                      <div className={form.field}>
+                        <label title="Belum aktif selama reservasi">Folio #</label>
+                        <input type="text" className="erp-input" readOnly disabled value="Terbit saat Check-In" style={{ background: 'var(--surface-hover)', cursor: 'not-allowed' }} />
                       </div>
 
-                      <div className="erp-field">
-                        <label className="erp-label">Voucher # (Manual / OTA)</label>
+                      <div className={form.field}>
+                        <label title="Manual / OTA">Voucher #</label>
                         <input type="text" className="erp-input" value={docVoucherNo || voucherNo} onChange={e => setDocVoucherNo(e.target.value)} />
                       </div>
 
-                      <div className="erp-field">
-                        <label className="erp-label">Cancellation #</label>
+                      <div className={form.field}>
+                        <label>Cancellation #</label>
                         <input type="text" className="erp-input" readOnly disabled value={docCancellationNo || '-'} style={{ background: 'var(--surface-hover)' }} />
                       </div>
                     </div>
 
                     {/* Remarks Sub-tabs */}
-                    <div style={{ marginTop: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+                    <div style={{ marginTop: 6, flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
                         {(['res', 'in', 'out', 'cancel', 'hk', 'guest'] as const).map(tabKey => (
                           <button
                             key={tabKey}
                             type="button"
                             className={`erp-btn ${activeRemarkTab === tabKey ? 'erp-btn-primary' : ''}`}
                             onClick={() => setActiveRemarkTab(tabKey)}
-                            style={{ fontSize: 11, height: 24, padding: '0 8px' }}
+                            style={{ fontSize: 'var(--fs)', height: 'var(--btn-s)', padding: '0 8px' }}
                           >
-                            {tabKey.toUpperCase()} Remark
+                            {REMARK_LABELS[tabKey]}
                           </button>
                         ))}
                       </div>
 
-                      <div style={{ marginTop: 8 }}>
+                      <div style={{ marginTop: 6, flex: 1, display: 'flex' }}>
                         <textarea
                           className="erp-textarea"
                           rows={3}
-                          placeholder={`Tulis catatan untuk ${activeRemarkTab.toUpperCase()}...`}
+                          placeholder={`Tulis catatan ${REMARK_LABELS[activeRemarkTab]}...`}
+                          style={{ flex: 1, minHeight: 60, resize: 'none' }}
                           value={remarks[activeRemarkTab] || ''}
                           onChange={e => setRemarks(prev => ({ ...prev, [activeRemarkTab]: e.target.value }))}
                         />
                       </div>
                     </div>
                   </div>
+                  </div>
                 </div>
               )}
 
               {/* TAB 2: ROOM SHARING (PAX CHECK-IN & CHECK-OUT DEACTIVATED) */}
               {activeTab === 'sharing' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
                   <div
+                    className={form.tip}
                     style={{
                       padding: '8px 14px',
                       background: 'rgba(59, 130, 246, 0.08)',
@@ -2745,7 +2756,7 @@ export default function ReservationWizard({
             {/* Drawer Footer (Financial Bar + Action Buttons) */}
             <div
               style={{
-                padding: '10px 18px',
+                padding: '5px 18px',
                 background: 'var(--surface-hover)',
                 borderTop: '1px solid var(--border)',
                 display: 'flex',
@@ -2809,7 +2820,7 @@ export default function ReservationWizard({
                         flexDirection: 'column'
                       }}
                     >
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Pilihan Cetak Voucher
                       </div>
                       <button
@@ -2921,7 +2932,7 @@ export default function ReservationWizard({
                         overflowY: 'auto'
                       }}
                     >
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Stay &amp; Room Operations
                       </div>
                       <button
@@ -2956,7 +2967,7 @@ export default function ReservationWizard({
                         <span>Room Move (Pindah Kamar)</span>
                       </button>
 
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
                         Financial &amp; Extra Charges
                       </div>
                       <button
@@ -2988,7 +2999,7 @@ export default function ReservationWizard({
                         <span>Add Extra Charge (Layanan)</span>
                       </button>
 
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
                         Follow-Up &amp; Reminders
                       </div>
                       <button
@@ -3020,7 +3031,7 @@ export default function ReservationWizard({
                         <span>Add Wakeup Call</span>
                       </button>
 
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
                         Logs &amp; Void
                       </div>
                       <button
@@ -3112,8 +3123,8 @@ export default function ReservationWizard({
             <div data-paper data-keep-color className="erp-modal-body" style={{ padding: 20, background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
               <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 14 }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</div>
-                {hotel.address && <div style={{ fontSize: 11, color: '#64748b' }}>{hotel.address}</div>}
-                <div style={{ fontSize: 11, color: '#64748b' }}>OFFICIAL RESERVATION CONFIRMATION VOUCHER</div>
+                {hotel.address && <div style={{ fontSize: 12, color: '#64748b' }}>{hotel.address}</div>}
+                <div style={{ fontSize: 12, color: '#64748b' }}>OFFICIAL RESERVATION CONFIRMATION VOUCHER</div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
@@ -3145,12 +3156,12 @@ export default function ReservationWizard({
               </div>
 
               {isReleaseBeforeActive && (
-                <div style={{ padding: '6px 10px', background: '#fef3c7', color: '#92400e', borderRadius: 4, fontSize: 11, marginBottom: 10 }}>
+                <div style={{ padding: '6px 10px', background: '#fef3c7', color: '#92400e', borderRadius: 4, fontSize: 12, marginBottom: 10 }}>
                   ⚠️ Batas Rilis Kamar: Booking ini akan dirilis otomatis {releaseBeforeDays} hari sebelum kedatangan bila uang jaminan ({releaseAmountPercent}%) belum diterima.
                 </div>
               )}
 
-              <div style={{ fontSize: 10, color: '#64748b', marginTop: 12 }}>
+              <div style={{ fontSize: 12, color: '#64748b', marginTop: 12 }}>
                 Syarat &amp; Ketentuan: Check-in mulai pukul {hotel.checkin_time}. Harap tunjukkan identitas asli saat tiba di hotel.
               </div>
             </div>
@@ -3613,14 +3624,14 @@ export default function ReservationWizard({
                 <tbody>
                   {auditLogs.map(log => (
                     <tr key={log.id}>
-                      <td style={{ padding: '6px 10px', fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>
+                      <td style={{ padding: '6px 10px', fontFamily: 'monospace', fontSize: 12, color: 'var(--text-sub)' }}>
                         {log.timestamp}
                       </td>
                       <td style={{ padding: '6px 10px', fontWeight: 600 }}>
                         {log.user}
                       </td>
                       <td style={{ padding: '6px 10px' }}>
-                        <span className="chip chip-info" style={{ fontSize: 10 }}>{log.action}</span>
+                        <span className="chip chip-info" style={{ fontSize: 12 }}>{log.action}</span>
                       </td>
                       <td style={{ padding: '6px 10px', color: 'var(--text-main)' }}>
                         {log.details}

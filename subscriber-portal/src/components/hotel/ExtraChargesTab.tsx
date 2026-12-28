@@ -426,7 +426,7 @@ export default function ExtraChargesTab({
                   <td style={{ padding: '5px 10px', whiteSpace: 'nowrap', fontSize: 12 }}>{item.voucherDate}</td>
                   <td style={{ padding: '5px 10px', fontSize: 12 }}>{item.folioNo}</td>
                   <td style={{ padding: '5px 10px', fontWeight: 500, fontSize: 12 }}>{item.chargeName}</td>
-                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 11 }}>{item.category}</td>
+                  <td style={{ padding: '5px 10px', color: 'var(--text-sub)', fontSize: 12 }}>{item.category}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontSize: 12 }}>{fmtMoney(item.amount * item.quantity)}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', color: 'var(--text-sub)', fontSize: 12 }}>
                     {item.discountValue > 0 ? (item.discountType === 'percent' ? `${item.discountValue}%` : fmtMoney(item.discountValue)) : '—'}
@@ -434,7 +434,7 @@ export default function ExtraChargesTab({
                   <td style={{ padding: '5px 10px', textAlign: 'right', color: 'var(--text-sub)', fontSize: 12 }}>{item.tax > 0 ? fmtMoney(item.tax) : '—'}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontSize: 12 }}>{item.quantity}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'right', fontWeight: 600, fontSize: 12 }}>{fmtMoney(item.netAmount)}</td>
-                  <td style={{ padding: '5px 10px', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-sub)', fontSize: 11 }}>{item.remark}</td>
+                  <td style={{ padding: '5px 10px', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-sub)', fontSize: 12 }}>{item.remark}</td>
                   <td style={{ padding: '5px 10px', textAlign: 'center', fontSize: 13 }}>{item.reoccurs ? '✓' : ''}</td>
                 </tr>
               );
@@ -524,7 +524,7 @@ export default function ExtraChargesTab({
                       <option value="flat">Flat</option>
                     </select>
                     <input type="number" className="erp-input" value={mDiscVal} min={0} onChange={e => setMDiscVal(parseFloat(e.target.value) || 0)} style={{ height: 28, width: 80, textAlign: 'right' }} />
-                    <span style={{ fontSize: 11, color: 'var(--text-sub)', minWidth: 65, textAlign: 'right' }}>({fmtMoney(mDisc)})</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-sub)', minWidth: 65, textAlign: 'right' }}>({fmtMoney(mDisc)})</span>
                   </div>
                 </div>
 
@@ -555,7 +555,7 @@ export default function ExtraChargesTab({
                   </div>
                 </div>
 
-                <div style={{ marginTop: 4, padding: '8px 12px', background: 'var(--surface-hover)', borderRadius: 4, border: '1px solid var(--border)', fontSize: 11.5 }}>
+                <div style={{ marginTop: 4, padding: '8px 12px', background: 'var(--surface-hover)', borderRadius: 4, border: '1px solid var(--border)', fontSize: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-sub)' }}>
                     <span>Base: {fmtMoney(mBase)}</span>
                     <span>Disc: −{fmtMoney(mDisc)}</span>

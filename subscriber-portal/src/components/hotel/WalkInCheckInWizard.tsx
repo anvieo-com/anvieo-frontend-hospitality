@@ -32,6 +32,7 @@ import {
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import TariffNote from './TariffNote';
+import form from './stayForm.module.css';
 import RoomSharingTab, { SharedGuest } from './RoomSharingTab';
 import OtherInformationTab, { OtherInformationData } from './OtherInformationTab';
 import RateInformationTab, { DailyRateItem } from './RateInformationTab';
@@ -2286,6 +2287,10 @@ export default function WalkInCheckInWizard({
       const detail: any = folio ? await api.get(`/hotel/folios/${folio.id}`) : null;
       if (savedFolioFor.current !== reservationId) return; // sudah pindah ke reservasi lain
       setServerFolio(folio ? { id: String(folio.id), folio_no: folio.folio_no, status: folio.status } : null);
+      if (folio?.folio_no) {
+        setFolioNo(folio.folio_no);
+        setDocFolioNo(folio.folio_no);
+      }
       setSavedFolio(detail ? savedFolioOf(detail.transactions || []) : null);
     } catch (e) {
       if (savedFolioFor.current !== reservationId) return;
@@ -2296,6 +2301,7 @@ export default function WalkInCheckInWizard({
   useEffect(() => {
     savedFolioFor.current = null;
     setSavedFolio(null);
+    setFolioNo('');
     if (isDrawerOpen && activeReservationId) {
       setServerFolio(null);
       void loadSavedFolio(activeReservationId);
@@ -3348,7 +3354,8 @@ export default function WalkInCheckInWizard({
             if (res.extra_charges !== undefined) {
               setExtraCharges(Number(res.extra_charges));
             }
-            setDocFolioNo(res.folio_no || (res.status === 'in_house' ? (res.folio_number || `FOL-${res.reservation_no || res.id || ''}`) : ''));
+            setDocFolioNo(res.folio_no || res.folio_number || '');
+            setDocVoucherNo(res.other_information?.voucher_no || '');
             setDocRegistrationNo(res.registration_no || (res.reservation_no ? `REG-${res.reservation_no}` : ''));
             if (res.booking_source) {
               setSelectedMarketPlace(res.booking_source);
@@ -3829,7 +3836,8 @@ export default function WalkInCheckInWizard({
         group_contact: groupData.contactPerson || undefined
       }),
       audit_trail: updatedAuditTrail,
-      rate_offer: offer
+      rate_offer: offer,
+      voucher_no: docVoucherNo.trim()
     };
     setOtherInfo(finalOtherInfo);
 
@@ -6244,7 +6252,7 @@ export default function WalkInCheckInWizard({
           }}
         >
           <div
-            className="erp-drawer erp-drawer-wide"
+            className="erp-drawer erp-drawer-full"
             style={{
               height: '100vh',
               background: 'var(--surface)',
@@ -6297,7 +6305,7 @@ export default function WalkInCheckInWizard({
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>
+                    <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)' }}>
                       Kamar: {selectedRoom?.room_number || initialReservation?.room_number || '-'} &middot; {selectedRoom?.room_type_name || initialReservation?.room_type_name || 'Standard'}
                     </span>
                     <span
@@ -6310,7 +6318,7 @@ export default function WalkInCheckInWizard({
                             : 'chip-neutral'
                           : 'chip-success'
                       }`}
-                      style={{ fontSize: 9.5, padding: '1px 6px' }}
+                      style={{ fontSize: 12, padding: '1px 6px' }}
                     >
                       {initialReservation
                         ? initialReservation.status === 'in_house'
@@ -6321,7 +6329,7 @@ export default function WalkInCheckInWizard({
                         : 'WALK-IN CHECK IN'}
                     </span>
                     {initialReservation && (
-                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-sub)' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>
                         #{initialReservation.reservation_no || initialReservation.id}
                       </span>
                     )}
@@ -6330,7 +6338,7 @@ export default function WalkInCheckInWizard({
                       <span
                         className="chip chip-neutral"
                         style={{
-                          fontSize: 9.5,
+                          fontSize: 12,
                           padding: '1px 8px',
                           background: 'rgba(100, 116, 139, 0.2)',
                           border: '1px solid var(--border)',
@@ -6359,7 +6367,7 @@ export default function WalkInCheckInWizard({
                           border: '1px solid #f59e0b',
                           background: 'rgba(245, 158, 11, 0.15)',
                           fontWeight: 700,
-                          fontSize: 10,
+                          fontSize: 12,
                           padding: '1px 6px'
                         }}
                         title="Klik untuk melihat antrean reservasi kamar berikutnya"
@@ -6395,7 +6403,7 @@ export default function WalkInCheckInWizard({
                   background: 'rgba(234, 179, 8, 0.1)',
                   border: '1px solid rgba(234, 179, 8, 0.3)',
                   color: 'var(--text-main)',
-                  fontSize: 11.5,
+                  fontSize: 13,
                   display: 'flex',
                   alignItems: 'center',
                   gap: 8,
@@ -6436,8 +6444,8 @@ export default function WalkInCheckInWizard({
                     type="button"
                     onClick={() => setActiveTab(t.key as any)}
                     style={{
-                      padding: '6px 12px',
-                      fontSize: 11.5,
+                      padding: '7px 16px',
+                      fontSize: 13,
                       fontWeight: isActive ? 700 : 500,
                       color: isActive ? 'var(--brand)' : 'var(--text-sub)',
                       borderBottom: isActive ? '2px solid var(--brand)' : '2px solid transparent',
@@ -6454,7 +6462,7 @@ export default function WalkInCheckInWizard({
                       <span
                         className="chip chip-info"
                         style={{
-                          fontSize: 9,
+                          fontSize: 12,
                           padding: '1px 5px',
                           marginLeft: 5,
                           borderRadius: 8,
@@ -6469,28 +6477,26 @@ export default function WalkInCheckInWizard({
               })}
             </div>
 
-            {/* Tab Body: Compact 3-Column Layout */}
+            {/* Tab Body: isi tab muat satu layar; gulir hanya cadangan di layar pendek */}
             <div
               className="erp-drawer-body"
               style={{
                 flex: 1,
                 minHeight: 0,
-                overflowY: activeTab === 'general' ? 'auto' : 'hidden',
+                overflowY: 'auto',
                 padding: '10px 14px',
                 display: 'flex',
                 flexDirection: 'column',
               }}
             >
-              {activeTab === 'general' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1.12fr 1.12fr 0.96fr', gap: 10, alignItems: 'start' }}>
-                  {/* ──────────────────────────────────────────────────
-                      KOLOM 1: GUEST INFORMATION & SETTLEMENT OPTION
-                      ────────────────────────────────────────────────── */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {activeTab === 'general' && (
+                  <div className={`${form.sheet} ${form.cols} ${form.general}`}>
+                    {/* Tamu, pembayaran, dan catatan */}
+                    <div className={form.col}>
                     {/* Guest Information Card */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className={`erp-card ${form.card}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                           <User size={14} color="var(--brand)" />
                           <span>Guest Information</span>
                         </div>
@@ -6523,41 +6529,42 @@ export default function WalkInCheckInWizard({
                       {selectedGuestId ? (
                         (() => {
                           const currentGuest = guestDatabaseList.find(g => g.id === selectedGuestId);
+                          const contact = [
+                            guestPhone || currentGuest?.phone,
+                            guestEmail || currentGuest?.email,
+                            `${guestIdType || currentGuest?.identity_type || 'KTP'} ${guestIdNumber || currentGuest?.identity_number || '-'}`,
+                            currentGuest?.lifetime_nights ? `Total ${currentGuest.lifetime_nights} malam` : ''
+                          ].filter(Boolean).join(' · ');
                           return (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 5 }}>
+                            <div title={contact} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '4px 8px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 5 }}>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#059669', fontWeight: 600 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', color: '#059669', fontWeight: 600 }}>
                                   <CheckCircle2 size={13} color="#10b981" />
-                                  <span>Data Tamu: <strong>{guestSalutation} {guestFirstName} {guestLastName}</strong></span>
+                                  <span>Dari database tamu</span>
                                   {isVvipGuest(currentGuest) ? (
-                                    <span className="chip" style={{ fontSize: 9, padding: '0 4px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontWeight: 800 }}>
+                                    <span className="chip" style={{ fontSize: 'var(--fs-s)', padding: '0 4px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontWeight: 800 }}>
                                       👑 VVIP
                                     </span>
                                   ) : vipTierLabel(currentGuest) ? (
-                                    <span className="chip chip-info" style={{ fontSize: 9, padding: '0 4px' }}>
+                                    <span className="chip chip-info" style={{ fontSize: 'var(--fs-s)', padding: '0 4px' }}>
                                       {vipTierLabel(currentGuest)}
                                     </span>
                                   ) : null}
                                 </div>
                                 <button
                                   type="button"
-                                  style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 10.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 'var(--fs-s)', fontWeight: 600, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 3 }}
                                   onClick={() => {
                                     setSelectedGuestId(null);
                                     notify('Data tamu dilepas & kolom input dibuka kunci.');
                                   }}
                                   title="Lepas data tamu terpilih dan buka kunci formulir"
                                 >
-                                  <Unlock size={11} /> Ganti / Buka Kunci
+                                  <Unlock size={11} /> Buka Kunci
                                 </button>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 10, color: 'var(--text-sub)', flexWrap: 'wrap' }}>
-                                <span>📞 {guestPhone || currentGuest?.phone || '-'}</span>
-                                <span>✉️ {guestEmail || currentGuest?.email || '-'}</span>
-                                <span>ID: {guestIdType || currentGuest?.identity_type || 'KTP'} ({guestIdNumber || currentGuest?.identity_number || '-'})</span>
-                                {currentGuest?.lifetime_nights ? (
-                                  <span>Total Stay: <strong>{currentGuest.lifetime_nights} malam</strong></span>
-                                ) : null}
+                              <div className={form.tip} style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {contact}
                               </div>
                             </div>
                           );
@@ -6572,7 +6579,7 @@ export default function WalkInCheckInWizard({
                             border: '1px solid #ef4444',
                             borderRadius: 4,
                             padding: '4px 8px',
-                            fontSize: 11,
+                            fontSize: 'var(--fs)',
                             color: '#ef4444',
                             display: 'flex',
                             alignItems: 'center',
@@ -6584,20 +6591,16 @@ export default function WalkInCheckInWizard({
                         </div>
                       )}
 
-                      {/* Baris 1: Salutation, Last Name, First Name dalam 1 Baris Presisi */}
-                      <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', gap: 6, marginBottom: 0, alignItems: 'flex-start' }}>
-                        <div className="erp-field" style={{ width: 78, flexShrink: 0, minWidth: 70 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 2, whiteSpace: 'nowrap' }}>Salutation</label>
+                      {/* Nama tamu */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>Salutation</label>
                           <select
                             className="erp-select"
                             value={guestSalutation}
                             onChange={e => setGuestSalutation(e.target.value)}
                             disabled={Boolean(selectedGuestId)}
                             style={{
-                              height: 26,
-                              fontSize: 11,
-                              padding: '2px 4px',
-                              width: '100%',
                               cursor: selectedGuestId ? 'not-allowed' : undefined,
                               opacity: selectedGuestId ? 0.8 : 1,
                               background: selectedGuestId ? 'var(--surface-hover)' : undefined
@@ -6614,8 +6617,8 @@ export default function WalkInCheckInWizard({
                             <option value="Prof.">Prof.</option>
                           </select>
                         </div>
-                        <div className="erp-field" style={{ flex: 1, minWidth: 0 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 2, whiteSpace: 'nowrap' }}>Last Name *</label>
+                        <div className={form.field}>
+                          <label>Last Name *</label>
                           <input
                             type="text"
                             className="erp-input"
@@ -6624,10 +6627,6 @@ export default function WalkInCheckInWizard({
                             onChange={e => setGuestLastName(e.target.value)}
                             disabled={Boolean(selectedGuestId)}
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
-                              padding: '2px 6px',
-                              width: '100%',
                               cursor: selectedGuestId ? 'not-allowed' : undefined,
                               opacity: selectedGuestId ? 0.8 : 1,
                               background: selectedGuestId ? 'var(--surface-hover)' : undefined
@@ -6635,9 +6634,9 @@ export default function WalkInCheckInWizard({
                             required
                           />
                         </div>
-                        <div className="erp-field" style={{ flex: 1.15, minWidth: 0 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 2, whiteSpace: 'nowrap' }}>First Name *</label>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <div className={form.field}>
+                          <label>First Name *</label>
+                          <div className={form.row}>
                             <input
                               type="text"
                               className="erp-input"
@@ -6646,9 +6645,6 @@ export default function WalkInCheckInWizard({
                               onChange={e => setGuestFirstName(e.target.value)}
                               disabled={Boolean(selectedGuestId)}
                               style={{
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 6px',
                                 flex: 1,
                                 minWidth: 0,
                                 cursor: selectedGuestId ? 'not-allowed' : undefined,
@@ -6663,9 +6659,9 @@ export default function WalkInCheckInWizard({
                                 type="button"
                                 className="erp-btn"
                                 style={{
-                                  height: 26,
-                                  width: 26,
-                                  minWidth: 26,
+                                  height: 'var(--ctl)',
+                                  width: 'var(--ctl)',
+                                  minWidth: 'var(--ctl)',
                                   padding: 0,
                                   display: 'inline-flex',
                                   alignItems: 'center',
@@ -6702,9 +6698,9 @@ export default function WalkInCheckInWizard({
                                 type="button"
                                 className="erp-btn"
                                 style={{
-                                  height: 26,
-                                  width: 26,
-                                  minWidth: 26,
+                                  height: 'var(--ctl)',
+                                  width: 'var(--ctl)',
+                                  minWidth: 'var(--ctl)',
                                   padding: 0,
                                   display: 'inline-flex',
                                   alignItems: 'center',
@@ -6729,17 +6725,16 @@ export default function WalkInCheckInWizard({
                       </div>
                     </div>
 
-
                     {/* Settlement Option Card */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                    <div className={`erp-card ${form.card}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
                         <CreditCard size={14} color="var(--brand)" />
                         <span>Settlement Option</span>
                       </div>
 
                       {/* Payment Category Radio */}
-                      <div style={{ display: 'flex', gap: 12 }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
+                      <div className={form.checks}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer' }}>
                           <input
                             type="radio"
                             name="settleCat"
@@ -6748,7 +6743,7 @@ export default function WalkInCheckInWizard({
                           />
                           <span>Cash</span>
                         </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer' }}>
                           <input
                             type="radio"
                             name="settleCat"
@@ -6757,7 +6752,7 @@ export default function WalkInCheckInWizard({
                           />
                           <span>Credit/EDC</span>
                         </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer' }}>
                           <input
                             type="radio"
                             name="settleCat"
@@ -6768,14 +6763,13 @@ export default function WalkInCheckInWizard({
                         </label>
                       </div>
 
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1.4 }}>
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2 }}>Settlement Type *</label>
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>Settlement Type *</label>
                           <select
                             className="erp-select"
                             value={selectedSettlementTypeId}
                             onChange={e => setSelectedSettlementTypeId(e.target.value)}
-                            style={{ height: 26, fontSize: 11.5, padding: '2px 6px' }}
                           >
                             {settlementTypes.map(st => (
                               <option key={st.id} value={st.id}>
@@ -6785,22 +6779,10 @@ export default function WalkInCheckInWizard({
                           </select>
                         </div>
 
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2 }}>Deposit Dibayar</label>
-                          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                            <span
-                              style={{
-                                position: 'absolute',
-                                left: 7,
-                                fontSize: 11,
-                                fontWeight: 700,
-                                color: 'var(--text-sub)',
-                                pointerEvents: 'none',
-                                userSelect: 'none'
-                              }}
-                            >
-                              Rp
-                            </span>
+                        <div className={form.field}>
+                          <label>Deposit Dibayar</label>
+                          <div className={form.money}>
+                            <span>Rp</span>
                             <input
                               type="text"
                               className="erp-input"
@@ -6810,57 +6792,40 @@ export default function WalkInCheckInWizard({
                                 const raw = e.target.value.replace(/[^0-9]/g, '');
                                 setDepositAmount(raw ? parseInt(raw, 10) : 0);
                               }}
-                              style={{
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 6px 2px 26px',
-                                textAlign: 'right',
-                                fontWeight: 600,
-                                fontVariantNumeric: 'tabular-nums'
-                              }}
                             />
                           </div>
                         </div>
                       </div>
 
                       {(settlementCategory === 'CREDIT' || settlementCategory === 'PARTIAL') && (
-                        <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                          <div className="erp-field" style={{ flex: 2 }}>
-                            <label className="erp-label" style={{ fontSize: 11, marginBottom: 2 }}>Card No</label>
+                        <div className={form.rows}>
+                          <div className={form.field}>
+                            <label>Card No</label>
+                          <div className={form.row}>
                             <input
                               type="text"
                               className="erp-input"
                               placeholder="4111-xxxx-xxxx-4444"
                               value={cardNumber}
                               onChange={e => setCardNumber(e.target.value)}
-                              style={{ height: 26, fontSize: 11.5, padding: '2px 6px' }}
                             />
-                          </div>
-                          <div className="erp-field" style={{ flex: 1 }}>
-                            <label className="erp-label" style={{ fontSize: 11, marginBottom: 2 }}>Expire</label>
                             <input
                               type="text"
                               className="erp-input"
                               placeholder="MM/YY"
                               value={cardExpiry}
                               onChange={e => setCardExpiry(e.target.value)}
-                              style={{ height: 26, fontSize: 11.5, padding: '2px 6px' }}
+                              aria-label="Expire (MM/YY)"
+                              style={{ flex: '0 0 72px' }}
                             />
+                          </div>
                           </div>
                         </div>
                       )}
 
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                            <label className="erp-label" style={{ fontSize: 11, margin: 0 }}>Bill To</label>
-                            <span
-                              style={{ fontSize: 9.5, color: 'var(--brand)', cursor: 'help' }}
-                              title="City Ledger Account OR Direct Billing. Corporation is offered a specific credit limit cleared periodically (e.g. monthly). BackOffice > City Ledger > New"
-                            >
-                              City Ledger / Direct Billing
-                            </span>
-                          </div>
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label title="City Ledger Account OR Direct Billing. Corporation is offered a specific credit limit cleared periodically (e.g. monthly). BackOffice > City Ledger > New">Bill To</label>
                           <input
                             type="text"
                             list="city-ledger-company-list"
@@ -6869,44 +6834,15 @@ export default function WalkInCheckInWizard({
                             value={billTo}
                             onChange={e => setBillTo(e.target.value)}
                             title="Select pre-configured company or enter corporate account to post room folio under company account"
-                            style={{ height: 26, fontSize: 11.5, padding: '2px 6px' }}
                           />
                           <datalist id="city-ledger-company-list">
                             <option value="Guest (Personal Folio)" />
                             {cityLedgerCfg.map(a => <option key={a.id} value={a.name} />)}
                           </datalist>
                         </div>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                            <label className="erp-label" style={{ fontSize: 11, margin: 0 }}>Folio No</label>
-                            {folioTransferTarget ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setFolioTransferTarget(null);
-                                  notify('Transfer saldo folio dibatalkan (Undo selection).');
-                                }}
-                                title="Undo the selection of room (Batalkan transfer saldo)"
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 2,
-                                  border: 'none',
-                                  background: 'transparent',
-                                  color: '#ef4444',
-                                  fontSize: 10,
-                                  cursor: 'pointer',
-                                  padding: 0,
-                                  fontWeight: 600
-                                }}
-                              >
-                                <RotateCcw size={10} /> Undo
-                              </button>
-                            ) : (
-                              <span style={{ fontSize: 9.5, color: 'var(--text-sub)' }}>Post / Transfer</span>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', gap: 3 }}>
+                        <div className={form.field}>
+                          <label title="Post / Transfer">Folio No</label>
+                          <div className={form.row}>
                             <input
                               type="text"
                               className="erp-input"
@@ -6916,7 +6852,7 @@ export default function WalkInCheckInWizard({
                                   ? `-> Rm ${folioTransferTarget.roomNumber} (${folioTransferTarget.folioNumber})`
                                   : initialReservation?.status === 'in_house'
                                   ? (initialReservation?.folio_number || 'FOL-...')
-                                  : '(Generated after Check In)'
+                                  : 'Terbit saat Check-In'
                               }
                               value={
                                 folioTransferTarget
@@ -6936,9 +6872,6 @@ export default function WalkInCheckInWizard({
                               }
                               style={{
                                 flex: 1,
-                                height: 26,
-                                fontSize: 11,
-                                padding: '2px 6px',
                                 cursor: (!folioTransferTarget && (!initialReservation || initialReservation.status !== 'in_house')) ? 'not-allowed' : 'text',
                                 color: folioTransferTarget ? 'var(--brand)' : 'var(--text-main)',
                                 WebkitTextFillColor: folioTransferTarget ? 'var(--brand)' : 'var(--text-main)',
@@ -6958,8 +6891,8 @@ export default function WalkInCheckInWizard({
                               }}
                               title="Cari & Pilih Kamar untuk Transfer Saldo Folio (Search Icon)"
                               style={{
-                                height: 26,
-                                width: 26,
+                                height: 'var(--ctl)',
+                                width: 'var(--ctl)',
                                 padding: 0,
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -6980,8 +6913,8 @@ export default function WalkInCheckInWizard({
                                 }}
                                 title="To undo the selection of room, click this Undo icon"
                                 style={{
-                                  height: 26,
-                                  width: 26,
+                                  height: 'var(--ctl)',
+                                  width: 'var(--ctl)',
                                   padding: 0,
                                   display: 'inline-flex',
                                   alignItems: 'center',
@@ -7001,7 +6934,7 @@ export default function WalkInCheckInWizard({
                       {folioTransferTarget && (
                         <div
                           style={{
-                            fontSize: 10,
+                            fontSize: 'var(--fs-s)',
                             color: 'var(--brand)',
                             background: 'rgba(37,99,235,0.08)',
                             border: '1px solid rgba(37,99,235,0.2)',
@@ -7016,16 +6949,16 @@ export default function WalkInCheckInWizard({
                     </div>
 
                     {/* Tabbed Communication & Remarks Box */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div className={`erp-card ${form.card} ${form.fill}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                           <MessageSquare size={13} color="var(--brand)" />
                           <span>Communication & Remarks</span>
                         </div>
                         <button
                           type="button"
                           className="erp-btn"
-                          style={{ height: 20, fontSize: 10, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                          style={{ height: 'var(--btn-s)', fontSize: 'var(--fs-s)', padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
                           onClick={handleOpenTemplateModal}
                           title="Kelola & Pilih Catatan Template Standar"
                         >
@@ -7034,7 +6967,7 @@ export default function WalkInCheckInWizard({
                       </div>
 
                       {/* Horizontal Sub-Tabs */}
-                      <div style={{ display: 'flex', gap: 2, overflowX: 'auto', paddingBottom: 2, borderBottom: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)' }}>
                         {[
                           { key: 'guest', label: 'Guest' },
                           { key: 'res', label: 'Resv' },
@@ -7050,8 +6983,8 @@ export default function WalkInCheckInWizard({
                               type="button"
                               onClick={() => setActiveRemarkTab(st.key as any)}
                               style={{
-                                padding: '2px 6px',
-                                fontSize: 10.5,
+                                padding: '3px 5px',
+                                fontSize: 'var(--fs-s)',
                                 fontWeight: isActive ? 700 : 500,
                                 borderRadius: '3px 3px 0 0',
                                 border: 'none',
@@ -7071,8 +7004,8 @@ export default function WalkInCheckInWizard({
                       {/* Contextual Textarea */}
                       <textarea
                         className="erp-input"
-                        rows={2}
-                        style={{ width: '100%', resize: 'none', padding: '4px 6px', fontSize: 11 }}
+                        rows={1}
+                        style={{ width: '100%', resize: 'none', flex: '1 0 var(--note-h)', height: 'auto', minHeight: 'var(--note-h)' }}
                         placeholder="Ketik catatan di sini..."
                         value={(remarks as any)[activeRemarkTab]}
                         onChange={e =>
@@ -7080,97 +7013,14 @@ export default function WalkInCheckInWizard({
                         }
                       />
                     </div>
-
-                    {/* Release & Extension Rules */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
-                          <Clock size={13} color="var(--brand)" />
-                          <span>Release &amp; Extension Rules</span>
-                        </div>
-                        <span style={{ fontSize: 9.5, color: 'var(--text-sub)' }}>Hold &amp; Extend Policy</span>
-                      </div>
-
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1.3 }}>
-                          <label className="erp-label" style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, marginBottom: 2 }}>
-                            <input
-                              type="checkbox"
-                              checked={releaseEnabled}
-                              onChange={e => setReleaseEnabled(e.target.checked)}
-                            />
-                            <span>Release Date</span>
-                          </label>
-                          <input
-                            type="date"
-                            className="erp-input"
-                            value={releaseDate}
-                            disabled={!releaseEnabled}
-                            onChange={e => setReleaseDate(e.target.value)}
-                            title="These features are associated with Reservation and Booking hold deadlines."
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px' }}
-                          />
-                        </div>
-
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2 }}>Release Amt/%</label>
-                          <input
-                            type="number"
-                            className="erp-input"
-                            value={releaseAmount}
-                            disabled={!releaseEnabled}
-                            onChange={e => setReleaseAmount(parseFloat(e.target.value) || 0)}
-                            placeholder="0"
-                            title="Release amount or percentage required for booking guarantee"
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px' }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="erp-field">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                          <label className="erp-label" style={{ fontSize: 11, margin: 0 }}>Min. Payment/Day To extend Stay</label>
-                          <span style={{ fontSize: 9.5, color: 'var(--text-sub)' }}>Extend Requirement</span>
-                        </div>
-                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                          <span
-                            style={{
-                              position: 'absolute',
-                              left: 7,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              color: 'var(--text-sub)',
-                              pointerEvents: 'none',
-                              userSelect: 'none'
-                            }}
-                          >
-                            Rp
-                          </span>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={minPaymentExtend > 0 ? new Intl.NumberFormat('id-ID').format(minPaymentExtend) : ''}
-                            onChange={e => {
-                              const raw = e.target.value.replace(/[^0-9]/g, '');
-                              setMinPaymentExtend(raw ? parseInt(raw, 10) : 0);
-                            }}
-                            placeholder="0"
-                            title="This option can be used to define the minimum payment required from the guest before extending the stay period of the guest."
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px 1px 26px', textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
-                          />
-                        </div>
-                      </div>
                     </div>
-                  </div>
 
-                  {/* ──────────────────────────────────────────────────
-                      KOLOM 2: STAY INFORMATION, SEASON & BUSINESS FLAGS
-                      ────────────────────────────────────────────────── */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {/* Masa inap, tarif, dan aksi */}
+                    <div className={form.col}>
                     {/* Stay Information Card with Read-Only Guard */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className={`erp-card ${form.card} ${form.narrow}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
                           <Calendar size={14} color="var(--brand)" />
                           <span>Stay Information</span>
                           <span
@@ -7189,7 +7039,7 @@ export default function WalkInCheckInWizard({
                           </span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className={`chip ${readOnly ? 'chip-neutral' : isStayInfoLocked ? 'chip-info' : 'chip-warning'}`} style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '1px 6px' }}>
+                          <span className={`chip ${readOnly ? 'chip-neutral' : isStayInfoLocked ? 'chip-info' : 'chip-warning'}`} style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 'var(--fs-s)', padding: '1px 6px' }}>
                             {readOnly || isStayInfoLocked ? <Lock size={10} /> : <Unlock size={10} />}
                             {readOnly ? 'TERKUNCI' : isStayInfoLocked ? 'LOCKED' : 'EDITABLE'}
                           </span>
@@ -7198,7 +7048,7 @@ export default function WalkInCheckInWizard({
                               <button
                                 type="button"
                                 className="erp-btn"
-                                style={{ height: 22, fontSize: 10.5, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                style={{ height: 'var(--btn-s)', fontSize: 'var(--fs-s)', padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
                                 onClick={() => setShowStayInfoAuthModal(true)}
                                 title="Otorisasi Edit Data Stay"
                               >
@@ -7208,7 +7058,7 @@ export default function WalkInCheckInWizard({
                               <button
                                 type="button"
                                 className="erp-btn erp-btn-primary"
-                                style={{ height: 22, fontSize: 10.5, padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                style={{ height: 'var(--btn-s)', fontSize: 'var(--fs-s)', padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
                                 onClick={() => setIsStayInfoLocked(true)}
                               >
                                 <Lock size={11} /> Kunci
@@ -7218,30 +7068,10 @@ export default function WalkInCheckInWizard({
                         </div>
                       </div>
 
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                            <label className="erp-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>Arrival</label>
-                            {checkInDayName && (
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: 'var(--text-main, #000000)',
-                                  background: 'transparent',
-                                  border: '1px solid var(--border)',
-                                  padding: '1px 6px',
-                                  borderRadius: 4,
-                                  lineHeight: '15px',
-                                  letterSpacing: '0.2px'
-                                }}
-                                title={`Hari Kedatangan: ${checkInDayName}`}
-                              >
-                                {checkInDayName}
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', gap: 3 }}>
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>Arrival</label>
+                          <div className={form.row}>
                             <input
                               type="date"
                               className="erp-input stay-info-locked-input"
@@ -7250,9 +7080,6 @@ export default function WalkInCheckInWizard({
                               onChange={e => handleCheckInDateChange(e.target.value)}
                               style={{
                                 flex: 1,
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 4px',
                                 background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                                 color: 'var(--text-main)',
                                 WebkitTextFillColor: 'var(--text-main)',
@@ -7265,10 +7092,6 @@ export default function WalkInCheckInWizard({
                               type="time"
                               className="erp-input stay-info-locked-input"
                               style={{
-                                width: 84, flexShrink: 0,
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 4px',
                                 background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                                 color: 'var(--text-main)',
                                 WebkitTextFillColor: 'var(--text-main)',
@@ -7280,32 +7103,13 @@ export default function WalkInCheckInWizard({
                               disabled={isStayInfoLocked}
                               onChange={e => setCheckInTime(e.target.value)}
                             />
+                            {checkInDayName && <span className={form.day} title={`Hari Kedatangan: ${checkInDayName}`}>{checkInDayName.slice(0, 3)}</span>}
                           </div>
                         </div>
 
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                            <label className="erp-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>Departure</label>
-                            {checkOutDayName && (
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: 'var(--text-main, #000000)',
-                                  background: 'transparent',
-                                  border: '1px solid var(--border)',
-                                  padding: '1px 6px',
-                                  borderRadius: 4,
-                                  lineHeight: '15px',
-                                  letterSpacing: '0.2px'
-                                }}
-                                title={`Hari Keberangkatan: ${checkOutDayName}`}
-                              >
-                                {checkOutDayName}
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', gap: 3 }}>
+                        <div className={form.field}>
+                          <label>Departure</label>
+                          <div className={form.row}>
                             <input
                               type="date"
                               className="erp-input stay-info-locked-input"
@@ -7314,9 +7118,6 @@ export default function WalkInCheckInWizard({
                               onChange={e => handleDepartureDateChange(e.target.value)}
                               style={{
                                 flex: 1,
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 4px',
                                 background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                                 color: 'var(--text-main)',
                                 WebkitTextFillColor: 'var(--text-main)',
@@ -7329,10 +7130,6 @@ export default function WalkInCheckInWizard({
                               type="time"
                               className="erp-input stay-info-locked-input"
                               style={{
-                                width: 84, flexShrink: 0,
-                                height: 26,
-                                fontSize: 11.5,
-                                padding: '2px 4px',
                                 background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                                 color: 'var(--text-main)',
                                 WebkitTextFillColor: 'var(--text-main)',
@@ -7344,14 +7141,15 @@ export default function WalkInCheckInWizard({
                               disabled={isStayInfoLocked}
                               onChange={e => setCheckOutTime(e.target.value)}
                             />
+                            {checkOutDayName && <span className={form.day} title={`Hari Keberangkatan: ${checkOutDayName}`}>{checkOutDayName.slice(0, 3)}</span>}
                           </div>
                         </div>
                       </div>
 
-                      {/* 1 Baris Penuh: Nights, Adult, Anak >5, Balita */}
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                        <div className="erp-field">
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2, fontWeight: 600 }}>Nights</label>
+                      {/* Nights, Adult, Anak >5, Balita */}
+                      <div className={form.pairs}>
+                        <div className={form.field}>
+                          <label>Nights</label>
                           <input
                             type="number"
                             className="erp-input stay-info-locked-input"
@@ -7359,8 +7157,6 @@ export default function WalkInCheckInWizard({
                             disabled={isStayInfoLocked}
                             onChange={e => handleNightsChange(e.target.value)}
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
                               textAlign: 'center',
                               background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
@@ -7371,8 +7167,8 @@ export default function WalkInCheckInWizard({
                             }}
                           />
                         </div>
-                        <div className="erp-field">
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2, fontWeight: 600 }}>Adult</label>
+                        <div className={form.field}>
+                          <label>Adult</label>
                           <input
                             type="number"
                             className="erp-input stay-info-locked-input"
@@ -7380,8 +7176,6 @@ export default function WalkInCheckInWizard({
                             disabled={isStayInfoLocked}
                             onChange={e => setAdults(Math.max(1, parseInt(e.target.value) || 1))}
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
                               textAlign: 'center',
                               background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
@@ -7392,8 +7186,8 @@ export default function WalkInCheckInWizard({
                             }}
                           />
                         </div>
-                        <div className="erp-field">
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2, fontWeight: 600 }}>Anak &gt;5</label>
+                        <div className={form.field}>
+                          <label>Anak &gt;5</label>
                           <input
                             type="number"
                             className="erp-input stay-info-locked-input"
@@ -7401,8 +7195,6 @@ export default function WalkInCheckInWizard({
                             disabled={isStayInfoLocked}
                             onChange={e => setChildren(Math.max(0, parseInt(e.target.value) || 0))}
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
                               textAlign: 'center',
                               background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
@@ -7413,8 +7205,8 @@ export default function WalkInCheckInWizard({
                             }}
                           />
                         </div>
-                        <div className="erp-field">
-                          <label className="erp-label" style={{ fontSize: 11, marginBottom: 2, fontWeight: 600 }}>Balita</label>
+                        <div className={form.field}>
+                          <label>Balita</label>
                           <input
                             type="number"
                             className="erp-input stay-info-locked-input"
@@ -7422,8 +7214,6 @@ export default function WalkInCheckInWizard({
                             disabled={isStayInfoLocked}
                             onChange={e => setInfants(Math.max(0, parseInt(e.target.value) || 0))}
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
                               textAlign: 'center',
                               background: isStayInfoLocked ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
@@ -7437,25 +7227,10 @@ export default function WalkInCheckInWizard({
                       </div>
 
                       {/* Baris Room Type & Room No Comboboxes */}
-                      <div className="erp-form-row" style={{ gap: 6, marginTop: 6, marginBottom: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1.3fr)' }}>
-                        <div className="erp-field">
-                          <label
-                            className="erp-label"
-                            style={{
-                              fontSize: 11,
-                              marginBottom: 2,
-                              fontWeight: 600,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between'
-                            }}
-                          >
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
                             <span>Room Type</span>
-                            {isReservationInHouse && (
-                              <span className="chip chip-neutral" style={{ fontSize: 8.5, padding: '0 4px', textTransform: 'uppercase' }}>
-                                In-House
-                              </span>
-                            )}
                           </label>
                           <select
                             className="erp-select stay-info-locked-input"
@@ -7470,9 +7245,6 @@ export default function WalkInCheckInWizard({
                                   : 'Pilih Tipe Kamar'
                             }
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
-                              padding: '2px 6px',
                               background: isStayRoomSelectionDisabled ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
                               WebkitTextFillColor: 'var(--text-main)',
@@ -7490,21 +7262,11 @@ export default function WalkInCheckInWizard({
                           </select>
                         </div>
 
-                        <div className="erp-field">
-                          <label
-                            className="erp-label"
-                            style={{
-                              fontSize: 11,
-                              marginBottom: 2,
-                              fontWeight: 600,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between'
-                            }}
-                          >
+                        <div className={form.field}>
+                          <label>
                             <span>Room No</span>
                             {selectedRoom?.floor_number && (
-                              <span style={{ fontSize: 9.5, color: 'var(--text-sub)', fontWeight: 500 }}>
+                              <span style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', fontWeight: 500 }}>
                                 Lt. {selectedRoom.floor_number}
                               </span>
                             )}
@@ -7526,9 +7288,6 @@ export default function WalkInCheckInWizard({
                                   : 'Pilih Nomor Kamar'
                             }
                             style={{
-                              height: 26,
-                              fontSize: 11.5,
-                              padding: '2px 6px',
                               background: (isStayRoomSelectionDisabled || availableRoomsForStay.length === 0) ? 'var(--surface-hover)' : undefined,
                               color: 'var(--text-main)',
                               WebkitTextFillColor: 'var(--text-main)',
@@ -7569,7 +7328,7 @@ export default function WalkInCheckInWizard({
                             padding: '3px 8px',
                             background: 'var(--surface-hover)',
                             borderBottom: '1px solid var(--border)',
-                            fontSize: 11,
+                            fontSize: 'var(--fs)',
                             fontWeight: 700,
                             color: 'var(--text-main)',
                             display: 'flex',
@@ -7585,8 +7344,8 @@ export default function WalkInCheckInWizard({
                             type="button"
                             className="erp-btn erp-btn-primary"
                             style={{
-                              height: 20,
-                              fontSize: 10,
+                              height: 'var(--btn-s)',
+                              fontSize: 'var(--fs-s)',
                               padding: '0 8px',
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -7615,7 +7374,7 @@ export default function WalkInCheckInWizard({
                             flexWrap: 'wrap'
                           }}
                         >
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
                               type="checkbox"
                               checked={taxExemptLuxury}
@@ -7624,7 +7383,7 @@ export default function WalkInCheckInWizard({
                             />
                             <span>Luxury Tax ({taxRates.luxury}%)</span>
                           </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
                               type="checkbox"
                               checked={taxExemptVat}
@@ -7633,45 +7392,45 @@ export default function WalkInCheckInWizard({
                             />
                             <span>VAT ({taxRates.vat}%)</span>
                           </label>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', cursor: 'pointer', userSelect: 'none', color: 'var(--text-main)' }}>
                             <input
                               type="checkbox"
                               checked={taxExemptService}
                               onChange={e => setTaxExemptService(e.target.checked)}
                               style={{ margin: 0, cursor: 'pointer' }}
                             />
-                            <span>Service Charge ({taxRates.service}%)</span>
+                            <span>Service ({taxRates.service}%)</span>
                           </label>
                         </div>
                       </div>
 
                       {/* Section Title: Season & Rate Type Information */}
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-main)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <div style={{ fontSize: 'var(--fs)', fontWeight: 700, color: 'var(--text-main)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <CalendarClock size={12} color="var(--brand)" />
                         <span>Season &amp; Rate Type Information</span>
                       </div>
 
                       {/* 1 Baris: Season, Rate Type, Days */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1.4fr) 56px', gap: 6, marginBottom: 0, alignItems: 'flex-start' }}>
-                        <div className="erp-field" style={{ minWidth: 0, gap: 2 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 0, whiteSpace: 'nowrap' }}>Season</label>
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label title="Tarif kamar mengikuti tanggal musim di Define Tariff">Season</label>
                           <input
                             type="text"
                             className="erp-input"
                             readOnly
                             value={detectedSeason}
                             title={detectedSeason}
-                            style={{ height: 26, fontSize: 11, background: 'var(--surface-hover)', fontWeight: 600, color: 'var(--brand)', padding: '1px 6px', width: '100%', textOverflow: 'ellipsis' }}
+                            style={{ background: 'var(--surface-hover)', fontWeight: 600, color: 'var(--brand)', textOverflow: 'ellipsis' }}
                           />
                         </div>
 
-                        <div className="erp-field" style={{ minWidth: 0, gap: 2 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 0, whiteSpace: 'nowrap' }}>Rate Type</label>
-                          <select
+                        <div className={form.field}>
+                          <label>Rate Type</label>
+                          <div className={form.row}>
+                            <select
                             className="erp-select"
                             value={rateTypeId}
                             onChange={e => handleRateTypeChange(e.target.value)}
-                            style={{ height: 26, fontSize: 11, padding: '1px 4px', width: '100%' }}
                           >
                             {rateTypes.map(rt => (
                               <option key={rt.id} value={rt.id}>
@@ -7679,468 +7438,24 @@ export default function WalkInCheckInWizard({
                               </option>
                             ))}
                           </select>
-                        </div>
-
-                        <div className="erp-field" style={{ width: 56, minWidth: 0, gap: 2 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 0, whiteSpace: 'nowrap' }}>Days</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            readOnly
-                            value={`${rateTypeDuration}d`}
-                            style={{ height: 26, fontSize: 11, background: 'var(--surface-hover)', textAlign: 'center', fontWeight: 600, padding: '1px 2px', width: '100%' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Season & Rate Type PMS Manual Note */}
-                      <div style={{ fontSize: 9.5, color: 'var(--text-sub)', fontStyle: 'italic', marginTop: 2 }}>
-                        * Note: Room Rate can be based on season&apos;s defined date Define Tariff.
-                      </div>
-                    </div>
-
-                    {/* Business Source Settings & Flags Card (Matching Step 3) */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
-                          <Globe size={14} color="var(--brand)" />
-                          <span>Business Source &amp; Flags</span>
-                        </div>
-                      </div>
-
-                      {/* Market Place with Lookup & Add buttons */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <label style={{ width: 85, fontSize: 11, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                          Market Place
-                        </label>
-                        <select
-                          className="erp-select"
-                          value={selectedMarketPlace}
-                          onChange={e => setSelectedMarketPlace(e.target.value)}
-                          style={{ flex: 1, height: 26, fontSize: 11, padding: '1px 6px' }}
-                        >
-                          {!marketPlaces.includes(selectedMarketPlace) && selectedMarketPlace && (
-                            <option value={selectedMarketPlace}>{selectedMarketPlace}</option>
-                          )}
-                          {marketPlaces.map(mp => (
-                            <option key={mp} value={mp}>
-                              {mp}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          title="Lookup Business Source dari Master"
-                          onClick={() => setShowBsLookupModal(true)}
-                          className="erp-btn"
-                          style={{ width: 26, height: 26, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                        >
-                          <FileText size={12} color="var(--brand)" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Tambah Business Source Baru"
-                          onClick={() => setShowAddBsModal(true)}
-                          className="erp-btn"
-                          style={{ width: 26, height: 26, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                        >
-                          <PlusCircle size={12} color="#16a34a" />
-                        </button>
-                      </div>
-
-                      {/* Commission Plan */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <label style={{ width: 85, fontSize: 11, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                          Commission
-                        </label>
-                        <select
-                          className="erp-select"
-                          value={commissionPlan}
-                          onChange={e => setCommissionPlan(e.target.value)}
-                          style={{ flex: 1, height: 26, fontSize: 11, padding: '1px 4px' }}
-                        >
-                          {COMMISSION_PLAN_OPTIONS.map(cp => (
-                            <option key={cp.value} value={cp.value}>
-                              {cp.value}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* Val & Sub Source Row: Sub Source di samping kanan Val */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.05fr) minmax(0, 1.45fr)', gap: 6, alignItems: 'center' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <label style={{ width: 85, fontSize: 11, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                            Val
-                          </label>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1 }}>
-                            <input
-                              type="number"
-                              className="erp-input"
-                              value={commissionValue}
-                              onChange={e => setCommissionValue(parseFloat(e.target.value) || 0)}
-                              style={{ width: '100%', height: 26, fontSize: 11, textAlign: 'center', padding: '1px 4px' }}
-                            />
-                            <span style={{ fontSize: 10, color: 'var(--text-sub)', flexShrink: 0 }}>
-                              {commissionPlan.includes('%') ? '%' : 'IDR'}
-                            </span>
+                            <span className={form.day} title="Lama tarif berlaku">{rateTypeDuration} hari</span>
                           </div>
                         </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <label style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-main)', flexShrink: 0 }}>
-                            Sub Source
-                          </label>
-                          <select
-                            className="erp-select"
-                            value={selectedSubSource}
-                            onChange={e => setSelectedSubSource(e.target.value)}
-                            style={{ flex: 1, height: 26, fontSize: 11, padding: '1px 4px' }}
-                          >
-                            <option value="">-- Sub Source --</option>
-                            {activeSubSources.map(ss => (
-                              <option key={ss} value={ss}>
-                                {ss}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
                       </div>
 
-                      {/* Checkboxes & Flags (Sesuai Spesifikasi PMS Manual) */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, paddingTop: 4, borderTop: '1px dashed var(--border)' }}>
-                        <label
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer', color: 'var(--text-main)' }}
-                          title="Apply the negotiated special rate from this business source"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={applySourceRate}
-                            onChange={e => setApplySourceRate(e.target.checked)}
-                            style={{ margin: 0 }}
-                          />
-                          <span>Apply Source Rate</span>
-                        </label>
-
-                        <label
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer', color: 'var(--text-main)' }}
-                          title="After Check out, if you wish to have Bill Number to be generated, then check mark on the check box."
-                        >
-                          <input
-                            type="checkbox"
-                            checked={flagGenerateBill}
-                            onChange={e => setFlagGenerateBill(e.target.checked)}
-                            style={{ margin: 0 }}
-                          />
-                          <span>Generate Bill No.</span>
-                        </label>
-
-                        <label
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer', color: 'var(--text-main)' }}
-                          title="If you wish to show the room rate and tax on the Registration, then check mark on the check box."
-                        >
-                          <input
-                            type="checkbox"
-                            checked={flagShowRateOnReg}
-                            onChange={e => setFlagShowRateOnReg(e.target.checked)}
-                            style={{ margin: 0 }}
-                          />
-                          <span>Show Rate on the Registration Card</span>
-                        </label>
-
-                        <label
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer', fontWeight: 600, color: flagStopRoomMove ? '#7c3aed' : 'var(--text-main)' }}
-                          title="User can keep a tick on this option, if you do not want to move the guest to any other Room."
-                        >
-                          <input
-                            type="checkbox"
-                            checked={flagStopRoomMove}
-                            onChange={e => setFlagStopRoomMove(e.target.checked)}
-                            style={{ margin: 0, accentColor: '#7c3aed' }}
-                          />
-                          <span>Stop Room Move</span>
-                        </label>
-
-                        <label
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer', color: 'var(--text-main)' }}
-                          title="Suite With: Inter-connecting room dual check-in link"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={suiteWith}
-                            onChange={e => setSuiteWith(e.target.checked)}
-                            style={{ margin: 0 }}
-                          />
-                          <span>Suite With</span>
-                        </label>
-                      </div>
-
-                      {/* Informative Indicator Badges */}
-                      {(suiteWith || flagStopRoomMove) && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
-                          {suiteWith && (
-                            <div
-                              style={{
-                                padding: '4px 8px',
-                                background: 'rgba(16, 185, 129, 0.08)',
-                                border: '1px solid rgba(16, 185, 129, 0.3)',
-                                borderRadius: 4,
-                                fontSize: 10.5,
-                                color: '#065f46',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 5
-                              }}
-                            >
-                              <span>🔗</span>
-                              <span>
-                                <strong>Suite With:</strong> Terhubung dengan{' '}
-                                {connectedRoom ? (
-                                  <strong>Kamar {connectedRoom.room_number} ({connectedRoom.room_type_name})</strong>
-                                ) : (
-                                  <span>kamar inter-connecting yang ditentukan</span>
-                                )}.
-                              </span>
-                            </div>
-                          )}
-
-                          {flagStopRoomMove && (
-                            <div
-                              style={{
-                                padding: '4px 8px',
-                                background: 'rgba(124, 58, 237, 0.08)',
-                                border: '1px solid rgba(124, 58, 237, 0.3)',
-                                borderRadius: 4,
-                                fontSize: 10.5,
-                                color: '#6d28d9',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 5
-                              }}
-                            >
-                              <span>🔒</span>
-                              <span>
-                                <strong>Stop Room Move:</strong> Kamar ini dikunci dan dilarang dipindahkan ke kamar lain oleh resepsionis.
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* ──────────────────────────────────────────────────
-                      KOLOM 3: BILLING, DOCUMENTATION & OPERATIONAL STATUS
-                      ────────────────────────────────────────────────── */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {/* Billing & Folio Calculation Sheet (Compact - PALING ATAS) */}
-                    <div
-                      className="erp-card"
-                      style={{
-                        padding: '8px 10px',
-                        background: 'var(--surface)',
-                        border: '1px solid var(--border)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 5
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 5,
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: 'var(--brand)',
-                          borderBottom: '1px solid var(--border)',
-                          paddingBottom: 4
-                        }}
-                      >
-                        <DollarSign size={13} />
-                        <span>Rate Summary</span>
-                      </div>
-
-                      {/* 2-Column Bordered Calculation Sheet Grid (Matching Reference Accounting Image) */}
-                      <table className="folio-calc-table">
-                        <tbody>
-                          <tr>
-                            <td className="folio-calc-label">Total Charges</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(rateMode === 'inclusive' ? billingCalculations.totalRoomNet : billingCalculations.baseRoomCharge)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Discount</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(roomDiscount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Total Tax</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalTax)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Total Rate</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalRate)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Extra Charges</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.extraCharges)}</td>
-                          </tr>
-                          <tr className="folio-calc-bold">
-                            <td className="folio-calc-label folio-calc-bold">Total</td>
-                            <td className="folio-calc-val folio-calc-bold">Rp {fmtMoney(billingCalculations.total)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Flat Discount</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(flatDiscount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Amount Paid</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.amountPaid)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Deposit</td>
-                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
-                          </tr>
-                          <tr>
-                            <td className="folio-calc-label">Round Off</td>
-                            <td className="folio-calc-val folio-calc-roundoff-val" style={{ padding: '1px 6px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 3 }}>
-                                <span style={{ fontSize: 10, color: 'var(--text-sub)', fontWeight: 600 }}>Rp</span>
-                                <input
-                                  type="text"
-                                  value={roundOffStr}
-                                  onFocus={() => {
-                                    if (roundOff === 0) setRoundOffStr('');
-                                    else setRoundOffStr(String(roundOff));
-                                  }}
-                                  onChange={e => {
-                                    setRoundOffStr(e.target.value);
-                                    const val = parseFloat(e.target.value);
-                                    setRoundOff(isNaN(val) ? 0 : val);
-                                  }}
-                                  onBlur={() => {
-                                    setRoundOffStr(fmtMoney(roundOff));
-                                  }}
-                                  style={{
-                                    width: '100%',
-                                    border: 'none',
-                                    background: 'transparent',
-                                    textAlign: 'right',
-                                    fontSize: 11,
-                                    fontFamily: 'inherit',
-                                    fontWeight: 500,
-                                    outline: 'none',
-                                    padding: 0,
-                                    color: 'inherit',
-                                    fontVariantNumeric: 'tabular-nums'
-                                  }}
-                                  title="Klik & ketik untuk mengubah nilai Round Off penyesuaian tagihan"
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                          <tr className="folio-calc-balance">
-                            <td className="folio-calc-label folio-calc-balance">Balance</td>
-                            <td className="folio-calc-val folio-calc-balance">Rp {fmtMoney(billingCalculations.balance)}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Documentation Information Box */}
-                    <div className="erp-card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700 }}>
-                          <FileText size={13} color="var(--brand)" />
-                          <span>Documentation Info</span>
-                        </div>
-                      </div>
-
-                      {/* Row 1: Folio # & Voucher # */}
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label
-                            className="erp-label"
-                            style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            Folio #
-                            {(!initialReservation || initialReservation.status !== 'in_house') && (
-                              <span
-                                style={{ fontSize: 9, background: 'rgba(239,68,68,0.1)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 600 }}
-                                title="Folio number will be generated automatically after Check In."
-                              >
-                                After C/I
-                              </span>
-                            )}
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={initialReservation?.status === 'in_house' ? docFolioNo : ''}
-                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
-                            onChange={e => setDocFolioNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : '(Generated after Check In)'}
-                            title="Folio number will be generated automatically after Check In."
-                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px', cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
-                          />
-                        </div>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Voucher # (Agent / Corporate)</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docVoucherNo}
-                            onChange={e => setDocVoucherNo(e.target.value)}
-                            placeholder="AGD-99812-JKT"
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
-                      <div className="erp-form-row" style={{ gap: 6, marginBottom: 0 }}>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            Cancellation #
-                            {initialReservation?.status === 'cancelled' && (
-                              <span style={{ fontSize: 9, background: 'rgba(239,68,68,0.12)', color: '#dc2626', borderRadius: 3, padding: '0 4px', fontWeight: 700 }}>CANCELLED</span>
-                            )}
-                          </label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
-                            disabled={initialReservation?.status !== 'cancelled'}
-                            onChange={e => setDocCancellationNo(e.target.value)}
-                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
-                            title="Cancellation number is displayed when a reservation has been cancelled."
-                            style={{ height: 24, fontSize: 11, padding: '1px 6px', cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
-                          />
-                        </div>
-                        <div className="erp-field" style={{ flex: 1 }}>
-                          <label className="erp-label" style={{ fontSize: 10.5, marginBottom: 1 }}>Reg #</label>
-                          <input
-                            type="text"
-                            className="erp-input"
-                            value={docRegistrationNo}
-                            onChange={e => setDocRegistrationNo(e.target.value)}
-                            placeholder="REG-..."
-                            style={{ height: 24, fontSize: 11, fontWeight: 600, padding: '1px 6px' }}
-                          />
-                        </div>
-                      </div>
                     </div>
 
                     {/* Operational Status Indicators (4 Action Icons Grid - Compact) */}
-                    <div className="erp-card" style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div className={`erp-card ${form.card} ${form.fill}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 2 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 700 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs)', fontWeight: 700 }}>
                           <Sparkles size={12} color="var(--brand)" />
                           <span>Operational Actions</span>
                         </div>
                         {todayAlert && (
                           <span
                             style={{
-                              fontSize: 9,
+                              fontSize: 'var(--fs-s)',
                               color: '#b45309',
                               fontWeight: 700,
                               display: 'flex',
@@ -8204,7 +7519,7 @@ export default function WalkInCheckInWizard({
                                     borderRadius: 9999,
                                     background: hasUnread ? '#ef4444' : '#2563eb',
                                     color: '#ffffff',
-                                    fontSize: 8.5,
+                                    fontSize: 'var(--fs-s)',
                                     fontWeight: 800,
                                     display: 'flex',
                                     alignItems: 'center',
@@ -8218,7 +7533,7 @@ export default function WalkInCheckInWizard({
                                 </span>
                               )}
                               <MessageCircle size={15} color={hasMsg ? '#2563eb' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 9.5, fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasMsg ? 700 : 500, color: hasMsg ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                                 Message
                               </span>
                             </button>
@@ -8303,7 +7618,7 @@ export default function WalkInCheckInWizard({
                                     borderRadius: 9999,
                                     background: '#f59e0b',
                                     color: '#ffffff',
-                                    fontSize: 8.5,
+                                    fontSize: 'var(--fs-s)',
                                     fontWeight: 800,
                                     display: 'flex',
                                     alignItems: 'center',
@@ -8316,7 +7631,7 @@ export default function WalkInCheckInWizard({
                                 </span>
                               ) : null}
                               <CalendarClock size={15} color={todayAlert ? '#b45309' : hasFu ? '#d97706' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 9.5, fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasFu ? 700 : 500, color: todayAlert ? '#92400e' : hasFu ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                                 Follow Up
                               </span>
                             </button>
@@ -8364,7 +7679,7 @@ export default function WalkInCheckInWizard({
                                     borderRadius: 9999,
                                     background: '#10b981',
                                     color: '#ffffff',
-                                    fontSize: 8.5,
+                                    fontSize: 'var(--fs-s)',
                                     fontWeight: 800,
                                     display: 'flex',
                                     alignItems: 'center',
@@ -8377,7 +7692,7 @@ export default function WalkInCheckInWizard({
                                 </span>
                               )}
                               <Users size={15} color={hasGrp ? '#059669' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 9.5, fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasGrp ? 700 : 500, color: hasGrp ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                                 Group
                               </span>
                             </button>
@@ -8438,7 +7753,7 @@ export default function WalkInCheckInWizard({
                                 />
                               )}
                               <Sparkles size={15} color={hasHk ? '#9333ea' : 'var(--text-sub)'} />
-                              <span style={{ fontSize: 9.5, fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
+                              <span style={{ fontSize: 'var(--fs-s)', fontWeight: hasHk ? 700 : 500, color: hasHk ? 'var(--text-main)' : 'var(--text-sub)', textAlign: 'center', lineHeight: 1.1 }}>
                                 HK Note
                               </span>
                             </button>
@@ -8446,9 +7761,474 @@ export default function WalkInCheckInWizard({
                         })()}
                       </div>
                     </div>
+                    </div>
+
+                    {/* Sumber bisnis dan aturan */}
+                    <div className={form.col}>
+                    {/* Business Source Settings & Flags Card (Matching Step 3) */}
+                    <div className={`erp-card ${form.card}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                          <Globe size={14} color="var(--brand)" />
+                          <span>Business Source &amp; Flags</span>
+                        </div>
+                      </div>
+
+                      {/* Market Place with Lookup & Add buttons */}
+                      <div className={form.field}>
+                        <label>Market Place</label>
+                        <div className={form.row}>
+                        <select
+                          className="erp-select"
+                          value={selectedMarketPlace}
+                          onChange={e => setSelectedMarketPlace(e.target.value)}
+                          style={{ flex: 1 }}
+                        >
+                          {!marketPlaces.includes(selectedMarketPlace) && selectedMarketPlace && (
+                            <option value={selectedMarketPlace}>{selectedMarketPlace}</option>
+                          )}
+                          {marketPlaces.map(mp => (
+                            <option key={mp} value={mp}>
+                              {mp}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          title="Lookup Business Source dari Master"
+                          onClick={() => setShowBsLookupModal(true)}
+                          className="erp-btn"
+                          style={{ width: 'var(--ctl)', height: 'var(--ctl)', flexShrink: 0, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          <FileText size={12} color="var(--brand)" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Tambah Business Source Baru"
+                          onClick={() => setShowAddBsModal(true)}
+                          className="erp-btn"
+                          style={{ width: 'var(--ctl)', height: 'var(--ctl)', flexShrink: 0, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          <PlusCircle size={12} color="#16a34a" />
+                        </button>
+                        </div>
+                      </div>
+
+                      {/* Commission Plan */}
+                      <div className={form.field}>
+                        <label>Commission</label>
+                        <select
+                          className="erp-select"
+                          value={commissionPlan}
+                          onChange={e => setCommissionPlan(e.target.value)}
+                          style={{ flex: 1 }}
+                        >
+                          {COMMISSION_PLAN_OPTIONS.map(cp => (
+                            <option key={cp.value} value={cp.value}>
+                              {cp.value}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Val & Sub Source */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                        <label>Val</label>
+                          <div className={form.row}>
+                            <input
+                              type="number"
+                              className="erp-input"
+                              value={commissionValue}
+                              onChange={e => setCommissionValue(parseFloat(e.target.value) || 0)}
+                              style={{ textAlign: 'center' }}
+                            />
+                            <span style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', flexShrink: 0 }}>
+                              {commissionPlan.includes('%') ? '%' : 'IDR'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className={form.field}>
+                        <label>Sub Source</label>
+                          <select
+                            className="erp-select"
+                            value={selectedSubSource}
+                            onChange={e => setSelectedSubSource(e.target.value)}
+                            style={{ flex: 1 }}
+                          >
+                            <option value="">-- Sub Source --</option>
+                            {activeSubSources.map(ss => (
+                              <option key={ss} value={ss}>
+                                {ss}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Checkboxes & Flags (Sesuai Spesifikasi PMS Manual) */}
+                      <div style={{ display: 'grid', gap: 'var(--gap)', paddingTop: 5, borderTop: '1px dashed var(--border)' }}>
+                        <label
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', cursor: 'pointer', color: 'var(--text-main)' }}
+                          title="Apply the negotiated special rate from this business source"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={applySourceRate}
+                            onChange={e => setApplySourceRate(e.target.checked)}
+                            style={{ margin: 0 }}
+                          />
+                          <span>Apply Source Rate</span>
+                        </label>
+
+                        <label
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', cursor: 'pointer', color: 'var(--text-main)' }}
+                          title="After Check out, if you wish to have Bill Number to be generated, then check mark on the check box."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={flagGenerateBill}
+                            onChange={e => setFlagGenerateBill(e.target.checked)}
+                            style={{ margin: 0 }}
+                          />
+                          <span>Generate Bill No.</span>
+                        </label>
+
+                        <label
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', cursor: 'pointer', color: 'var(--text-main)' }}
+                          title="If you wish to show the room rate and tax on the Registration, then check mark on the check box."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={flagShowRateOnReg}
+                            onChange={e => setFlagShowRateOnReg(e.target.checked)}
+                            style={{ margin: 0 }}
+                          />
+                          <span>Show Rate on the Registration Card</span>
+                        </label>
+
+                        <label
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', cursor: 'pointer', fontWeight: 600, color: flagStopRoomMove ? '#7c3aed' : 'var(--text-main)' }}
+                          title="User can keep a tick on this option, if you do not want to move the guest to any other Room."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={flagStopRoomMove}
+                            onChange={e => setFlagStopRoomMove(e.target.checked)}
+                            style={{ margin: 0, accentColor: '#7c3aed' }}
+                          />
+                          <span>Stop Room Move</span>
+                        </label>
+
+                        <label
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs)', cursor: 'pointer', color: 'var(--text-main)' }}
+                          title="Suite With: Inter-connecting room dual check-in link"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={suiteWith}
+                            onChange={e => setSuiteWith(e.target.checked)}
+                            style={{ margin: 0 }}
+                          />
+                          <span>Suite With</span>
+                        </label>
+                      </div>
+
+                      {/* Informative Indicator Badges */}
+                      {(suiteWith || flagStopRoomMove) && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
+                          {suiteWith && (
+                            <div
+                              style={{
+                                padding: '4px 8px',
+                                background: 'rgba(16, 185, 129, 0.08)',
+                                border: '1px solid rgba(16, 185, 129, 0.3)',
+                                borderRadius: 4,
+                                fontSize: 'var(--fs-s)',
+                                color: '#065f46',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 5
+                              }}
+                            >
+                              <span>🔗</span>
+                              <span>
+                                <strong>Suite With:</strong>{' '}
+                                {connectedRoom ? (
+                                  <strong title={connectedRoom.room_type_name}>Kamar {connectedRoom.room_number}</strong>
+                                ) : (
+                                  <span>kamar terhubung</span>
+                                )}.
+                              </span>
+                            </div>
+                          )}
+
+                          {flagStopRoomMove && (
+                            <div
+                              style={{
+                                padding: '4px 8px',
+                                background: 'rgba(124, 58, 237, 0.08)',
+                                border: '1px solid rgba(124, 58, 237, 0.3)',
+                                borderRadius: 4,
+                                fontSize: 'var(--fs-s)',
+                                color: '#6d28d9',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 5
+                              }}
+                            >
+                              <span>🔒</span>
+                              <span>
+                                <strong>Stop Room Move:</strong> kamar dikunci
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Release & Extension Rules */}
+                    <div className={`erp-card ${form.card} ${form.fill}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                          <Clock size={13} color="var(--brand)" />
+                          <span>Release &amp; Extension Rules</span>
+                        </div>
+                      </div>
+
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={releaseEnabled}
+                              onChange={e => setReleaseEnabled(e.target.checked)}
+                            />
+                            <span>Release Date</span>
+                          </label>
+                          <input
+                            type="date"
+                            className="erp-input"
+                            value={releaseDate}
+                            disabled={!releaseEnabled}
+                            onChange={e => setReleaseDate(e.target.value)}
+                            title="These features are associated with Reservation and Booking hold deadlines."
+                          />
+                        </div>
+
+                        <div className={form.field}>
+                          <label>Release Amt/%</label>
+                          <input
+                            type="number"
+                            className="erp-input"
+                            value={releaseAmount}
+                            disabled={!releaseEnabled}
+                            onChange={e => setReleaseAmount(parseFloat(e.target.value) || 0)}
+                            placeholder="0"
+                            title="Release amount or percentage required for booking guarantee"
+                          />
+                        </div>
+                      </div>
+
+                      <div className={form.field}>
+                        <label title="Min. Payment/Day To extend Stay">Min. Payment/Day</label>
+                        <div className={form.money}>
+                          <span>Rp</span>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={minPaymentExtend > 0 ? new Intl.NumberFormat('id-ID').format(minPaymentExtend) : ''}
+                            onChange={e => {
+                              const raw = e.target.value.replace(/[^0-9]/g, '');
+                              setMinPaymentExtend(raw ? parseInt(raw, 10) : 0);
+                            }}
+                            placeholder="0"
+                            title="This option can be used to define the minimum payment required from the guest before extending the stay period of the guest."
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+
+                    {/* Tagihan dan dokumen */}
+                    <div className={form.col}>
+                    {/* Billing & Folio Calculation Sheet (Compact - PALING ATAS) */}
+                    <div
+                      className={`erp-card ${form.card}`}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          fontSize: 'var(--fs-t)',
+                          fontWeight: 700,
+                          color: 'var(--brand)',
+                          borderBottom: '1px solid var(--border)',
+                          paddingBottom: 4
+                        }}
+                      >
+                        <DollarSign size={13} />
+                        <span>Rate Summary</span>
+                      </div>
+
+                      {/* 2-Column Bordered Calculation Sheet Grid (Matching Reference Accounting Image) */}
+                      <table className={`folio-calc-table ${form.calc}`}>
+                        <tbody>
+                          <tr>
+                            <td className="folio-calc-label">Total Charges</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(rateMode === 'inclusive' ? billingCalculations.totalRoomNet : billingCalculations.baseRoomCharge)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Discount</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(roomDiscount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Total Tax</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalTax)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Total Rate</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.totalRate)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Extra Charges</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.extraCharges)}</td>
+                          </tr>
+                          <tr className="folio-calc-bold">
+                            <td className="folio-calc-label folio-calc-bold">Total</td>
+                            <td className="folio-calc-val folio-calc-bold">Rp {fmtMoney(billingCalculations.total)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Flat Discount</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(flatDiscount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Amount Paid</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.amountPaid)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Deposit</td>
+                            <td className="folio-calc-val">Rp {fmtMoney(billingCalculations.depositAmount)}</td>
+                          </tr>
+                          <tr>
+                            <td className="folio-calc-label">Round Off</td>
+                            <td className="folio-calc-val folio-calc-roundoff-val" style={{ padding: '1px 6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 3 }}>
+                                <span style={{ fontSize: 'var(--fs-s)', color: 'var(--text-sub)', fontWeight: 600 }}>Rp</span>
+                                <input
+                                  type="text"
+                                  value={roundOffStr}
+                                  onFocus={() => {
+                                    if (roundOff === 0) setRoundOffStr('');
+                                    else setRoundOffStr(String(roundOff));
+                                  }}
+                                  onChange={e => {
+                                    setRoundOffStr(e.target.value);
+                                    const val = parseFloat(e.target.value);
+                                    setRoundOff(isNaN(val) ? 0 : val);
+                                  }}
+                                  onBlur={() => {
+                                    setRoundOffStr(fmtMoney(roundOff));
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    textAlign: 'right',
+                                    fontSize: 'var(--fs)',
+                                    fontFamily: 'inherit',
+                                    fontWeight: 500,
+                                    outline: 'none',
+                                    padding: 0,
+                                    color: 'inherit',
+                                    fontVariantNumeric: 'tabular-nums'
+                                  }}
+                                  title="Klik & ketik untuk mengubah nilai Round Off penyesuaian tagihan"
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                          <tr className="folio-calc-balance">
+                            <td className="folio-calc-label folio-calc-balance">Balance</td>
+                            <td className="folio-calc-val folio-calc-balance">Rp {fmtMoney(billingCalculations.balance)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Documentation Information Box */}
+                    <div className={`erp-card ${form.card} ${form.narrow} ${form.fill}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-t)', fontWeight: 700 }}>
+                          <FileText size={13} color="var(--brand)" />
+                          <span>Documentation Info</span>
+                        </div>
+                      </div>
+
+                      {/* Row 1: Folio # & Voucher # */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
+                            Folio #
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={initialReservation?.status === 'in_house' ? docFolioNo : ''}
+                            disabled={!initialReservation || initialReservation.status !== 'in_house'}
+                            onChange={e => setDocFolioNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'in_house' ? 'FOL-...' : 'Terbit saat Check-In'}
+                            title="Folio number will be generated automatically after Check In."
+                            style={{ fontWeight: 600, cursor: (!initialReservation || initialReservation.status !== 'in_house') ? 'not-allowed' : 'text', color: 'var(--text-main)', WebkitTextFillColor: 'var(--text-main)', opacity: 1, background: (!initialReservation || initialReservation.status !== 'in_house') ? 'var(--surface-hover)' : undefined }}
+                          />
+                        </div>
+                        <div className={form.field}>
+                          <label title="Agent / Corporate">Voucher #</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docVoucherNo}
+                            onChange={e => setDocVoucherNo(e.target.value)}
+                            placeholder="AGD-99812-JKT"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Row 2: Cancellation # & Reg # (di samping kanannya Cancellation #) */}
+                      <div className={form.rows}>
+                        <div className={form.field}>
+                          <label>
+                            Cancellation #
+                          </label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docCancellationNo || (initialReservation?.status === 'cancelled' ? (initialReservation?.cancellation_number || initialReservation?.cancellation_no || '') : '')}
+                            disabled={initialReservation?.status !== 'cancelled'}
+                            onChange={e => setDocCancellationNo(e.target.value)}
+                            placeholder={initialReservation?.status === 'cancelled' ? 'CNL-...' : '(N/A — Not Cancelled)'}
+                            title="Cancellation number is displayed when a reservation has been cancelled."
+                            style={{ cursor: initialReservation?.status === 'cancelled' ? 'text' : 'not-allowed', color: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', WebkitTextFillColor: initialReservation?.status === 'cancelled' ? '#dc2626' : 'var(--text-main)', opacity: 1, fontWeight: initialReservation?.status === 'cancelled' ? 700 : 500, background: initialReservation?.status === 'cancelled' ? undefined : 'var(--surface-hover)' }}
+                          />
+                        </div>
+                        <div className={form.field}>
+                          <label>Reg #</label>
+                          <input
+                            type="text"
+                            className="erp-input"
+                            value={docRegistrationNo}
+                            onChange={e => setDocRegistrationNo(e.target.value)}
+                            placeholder="REG-..."
+                            style={{ fontWeight: 600 }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Room Sharing Tab */}
               {activeTab === 'sharing' && (
@@ -8645,7 +8425,7 @@ export default function WalkInCheckInWizard({
               }}
             >
               {/* Audit Trail Info */}
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 11, color: 'var(--text-sub)', flexWrap: 'nowrap', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 12, color: 'var(--text-sub)', flexWrap: 'nowrap', overflow: 'hidden' }}>
                 {([
                   ['booked_by', 'Booked By'],
                   ['reserved_by', 'Reserved By'],
@@ -8670,7 +8450,7 @@ export default function WalkInCheckInWizard({
                             alignItems: 'center',
                             cursor: 'pointer',
                             color: 'var(--text-main)',
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: 600,
                             maxWidth: 125,
                             whiteSpace: 'nowrap',
@@ -8741,7 +8521,7 @@ export default function WalkInCheckInWizard({
                         flexDirection: 'column'
                       }}
                     >
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Pilihan Cetak / Print
                       </div>
                       {[
@@ -8827,7 +8607,7 @@ export default function WalkInCheckInWizard({
                         overflowY: 'auto'
                       }}
                     >
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Room & Stay Operations
                       </div>
                       <button
@@ -8882,7 +8662,7 @@ export default function WalkInCheckInWizard({
                         <span>Exchange Room (Tukar Kamar){flagStopRoomMove ? ' [Blocked]' : ''}</span>
                       </button>
 
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
                         Financial & Folio Operations
                       </div>
                       <button
@@ -8916,7 +8696,7 @@ export default function WalkInCheckInWizard({
                         <span>Add Allowance (Kredit Koreksi)</span>
                       </button>
 
-                      <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
+                      <div style={{ padding: '6px 12px', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 6 }}>
                         Reminders & Operations
                       </div>
                       <button

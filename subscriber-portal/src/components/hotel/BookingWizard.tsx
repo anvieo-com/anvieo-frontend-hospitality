@@ -1836,15 +1836,13 @@ export default function BookingWizard({
           95% Slide-Over Main Drawer
           ──────────────────────────────────────────────────────── */}
       {isManagementDrawerOpen && (
-        <div className="erp-overlay" style={{ zIndex: 110000 }} onClick={() => setIsManagementDrawerOpen(false)}>
+        <div className="erp-drawer-overlay" style={{ zIndex: 110000 }} onClick={() => setIsManagementDrawerOpen(false)}>
           <div
-            className="erp-drawer erp-drawer-wide"
+            className="erp-drawer erp-drawer-full"
             style={{
-              maxWidth: 1350,
               display: 'flex',
               flexDirection: 'column',
-              background: 'var(--surface)',
-              borderRadius: '8px 0 0 8px'
+              background: 'var(--surface)'
             }}
             onClick={e => e.stopPropagation()}
           >
@@ -1867,7 +1865,7 @@ export default function BookingWizard({
                   <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
                     Group Booking Management — {groupConfirmationNo}
                   </span>
-                  <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: '#10b981', color: '#ffffff', fontWeight: 700 }}>
+                  <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, background: '#10b981', color: '#ffffff', fontWeight: 700 }}>
                     {isConfirmed ? 'CONFIRMED' : 'ACTIVE'}
                   </span>
                 </div>
@@ -1879,15 +1877,15 @@ export default function BookingWizard({
               {/* Financial Snapshot in Header */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>Grand Total</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>Grand Total</div>
                   <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>Rp {fmtMoney(grandTotal)}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>Deposit Terbayar</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>Deposit Terbayar</div>
                   <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981' }}>Rp {fmtMoney(groupDepositAmount)}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-sub)' }}>Sisa Tagihan</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>Sisa Tagihan</div>
                   <div style={{ fontSize: 14, fontWeight: 800, color: '#ef4444' }}>Rp {fmtMoney(Math.max(0, grandTotal - groupDepositAmount))}</div>
                 </div>
                 <button
@@ -1909,7 +1907,7 @@ export default function BookingWizard({
                 onClick={() => setManagementTab('rooms')}
                 style={{
                   padding: '10px 16px',
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: managementTab === 'rooms' ? 700 : 500,
                   border: 'none',
                   borderBottom: `2.5px solid ${managementTab === 'rooms' ? 'var(--brand)' : 'transparent'}`,
@@ -1929,7 +1927,7 @@ export default function BookingWizard({
                 onClick={() => setManagementTab('general')}
                 style={{
                   padding: '10px 16px',
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: managementTab === 'general' ? 700 : 500,
                   border: 'none',
                   borderBottom: `2.5px solid ${managementTab === 'general' ? 'var(--brand)' : 'transparent'}`,
@@ -1949,7 +1947,7 @@ export default function BookingWizard({
                 onClick={() => setManagementTab('remarks')}
                 style={{
                   padding: '10px 16px',
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: managementTab === 'remarks' ? 700 : 500,
                   border: 'none',
                   borderBottom: `2.5px solid ${managementTab === 'remarks' ? 'var(--brand)' : 'transparent'}`,
@@ -1969,7 +1967,7 @@ export default function BookingWizard({
                 onClick={() => setManagementTab('financial')}
                 style={{
                   padding: '10px 16px',
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: managementTab === 'financial' ? 700 : 500,
                   border: 'none',
                   borderBottom: `2.5px solid ${managementTab === 'financial' ? 'var(--brand)' : 'transparent'}`,
@@ -2015,7 +2013,7 @@ export default function BookingWizard({
                       className="erp-btn"
                       onClick={handleAutoAssignAllRooms}
                       title="Otomatis alokasikan nomor kamar fisik yang masih kosong untuk semua tipe kamar"
-                      style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
                     >
                       <Sparkles size={13} color="var(--brand)" /> Auto-Assign All Rooms
                     </button>
@@ -2025,7 +2023,7 @@ export default function BookingWizard({
                       className="erp-btn"
                       onClick={handleMassCheckIn}
                       title="Proses Check-In massal untuk kamar yang dipilih atau seluruh grup"
-                      style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5, background: '#10b981', color: '#ffffff', border: 'none' }}
+                      style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, background: '#10b981', color: '#ffffff', border: 'none' }}
                     >
                       <DoorOpen size={13} /> Mass Check-In
                     </button>
@@ -2035,7 +2033,7 @@ export default function BookingWizard({
                       className="erp-btn"
                       onClick={handleMassCancel}
                       title="Batalkan kamar terpilih"
-                      style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#ef4444' }}
+                      style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#ef4444' }}
                     >
                       <X size={13} /> Cancel Selected
                     </button>
@@ -2044,7 +2042,7 @@ export default function BookingWizard({
 
                 {/* Rooms Table */}
                 <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' }}>
                     <thead>
                       <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)', color: 'var(--text-sub)', fontWeight: 700 }}>
                         <th style={{ padding: '8px 10px', width: 36, textAlign: 'center' }}>
@@ -2054,7 +2052,7 @@ export default function BookingWizard({
                             onChange={e => handleSelectAllGroupRooms(e.target.checked)}
                           />
                         </th>
-                        <th style={{ padding: '8px 10px', width: 110 }}>No. Kamar Fisik</th>
+                        <th style={{ padding: '8px 10px', width: 130, whiteSpace: 'nowrap' }}>No. Kamar Fisik</th>
                         <th style={{ padding: '8px 10px' }}>Tipe Kamar</th>
                         <th style={{ padding: '8px 10px' }}>Nama Tamu / Penghuni</th>
                         <th style={{ padding: '8px 10px', textAlign: 'center' }}>Status</th>
@@ -2093,7 +2091,7 @@ export default function BookingWizard({
                                     Kamar {item.room_number}
                                   </span>
                                 ) : (
-                                  <span style={{ fontSize: 11, color: '#f59e0b', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: 3 }}>
+                                  <span style={{ fontSize: 12, color: '#f59e0b', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: 3 }}>
                                     <AlertTriangle size={11} /> Unassigned
                                   </span>
                                 )}
@@ -2110,13 +2108,13 @@ export default function BookingWizard({
                                     const val = e.target.value;
                                     setGroupCreatedRooms(prev => prev.map(r => r.id === item.id ? { ...r, guest_name: val } : r));
                                   }}
-                                  style={{ height: 26, fontSize: 12, width: '100%', maxWidth: 260 }}
+                                  style={{ height: 28, fontSize: 13, width: '100%', maxWidth: 360 }}
                                 />
                               </td>
                               <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                                 <span
                                   style={{
-                                    fontSize: 10.5,
+                                    fontSize: 12,
                                     padding: '2px 8px',
                                     borderRadius: 4,
                                     fontWeight: 700,
@@ -2139,7 +2137,7 @@ export default function BookingWizard({
                                     setAssignRoomModalItem(item);
                                     setAssignSelectedRoomNumber(item.room_number || '');
                                   }}
-                                  style={{ fontSize: 11, padding: '2px 8px', height: 24 }}
+                                  style={{ fontSize: 12, padding: '2px 10px', height: 28, whiteSpace: 'nowrap' }}
                                 >
                                   Assign Kamar
                                 </button>
@@ -2163,31 +2161,31 @@ export default function BookingWizard({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>Penanggung Jawab / Booked By</label>
-                      <input className="erp-input" value={bookedBy} onChange={e => setBookedBy(e.target.value)} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4 }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>Penanggung Jawab / Booked By</label>
+                      <input className="erp-input" value={bookedBy} onChange={e => setBookedBy(e.target.value)} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4 }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>Perusahaan / Instansi</label>
-                      <input className="erp-input" value={companyName} onChange={e => setCompanyName(e.target.value)} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4 }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>Perusahaan / Instansi</label>
+                      <input className="erp-input" value={companyName} onChange={e => setCompanyName(e.target.value)} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4 }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>No. Handphone PIC</label>
-                      <input className="erp-input" value={contactPhone} onChange={e => setContactPhone(e.target.value)} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4 }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>No. Handphone PIC</label>
+                      <input className="erp-input" value={contactPhone} onChange={e => setContactPhone(e.target.value)} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4 }} />
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>Business Source / Market Place</label>
-                      <input className="erp-input" readOnly value={`${marketPlace} (Voucher: ${voucherNo || '-'})`} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4, background: 'var(--surface-hover)' }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>Business Source / Market Place</label>
+                      <input className="erp-input" readOnly value={`${marketPlace} (Voucher: ${voucherNo || '-'})`} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4, background: 'var(--surface-hover)' }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>Email Konfirmasi</label>
-                      <input className="erp-input" value={contactEmail} onChange={e => setContactEmail(e.target.value)} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4 }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>Email Konfirmasi</label>
+                      <input className="erp-input" value={contactEmail} onChange={e => setContactEmail(e.target.value)} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4 }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-sub)' }}>Alamat Domisili</label>
-                      <input className="erp-input" value={address} onChange={e => setAddress(e.target.value)} style={{ width: '100%', height: 28, fontSize: 12, marginTop: 4 }} />
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-sub)' }}>Alamat Domisili</label>
+                      <input className="erp-input" value={address} onChange={e => setAddress(e.target.value)} style={{ width: '100%', height: 32, fontSize: 13, marginTop: 4 }} />
                     </div>
                   </div>
                 </div>
@@ -2205,20 +2203,20 @@ export default function BookingWizard({
                     <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Guest Remark</label>
                     <textarea
                       className="erp-input"
-                      rows={3}
+                      rows={5}
                       value={remarks.guest}
                       onChange={e => setRemarks(prev => ({ ...prev, guest: e.target.value }))}
-                      style={{ width: '100%', fontSize: 12, marginTop: 4 }}
+                      style={{ width: '100%', height: 'auto', padding: '8px 12px', fontSize: 13, marginTop: 4 }}
                     />
                   </div>
                   <div>
                     <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Billing Remark</label>
                     <textarea
                       className="erp-input"
-                      rows={3}
+                      rows={5}
                       value={remarks.billing}
                       onChange={e => setRemarks(prev => ({ ...prev, billing: e.target.value }))}
-                      style={{ width: '100%', fontSize: 12, marginTop: 4 }}
+                      style={{ width: '100%', height: 'auto', padding: '8px 12px', fontSize: 13, marginTop: 4 }}
                     />
                   </div>
                 </div>
@@ -2318,7 +2316,7 @@ export default function BookingWizard({
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-main)', display: 'block', marginBottom: 6 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)', display: 'block', marginBottom: 6 }}>
                 Pilih Kamar yang Tersedia:
               </label>
               <select
@@ -2368,7 +2366,7 @@ export default function BookingWizard({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
               <div>
-                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-main)' }}>Jumlah Deposit (Rp)</label>
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Jumlah Deposit (Rp)</label>
                 <input
                   type="number"
                   className="erp-input"
@@ -2379,7 +2377,7 @@ export default function BookingWizard({
               </div>
 
               <div>
-                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-main)' }}>Metode Pembayaran</label>
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-main)' }}>Metode Pembayaran</label>
                 <select
                   className="erp-select"
                   style={{ width: '100%', height: 30, fontSize: 12, marginTop: 4 }}
@@ -2464,7 +2462,7 @@ export default function BookingWizard({
                             type="button"
                             className="erp-btn"
                             onClick={() => handleSelectGuestFromDb(g)}
-                            style={{ fontSize: 11, padding: '2px 8px' }}
+                            style={{ fontSize: 12, padding: '2px 8px' }}
                           >
                             Pilih
                           </button>
@@ -2500,7 +2498,7 @@ export default function BookingWizard({
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
               <div>
                 <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>{hotelTitle(hotel)}</div>
-                <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
+                <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>GROUP BOOKING VOUCHER</div>
@@ -2525,7 +2523,7 @@ export default function BookingWizard({
             </div>
 
             {/* Rooms Matrix Table */}
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5, marginBottom: 16 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginBottom: 16 }}>
               <thead>
                 <tr style={{ background: '#f3f4f6', borderBottom: '1.5px solid #d1d5db', textAlign: 'left' }}>
                   <th style={{ padding: '6px 8px' }}>Tipe Kamar</th>
@@ -2557,7 +2555,7 @@ export default function BookingWizard({
             </table>
 
             {/* Terms and Remarks */}
-            <div style={{ background: '#f9fafb', padding: 12, borderRadius: 6, fontSize: 11, border: '1px solid #e5e7eb', marginBottom: 16 }}>
+            <div style={{ background: '#f9fafb', padding: 12, borderRadius: 6, fontSize: 12, border: '1px solid #e5e7eb', marginBottom: 16 }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>Instruksi &amp; Catatan Khusus:</div>
               <div>{remarks.guest || 'Tidak ada catatan tambahan.'}</div>
               <div style={{ marginTop: 4 }}>Billing: {remarks.billing || 'Standard room folio routing.'}</div>

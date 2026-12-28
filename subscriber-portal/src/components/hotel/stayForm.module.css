@@ -1,0 +1,257 @@
+/*
+ * Lembar isian reservasi (detail dari timeline, walk-in, reservasi baru): layar penuh, label di
+ * samping kotak isian, dan muat tanpa digulir. Ukurannya mengikuti tinggi layar lewat variabel
+ * di bawah; jangan menulis height/fontSize sendiri pada kotak isian di dalamnya.
+ */
+.sheet {
+  --ctl: 32px;
+  --btn-s: 26px;
+  --gap: 7px;
+  --lab: 112px;
+  --time-w: 78px;
+  --fs: 13px;
+  --fs-s: 12px;
+  --fs-t: 14px;
+  --card-pad: 10px 14px;
+  --col-gap: 8px;
+  --note-h: 52px;
+}
+
+@media (max-height: 820px) {
+  .sheet {
+    --ctl: 28px;
+    --btn-s: 24px;
+    --gap: 5px;
+    --card-pad: 8px 12px;
+    --fs-t: 13px;
+  }
+}
+
+@media (max-height: 700px) {
+  .sheet {
+    --ctl: 25px;
+    --btn-s: 22px;
+    --gap: 4px;
+    --fs: 12.5px;
+    --card-pad: 6px 10px;
+    --col-gap: 6px;
+    --note-h: 34px;
+  }
+}
+
+.sheet label {
+  white-space: nowrap;
+}
+
+.sheet :global(.erp-input),
+.sheet :global(.erp-select) {
+  height: var(--ctl);
+  padding: 0 8px;
+  font-size: var(--fs);
+}
+
+.sheet textarea:global(.erp-input),
+.sheet textarea:global(.erp-textarea) {
+  height: auto;
+  padding: 6px 8px;
+}
+
+.sheet :global(.erp-input)::placeholder {
+  font-size: var(--fs-s);
+}
+
+.sheet :global(.erp-table) th {
+  font-size: var(--fs-s);
+}
+
+/* ── Kolom ── */
+.cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 0 auto;
+}
+
+/* Kolom masa inap memuat tanggal, jam, dan hari dalam satu baris, jadi lebih lebar */
+.general {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 1fr) minmax(0, 0.92fr);
+}
+
+/* Kolom kedatangan dan kepulangan memuat dua centang di samping tanggal dan jam */
+.travel {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.95fr);
+}
+
+/* Keterangan yang boleh hilang di layar pendek supaya isiannya tetap muat */
+@media (max-height: 700px) {
+  .tip {
+    display: none !important;
+  }
+}
+
+.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--col-gap);
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: var(--card-pad) !important;
+}
+
+/* Kartu berlabel pendek: isiannya lebih panjang */
+.narrow {
+  --lab: 88px;
+}
+
+/* Kartu terakhir tiap kolom mengisi sisa tinggi supaya tepi bawahnya sejajar */
+.fill {
+  flex: 1 0 auto;
+}
+
+/* ── Baris label dan isian ── */
+.field {
+  display: grid;
+  grid-template-columns: var(--lab) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs);
+}
+
+.field > label,
+.label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: var(--fs);
+  font-weight: 500;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+/* Nilai yang hanya dibaca, misalnya tipe kamar */
+.field > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row > :global(.erp-input),
+.row > :global(.erp-select) {
+  flex: 1;
+  width: 0;
+}
+
+.row > input[type='time'] {
+  flex: 0 0 var(--time-w);
+}
+
+/* Tanggal dan jam harus terbaca utuh di kolom sempit */
+.sheet input[type='date'],
+.sheet input[type='time'] {
+  padding: 0 4px 0 7px;
+}
+
+.sheet input[type='date']::-webkit-calendar-picker-indicator,
+.sheet input[type='time']::-webkit-calendar-picker-indicator {
+  margin-left: 2px;
+  padding: 0;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+/* Pilihan centang atau bulatan dalam satu baris */
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--fs);
+}
+
+/* Dua pasang label dan isian dalam satu baris */
+.pairs {
+  --lab: 62px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap) 12px;
+}
+
+.day {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.money {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.money > span {
+  position: absolute;
+  left: 8px;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--text-sub);
+  pointer-events: none;
+}
+
+.money > input:global(.erp-input) {
+  padding-left: 30px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tabel rincian tarif di kolom kanan */
+.calc td {
+  height: calc(var(--ctl) - 5px);
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  font-size: var(--fs) !important;
+  white-space: nowrap;
+}
+
+/* Di layar sempit kolomnya turun menjadi dua, lalu satu, dan boleh digulir */
+@media (max-width: 1180px) {
+  .cols,
+  .general,
+  .travel,
+  .three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .cols,
+  .general,
+  .travel,
+  .three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
