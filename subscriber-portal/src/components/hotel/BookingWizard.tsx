@@ -1,5 +1,7 @@
 'use client';
 
+import { ShiftInformation } from '@/components/hotel/CashierShift';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Calendar, DoorOpen, BedDouble, Globe, Search, RotateCcw, Check, X, ChevronRight,
@@ -938,8 +940,10 @@ export default function BookingWizard({
               </button>
             </div>
 
+            <ShiftInformation />
+
             {/* Wizard Body: Left Steps Sidebar + Right Content */}
-            <div style={{ display: 'flex', flex: 1, minHeight: 490, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
               {/* Left Steps Navigation */}
               <div
                 style={{

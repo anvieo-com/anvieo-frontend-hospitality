@@ -1,5 +1,7 @@
 'use client';
 
+import { ShiftInformation } from '@/components/hotel/CashierShift';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -5156,8 +5158,10 @@ export default function WalkInCheckInWizard({
               </button>
             </div>
 
+            <ShiftInformation />
+
             {/* Wizard Container: Sidebar + Content */}
-            <div style={{ display: 'flex', flex: 1, minHeight: 460, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
               {/* Stepper Sidebar */}
               <div
                 style={{
@@ -7095,6 +7099,8 @@ export default function WalkInCheckInWizard({
                 </span>
               </div>
             )}
+
+            <ShiftInformation />
 
             {/* Tab Bar Navigation (Compact) */}
             <div
