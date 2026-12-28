@@ -1,4 +1,6 @@
 'use client';
+import PlacementFilter from '@/components/PlacementFilter';
+import { addPlacementParams, NO_PLACEMENT } from '@/lib/placement';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
@@ -12,26 +14,14 @@ export default function ReportKaryawanPage() {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const [orgHierarchy, setOrgHierarchy] = useState<any>(null);
-  const [filterOrg, setFilterOrg] = useState('');
-  const [filterWilayah, setFilterWilayah] = useState('');
-  const [filterCabang, setFilterCabang] = useState('');
-
-  const fetchOrgHierarchy = useCallback(async () => {
-    try {
-      const data = await apiRequest('/hrm/karyawan/org-hierarchy');
-      setOrgHierarchy(data);
-    } catch {}
-  }, []);
+  const [place, setPlace] = useState(NO_PLACEMENT);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
-      if (filterOrg) params.set('id_organisasi', filterOrg);
-      if (filterWilayah) params.set('id_wilayah', filterWilayah);
-      if (filterCabang) params.set('id_cabang', filterCabang);
+      addPlacementParams(params, place);
       const qs = params.toString();
       const data = await apiRequest(`/hrm/reports/karyawan${qs ? '?' + qs : ''}`);
       setData(data || []);
@@ -40,9 +30,8 @@ export default function ReportKaryawanPage() {
     } finally {
       setLoading(false);
     }
-  }, [filterOrg, filterWilayah, filterCabang]);
+  }, [place]);
 
-  useEffect(() => { fetchOrgHierarchy(); }, [fetchOrgHierarchy]);
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const filtered = data.filter((item: any) => {
@@ -94,27 +83,7 @@ export default function ReportKaryawanPage() {
       </div>
 
       <div style={{ flexShrink: 0, padding: '0 24px', paddingTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select className="erp-select" value={filterOrg} onChange={e => { setFilterOrg(e.target.value); setFilterWilayah(''); setFilterCabang(''); }}
-          style={{ width: 180 }}>
-          <option value="">Semua Organisasi</option>
-          {(orgHierarchy?.jenis_bisnis || []).map((o: any, i: number) => (
-            <option key={`org-${o.id}-${i}`} value={o.id}>{o.name}</option>
-          ))}
-        </select>
-        <select className="erp-select" value={filterWilayah} onChange={e => { setFilterWilayah(e.target.value); setFilterCabang(''); }}
-          style={{ width: 180 }}>
-          <option value="">Semua Wilayah</option>
-          {(orgHierarchy?.kanwil || []).filter((w: any) => !filterOrg || String(w.parent_id) === filterOrg).map((w: any, i: number) => (
-            <option key={`wil-${w.id}-${i}`} value={w.id}>{w.name}</option>
-          ))}
-        </select>
-        <select className="erp-select" value={filterCabang} onChange={e => setFilterCabang(e.target.value)}
-          style={{ width: 180 }}>
-          <option value="">Semua Cabang</option>
-          {(orgHierarchy?.kancab || []).filter((c: any) => !filterWilayah || String(c.parent_id) === filterWilayah).map((c: any, i: number) => (
-            <option key={`cab-${c.id}-${i}`} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <PlacementFilter value={place} onChange={setPlace} />
         <span style={{ fontSize: 12, color: '#94a3b8' }}>{filtered.length} karyawan</span>
       </div>
 

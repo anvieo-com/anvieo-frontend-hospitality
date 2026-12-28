@@ -1,12 +1,16 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '@/lib/api';
+import Link from 'next/link';
+import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import { Plus, Edit2, Trash2, Search, X, CheckCircle, AlertCircle, Briefcase } from 'lucide-react';
+import { Edit2, Search, X, CheckCircle, AlertCircle, Briefcase, Network } from 'lucide-react';
+
+const ORG_CHART = '/hrm/org/chart';
 
 export default function MasterJobTitlePage() {
-  const { canCreate, canUpdate, canDelete } = usePerm('/hcm/job-kompetensi/master-job-title');
+  const { canUpdate } = usePerm('/hcm/job-kompetensi/master-job-title');
+  const { canRead: canOpenOrgChart } = usePerm(ORG_CHART);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -15,9 +19,8 @@ export default function MasterJobTitlePage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [showModal, setShowModal] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ code: '', name: '', job_level_id: '', job_rank_id: '', description: '', requirements: '', is_active: true });
+  const [editing, setEditing] = useState<any | null>(null);
+  const [form, setForm] = useState({ code: '', job_level_id: '', job_rank_id: '', description: '', requirements: '', is_active: true });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
   const [jobLevels, setJobLevels] = useState<any[]>([]);
@@ -55,51 +58,32 @@ export default function MasterJobTitlePage() {
   useEffect(() => { fetchDropdowns(); }, [fetchDropdowns]);
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openAdd = () => {
-    setEditId(null);
-    setForm({ code: '', name: '', job_level_id: '', job_rank_id: '', description: '', requirements: '', is_active: true });
-    setShowModal(true);
-  };
-
   const openEdit = (item: any) => {
-    setEditId(item.id);
+    setEditing(item);
     setForm({
       code: item.code || '',
-      name: item.name || '',
       job_level_id: item.job_level_id || '',
       job_rank_id: item.job_rank_id || '',
       description: item.description || '',
       requirements: item.requirements || '',
       is_active: item.is_active ?? true,
     });
-    setShowModal(true);
   };
 
   const handleSave = async () => {
-    if (!form.code.trim() || !form.name.trim()) { notify('Kode dan Nama wajib diisi', false); return; }
+    if (!editing) return;
     setSaving(true);
     try {
-      const payload: any = { ...form };
-      if (!payload.job_level_id) delete payload.job_level_id;
-      if (!payload.job_rank_id) delete payload.job_rank_id;
-      if (editId) {
-        await api.put(`/hcm/job-kompetensi/master-job-title/${editId}`, payload);
-      } else {
-        await api.post('/hcm/job-kompetensi/master-job-title', payload);
-      }
-      notify(editId ? 'Berhasil diupdate' : 'Berhasil ditambahkan');
-      setShowModal(false);
+      await api.put(`/hcm/job-kompetensi/master-job-title/${editing.id}`, {
+        ...form,
+        code: form.code.trim() || null,
+        job_level_id: form.job_level_id || null,
+        job_rank_id: form.job_rank_id || null,
+      });
+      notify('Berhasil disimpan');
+      setEditing(null);
       fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal menyimpan', false); } finally { setSaving(false); }
-  };
-
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Hapus job title "${name}"?`)) return;
-    try {
-      await api.delete(`/hcm/job-kompetensi/master-job-title/${id}`);
-      notify('Berhasil dihapus');
-      fetchData();
-    } catch (e: any) { notify(e?.message || 'Gagal menghapus', false); }
+    } catch (e) { notify(apiErrorMessage(e, 'Gagal menyimpan'), false); } finally { setSaving(false); }
   };
 
   return (
@@ -109,8 +93,8 @@ export default function MasterJobTitlePage() {
 
       <div className="erp-topbar">
         <div>
-          <div className="erp-topbar-title">Master Job Title</div>
-          <div className="erp-topbar-sub">Kelola jabatan / posisi</div>
+          <div className="erp-topbar-title">Daftar Jabatan</div>
+          <div className="erp-topbar-sub">Sumber: Struktur Organisasi HR</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div style={{ position: 'relative' }}>
@@ -125,7 +109,7 @@ export default function MasterJobTitlePage() {
             <option value="">Semua Rank</option>
             {jobRanks.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
-          {canCreate && <button className="erp-btn erp-btn-primary" onClick={openAdd}><Plus size={14} /> Tambah</button>}
+          {canOpenOrgChart && <Link className="erp-btn erp-btn-primary" title="Tambah, ubah nama, atau hapus jabatan" style={{ whiteSpace: 'nowrap' }} href={`${ORG_CHART}?tab=positions`}><Network size={14} /> Struktur Organisasi</Link>}
         </div>
       </div>
 
@@ -136,7 +120,8 @@ export default function MasterJobTitlePage() {
               <tr>
                 <th style={{ width: 50 }}>No</th>
                 <th style={{ width: 120 }}>Kode</th>
-                <th>Nama</th>
+                <th>Jabatan</th>
+                <th>Departemen</th>
                 <th style={{ width: 150 }}>Level</th>
                 <th style={{ width: 150 }}>Rank</th>
                 <th style={{ textAlign: 'center', width: 80 }}>Status</th>
@@ -145,14 +130,15 @@ export default function MasterJobTitlePage() {
             </thead>
             <tbody>
               {items.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>
-                  <Briefcase size={32} style={{ opacity: 0.2, marginBottom: 8 }} /><p>Belum ada data</p>
+                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>
+                  <Briefcase size={32} style={{ opacity: 0.2, marginBottom: 8 }} /><p>{search || filterLevel || filterRank ? 'Tidak ada jabatan yang cocok' : 'Belum ada jabatan. Tambahkan lewat Struktur Organisasi di Human Resource.'}</p>
                 </td></tr>
               ) : items.map((item: any, idx: number) => (
                 <tr key={item.id}>
                   <td>{(page - 1) * 20 + idx + 1}</td>
-                  <td style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 12, color: '#2563eb' }}>{item.code}</td>
+                  <td style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 12, color: '#2563eb' }}>{item.code || '-'}</td>
                   <td style={{ fontWeight: 600 }}>{item.name}</td>
+                  <td>{item.department?.name || '-'}</td>
                   <td>{item.job_level?.name || '-'}</td>
                   <td>{item.job_rank?.name || '-'}</td>
                   <td style={{ textAlign: 'center' }}>
@@ -160,8 +146,7 @@ export default function MasterJobTitlePage() {
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                      {canUpdate && <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Edit"><Edit2 size={13} color="#3b82f6" /></button>}
-                      {canDelete && <button className="erp-btn-icon" onClick={() => handleDelete(item.id, item.name)} title="Hapus"><Trash2 size={13} color="#ef4444" /></button>}
+                      {canUpdate && <button className="erp-btn-icon" onClick={() => openEdit(item)} title="Lengkapi"><Edit2 size={13} color="#3b82f6" /></button>}
                     </div>
                   </td>
                 </tr>
@@ -179,22 +164,18 @@ export default function MasterJobTitlePage() {
         </div>
       </div>
 
-      {showModal && (
-        <div className="erp-overlay" onClick={() => setShowModal(false)}>
+      {editing && (
+        <div className="erp-overlay" onClick={() => setEditing(null)}>
           <div className="erp-modal" onClick={e => e.stopPropagation()}>
             <div className="erp-modal-header">
-              <span className="erp-modal-title">{editId ? 'Edit' : 'Tambah'} Job Title</span>
-              <button className="erp-btn-icon" onClick={() => setShowModal(false)}><X size={16} /></button>
+              <span className="erp-modal-title">{editing.name}{editing.department ? ` · ${editing.department.name}` : ''}</span>
+              <button className="erp-btn-icon" onClick={() => setEditing(null)}><X size={16} /></button>
             </div>
             <div className="erp-modal-body">
               <div className="erp-form-row">
                 <div className="erp-field">
-                  <label className="erp-label">Kode <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input className="erp-input" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="JT-001" />
-                </div>
-                <div className="erp-field">
-                  <label className="erp-label">Nama <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input className="erp-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Nama jabatan" />
+                  <label className="erp-label">Kode</label>
+                  <input className="erp-input" value={form.code} maxLength={50} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="JT-001" />
                 </div>
               </div>
               <div className="erp-form-row" style={{ marginTop: 12 }}>
@@ -229,7 +210,7 @@ export default function MasterJobTitlePage() {
               </div>
             </div>
             <div className="erp-modal-footer">
-              <button className="erp-btn" onClick={() => setShowModal(false)}>Batal</button>
+              <button className="erp-btn" onClick={() => setEditing(null)}>Batal</button>
               <button className="erp-btn erp-btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan'}</button>
             </div>
           </div>

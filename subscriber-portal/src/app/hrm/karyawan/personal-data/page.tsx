@@ -13,6 +13,7 @@ import { apiRequest } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import styles from './personal-data.module.css';
 import LoadingOverlay from "@/components/LoadingOverlay";
+import { placementFields } from '@/lib/placement';
 
 // ── Portal-based dropdown to escape all stacking/overflow contexts ──────────
 function DropdownPortal({ anchorRef, children }: { anchorRef: React.RefObject<HTMLDivElement | null>, children: React.ReactNode }) {
@@ -905,94 +906,24 @@ export default function PersonalDataPage() {
               />
             </div>
 
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>Unit Bisnis</label>
-              <Select2 
-                className={styles.filterSelect}
-                value={filterOrg} 
-                onChange={(val) => {
-                  setFilterOrg(val ? String(val) : '');
-                  setFilterWilayah('');
-                  setFilterCabang('');
-                  setFilterGudang('');
-                }}
-                options={[
-                  { value: "", label: "Semua Unit Bisnis" },
-                  ...(masters.organisasi || []).map((o: any) => ({ value: String(o.id), label: o.name }))
-                ]}
-                placeholder="Semua Unit Bisnis"
-              />
-            </div>
-
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>Wilayah</label>
-              <Select2 
-                className={styles.filterSelect}
-                value={filterWilayah} 
-                disabled={!filterOrg}
-                onChange={(val) => {
-                  setFilterWilayah(val ? String(val) : '');
-                  setFilterCabang('');
-                  setFilterGudang('');
-                }}
-                options={[
-                  { value: "", label: "Semua Wilayah" },
-                  ...(masters.wilayah || [])
-                    .filter((w: any) => {
-                      if (!filterOrg) return true;
-                      const org = (masters.organisasi || []).find((o: any) => String(o.id) === filterOrg);
-                      return org && w.jenis_bisnis === org.name;
-                    })
-                    .map((w: any) => ({ value: String(w.id), label: w.name }))
-                ]}
-                placeholder="Semua Wilayah"
-              />
-            </div>
-
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>Cabang</label>
-              <Select2 
-                className={styles.filterSelect}
-                value={filterCabang} 
-                disabled={!filterWilayah}
-                onChange={(val) => {
-                  setFilterCabang(val ? String(val) : '');
-                  setFilterGudang('');
-                }}
-                options={[
-                  { value: "", label: "Semua Cabang" },
-                  ...(masters.cabang || [])
-                    .filter((c: any) => {
-                      if (!filterWilayah) return true;
-                      const wil = (masters.wilayah || []).find((w: any) => String(w.id) === filterWilayah);
-                      return wil && c.id_prov === wil.id_prov && c.jenis_bisnis === wil.jenis_bisnis;
-                    })
-                    .map((c: any) => ({ value: String(c.id), label: c.name }))
-                ]}
-                placeholder="Semua Cabang"
-              />
-            </div>
-
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>Gudang / Workshop</label>
-              <Select2 
-                className={styles.filterSelect}
-                value={filterGudang} 
-                disabled={!filterCabang}
-                onChange={(val) => setFilterGudang(val ? String(val) : '')}
-                options={[
-                  { value: "", label: "Semua Gudang / Workshop" },
-                  ...(masters.gudang || [])
-                    .filter((g: any) => {
-                      if (!filterCabang) return true;
-                      const cab = (masters.cabang || []).find((c: any) => String(c.id) === filterCabang);
-                      return cab && g.id_prov === cab.id_prov && g.id_kab_kota === cab.id_kab_kota;
-                    })
-                    .map((g: any) => ({ value: String(g.id), label: g.name }))
-                ]}
-                placeholder="Semua Gudang / Workshop"
-              />
-            </div>
+            {placementFields(masters, { organisasi: filterOrg, wilayah: filterWilayah, cabang: filterCabang, gudang: filterGudang }).map(field => (
+              <div className={styles.filterGroup} key={field.level}>
+                <label className={styles.filterLabel}>{field.label}</label>
+                <Select2
+                  className={styles.filterSelect}
+                  value={field.value}
+                  onChange={(val) => {
+                    const next = field.pick(val ? String(val) : '');
+                    setFilterOrg(next.organisasi);
+                    setFilterWilayah(next.wilayah);
+                    setFilterCabang(next.cabang);
+                    setFilterGudang(next.gudang);
+                  }}
+                  options={[{ value: '', label: `Semua ${field.label}` }, ...field.options]}
+                  placeholder={`Semua ${field.label}`}
+                />
+              </div>
+            ))}
 
             {(filterApp || filterOrg || filterWilayah || filterCabang || filterGudang) && (
               <button 
@@ -1480,92 +1411,27 @@ export default function PersonalDataPage() {
                       <div className={styles.sectionBody}>
                         <div className={styles.rowGrid} style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
                           
-                          {/* Unit Bisnis */}
-                          <div className={styles.fg}>
-                            <label>Unit Bisnis *</label>
-                            <Select2
-                              value={fd.id_organisasi !== undefined && fd.id_organisasi !== null ? String(fd.id_organisasi) : ''}
-                              onChange={val => {
-                                sf({
-                                  id_organisasi: val ? String(val) : '',
-                                  id_wilayah: '',
-                                  id_cabang: '',
-                                  id_gudang: ''
-                                });
-                              }}
-                              options={(masters.organisasi || []).map((o: any) => ({ value: String(o.id), label: o.name }))}
-                              placeholder="Pilih Unit Bisnis..."
-                              disabled={!!fd.id_organisasi && !!fd.id_wilayah && !!fd.id_cabang && !!fd.id_gudang}
-                            />
-                          </div>
-
-                           {/* Wilayah */}
-                           <div className={styles.fg}>
-                             <label>Wilayah *</label>
-                             <Select2
-                               value={fd.id_wilayah !== undefined && fd.id_wilayah !== null ? String(fd.id_wilayah) : ''}
-                               onChange={val => {
-                                 sf({
-                                   id_wilayah: val ? String(val) : '',
-                                   id_cabang: '',
-                                   id_gudang: ''
-                                 });
-                               }}
-                               options={(masters.wilayah || [])
-                                 .filter((w: any) => {
-                                   const org = (masters.organisasi || []).find((o: any) => String(o.id) === String(fd.id_organisasi));
-                                   return org && w.jenis_bisnis === org.name;
-                                 })
-                                 .map((w: any) => ({ value: String(w.id), label: w.name }))}
-                                placeholder={!fd.id_organisasi ? 'Pilih Unit Bisnis dahulu' : 'Pilih Wilayah...'}
-                                disabled={!!fd.id_organisasi && !!fd.id_wilayah && !!fd.id_cabang && !!fd.id_gudang}
-                             />
-                           </div>
-
-                           {/* Cabang */}
-                           <div className={styles.fg}>
-                             <label>Cabang *</label>
-                             <Select2
-                               value={fd.id_cabang !== undefined && fd.id_cabang !== null ? String(fd.id_cabang) : ''}
-                               onChange={val => {
-                                 sf({
-                                   id_cabang: val ? String(val) : '',
-                                   id_gudang: '',
-                                   timezone: (masters.cabang || []).find((c: any) => String(c.id) === String(val))?.timezone || 'Asia/Jakarta'
-                                 });
-                               }}
-                               options={(masters.cabang || [])
-                                 .filter((c: any) => {
-                                   const wil = (masters.wilayah || []).find((w: any) => String(w.id) === String(fd.id_wilayah));
-                                   return wil && c.id_prov === wil.id_prov && c.jenis_bisnis === wil.jenis_bisnis;
-                                 })
-                                 .map((c: any) => ({ value: String(c.id), label: c.name }))}
-                                placeholder={!fd.id_wilayah ? 'Pilih Wilayah dahulu' : 'Pilih Cabang...'}
-                                disabled={!!fd.id_organisasi && !!fd.id_wilayah && !!fd.id_cabang && !!fd.id_gudang}
-                             />
-                           </div>
-
-                           {/* Gudang / Workshop */}
-                           <div className={styles.fg}>
-                             <label>Gudang / Workshop *</label>
-                             <Select2
-                               value={fd.id_gudang !== undefined && fd.id_gudang !== null ? String(fd.id_gudang) : ''}
-                               onChange={val => {
-                                 sf({
-                                   id_gudang: val ? String(val) : '',
-                                   timezone: (masters.gudang || []).find((g: any) => String(g.id) === String(val))?.timezone || 'Asia/Jakarta'
-                                 });
-                               }}
-                               options={(masters.gudang || [])
-                                 .filter((g: any) => {
-                                   const cab = (masters.cabang || []).find((c: any) => String(c.id) === String(fd.id_cabang));
-                                   return cab && g.id_prov === cab.id_prov && g.id_kab_kota === cab.id_kab_kota && g.jenis_bisnis === cab.jenis_bisnis;
-                                 })
-                                 .map((g: any) => ({ value: String(g.id), label: g.name }))}
-                                placeholder={!fd.id_cabang ? 'Pilih Cabang dahulu' : 'Pilih Gudang...'}
-                                disabled={!!fd.id_organisasi && !!fd.id_wilayah && !!fd.id_cabang && !!fd.id_gudang}
-                             />
-                           </div>
+                          {placementFields(masters, {
+                            organisasi: String(fd.id_organisasi || ''), wilayah: String(fd.id_wilayah || ''),
+                            cabang: String(fd.id_cabang || ''), gudang: String(fd.id_gudang || ''),
+                          }).map(field => (
+                            <div className={styles.fg} key={field.level}>
+                              <label>{field.label}</label>
+                              <Select2
+                                value={field.value}
+                                onChange={val => {
+                                  const next = field.pick(val ? String(val) : '');
+                                  const zone = [...masters.gudang, ...masters.cabang].find((b: any) => String(b.id) === (next.gudang || next.cabang))?.timezone;
+                                  sf({
+                                    id_organisasi: next.organisasi, id_wilayah: next.wilayah, id_cabang: next.cabang, id_gudang: next.gudang,
+                                    ...(zone ? { timezone: zone } : {}),
+                                  });
+                                }}
+                                options={field.options}
+                                placeholder={`Pilih ${field.label}...`}
+                              />
+                            </div>
+                          ))}
 
                           {/* Timezone — hidden, auto-set from cabang/gudang selection */}
                           <input type="hidden" value={fd.timezone || 'Asia/Jakarta'} readOnly />
@@ -2743,62 +2609,26 @@ export default function PersonalDataPage() {
                             <div className={styles.sectionTitle}><h3>Penempatan Baru</h3></div>
                             <div className={styles.sectionBody}>
                               <div className={styles.rowGrid} style={{ gridTemplateColumns: '1fr 1fr' }}>
-                                <div className={styles.fg}>
-                                  <label>Unit Bisnis</label>
-                                  <Select2
-                                    value={mutationForm.new_id_organisasi}
-                                    onChange={val => {
-                                      setMutationForm({...mutationForm, new_id_organisasi: val || '', new_id_wilayah: '', new_id_cabang: '', new_id_gudang: ''});
-                                    }}
-                                    options={(masters.organisasi || []).map((o:any) => ({ value: String(o.id), label: o.name }))}
-                                    placeholder="Pilih Unit Bisnis..."
-                                  />
-                                </div>
-                                <div className={styles.fg}>
-                                  <label>Wilayah</label>
-                                  <Select2
-                                    value={mutationForm.new_id_wilayah}
-                                    disabled={!mutationForm.new_id_organisasi}
-                                    onChange={val => {
-                                      setMutationForm({...mutationForm, new_id_wilayah: val || '', new_id_cabang: '', new_id_gudang: ''});
-                                    }}
-                                    options={(masters.wilayah || []).filter((w:any) => {
-                                      const org = (masters.organisasi || []).find((o:any) => String(o.id) === String(mutationForm.new_id_organisasi));
-                                      return org && w.jenis_bisnis === org.name;
-                                    }).map((w:any) => ({ value: String(w.id), label: w.name }))}
-                                    placeholder={!mutationForm.new_id_organisasi ? 'Pilih Unit Bisnis dahulu' : 'Pilih Wilayah...'}
-                                  />
-                                </div>
-                              </div>
-                              <div className={styles.rowGrid} style={{ gridTemplateColumns: '1fr 1fr' }}>
-                                <div className={styles.fg}>
-                                  <label>Cabang</label>
-                                  <Select2
-                                    value={mutationForm.new_id_cabang}
-                                    disabled={!mutationForm.new_id_wilayah}
-                                    onChange={val => {
-                                      setMutationForm({...mutationForm, new_id_cabang: val || '', new_id_gudang: ''});
-                                    }}
-                                    options={(masters.cabang || []).filter((c:any) => {
-                                      const wil = (masters.wilayah || []).find((w:any) => String(w.id) === String(mutationForm.new_id_wilayah));
-                                      return wil && c.id_prov === wil.id_prov && c.jenis_bisnis === wil.jenis_bisnis;
-                                    }).map((c:any) => ({ value: String(c.id), label: c.name }))}
-                                    placeholder={!mutationForm.new_id_wilayah ? 'Pilih Wilayah dahulu' : 'Pilih Cabang...'}
-                                  />
-                                </div>
-                                <div className={styles.fg}>
-                                  <label>Gudang (Toko)</label>
-                                  <Select2
-                                    value={mutationForm.new_id_gudang}
-                                    disabled={!mutationForm.new_id_cabang}
-                                    onChange={val => setMutationForm({...mutationForm, new_id_gudang: val || ''})}
-                                    options={(masters.gudang || []).filter((g:any) => {
-                                      const cab = (masters.cabang || []).find((c:any) => String(c.id) === String(mutationForm.new_id_cabang));
-                                      return cab && g.id_prov === cab.id_prov && g.id_kab_kota === cab.id_kab_kota;
-                                    }).map((g:any) => ({ value: String(g.id), label: g.name }))}
-                                    placeholder={!mutationForm.new_id_cabang ? 'Pilih Cabang dahulu' : 'Pilih Gudang...'}
-                                  />
-                                </div>
+                                {placementFields(masters, {
+                                  organisasi: mutationForm.new_id_organisasi, wilayah: mutationForm.new_id_wilayah,
+                                  cabang: mutationForm.new_id_cabang, gudang: mutationForm.new_id_gudang,
+                                }).map(field => (
+                                  <div className={styles.fg} key={field.level}>
+                                    <label>{field.label}</label>
+                                    <Select2
+                                      value={field.value}
+                                      onChange={val => {
+                                        const next = field.pick(val ? String(val) : '');
+                                        setMutationForm({
+                                          ...mutationForm, new_id_organisasi: next.organisasi, new_id_wilayah: next.wilayah,
+                                          new_id_cabang: next.cabang, new_id_gudang: next.gudang,
+                                        });
+                                      }}
+                                      options={field.options}
+                                      placeholder="Tidak berubah"
+                                    />
+                                  </div>
+                                ))}
                               </div>
                               <div className={styles.fg}>
                                 <label>Pilih Jabatan (Posisi Baru)</label>

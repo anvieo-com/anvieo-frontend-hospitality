@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   Calendar,
   ChevronDown,
@@ -15,11 +15,12 @@ import {
   AlertCircle,
   X,
   Loader2,
-  Check
 } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
 import styles from './page.module.css';
 import LoadingOverlay from "@/components/LoadingOverlay";
+import PlacementFilter from '@/components/PlacementFilter';
+import { addPlacementParams, NO_PLACEMENT } from '@/lib/placement';
 import { usePerm } from '@/components/PermissionGate';
 
 interface AttendanceLog {
@@ -46,34 +47,6 @@ interface EmployeeAttendance {
   attendance_logs: AttendanceLog[];
 }
 
-interface OrgOption {
-  id: string;
-  name: string;
-}
-
-interface WilayahOption {
-  id: string;
-  name: string;
-  jenis_bisnis: string;
-  id_prov: string;
-}
-
-interface CabangOption {
-  id: string;
-  name: string;
-  jenis_bisnis: string;
-  id_prov: string;
-  id_kab_kota: string;
-}
-
-interface GudangOption {
-  id: string;
-  name: string;
-  jenis_bisnis: string;
-  id_prov: string;
-  id_kab_kota: string;
-}
-
 export default function AttendanceReportPage() {
   const { canPrint } = usePerm('/hrm/reports/attendance');
   const today = new Date();
@@ -88,51 +61,9 @@ export default function AttendanceReportPage() {
 
   const [fromDate, setFromDate] = useState<string>(formatDateString(firstDayOfMonth));
   const [toDate, setToDate] = useState<string>(formatDateString(today));
-  const [selectedOrg, setSelectedOrg] = useState<string>('');
-  const [selectedWilayah, setSelectedWilayah] = useState<string>('');
-  const [selectedCabang, setSelectedCabang] = useState<string>('');
-  const [selectedGudang, setSelectedGudang] = useState<string>('');
+  const [place, setPlace] = useState(NO_PLACEMENT);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const [isOrgDropdownOpen, setIsOrgDropdownOpen] = useState<boolean>(false);
-  const [orgSearchQuery, setOrgSearchQuery] = useState<string>('');
-  const orgDropdownRef = useRef<HTMLDivElement>(null);
-
-  const [isWilayahDropdownOpen, setIsWilayahDropdownOpen] = useState<boolean>(false);
-  const [wilayahSearchQuery, setWilayahSearchQuery] = useState<string>('');
-  const wilayahDropdownRef = useRef<HTMLDivElement>(null);
-
-  const [isCabangDropdownOpen, setIsCabangDropdownOpen] = useState<boolean>(false);
-  const [cabangSearchQuery, setCabangSearchQuery] = useState<string>('');
-  const cabangDropdownRef = useRef<HTMLDivElement>(null);
-
-  const [isGudangDropdownOpen, setIsGudangDropdownOpen] = useState<boolean>(false);
-  const [gudangSearchQuery, setGudangSearchQuery] = useState<string>('');
-  const gudangDropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (orgDropdownRef.current && !orgDropdownRef.current.contains(event.target as Node)) {
-        setIsOrgDropdownOpen(false);
-      }
-      if (wilayahDropdownRef.current && !wilayahDropdownRef.current.contains(event.target as Node)) {
-        setIsWilayahDropdownOpen(false);
-      }
-      if (cabangDropdownRef.current && !cabangDropdownRef.current.contains(event.target as Node)) {
-        setIsCabangDropdownOpen(false);
-      }
-      if (gudangDropdownRef.current && !gudangDropdownRef.current.contains(event.target as Node)) {
-        setIsGudangDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const [orgList, setOrgList] = useState<OrgOption[]>([]);
-  const [wilayahList, setWilayahList] = useState<WilayahOption[]>([]);
-  const [cabangList, setCabangList] = useState<CabangOption[]>([]);
-  const [gudangList, setGudangList] = useState<GudangOption[]>([]);
   const [reportData, setReportData] = useState<EmployeeAttendance[]>([]);
   const [holidays, setHolidays] = useState<HolidayInfo[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -145,26 +76,6 @@ export default function AttendanceReportPage() {
   const [penanggungJawab, setPenanggungJawab] = useState<string>('');
   const [modalValidationError, setModalValidationError] = useState<string>('');
 
-  useEffect(() => {
-    const fetchFilters = async () => {
-      try {
-        const [orgs, wilayahs, cabangs, gudangs] = await Promise.all([
-          apiRequest('/hrm/masters/organisasi').catch(() => []),
-          apiRequest('/hrm/masters/wilayah').catch(() => []),
-          apiRequest('/hrm/masters/cabang').catch(() => []),
-          apiRequest('/hrm/masters/gudang').catch(() => []),
-        ]);
-        if (Array.isArray(orgs)) setOrgList(orgs);
-        if (Array.isArray(wilayahs)) setWilayahList(wilayahs);
-        if (Array.isArray(cabangs)) setCabangList(cabangs);
-        if (Array.isArray(gudangs)) setGudangList(gudangs);
-      } catch (err) {
-        console.error('Gagal mengambil data filter:', err);
-      }
-    };
-    fetchFilters();
-  }, []);
-
   const handleFetchReport = async () => {
     setLoading(true);
     setError(null);
@@ -173,10 +84,7 @@ export default function AttendanceReportPage() {
       const params = new URLSearchParams();
       if (fromDate) params.set('from_date', fromDate);
       if (toDate) params.set('to_date', toDate);
-      if (selectedOrg) params.set('id_organisasi', selectedOrg);
-      if (selectedWilayah) params.set('id_wilayah', selectedWilayah);
-      if (selectedCabang) params.set('id_cabang', selectedCabang);
-      if (selectedGudang) params.set('id_gudang', selectedGudang);
+      addPlacementParams(params, place);
       const qs = params.toString();
       const url = `/hrm/reports/attendance-matrix${qs ? '?' + qs : ''}`;
       const res = await apiRequest(url);
@@ -201,90 +109,6 @@ export default function AttendanceReportPage() {
       setLoading(false);
     }
   };
-
-  const filteredWilayahList = useMemo(() => {
-    if (!selectedOrg) return [];
-    const org = orgList.find(o => String(o.id) === String(selectedOrg));
-    if (!org) return [];
-    const orgName = (org.name || '').toLowerCase();
-    return wilayahList.filter(w => (w.jenis_bisnis || '').toLowerCase() === orgName);
-  }, [selectedOrg, wilayahList, orgList]);
-
-  const filteredCabangList = useMemo(() => {
-    if (selectedWilayah) {
-      const wil = wilayahList.find(w => String(w.id) === String(selectedWilayah));
-      if (!wil) return [];
-      return cabangList.filter(c => String(c.id_prov) === String(wil.id_prov) && (c.jenis_bisnis || '').toLowerCase() === (wil.jenis_bisnis || '').toLowerCase());
-    }
-    if (selectedOrg) {
-      const wilIds = new Set(filteredWilayahList.map(w => String(w.id_prov)));
-      const org = orgList.find(o => String(o.id) === String(selectedOrg));
-      const orgName = (org?.name || '').toLowerCase();
-      return cabangList.filter(c => wilIds.has(String(c.id_prov)) && (c.jenis_bisnis || '').toLowerCase() === orgName);
-    }
-    return [];
-  }, [selectedOrg, selectedWilayah, cabangList, wilayahList, filteredWilayahList, orgList]);
-
-  const selectedOrgName = useMemo(() => {
-    if (!selectedOrg) return '-- Pilih Jenis Bisnis --';
-    const found = orgList.find(o => String(o.id) === String(selectedOrg));
-    return found ? found.name : '-- Pilih Jenis Bisnis --';
-  }, [selectedOrg, orgList]);
-
-  const selectedWilayahName = useMemo(() => {
-    if (!selectedWilayah) return '-- Pilih Wilayah --';
-    const found = filteredWilayahList.find(w => String(w.id) === String(selectedWilayah));
-    return found ? found.name : '-- Pilih Wilayah --';
-  }, [selectedWilayah, filteredWilayahList]);
-
-  const selectedCabangName = useMemo(() => {
-    if (!selectedCabang) return '-- Pilih Cabang --';
-    const found = filteredCabangList.find(c => String(c.id) === String(selectedCabang));
-    return found ? found.name : '-- Pilih Cabang --';
-  }, [selectedCabang, filteredCabangList]);
-
-  const filteredOrgOptions = useMemo(() => {
-    const query = orgSearchQuery.trim().toLowerCase();
-    if (!query) return orgList;
-    return orgList.filter(o => o.name.toLowerCase().includes(query));
-  }, [orgList, orgSearchQuery]);
-
-  const filteredWilayahOptions = useMemo(() => {
-    const query = wilayahSearchQuery.trim().toLowerCase();
-    if (!query) return filteredWilayahList;
-    return filteredWilayahList.filter(w => w.name.toLowerCase().includes(query));
-  }, [filteredWilayahList, wilayahSearchQuery]);
-
-  const filteredCabangOptions = useMemo(() => {
-    const query = cabangSearchQuery.trim().toLowerCase();
-    if (!query) return filteredCabangList;
-    return filteredCabangList.filter(c => c.name.toLowerCase().includes(query));
-  }, [filteredCabangList, cabangSearchQuery]);
-
-  const filteredGudangList = useMemo(() => {
-    if (selectedCabang) {
-      const cab = cabangList.find(c => String(c.id) === String(selectedCabang));
-      if (!cab) return [];
-      return gudangList.filter(g => String(g.id_kab_kota) === String(cab.id_kab_kota) && (g.jenis_bisnis || '').toLowerCase() === (cab.jenis_bisnis || '').toLowerCase());
-    }
-    if (selectedWilayah || selectedOrg) {
-      const cabIds = new Set(filteredCabangList.map(c => String(c.id_kab_kota)));
-      return gudangList.filter(g => cabIds.has(String(g.id_kab_kota)));
-    }
-    return [];
-  }, [selectedOrg, selectedWilayah, selectedCabang, gudangList, cabangList, filteredCabangList]);
-
-  const selectedGudangName = useMemo(() => {
-    if (!selectedGudang) return '-- Pilih Workshop/Gudang --';
-    const found = filteredGudangList.find(g => String(g.id) === String(selectedGudang));
-    return found ? found.name : '-- Pilih Workshop/Gudang --';
-  }, [selectedGudang, filteredGudangList]);
-
-  const filteredGudangOptions = useMemo(() => {
-    const query = gudangSearchQuery.trim().toLowerCase();
-    if (!query) return filteredGudangList;
-    return filteredGudangList.filter(g => g.name.toLowerCase().includes(query));
-  }, [filteredGudangList, gudangSearchQuery]);
 
   const dateRange = useMemo(() => {
     if (!fromDate || !toDate) return [];
@@ -370,11 +194,11 @@ export default function AttendanceReportPage() {
   }, [dateRange]);
 
   const getGroupKey = useCallback((emp: EmployeeAttendance): string => {
-    if (selectedGudang) return emp.gudang_name || 'LAINNYA';
-    if (selectedCabang) return emp.cabang_name || 'LAINNYA';
-    if (selectedWilayah) return emp.wilayah_name || 'LAINNYA';
+    if (place.gudang) return emp.gudang_name || 'LAINNYA';
+    if (place.cabang) return emp.cabang_name || 'LAINNYA';
+    if (place.wilayah) return emp.wilayah_name || 'LAINNYA';
     return emp.org_name || 'LAINNYA';
-  }, [selectedOrg, selectedWilayah, selectedCabang, selectedGudang]);
+  }, [place]);
 
   const groupedEmployees = useMemo(() => {
     const groups: Record<string, EmployeeAttendance[]> = {};
@@ -487,10 +311,7 @@ export default function AttendanceReportPage() {
   const handleResetFilters = () => {
     setFromDate(formatDateString(firstDayOfMonth));
     setToDate(formatDateString(today));
-    setSelectedOrg('');
-    setSelectedWilayah('');
-    setSelectedCabang('');
-    setSelectedGudang('');
+    setPlace(NO_PLACEMENT);
     setSearchQuery('');
     setReportData([]);
     setHolidays([]);
@@ -735,290 +556,7 @@ export default function AttendanceReportPage() {
             />
           </div>
 
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>Jenis Bisnis:</span>
-            <div className={styles.comboboxContainer} ref={orgDropdownRef}>
-              <div
-                className={`${styles.comboboxTrigger} ${isOrgDropdownOpen ? styles.comboboxTriggerActive : ''}`}
-                onClick={() => {
-                  setIsOrgDropdownOpen(!isOrgDropdownOpen);
-                  setOrgSearchQuery('');
-                }}
-              >
-                <span className={styles.comboboxValue}>
-                  {selectedOrgName}
-                </span>
-                <ChevronDown className={`${styles.comboboxTriggerIcon} ${isOrgDropdownOpen ? styles.comboboxTriggerIconOpen : ''}`} size={16} />
-              </div>
-
-              {isOrgDropdownOpen && (
-                <div className={styles.comboboxPopover}>
-                  <div className={styles.comboboxSearchWrapper}>
-                    <input
-                      type="text"
-                      className={styles.comboboxSearchInput}
-                      placeholder="Cari jenis bisnis..."
-                      value={orgSearchQuery}
-                      onChange={e => setOrgSearchQuery(e.target.value)}
-                      autoFocus
-                    />
-                  </div>
-                  <div className={styles.comboboxList}>
-                    {('semua jenis bisnis'.includes(orgSearchQuery.trim().toLowerCase()) || !orgSearchQuery) && (
-                      <div
-                        className={`${styles.comboboxItem} ${selectedOrg === '' ? styles.comboboxItemActive : ''}`}
-                        onClick={() => {
-                          setSelectedOrg('');
-                          setSelectedWilayah('');
-                          setSelectedCabang('');
-                          setSelectedGudang('');
-                          setIsOrgDropdownOpen(false);
-                        }}
-                      >
-                        <span>Semua Jenis Bisnis</span>
-                        {selectedOrg === '' && <Check className={styles.comboboxItemCheck} size={14} />}
-                      </div>
-                    )}
-                    {filteredOrgOptions.length > 0 ? (
-                      filteredOrgOptions.map((o, oi) => (
-                        <div
-                          key={`o-${o.id}-${oi}`}
-                          className={`${styles.comboboxItem} ${String(selectedOrg) === String(o.id) ? styles.comboboxItemActive : ''}`}
-                          onClick={() => {
-                            setSelectedOrg(String(o.id));
-                            setSelectedWilayah('');
-                            setSelectedCabang('');
-                            setSelectedGudang('');
-                            setIsOrgDropdownOpen(false);
-                          }}
-                        >
-                          <span>{o.name}</span>
-                          {String(selectedOrg) === String(o.id) && <Check className={styles.comboboxItemCheck} size={14} />}
-                        </div>
-                      ))
-                    ) : (
-                      !('semua organisasi'.includes(orgSearchQuery.trim().toLowerCase())) && (
-                        <div className={styles.comboboxEmpty}>
-                          Tidak ada jenis bisnis cocok
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>Wilayah:</span>
-            <div className={styles.comboboxContainer} ref={wilayahDropdownRef}>
-              <div
-                className={`${styles.comboboxTrigger} ${isWilayahDropdownOpen ? styles.comboboxTriggerActive : ''}`}
-                onClick={() => {
-                  setIsWilayahDropdownOpen(!isWilayahDropdownOpen);
-                  setWilayahSearchQuery('');
-                }}
-              >
-                <span className={styles.comboboxValue}>
-                  {selectedWilayahName}
-                </span>
-                <ChevronDown className={`${styles.comboboxTriggerIcon} ${isWilayahDropdownOpen ? styles.comboboxTriggerIconOpen : ''}`} size={16} />
-              </div>
-
-              {isWilayahDropdownOpen && (
-                <div className={styles.comboboxPopover}>
-                  <div className={styles.comboboxSearchWrapper}>
-                    <input
-                      type="text"
-                      className={styles.comboboxSearchInput}
-                      placeholder="Cari wilayah..."
-                      value={wilayahSearchQuery}
-                      onChange={e => setWilayahSearchQuery(e.target.value)}
-                      autoFocus
-                    />
-                  </div>
-                  <div className={styles.comboboxList}>
-                    {('semua wilayah'.includes(wilayahSearchQuery.trim().toLowerCase()) || !wilayahSearchQuery) && (
-                      <div
-                        className={`${styles.comboboxItem} ${selectedWilayah === '' ? styles.comboboxItemActive : ''}`}
-                        onClick={() => {
-                          setSelectedWilayah('');
-                          setSelectedCabang('');
-                          setSelectedGudang('');
-                          setIsWilayahDropdownOpen(false);
-                        }}
-                      >
-                        <span>Semua Wilayah</span>
-                        {selectedWilayah === '' && <Check className={styles.comboboxItemCheck} size={14} />}
-                      </div>
-                    )}
-                    {filteredWilayahOptions.length > 0 ? (
-                      filteredWilayahOptions.map((w, wi) => (
-                        <div
-                          key={`w-${w.id}-${wi}`}
-                          className={`${styles.comboboxItem} ${String(selectedWilayah) === String(w.id) ? styles.comboboxItemActive : ''}`}
-                          onClick={() => {
-                            setSelectedWilayah(String(w.id));
-                            setSelectedCabang('');
-                            setSelectedGudang('');
-                            setIsWilayahDropdownOpen(false);
-                          }}
-                        >
-                          <span>{w.name}</span>
-                          {String(selectedWilayah) === String(w.id) && <Check className={styles.comboboxItemCheck} size={14} />}
-                        </div>
-                      ))
-                    ) : (
-                      !('semua wilayah'.includes(wilayahSearchQuery.trim().toLowerCase())) && (
-                        <div className={styles.comboboxEmpty}>
-                          Tidak ada wilayah cocok
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>Cabang:</span>
-            <div className={styles.comboboxContainer} ref={cabangDropdownRef}>
-              <div
-                className={`${styles.comboboxTrigger} ${isCabangDropdownOpen ? styles.comboboxTriggerActive : ''}`}
-                onClick={() => {
-                  setIsCabangDropdownOpen(!isCabangDropdownOpen);
-                  setCabangSearchQuery('');
-                }}
-              >
-                <span className={styles.comboboxValue}>
-                  {selectedCabangName}
-                </span>
-                <ChevronDown className={`${styles.comboboxTriggerIcon} ${isCabangDropdownOpen ? styles.comboboxTriggerIconOpen : ''}`} size={16} />
-              </div>
-
-              {isCabangDropdownOpen && (
-                <div className={styles.comboboxPopover}>
-                  <div className={styles.comboboxSearchWrapper}>
-                    <input
-                      type="text"
-                      className={styles.comboboxSearchInput}
-                      placeholder="Cari cabang..."
-                      value={cabangSearchQuery}
-                      onChange={e => setCabangSearchQuery(e.target.value)}
-                      autoFocus
-                    />
-                  </div>
-                  <div className={styles.comboboxList}>
-                    {('semua cabang'.includes(cabangSearchQuery.trim().toLowerCase()) || !cabangSearchQuery) && (
-                      <div
-                        className={`${styles.comboboxItem} ${selectedCabang === '' ? styles.comboboxItemActive : ''}`}
-                        onClick={() => {
-                          setSelectedCabang('');
-                          setSelectedGudang('');
-                          setIsCabangDropdownOpen(false);
-                        }}
-                      >
-                        <span>Semua Cabang</span>
-                        {selectedCabang === '' && <Check className={styles.comboboxItemCheck} size={14} />}
-                      </div>
-                    )}
-                    {filteredCabangOptions.length > 0 ? (
-                      filteredCabangOptions.map((c, ci) => (
-                        <div
-                          key={`c-${c.id}-${ci}`}
-                          className={`${styles.comboboxItem} ${String(selectedCabang) === String(c.id) ? styles.comboboxItemActive : ''}`}
-                          onClick={() => {
-                            setSelectedCabang(String(c.id));
-                            setSelectedGudang('');
-                            setIsCabangDropdownOpen(false);
-                          }}
-                        >
-                          <span>{c.name}</span>
-                          {String(selectedCabang) === String(c.id) && <Check className={styles.comboboxItemCheck} size={14} />}
-                        </div>
-                      ))
-                    ) : (
-                      !('semua cabang'.includes(cabangSearchQuery.trim().toLowerCase())) && (
-                        <div className={styles.comboboxEmpty}>
-                          Tidak ada cabang cocok
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Gudang / Workshop Filter */}
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>Workshop:</span>
-            <div className={styles.comboboxContainer} ref={gudangDropdownRef}>
-              <div
-                className={`${styles.comboboxTrigger} ${isGudangDropdownOpen ? styles.comboboxTriggerActive : ''}`}
-                onClick={() => {
-                  setIsGudangDropdownOpen(!isGudangDropdownOpen);
-                  setGudangSearchQuery('');
-                }}
-              >
-                <span className={styles.comboboxValue}>
-                  {selectedGudangName}
-                </span>
-                <ChevronDown className={`${styles.comboboxTriggerIcon} ${isGudangDropdownOpen ? styles.comboboxTriggerIconOpen : ''}`} size={16} />
-              </div>
-
-              {isGudangDropdownOpen && (
-                <div className={styles.comboboxPopover}>
-                  <div className={styles.comboboxSearchWrapper}>
-                    <input
-                      type="text"
-                      className={styles.comboboxSearchInput}
-                      placeholder="Cari workshop/gudang..."
-                      value={gudangSearchQuery}
-                      onChange={e => setGudangSearchQuery(e.target.value)}
-                      autoFocus
-                    />
-                  </div>
-                  <div className={styles.comboboxList}>
-                    {('semua gudang'.includes(gudangSearchQuery.trim().toLowerCase()) || !gudangSearchQuery) && (
-                      <div
-                        className={`${styles.comboboxItem} ${selectedGudang === '' ? styles.comboboxItemActive : ''}`}
-                        onClick={() => {
-                          setSelectedGudang('');
-                          setIsGudangDropdownOpen(false);
-                        }}
-                      >
-                        <span>Semua Workshop/Gudang</span>
-                        {selectedGudang === '' && <Check className={styles.comboboxItemCheck} size={14} />}
-                      </div>
-                    )}
-                    {filteredGudangOptions.length > 0 ? (
-                      filteredGudangOptions.map((g, gi) => (
-                        <div
-                          key={`g-${g.id}-${gi}`}
-                          className={`${styles.comboboxItem} ${String(selectedGudang) === String(g.id) ? styles.comboboxItemActive : ''}`}
-                          onClick={() => {
-                            setSelectedGudang(String(g.id));
-                            setIsGudangDropdownOpen(false);
-                          }}
-                        >
-                          <span>{g.name}</span>
-                          {String(selectedGudang) === String(g.id) && <Check className={styles.comboboxItemCheck} size={14} />}
-                        </div>
-                      ))
-                    ) : (
-                      !('semua gudang'.includes(gudangSearchQuery.trim().toLowerCase())) && (
-                        <div className={styles.comboboxEmpty}>
-                          Tidak ada workshop/gudang cocok
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <PlacementFilter value={place} onChange={setPlace} />
 
           <div className={styles.actionButtonGroup}>
             <button

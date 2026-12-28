@@ -1629,9 +1629,6 @@
     [style*="border-right: 1px solid rgb(199, 210, 254)"]
   ):not(:where([data-keep-color], [data-keep-color] *, [data-paper], [data-paper] *, .rc-print-area, .rc-print-area *)) { border-right-color: color-mix(in srgb, #6366f1 38%, #0f172a) !important; }
   [data-theme="dark"] :is(
-    [style*="border-bottom: 1px solid rgb(224, 231, 255)"]
-  ):not(:where([data-keep-color], [data-keep-color] *, [data-paper], [data-paper] *, .rc-print-area, .rc-print-area *)) { border-bottom-color: color-mix(in srgb, #6366f1 38%, #0f172a) !important; }
-  [data-theme="dark"] :is(
     [style*="border: 1px solid rgb(221, 221, 221)"],
     [style*="border: 2px solid rgb(221, 221, 221)"],
     [style*="border: 1px dashed rgb(221, 221, 221)"],
