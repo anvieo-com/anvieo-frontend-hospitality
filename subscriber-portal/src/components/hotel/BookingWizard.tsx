@@ -17,11 +17,13 @@ import {
 import WizardShell from '@/components/hotel/WizardShell';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useGuestBlock } from '@/components/hotel/useGuestBlock';
+import { commissionPlanName } from '@/lib/commissionPlan';
 import { defaultBusinessSource } from '@/lib/hotelStaff';
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
 import { splitNights, useStayOptions, useTariffQuotes } from '@/lib/useStayTariff';
-import { hotelContactLine, hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
+import { useHotelIdentity } from '@/lib/hotelIdentity';
+import { date, DocumentStyle, Field, Letterhead } from './hotelDocument';
 import { paymentMethodOf } from '@/lib/hotelPayment';
 import { DEFAULT_TAX_RATES, nightlyRatesPayload, priceNights, ratesPerNight, taxRatesFromConfig, type NightRates } from '@/lib/stayRules';
 import { usePerm } from '@/components/PermissionGate';
@@ -665,7 +667,9 @@ export default function BookingWizard({
           rate_type_id: rateTypeId,
           discount_plan: selectedDiscountPlanId,
           discount_amount: discountAmount,
-          commission_plan: commissionPlan,
+          commission_plan: commissionPlanName(commissionPlan),
+          business_source_id: selectedBusinessSourceId,
+          business_source: businessSources.find(b => b.id === selectedBusinessSourceId)?.name || '',
           commission_value: commissionValue,
           voucher_no: voucherNo,
           release_before_days: isReleaseBeforeActive ? releaseBeforeDays : 0,
@@ -2492,104 +2496,63 @@ export default function BookingWizard({
           ──────────────────────────────────────────────────────── */}
       {isVoucherModalOpen && (
         <ReportPreviewSlider title="Group Booking Voucher" onClose={() => setIsVoucherModalOpen(false)}>
-          <div data-paper data-keep-color style={{ display: 'flex', flexDirection: 'column', background: '#ffffff', color: '#111827', flexShrink: 0 }}>
-            {/* Printable Letterhead */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16 }}>
-              <div>
-                {hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:58,maxWidth:100,objectFit:"contain"}}/>}
-                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: -0.5, color: '#1d4ed8' }}>{hotelTitle(hotel)}</div>
-                <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>{[hotel.address, hotelContactLine(hotel)].filter(Boolean).join(' · ')}</div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 16, fontWeight: 800 }}>GROUP BOOKING VOUCHER</div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8', marginTop: 2 }}>{groupConfirmationNo}</div>
-                <div style={{color:"#475569",fontWeight:700}}>{groupConfirmationNo ? "BOOKING TERSIMPAN" : "DRAFT — Belum disimpan"}</div>
-              </div>
+          <div className="hr-report">
+            <DocumentStyle />
+            <Letterhead hotel={hotel} />
+            <h1>Group Booking Voucher</h1>
+            <p className="hr-subtitle">{groupConfirmationNo ? 'Booking tersimpan' : 'DRAFT — Belum disimpan'}</p>
+            <div className="hr-guest-grid">
+              <Field label="No. Booking Grup" value={groupConfirmationNo || 'Terbit saat disimpan'} /><Field label="Sumber / Market Place" value={marketPlace} />
+              <Field label="Penanggung Jawab" value={bookedBy} /><Field label="Perusahaan / B2B" value={companyName} />
+              <Field label="No. Handphone" value={contactPhone} /><Field label="Email" value={contactEmail} />
+              <Field label="Check-In" value={`${date(checkInDate)} ${hotel.checkin_time}`} /><Field label="Check-Out" value={`${date(checkOutDate)} ${hotel.checkout_time}`} />
+              <Field label="Durasi" value={`${nights} malam`} /><Field label="Billing" value={remarks.billing} />
             </div>
 
-            {/* Voucher Details Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, fontSize: 12, marginBottom: 16 }}>
-              <div>
-                <div><strong>Penanggung Jawab:</strong> {bookedBy}</div>
-                <div><strong>Perusahaan / B2B:</strong> {companyName || '-'}</div>
-                <div><strong>No. Handphone:</strong> {contactPhone || '-'}</div>
-                <div><strong>Email:</strong> {contactEmail || '-'}</div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div><strong>Tanggal Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
-                <div><strong>Tanggal Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
-                <div><strong>Durasi Menginap:</strong> {nights} Malam</div>
-                <div><strong>Sumber / Market Place:</strong> {marketPlace}</div>
-              </div>
-            </div>
-
-            {/* Saved group voucher uses reservation amounts returned from server; draft uses quoted matrix. */}
+            {/* Booking tersimpan memakai angka reservasi dari server; draf memakai matriks penawaran. */}
             {groupConfirmationNo ? (
-              <table style={{width:'100%',borderCollapse:'collapse',fontSize:11,marginBottom:16}}>
-                <thead><tr style={{background:'#f1f5f9',borderBottom:'2px solid #111827'}}>
-                  {['Tamu / kamar','Tipe kamar','Arrival / Departure','Status','Total reservasi'].map(h=><th key={h} style={{padding:8,textAlign:'left'}}>{h}</th>)}
-                </tr></thead>
-                <tbody>{groupCreatedRooms.map(r=><tr key={r.id} style={{borderBottom:'1px solid #e5e7eb'}}>
-                  <td style={{padding:8}}>{r.guest_name}<br/>{r.room_number || 'Belum dialokasikan'}</td>
-                  <td style={{padding:8}}>{r.room_type_name}</td><td style={{padding:8}}>{r.check_in_date}<br/>{r.check_out_date}</td>
-                  <td style={{padding:8}}>{r.status}</td><td style={{padding:8,textAlign:'right'}}>Rp {fmtMoney(r.rate*r.nights)}</td>
-                </tr>)}
-                {!groupCreatedRooms.length && <tr><td colSpan={5} style={{padding:12}}>Rincian reservasi grup belum dimuat. Buka reservasi yang tersimpan untuk melihat data resmi.</td></tr>}
-                {groupCreatedRooms.length > 0 && <tr style={{borderTop:'2px solid #111827',fontWeight:800}}><td colSpan={4} style={{padding:8,textAlign:'right'}}>Total reservasi aktif (estimasi)</td><td style={{padding:8,textAlign:'right'}}>Rp {fmtMoney(groupCreatedRooms.filter(r=>!['cancelled','no_show','void'].includes(r.status)).reduce((n,r)=>n+r.rate*r.nights,0))}</td></tr>}
+              <table className="hr-table">
+                <thead><tr><th>Kamar</th><th>Tamu</th><th>Tipe Kamar</th><th>Arrival</th><th>Departure</th><th>Status</th><th className="hr-money">Total (IDR)</th></tr></thead>
+                <tbody>
+                  {groupCreatedRooms.map(r => (
+                    <tr key={r.id}>
+                      <td>{r.room_number || 'Belum dialokasikan'}</td><td>{r.guest_name}</td><td>{r.room_type_name}</td>
+                      <td>{date(r.check_in_date)}</td><td>{date(r.check_out_date)}</td><td>{r.status}</td>
+                      <td className="hr-money">{fmtMoney(r.rate * r.nights)}</td>
+                    </tr>
+                  ))}
+                  {!groupCreatedRooms.length && <tr><td colSpan={7}>Rincian reservasi grup belum dimuat. Buka reservasi yang tersimpan untuk melihat data resmi.</td></tr>}
                 </tbody>
+                {groupCreatedRooms.length > 0 && (
+                  <tfoot><tr>
+                    <td colSpan={6}>Total reservasi aktif (estimasi)</td>
+                    <td className="hr-money">{fmtMoney(groupCreatedRooms.filter(r => !['cancelled', 'no_show', 'void'].includes(r.status)).reduce((n, r) => n + r.rate * r.nights, 0))}</td>
+                  </tr></tfoot>
+                )}
               </table>
             ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginBottom: 16 }}>
-              <thead>
-                <tr style={{ background: '#f3f4f6', borderBottom: '1.5px solid #d1d5db', textAlign: 'left' }}>
-                  <th style={{ padding: '6px 8px' }}>Tipe Kamar</th>
-                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>Jumlah Kamar</th>
-                  <th style={{ padding: '6px 8px', textAlign: 'right' }}>Tarif / Malam</th>
-                  <th style={{ padding: '6px 8px', textAlign: 'right' }}>Subtotal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {roomInventoryMatrix.filter(r => r.qty > 0).map(r => (
-                  <tr key={r.room_type_id} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                    <td style={{ padding: '6px 8px', fontWeight: 600 }}>{r.room_type_name}</td>
-                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{r.qty} Kamar</td>
-                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>Rp {fmtMoney(r.rate)}</td>
-                    <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>Rp {fmtMoney(r.subtotal_stay)}</td>
-                  </tr>
-                ))}
-                {discountAmount > 0 && (
-                  <tr style={{ borderBottom: '1px solid #e5e7eb', color: '#16a34a' }}>
-                    <td colSpan={3} style={{ padding: '6px 8px', textAlign: 'right' }}>Diskon Rombongan:</td>
-                    <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>- Rp {fmtMoney(discountAmount)}</td>
-                  </tr>
-                )}
-                <tr style={{ borderTop: '2px solid #111827', fontWeight: 800, fontSize: 13 }}>
-                  <td colSpan={3} style={{ padding: '8px 8px', textAlign: 'right' }}>GRAND TOTAL:</td>
-                  <td style={{ padding: '8px 8px', textAlign: 'right', color: '#1d4ed8' }}>Rp {fmtMoney(grandTotal)}</td>
-                </tr>
-              </tbody>
-            </table>
-
+              <table className="hr-table">
+                <thead><tr><th>Tipe Kamar</th><th className="hr-money">Jumlah Kamar</th><th className="hr-money">Tarif / Malam</th><th className="hr-money">Subtotal (IDR)</th></tr></thead>
+                <tbody>
+                  {roomInventoryMatrix.filter(r => r.qty > 0).map(r => (
+                    <tr key={r.room_type_id}>
+                      <td>{r.room_type_name}</td><td className="hr-money">{r.qty}</td>
+                      <td className="hr-money">{fmtMoney(r.rate)}</td><td className="hr-money">{fmtMoney(r.subtotal_stay)}</td>
+                    </tr>
+                  ))}
+                  {discountAmount > 0 && <tr><td colSpan={3}>Diskon Rombongan</td><td className="hr-money">-{fmtMoney(discountAmount)}</td></tr>}
+                </tbody>
+                <tfoot><tr><td colSpan={3}>Grand Total</td><td className="hr-money">{fmtMoney(grandTotal)}</td></tr></tfoot>
+              </table>
             )}
-            {/* Terms and Remarks */}
-            <div style={{ background: '#f9fafb', padding: 12, borderRadius: 6, fontSize: 12, border: '1px solid #e5e7eb', marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Instruksi &amp; Catatan Khusus:</div>
-              <div>{remarks.guest || 'Tidak ada catatan tambahan.'}</div>
-              <div style={{ marginTop: 4 }}>Billing: {remarks.billing || '—'}</div>
-            </div>
 
-            {/* Signature Area */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 30, textAlign: 'center', fontSize: 12 }}>
-              <div>
-                <div style={{ marginBottom: 50 }}>Dibuat Oleh:</div>
-                <div style={{ borderTop: '1px solid #9ca3af', paddingTop: 4, fontWeight: 700 }}>Front Desk Officer</div>
-              </div>
-              <div>
-                <div style={{ marginBottom: 50 }}>Disetujui Oleh:</div>
-                <div style={{ borderTop: '1px solid #9ca3af', paddingTop: 4, fontWeight: 700 }}>{bookedBy}</div>
-              </div>
+            <div className="hr-section">Instruksi &amp; Catatan Khusus</div>
+            <p className="hr-note">{remarks.guest || 'Tidak ada catatan tambahan.'}</p>
+            <div className="hr-signatures">
+              <div><span>Dibuat Oleh</span><b>Front Desk Officer</b></div>
+              <div><span>Disetujui Oleh</span><b>{bookedBy || '________________'}</b></div>
             </div>
-            </div>
+          </div>
         </ReportPreviewSlider>
       )}
 

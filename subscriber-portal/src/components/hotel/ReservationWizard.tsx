@@ -26,7 +26,8 @@ import QuickExtraChargeModal, { type QuickExtraCharge } from '@/components/hotel
 import { useStayOccupancy } from '@/lib/useStayOccupancy';
 import { useHotelToday } from '@/lib/hotelBusinessDate';
 import { useStayOptions, useStayTariff } from '@/lib/useStayTariff';
-import { hotelTitle, useHotelIdentity } from '@/lib/hotelIdentity';
+import { useHotelIdentity } from '@/lib/hotelIdentity';
+import { date, DocumentStyle, Field, HeadCells, Letterhead, money } from './hotelDocument';
 import { paymentMethodOf, uniqueByName } from '@/lib/hotelPayment';
 import {
   DEFAULT_TAX_RATES, NO_NIGHT_RATES, nightlyRatesPayload, priceNights, ratesPerNight, taxRatesFromConfig, type NightRates
@@ -1079,7 +1080,20 @@ export default function ReservationWizard({
           release_amount_percent: releaseAmountPercent,
           voucher_no: docVoucherNo || voucherNo,
           settlement_type_id: selectedSettlementTypeId,
+          settlement_type: settlementTypes.find(st => st.id === selectedSettlementTypeId)?.name || '',
           city_ledger_account: cityLedgerAccount,
+          bill_to: cityLedgerAccounts.find(a => a.id === cityLedgerAccount)?.name || cityLedgerAccount || 'Guest Personal',
+          infants,
+          rate_type_id: rateTypeId,
+          rate_type: rateTypes.find(rt => rt.id === rateTypeId)?.name || '',
+          business_source_id: selectedBusinessSourceId,
+          business_source: businessSources.find(b => b.id === selectedBusinessSourceId)?.name || '',
+          sub_source: selectedSubSource,
+          commission_plan: commissionPlan,
+          commission_value: commissionValue,
+          apply_source_rate: applySourceRate,
+          guest_id_type: guestIdType,
+          ...(guestAddress && { extended_profile: { address: guestAddress } }),
           tax_exempt: {
             luxury: taxExemptLuxury,
             vat: taxExemptVat,
@@ -3083,52 +3097,30 @@ export default function ReservationWizard({
           ──────────────────────────────────────────────────────── */}
       {isVoucherModalOpen && (
         <ReportPreviewSlider title="Reservation Voucher" onClose={() => setIsVoucherModalOpen(false)}>
-          <div data-paper data-keep-color  style={{ background: '#ffffff', color: '#1e293b', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}>
-              <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 14 }}>
-                {hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:58,maxWidth:100,objectFit:"contain"}}/>}
-                <div style={{ fontSize: 16, fontWeight: 800 }}>{hotelTitle(hotel)}</div>
-                {hotel.address && <div style={{ fontSize: 12, color: '#64748b' }}>{hotel.address}</div>}
-                <div style={{ fontSize: 12, color: '#64748b' }}>RESERVATION VOUCHER</div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
-                <div><strong>No. Reservasi:</strong> {docReservationNo || 'RSV-DRAFT'}</div>
-                <div><strong>Status:</strong> {savedReservationId ? "CONFIRMED RESERVATION" : "DRAFT — Belum disimpan"}</div>
-                <div><strong>Nama Tamu:</strong> {guestFirstName} {guestLastName}</div>
-                <div><strong>Telepon/WA:</strong> {guestPhone || '-'}</div>
-                <div><strong>Kamar:</strong> {selectedRoom?.room_number || '-'} ({selectedRoom?.room_type_name || '—'})</div>
-                <div><strong>Sumber Booking:</strong> {selectedMarketPlace}</div>
-                <div><strong>Check-In:</strong> {checkInDate} ({hotel.checkin_time})</div>
-                <div><strong>Check-Out:</strong> {checkOutDate} ({hotel.checkout_time})</div>
-                <div><strong>Durasi:</strong> {nights} Malam</div>
-                <div><strong>Tamu (Pax):</strong> {adults} Dewasa, {children} Anak</div>
-              </div>
-
-              <div style={{ borderTop: '1px dashed #cbd5e1', borderBottom: '1px dashed #cbd5e1', padding: '8px 0', margin: '10px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Tarif Kamar Total ({nights} Malam):</span>
-                  <strong>Rp {fmtMoney(calculations.roomGrandTotal)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Deposit (draft):</span>
-                  <strong>Rp {fmtMoney(calculations.depositTotal)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontWeight: 800, fontSize: 13 }}>
-                  <span>Estimasi Sisa Saat Check-In:</span>
-                  <span>Rp {fmtMoney(calculations.balanceDue)}</span>
-                </div>
-              </div>
-
-              {isReleaseBeforeActive && (
-                <div style={{ padding: '6px 10px', background: '#fef3c7', color: '#92400e', borderRadius: 4, fontSize: 12, marginBottom: 10 }}>
-                  ⚠️ Batas Rilis Kamar: Booking ini akan dirilis otomatis {releaseBeforeDays} hari sebelum kedatangan bila uang jaminan ({releaseAmountPercent}%) belum diterima.
-                </div>
-              )}
-
-              <div style={{ fontSize: 12, color: '#64748b', marginTop: 12 }}>
-                Syarat &amp; Ketentuan: Check-in mulai pukul {hotel.checkin_time}. Harap tunjukkan identitas asli saat tiba di hotel.
-              </div>
+          <div className="hr-report">
+            <DocumentStyle />
+            <Letterhead hotel={hotel} />
+            <h1>Reservation Voucher</h1>
+            <p className="hr-subtitle">{savedReservationId ? 'Reservasi tersimpan' : 'DRAFT — Belum disimpan'}</p>
+            <div className="hr-guest-grid">
+              <Field label="No. Reservasi" value={docReservationNo || 'Terbit saat disimpan'} /><Field label="Sumber Booking" value={selectedMarketPlace} />
+              <Field label="Nama Tamu" value={`${guestFirstName} ${guestLastName}`.trim()} /><Field label="Telepon / WA" value={guestPhone} />
+              <Field label="No. / Tipe Kamar" value={[selectedRoom?.room_number, selectedRoom?.room_type_name].filter(Boolean).join(' / ')} /><Field label="Durasi" value={`${nights} malam`} />
+              <Field label="Check-In" value={`${date(checkInDate)} ${hotel.checkin_time}`} /><Field label="Check-Out" value={`${date(checkOutDate)} ${hotel.checkout_time}`} />
+              <Field label="Dewasa / Anak" value={`${adults} / ${children}`} /><Field label="Bill To" value={cityLedgerAccounts.find(a => a.id === cityLedgerAccount)?.name || cityLedgerAccount || `${guestFirstName} ${guestLastName}`.trim()} />
             </div>
+            <div className="hr-total-box">
+              <Field label={`Tarif Kamar (${nights} malam)`} value={`Rp ${fmtMoney(calculations.roomGrandTotal)}`} />
+              <Field label="Deposit" value={`Rp ${fmtMoney(calculations.depositTotal)}`} />
+              <Field label="Estimasi Sisa" value={`Rp ${fmtMoney(calculations.balanceDue)}`} />
+            </div>
+            {isReleaseBeforeActive && (
+              <p className="hr-empty">
+                Batas rilis kamar: booking ini dirilis {releaseBeforeDays} hari sebelum kedatangan bila uang jaminan ({releaseAmountPercent}%) belum diterima.
+              </p>
+            )}
+            <p className="hr-note">Check-in mulai pukul {hotel.checkin_time}. Harap tunjukkan identitas asli saat tiba di hotel.</p>
+          </div>
         </ReportPreviewSlider>
       )}
 
@@ -3623,39 +3615,31 @@ export default function ReservationWizard({
       {/* 15. FOREIGN CURRENCY MODAL */}
       {showForeignCurrencyModal && (
         <ReportPreviewSlider title="Foreign Currency Statement" onClose={() => setShowForeignCurrencyModal(false)}>
-          <header style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',borderBottom:'2px solid #0f172a',paddingBottom:14}}>
-            <div>{hotel.logo_base64 && <img src={hotel.logo_base64} alt="Logo hotel" style={{maxHeight:50,maxWidth:90,objectFit:'contain'}}/>}<h2 style={{margin:0}}>{hotelTitle(hotel)}</h2><div>{hotel.address}</div></div>
-            <div style={{textAlign:'right'}}><b>FOREIGN CURRENCY STATEMENT</b><div>DRAFT — estimasi reservasi</div><div>{guestFirstName} {guestLastName}</div></div>
-          </header>
-          <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 12, color: '#475569' }}>
-                Estimasi total tagihan kamar (Total: <strong>Rp {calculations.grandTotal.toLocaleString('id-ID')}</strong> | Sisa: <strong>Rp {calculations.balanceDue.toLocaleString('id-ID')}</strong>) dikonversi ke mata uang asing berdasarkan Master Kurs hotel hari ini:
-              </div>
-
-              <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ background: '#f1f5f9', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                      <th style={{ padding: '8px 12px' }}>Currency</th>
-                      <th style={{ padding: '8px 12px' }}>Exchange Rate</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Converted Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {!currencies.some(c => c.code !== "IDR" && c.rate > 0) && <tr><td colSpan={3} style={{padding:12}}>Belum ada kurs asing aktif.</td></tr>}
-                    {currencies.filter(c => c.code !== 'IDR' && c.rate > 0).map(c => (
-                      <tr key={c.code} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '8px 12px', fontWeight: 600 }}>{c.code} - {c.name}</td>
-                        <td style={{ padding: '8px 12px', color: '#475569' }}>Rp {c.rate.toLocaleString('id-ID')}</td>
-                        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
-                          {c.code} {(calculations.grandTotal / c.rate).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <div className="hr-report">
+            <DocumentStyle />
+            <Letterhead hotel={hotel} />
+            <h1>Foreign Currency Statement</h1>
+            <p className="hr-subtitle">DRAFT — estimasi reservasi {guestFirstName} {guestLastName}</p>
+            <table className="hr-table">
+              <thead><HeadCells titles={['Currency', 'Rate to IDR', 'Estimated Total', 'Estimated Balance']} /></thead>
+              <tbody>
+                {!currencies.some(c => c.code !== 'IDR' && c.rate > 0) && <tr><td colSpan={4}>Belum ada kurs asing aktif.</td></tr>}
+                {currencies.filter(c => c.code !== 'IDR' && c.rate > 0).map(c => (
+                  <tr key={c.code}>
+                    <td>{c.code} - {c.name}</td>
+                    <td className="hr-money">{money(c.rate)}</td>
+                    <td className="hr-money">{money(calculations.grandTotal / c.rate)} {c.code}</td>
+                    <td className="hr-money">{money(calculations.balanceDue / c.rate)} {c.code}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="hr-total-box">
+              <Field label="Total (IDR)" value={money(calculations.grandTotal)} />
+              <Field label="Sisa (IDR)" value={money(calculations.balanceDue)} />
             </div>
+            <p className="hr-note">Konversi menggunakan kurs master hotel yang aktif hari ini.</p>
+          </div>
         </ReportPreviewSlider>
       )}
 

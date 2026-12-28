@@ -31,5 +31,5 @@ export function settlementMasterLabel(item: SettlementLabelItem, items: Settleme
   if (sameName.length < 2) return item.name;
   const suffix = item.alias?.trim() || 'Master';
   const sameAlias = sameName.filter(other => normalize(other.alias) === normalize(item.alias));
-  return `${item.name} [${suffix}${sameAlias.length > 1 ? ' · ' + item.id : ''}]`;
+  return `${item.name} [${suffix}${sameAlias.length > 1 ? ' · ' + item.id.slice(0, 8) : ''}]`;
 }

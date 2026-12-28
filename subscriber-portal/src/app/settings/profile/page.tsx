@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { api, apiErrorMessage } from '@/lib/api';
+import { loadHotelIdentity } from '@/lib/hotelIdentity';
 import { Building2, Phone, Settings, Save, Loader2 } from 'lucide-react';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import AccountingSetup from './AccountingSetup';
@@ -192,6 +193,8 @@ export default function OrganizationProfilePage() {
       setProfile(updated);
       setLogoBase64(updated?.logo_base64 ?? logoBase64 ?? '');
       setLogoChanged(false);
+      // Dokumen cetak hotel langsung memakai logo baru
+      if (logoChanged) loadHotelIdentity().catch(() => undefined);
       setNotice('Profil berhasil diperbarui.');
     } catch (err) {
       setError(apiErrorMessage(err, 'Profil gagal disimpan.'));

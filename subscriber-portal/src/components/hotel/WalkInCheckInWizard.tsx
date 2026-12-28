@@ -1,6 +1,8 @@
 'use client';
 
 import ReservationChangeDetails from './ReservationChangeDetails';
+import StayChangeLog from './StayChangeLog';
+import { commissionPlanName } from '@/lib/commissionPlan';
 import { quickSettlementMethod, settlementMasterLabel } from './postedReport';
 
 import { resolveProfileAvatar } from '@/lib/localAssets';
@@ -2128,10 +2130,6 @@ export default function WalkInCheckInWizard({
 
   // Audit Trail Modal
   const [showAuditTrailModal, setShowAuditTrailModal] = useState(false);
-  const [auditTrailLoading, setAuditTrailLoading] = useState(false);
-  const [auditTrailError, setAuditTrailError] = useState('');
-  const [auditTrailPage, setAuditTrailPage] = useState(1);
-  const [auditTrailPages, setAuditTrailPages] = useState(1);
   const [auditLogs, setAuditLogs] = useState<Array<{
     id: string;
     timestamp: string;
@@ -2188,7 +2186,6 @@ export default function WalkInCheckInWizard({
   const [savedFolio, setSavedFolio] = useState<SavedFolio | null>(null);
   const savedFolioFor = useRef<string | null>(null);
   const [opBusy, setOpBusy] = useState<string>('');
-  const [auditLogsFromServer, setAuditLogsFromServer] = useState<any[]>([]);
   // Tanggal Night Audit (Tutup Hari) terakhir — dipakai untuk mengunci
   // Undo Check-Out sesuai SOP.
   const [lastNightAuditDate, setLastNightAuditDate] = useState<string | null>(null);
@@ -2765,26 +2762,10 @@ export default function WalkInCheckInWizard({
   };
 
   // 11. Audit Trail History → GET /hotel/stay-audit-logs
-  const openAuditTrail = async (page = 1) => {
+  const openAuditTrail = () => {
     if (!activeReservationId) { notify('Simpan reservasi terlebih dahulu.', false); return; }
     setShowMoreMenu(false);
     setShowAuditTrailModal(true);
-    setAuditTrailLoading(true);
-    setAuditTrailError('');
-    setAuditLogsFromServer([]);
-    try {
-      const res: any = await api.get(
-        `/hotel/stay-audit-logs?limit=100&page=${page}&reservation_id=${activeReservationId}`
-      );
-      setAuditTrailPage(page);
-      setAuditTrailPages(res.total_pages || 1);
-      setAuditLogsFromServer(Array.isArray(res?.data) ? res.data : []);
-    } catch (e: any) {
-      setAuditTrailError(apiErrorMessage(e, 'Riwayat audit gagal dimuat.'));
-      setAuditLogsFromServer([]);
-    } finally {
-      setAuditTrailLoading(false);
-    }
   };
 
   // Success Modal
@@ -3096,7 +3077,7 @@ export default function WalkInCheckInWizard({
       // Normalize Settlement Types
       const stList: SettlementTypeItem[] = Array.isArray(settlementRes) ? settlementRes : [];
       setSettlementTypes(stList);
-      if (stList[0]) setSelectedSettlementTypeId(stList[0].id);
+      if (stList[0]) setSelectedSettlementTypeId(prev => prev || stList[0].id);
 
       // Amenities & Owners
       if (Array.isArray(amenitiesRes) && amenitiesRes.length > 0) {
@@ -3323,10 +3304,26 @@ export default function WalkInCheckInWizard({
             setSuiteWith(savedInfo.flags?.suite_with ?? false);
             if (savedInfo.extended_profile) setExtendedProfile(prev => ({ ...prev, ...savedInfo.extended_profile }));
             setSelectedBusinessSourceId(savedInfo.business_source_id || '');
-            setCommissionPlan(savedInfo.commission_plan || res.commission_plan || '% of all Nights');
+            setCommissionPlan(commissionPlanName(savedInfo.commission_plan || res.commission_plan));
             setCommissionValue(Number(savedInfo.commission_value ?? res.commission_value ?? 0));
             setSelectedSubSource(savedInfo.sub_source || res.sub_source || '');
             setApplySourceRate(Boolean(savedInfo.apply_source_rate ?? res.apply_source_rate));
+            setInfants(Number(savedInfo.infants || 0));
+            if (!isComp && savedInfo.rate_type_id) setRateTypeId(savedInfo.rate_type_id);
+            if (savedInfo.settlement_type_id) setSelectedSettlementTypeId(savedInfo.settlement_type_id);
+            setSettlementCategory(savedInfo.settlement_category || 'CASH');
+            setBillTo(savedInfo.bill_to || 'Guest Personal');
+            // Formulir reservasi menyimpan batas rilis sebagai jumlah hari sebelum kedatangan
+            const holdDays = Number(savedInfo.release_before_days || 0);
+            const hold = savedInfo.release_hold || {
+              enabled: holdDays > 0,
+              date: holdDays > 0 ? addDaysToYmd(inD.slice(0, 10), -holdDays) : todayStr,
+              amount: holdDays > 0 ? Number(savedInfo.release_amount_percent || 0) : 0
+            };
+            setReleaseEnabled(Boolean(hold.enabled));
+            setReleaseDate(hold.date || todayStr);
+            setReleaseAmount(Number(hold.amount || 0));
+            setMinPaymentExtend(Number(savedInfo.min_payment_extend || 0));
             setRemarks({ guest: '', res: res.special_requests || '', in: '', out: '', cancel: '', hk: '', ...(savedInfo.remarks || {}) });
             if (res.booking_source) {
               setSelectedMarketPlace(res.booking_source);
@@ -3356,7 +3353,6 @@ export default function WalkInCheckInWizard({
             loadedOfferRef.current = JSON.stringify({
               ...offer, rate: baseRate, nightly_rates: nightlyRatesPayload(stayIn, stayNights, baseRate, special)
             });
-            if (res.commission_plan) setCommissionPlan(res.commission_plan);
             if (res.commission_value !== undefined) setCommissionValue(Number(res.commission_value));
             if (res.sub_source) setSelectedSubSource(res.sub_source);
             if (res.apply_source_rate !== undefined) setApplySourceRate(Boolean(res.apply_source_rate));
@@ -3806,7 +3802,17 @@ export default function WalkInCheckInWizard({
       commission_value: commissionValue,
       business_source_id: selectedBusinessSourceId,
       sub_source: selectedSubSource,
+      business_source: businessSources.find(b => b.id === selectedBusinessSourceId)?.name || '',
       apply_source_rate: applySourceRate,
+      infants,
+      rate_type_id: rateTypeId,
+      rate_type: rateTypes.find(rt => rt.id === rateTypeId)?.name || '',
+      settlement_category: settlementCategory,
+      settlement_type_id: selectedSettlementTypeId,
+      settlement_type: settlementTypes.find(st => st.id === selectedSettlementTypeId)?.name || '',
+      bill_to: billTo,
+      release_hold: { enabled: releaseEnabled, date: releaseDate, amount: releaseAmount },
+      min_payment_extend: minPaymentExtend,
       flags: { generate_bill_no: flagGenerateBill, show_rate_on_reg_card: flagShowRateOnReg, suite_with: suiteWith },
       rate_offer: offer
     };
@@ -8199,8 +8205,8 @@ export default function WalkInCheckInWizard({
                       </div>
                       {initialReservation?.id && (
                         <div className={form.rows} style={{ fontSize: 'var(--fs-s)', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
-                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-In</span><div style={{ fontWeight: 600 }}>{actualStay.in ? formatAuditTimestamp(actualStay.in) : '—'}</div></div>
-                          <div><span style={{ color: 'var(--text-sub)' }}>Actual Check-Out</span><div style={{ fontWeight: 600 }}>{actualStay.out ? formatAuditTimestamp(actualStay.out) : '—'}</div></div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span style={{ color: 'var(--text-sub)' }}>Actual Check-In</span><div style={{ fontWeight: 600 }}>{actualStay.in ? formatAuditTimestamp(actualStay.in) : '—'}</div></div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span style={{ color: 'var(--text-sub)' }}>Actual Check-Out</span><div style={{ fontWeight: 600 }}>{actualStay.out ? formatAuditTimestamp(actualStay.out) : '—'}</div></div>
                         </div>
                       )}
                     </div>
@@ -8416,7 +8422,7 @@ export default function WalkInCheckInWizard({
                       : <span title="Petugas belum tercatat atau belum dapat diverifikasi">--</span>}
                   </div>;
                 })}
-                {initialReservation?.id && <button type="button" className="erp-btn" title="Riwayat perubahan data dari server" style={{ fontSize: 11, height: 23 }} onClick={() => void openAuditTrail()}><History size={12} /> Riwayat</button>}
+                {initialReservation?.id && <button type="button" className="erp-btn" title="Riwayat perubahan data dari server" style={{ fontSize: 11, height: 23 }} onClick={() => openAuditTrail()}><History size={12} /> Riwayat</button>}
               </div>
 
               {/* Action Buttons with Dropdowns */}
@@ -8701,7 +8707,7 @@ export default function WalkInCheckInWizard({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { void openAuditTrail(); }}
+                        onClick={() => { openAuditTrail(); }}
                         style={{ padding: '7px 14px', fontSize: 12, textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 8 }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -10729,136 +10735,9 @@ export default function WalkInCheckInWizard({
       )}
 
       {/* 19b. Audit Trail History (28 Sep 2026 — data dari GET /hotel/stay-audit-logs) */}
-      {showAuditTrailModal && (
-        <div
-          className="erp-drawer-overlay"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10500 }}
-          onClick={() => setShowAuditTrailModal(false)}
-        >
-          <div
-            className="erp-modal"
-            style={{ width: 820, maxWidth: '94vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="erp-modal-header">
-              <span className="erp-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <History size={18} color="#6366f1" />
-                <span>Audit Trail History</span>
-              </span>
-            </div>
-            <div className="erp-modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
-              {(() => {
-                const displayAuditLogs = auditLogsFromServer;
-                if (auditTrailError) return <div style={{ padding: 20, color: 'var(--danger)' }}>{auditTrailError}</div>;
-
-                if (auditTrailLoading) {
-                  return (
-                    <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-sub)', fontSize: 12 }}>
-                      <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px' }} />
-                      Memuat riwayat dari server...
-                    </div>
-                  );
-                }
-
-                if (displayAuditLogs.length === 0) {
-                  return (
-                    <div style={{ textAlign: 'center', padding: 40 }}>
-                      <History size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
-                      <p style={{ margin: 0, fontWeight: 600, color: 'var(--text-main)' }}>Belum ada riwayat aksi</p>
-                      <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-sub)' }}>
-                        Riwayat akan terisi setiap kali ada perubahan durasi, pindah/tukar kamar,
-                        settlement, extra charge, allowance, follow-up, atau check-in/out.
-                      </p>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {displayAuditLogs.map((log) => {
-                      const tone = String(log.action || '');
-                      const color =
-                        tone === 'UNDO_CHECK_OUT' ? '#f59e0b'
-                        : tone === 'CHECK_OUT' ? '#dc2626'
-                        : tone === 'ADD_ALLOWANCE' ? '#7c3aed'
-                        : tone === 'ADD_SETTLEMENT' ? '#059669'
-                        : tone === 'ADD_EXTRA_CHARGE' ? '#0891b2'
-                        : tone === 'CHANGE_ROOM' || tone === 'EXCHANGE_ROOM' ? '#2563eb'
-                        : tone === 'VOID_RESERVATION' || tone === 'CANCEL_RESERVATION' ? '#dc2626'
-                        : '#64748b';
-                      return (
-                        <div
-                          key={log.id}
-                          style={{
-                            display: 'flex',
-                            gap: 10,
-                            padding: '9px 11px',
-                            borderRadius: 6,
-                            border: '1px solid var(--border)',
-                            borderLeft: `3px solid ${color}`,
-                            background: 'var(--surface)',
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: 10,
-                              fontFamily: 'monospace',
-                              color: 'var(--text-sub)',
-                              whiteSpace: 'nowrap',
-                              paddingTop: 1,
-                              minWidth: 118,
-                            }}
-                          >
-                            {formatAuditTimestamp(log.performed_at)}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: color }}>
-                              {log.action_label || log.action}
-                            </div>
-                            {log.details && (
-                              <div style={{ fontSize: 11.5, color: 'var(--text-main)', marginTop: 2, lineHeight: 1.45 }}>
-                                {log.details}
-                              </div>
-                            )}
-                            {(log.old_value || log.new_value) && (
-                              <div style={{ fontSize: 10, color: 'var(--text-sub)', marginTop: 3, fontFamily: 'monospace' }}>
-                                <div style={{ overflowWrap: 'anywhere' }}><b>Sebelum:</b> {log.old_value || '—'}</div><div style={{ overflowWrap: 'anywhere' }}><b>Sesudah:</b> {log.new_value || '—'}</div>
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 10, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>
-                            {log.performed_by || 'System'}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </div>
-            <div
-              style={{
-                padding: '12px 20px',
-                borderTop: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                background: 'var(--surface)',
-              }}
-            >
-              <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>
-                <strong>{auditLogsFromServer.length}</strong> entri riwayat · Database PMS · Halaman {auditTrailPage}/{auditTrailPages}
-                <button type="button" className="erp-btn" disabled={auditTrailLoading || auditTrailPage <= 1} onClick={() => void openAuditTrail(auditTrailPage - 1)}>Sebelumnya</button>
-                <button type="button" className="erp-btn" disabled={auditTrailLoading || auditTrailPage >= auditTrailPages} onClick={() => void openAuditTrail(auditTrailPage + 1)}>Berikutnya</button>
-              </div>
-              <button type="button" className="erp-btn" onClick={() => setShowAuditTrailModal(false)}>
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+      {showAuditTrailModal && activeReservationId && (
+        <StayChangeLog reservationId={activeReservationId} title={initialReservation?.reservation_no} onClose={() => setShowAuditTrailModal(false)} />
       )}
-
 
       {/* 20. Lookup Business Source (Slider Kanan 50% Width) */}
       {showBsLookupModal && (
