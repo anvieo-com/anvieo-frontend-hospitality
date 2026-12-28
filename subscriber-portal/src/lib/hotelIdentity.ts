@@ -8,6 +8,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './api';
 
 export interface HotelIdentity {
+  /** undefined = belum diminta ke server; kosong = hotel belum punya logo */
   logo_base64?: string;
   name: string;
   address: string;
@@ -39,7 +40,8 @@ const getServerIdentity = () => NO_IDENTITY;
 
 export const setHotelIdentity = (value?: Partial<HotelIdentity> | null) => {
   if (!value) return;
-  const next = { ...NO_IDENTITY, ...value };
+  // Tanggal bisnis diambil berkala tanpa logo, jadi logo yang sudah ada dipertahankan
+  const next = { ...NO_IDENTITY, logo_base64: current.logo_base64, ...value };
   if (JSON.stringify(next) === JSON.stringify(current)) return;
   current = next;
   listeners.forEach((listener) => listener());
@@ -48,7 +50,7 @@ export const setHotelIdentity = (value?: Partial<HotelIdentity> | null) => {
 /** Ambil ulang dari server, misalnya setelah profil hotel disimpan */
 export const loadHotelIdentity = (): Promise<void> => {
   loading ??= api
-    .get<{ property?: HotelIdentity }>('/hotel/business-date')
+    .get<{ property?: HotelIdentity }>('/hotel/business-date?logo=true')
     .then((res) => setHotelIdentity(res?.property))
     .finally(() => {
       loading = null;
@@ -59,7 +61,7 @@ export const loadHotelIdentity = (): Promise<void> => {
 export const useHotelIdentity = (): HotelIdentity => {
   const identity = useSyncExternalStore(subscribe, getIdentity, getServerIdentity);
   useEffect(() => {
-    if (current === NO_IDENTITY) loadHotelIdentity().catch((e) => console.error('Gagal memuat identitas hotel:', e));
+    if (current.logo_base64 === undefined) loadHotelIdentity().catch((e) => console.error('Gagal memuat identitas hotel:', e));
   }, []);
   return identity;
 };
