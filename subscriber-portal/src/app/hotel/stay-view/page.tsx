@@ -3997,6 +3997,9 @@ function StayView() {
             // sekaligus memperbarui denah, timeline, daftar kamar, inventory, dan summary.
 
             // 2. Optimistic sync jika ada pesan tamu (Guest Message / Special Request FO)
+            if (eventType === 'HOTEL_GUEST_MESSAGE' || action === 'guest_message_sync') {
+              window.dispatchEvent(new CustomEvent('hotel_stay_notes_changed'));
+            }
             if (
               eventType === 'HOTEL_GUEST_MESSAGE' ||
               action === 'guest_message_sync' ||

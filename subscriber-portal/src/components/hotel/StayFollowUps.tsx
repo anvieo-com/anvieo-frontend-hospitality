@@ -59,7 +59,7 @@ interface Options {
 }
 
 const doneStatus = (raw: string): StayNote['status'] =>
-  ['RESOLVED', 'ANSWERED', 'NO_ANSWER'].includes(raw) ? 'DONE' : ['DISMISSED', 'CANCELED'].includes(raw) ? 'VOID' : 'PENDING';
+  ['RESOLVED', 'ANSWERED', 'NO_ANSWER'].includes(raw) ? 'DONE' : ['PENDING', 'IN_PROGRESS', 'SCHEDULED', 'SNOOZED'].includes(raw) ? 'PENDING' : 'VOID';
 
 const fromFollowUp = (f: any): StayNote => ({
   id: f.id,
@@ -91,7 +91,9 @@ const fromWakeUp = (w: any): StayNote => ({
 });
 
 export function useStayNotes({ open, reservationId, roomNumber, guestName, today, notify }: Options) {
-  const [saved, setSaved] = useState<StayNote[]>([]);
+  const [saved, setSaved] = useState<{ scope: string; notes: StayNote[] }>({ scope: "", notes: [] });
+  const scope = reservationId ? JSON.stringify([reservationId, roomNumber]) : "";
+  const requestVersion = useRef(0);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const report = useRef(notify);
   useEffect(() => {
@@ -99,31 +101,50 @@ export function useStayNotes({ open, reservationId, roomNumber, guestName, today
   });
 
   const load = useCallback(async () => {
-    if (!reservationId) {
-      setSaved([]);
+    const request = ++requestVersion.current;
+    if (!open || !reservationId) {
+      setSaved({ scope: "", notes: [] });
       return;
     }
     try {
       // Pesan dari Stay View untuk kamar tanpa reservasi terpilih memakai acuan ROOM-<nomor>
       const [own, room, calls] = await Promise.all([
         api.get<any[]>(`/hotel/follow-ups?status=ALL&reservation_id=${reservationId}`),
-        roomNumber ? api.get<any[]>(`/hotel/follow-ups?status=PENDING&reservation_id=${encodeURIComponent(`ROOM-${roomNumber}`)}`) : [],
+        roomNumber ? api.get<any[]>(`/hotel/follow-ups?status=ALL&reservation_id=${encodeURIComponent(`ROOM-${roomNumber}`)}`) : [],
         roomNumber ? api.get<any[]>(`/hotel/utilities/wake-up-calls?room_number=${encodeURIComponent(roomNumber)}`) : [],
       ]);
-      setSaved([
-        ...calls.filter((w) => w.room_number === roomNumber && (!w.reservation_id || w.reservation_id === reservationId) && ['SCHEDULED', 'SNOOZED'].includes(w.status)).map(fromWakeUp),
-        ...[...own, ...room].map(fromFollowUp),
-      ]);
+      if (request !== requestVersion.current) return;
+      setSaved({ scope, notes: [
+        ...calls.filter((w) => w.room_number === roomNumber && (!w.reservation_id || w.reservation_id === reservationId) && ['SCHEDULED', 'IN_PROGRESS', 'SNOOZED'].includes(w.status)).map(fromWakeUp),
+        ...[...own, ...room.filter(f => ['PENDING', 'IN_PROGRESS'].includes(f.status))].map(fromFollowUp),
+      ] });
     } catch (e) {
+      if (request !== requestVersion.current) return;
+      setSaved({ scope, notes: [] });
       report.current(apiErrorMessage(e, 'Follow-up tamu belum bisa dimuat.'), false);
     }
-  }, [reservationId, roomNumber]);
+  }, [open, reservationId, roomNumber, scope]);
 
+  useEffect(() => { setDrafts([]); }, [open, reservationId]);
   useEffect(() => {
-    if (!open) return;
-    setDrafts([]);
+    if (!open) {
+      setSaved({ scope: '', notes: [] });
+      return;
+    }
     void load();
-  }, [open, load]);
+    if (!reservationId) return;
+    const refresh = () => { void load(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    window.addEventListener('hotel_guest_message_changed', refresh);
+    window.addEventListener('hotel_stay_notes_changed', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      ++requestVersion.current;
+      window.removeEventListener('hotel_guest_message_changed', refresh);
+      window.removeEventListener('hotel_stay_notes_changed', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [open, reservationId, load]);
 
   const changed = () => window.dispatchEvent(new CustomEvent('hotel_guest_message_changed'));
 
@@ -188,7 +209,7 @@ export function useStayNotes({ open, reservationId, roomNumber, guestName, today
     }
   };
 
-  const notes = useMemo<StayNote[]>(() => [...drafts, ...saved], [drafts, saved]);
+  const notes = useMemo<StayNote[]>(() => open ? [...drafts, ...(saved.scope === scope ? saved.notes : [])] : [], [open, drafts, saved, scope]);
   return { notes, add, flush, finish };
 }
 
