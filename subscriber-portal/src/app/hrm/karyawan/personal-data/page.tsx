@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import ProfileImage from '@/components/ProfileImage';
+import { resolveProfileAvatar } from '@/lib/localAssets';
 import ReactDOM from 'react-dom';
 import {
   UserPlus, Search, MoreHorizontal, X, Save, User, MapPin,
@@ -272,6 +274,7 @@ interface Employee {
   id_gudang?: string;
   joined_date: string;
   foto?: string;
+  mobile_avatar?: string | null;
   is_mobile_active?: boolean;
 }
 
@@ -563,7 +566,10 @@ export default function PersonalDataPage() {
     awards: [], contributions: [], education_details: [], family_members: [], experience: [], training_details: [], violations: [], trainer_courses: [], assets: []
   });
 
+  const [mobileAvatar, setMobileAvatar] = useState<string | null>(null);
+
   const resetForm = () => {
+    setMobileAvatar(null);
     setFormData({
       emp_number: '', name: '', email: '', mobile: '', foto: '',
       gender: 'M', active: true, id_card: '', born_place: '', birthday: '',
@@ -729,7 +735,8 @@ export default function PersonalDataPage() {
 
   const handleEdit = async (emp: any) => {
     try {
-      const fullEmp = await apiRequest(`/hrm/karyawan/personal-data/${emp.id}`);
+      const { mobile_avatar, ...fullEmp } = await apiRequest(`/hrm/karyawan/personal-data/${emp.id}`);
+      setMobileAvatar(mobile_avatar ?? null);
       setFormData({
         ...fullEmp,
         religion: fullEmp.religion?.toString() || '',
@@ -821,6 +828,7 @@ export default function PersonalDataPage() {
   const filteredBenefits = masters.benefits.filter((b: any) => (b.benefit || '').toLowerCase().includes(benefitSearch.toLowerCase()));
 
   const fd = formData;
+  const photoSrc = resolveProfileAvatar(fd.foto) || resolveProfileAvatar(mobileAvatar);
   const sf = (patch: any) => setFormData({ ...fd, ...patch });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -971,11 +979,9 @@ export default function PersonalDataPage() {
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                             <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '12px', flexShrink: 0, overflow: 'hidden' }}>
-                              {emp.foto ? (
-                                <img src={emp.foto} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                emp.name.charAt(0)
-                              )}
+                              <ProfileImage sources={[emp.foto, emp.mobile_avatar]}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                fallback={emp.name.charAt(0)} />
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                               <div style={{ fontSize: '11px', fontWeight: 600, color: '#3b82f6', letterSpacing: '0.3px' }}>{emp.emp_number}</div>
@@ -1125,23 +1131,14 @@ export default function PersonalDataPage() {
                       onClick={() => fileInputRef.current?.click()}
                       style={{ cursor: 'pointer', position: 'relative', overflow: 'hidden' }}
                     >
-                      {fd.foto ? (
-                        <>
-                          <img 
-                            src={fd.foto} 
-                            alt="Profile" 
-                            style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} 
-                          />
-                          <div className={styles.photoOverlay}>
-                            <Camera size={24} />
-                            <span style={{ color: '#fff', fontSize: '10px', marginTop: '2px' }}>Ubah Foto</span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <Camera size={52} />
-                          <span>Upload Foto Profil</span>
-                        </>
+                      <ProfileImage sources={[photoSrc]} alt="Foto karyawan"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
+                        fallback={<><Camera size={52} /><span>Upload Foto Profil</span></>} />
+                      {photoSrc && (
+                        <div className={styles.photoOverlay}>
+                          <Camera size={24} />
+                          <span style={{ color: '#fff', fontSize: '10px', marginTop: '2px' }}>Ubah Foto</span>
+                        </div>
                       )}
                       <input 
                         type="file" 

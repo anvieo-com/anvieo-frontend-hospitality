@@ -37,8 +37,20 @@ function externalUrl(value: string): URL | null {
   }
 }
 
+const AVATAR_BASE64_SIGNATURES = [
+  ['/9j/', 'jpeg'],
+  ['iVBORw0KGgo', 'png'],
+  ['R0lGOD', 'gif'],
+  ['UklGR', 'webp'],
+] as const;
+
 export function resolveProfileAvatar(value?: string | null): string {
+  value = value?.trim();
   if (!value) return '';
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    const match = AVATAR_BASE64_SIGNATURES.find(([signature]) => value.startsWith(signature));
+    if (match) return `data:image/${match[1]};base64,${value}`;
+  }
   const url = externalUrl(value);
   // Initials are rendered by the caller instead of sending names to an avatar service.
   if (url?.hostname === 'ui-avatars.com') return '';
