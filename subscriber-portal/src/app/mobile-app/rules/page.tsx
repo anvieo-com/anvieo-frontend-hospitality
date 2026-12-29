@@ -17,8 +17,9 @@ interface Rules {
 }
 
 interface RulesData {
+  is_enabled: boolean;
+  disabled_message: string;
   rules: Rules;
-  customized: boolean;
   updated_by: string | null;
   updated_at: string | null;
 }
@@ -45,7 +46,7 @@ export default function MobileRulesPage() {
     if (!data) return;
     setSaving(true);
     try {
-      setData((await api.put('/mobile-app/rules', data.rules)).data);
+      setData((await api.put('/mobile-app/rules', { is_enabled: data.is_enabled, disabled_message: data.disabled_message, rules: data.rules })).data);
       showToast('Aturan aplikasi disimpan.');
     } catch (e) {
       showToast(apiErrorMessage(e, 'Gagal menyimpan aturan aplikasi.'), 'error');
@@ -63,7 +64,7 @@ export default function MobileRulesPage() {
       <div className="erp-topbar">
         <div>
           <div className="erp-topbar-title">Aturan Aplikasi</div>
-          <div className="erp-topbar-sub">Aturan absensi, aktivasi, dan perangkat untuk aplikasi karyawan</div>
+          <div className="erp-topbar-sub">Berlaku untuk seluruh perusahaan, apa pun kunci API yang dipakai</div>
         </div>
         {canUpdate && data && <button type="submit" className="erp-btn erp-btn-primary" disabled={saving}><Save size={14} /> Simpan</button>}
       </div>
@@ -72,6 +73,19 @@ export default function MobileRulesPage() {
         {error && <div className="erp-card" style={{ padding: 24, color: 'var(--text-sub)', fontSize: 13 }}>{error}</div>}
         {data && rules && (
           <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="erp-card">
+              <SettingRow title="Aplikasi karyawan aktif" desc="Bila dimatikan, karyawan tidak bisa login, aktivasi, atau membuka data apa pun di aplikasi.">
+                <Switch label="Aplikasi karyawan aktif" checked={data.is_enabled} disabled={!canUpdate} onChange={is_enabled => setData({ ...data, is_enabled })} />
+              </SettingRow>
+              {!data.is_enabled && (
+                <div className="erp-field" style={{ padding: 16 }}>
+                  <label className="erp-label" htmlFor="disabled-message">Pesan untuk karyawan</label>
+                  <input id="disabled-message" className="erp-input" maxLength={300} disabled={!canUpdate}
+                    placeholder="Aplikasi sedang dinonaktifkan oleh perusahaan Anda. Silakan hubungi HR."
+                    value={data.disabled_message} onChange={e => setData({ ...data, disabled_message: e.target.value })} />
+                </div>
+              )}
+            </div>
             <div className="erp-card">
               <SettingRow title="Radius titik absen" desc="Absen di luar jarak ini tetap tercatat, tetapi ditandai di luar lokasi.">
                 <NumberUnit label="Radius titik absen" unit="meter" value={rules.attendance_radius_m} min={20} max={5000} disabled={!canUpdate}
@@ -98,7 +112,7 @@ export default function MobileRulesPage() {
                   onChange={device_binding => set({ device_binding })} />
               </SettingRow>
             </div>
-            <SavedBy name={data.updated_by} at={data.customized ? data.updated_at : null} />
+            <SavedBy name={data.updated_by} at={data.updated_at} />
           </div>
         )}
       </div>

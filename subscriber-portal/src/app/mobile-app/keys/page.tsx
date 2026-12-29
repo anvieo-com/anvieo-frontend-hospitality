@@ -37,19 +37,51 @@ const accessLabel = (features: Record<string, boolean>) => {
   return open.length ? open.map(f => f.title).join(', ') : 'Hanya login dan profil';
 };
 
+const groupTitle: React.CSSProperties = { padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: 13, fontWeight: 700, color: 'var(--text-main)' };
+
 function FeaturePicker({ value, onChange }: { value: Record<string, boolean>; onChange: (value: Record<string, boolean>) => void }) {
   return (
-    <div className="erp-card">
-      {LOCKED_FEATURES.map(f => (
-        <SettingRow key={f.id} title={f.title} desc={f.desc}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-sub)' }}><Lock size={13} /> Selalu terbuka</span>
-        </SettingRow>
-      ))}
-      {FEATURES.map(f => (
-        <SettingRow key={f.id} title={f.title} desc={f.desc}>
-          <Switch label={f.title} checked={!!value[f.id]} onChange={on => onChange({ ...value, [f.id]: on })} />
-        </SettingRow>
-      ))}
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16, alignItems: 'start' }}>
+      <div className="erp-card">
+        <div style={groupTitle}>Bisa diatur</div>
+        {FEATURES.map(f => (
+          <SettingRow key={f.id} title={f.title} desc={f.desc}>
+            <Switch label={f.title} checked={!!value[f.id]} onChange={on => onChange({ ...value, [f.id]: on })} />
+          </SettingRow>
+        ))}
+      </div>
+      <div className="erp-card">
+        <div style={groupTitle}>Selalu terbuka</div>
+        {LOCKED_FEATURES.map(f => (
+          <SettingRow key={f.id} title={f.title} desc={f.desc}>
+            <Lock size={14} aria-label="Tidak bisa dimatikan" style={{ color: 'var(--text-sub)' }} />
+          </SettingRow>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Slider 90% layar untuk membuat kunci dan mengatur aksesnya. */
+function KeyDrawer({ title, sub, submitLabel, disabled, onClose, onSubmit, children }: {
+  title: string; sub?: string; submitLabel: string; disabled: boolean; onClose: () => void; onSubmit: () => void; children: React.ReactNode;
+}) {
+  return (
+    <div className="erp-drawer-overlay">
+      <form className="erp-drawer erp-drawer-90" role="dialog" aria-modal="true" aria-label={title} onSubmit={e => { e.preventDefault(); onSubmit(); }}>
+        <div className="erp-drawer-header">
+          <div>
+            <div className="erp-modal-title">{title}</div>
+            {sub && <div style={{ fontSize: 12, color: 'var(--text-sub)', marginTop: 4 }}>{sub}</div>}
+          </div>
+          <button type="button" className="erp-drawer-close" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
+        </div>
+        <div className="erp-drawer-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>{children}</div>
+        <div className="erp-drawer-footer">
+          <button type="button" className="erp-btn erp-btn-secondary" onClick={onClose}>Batal</button>
+          <button type="submit" className="erp-btn erp-btn-primary" disabled={disabled}>{submitLabel}</button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -80,8 +112,7 @@ export default function MobileKeysPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const create = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const create = async () => {
     if (!form) return;
     setBusy(true);
     try {
@@ -206,40 +237,26 @@ export default function MobileKeysPage() {
       </div>
 
       {form && (
-        <div className="erp-modal-overlay">
-          <form className="erp-modal" style={{ maxWidth: 560 }} onSubmit={create}>
-            <div className="erp-modal-header">
-              <span className="erp-modal-title">Buat Kunci API</span>
-              <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setForm(null)}><X size={16} /></button>
+        <KeyDrawer title="Buat Kunci API" submitLabel="Buat" disabled={busy || !form.name.trim()} onClose={() => setForm(null)} onSubmit={create}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16, alignItems: 'start' }}>
+            <div className="erp-field">
+              <label className="erp-label" htmlFor="key-name">Nama</label>
+              <input id="key-name" className="erp-input" autoFocus required maxLength={100} placeholder="Contoh: Aplikasi iPhone"
+                value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
             </div>
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="erp-field">
-                <label className="erp-label" htmlFor="key-name">Nama</label>
-                <input id="key-name" className="erp-input" autoFocus required maxLength={100} placeholder="Contoh: Aplikasi iPhone"
-                  value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-              </div>
-              <div className="erp-field">
-                <label className="erp-label" htmlFor="key-days">Masa berlaku</label>
-                <select id="key-days" className="erp-select" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })}>
-                  <option value="">Tanpa batas</option>
-                  <option value="90">90 hari</option>
-                  <option value="180">180 hari</option>
-                  <option value="365">1 tahun</option>
-                </select>
-                <span className="erp-hint">Setelah kedaluwarsa, aplikasi yang memakai kunci ini berhenti terhubung sampai diperbarui.</span>
-              </div>
-              <div className="erp-field">
-                <span className="erp-label">API yang dibuka</span>
-                <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />
-                <span className="erp-hint">Fitur yang dimatikan di menu Akses Fitur tetap tertutup untuk semua kunci.</span>
-              </div>
+            <div className="erp-field">
+              <label className="erp-label" htmlFor="key-days">Masa berlaku</label>
+              <select id="key-days" className="erp-select" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })}>
+                <option value="">Tanpa batas</option>
+                <option value="90">90 hari</option>
+                <option value="180">180 hari</option>
+                <option value="365">1 tahun</option>
+              </select>
+              <span className="erp-hint">Setelah kedaluwarsa, aplikasi yang memakai kunci ini berhenti terhubung sampai diperbarui.</span>
             </div>
-            <div className="erp-modal-footer">
-              <button type="button" className="erp-btn erp-btn-secondary" onClick={() => setForm(null)}>Batal</button>
-              <button type="submit" className="erp-btn erp-btn-primary" disabled={busy || !form.name.trim()}>Buat</button>
-            </div>
-          </form>
-        </div>
+          </div>
+          <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />
+        </KeyDrawer>
       )}
 
       {created && (
@@ -267,22 +284,11 @@ export default function MobileKeysPage() {
       )}
 
       {editing && (
-        <div className="erp-modal-overlay">
-          <div className="erp-modal" role="dialog" aria-label="Atur akses kunci API" style={{ maxWidth: 560 }}>
-            <div className="erp-modal-header">
-              <span className="erp-modal-title">Akses kunci &quot;{editing.name}&quot;</span>
-              <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setEditing(null)}><X size={16} /></button>
-            </div>
-            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <FeaturePicker value={editing.features} onChange={features => setEditing({ ...editing, features })} />
-              <span className="erp-hint">Berlaku untuk semua aplikasi yang memakai kunci ini, tanpa perlu memasang ulang.</span>
-            </div>
-            <div className="erp-modal-footer">
-              <button className="erp-btn erp-btn-secondary" onClick={() => setEditing(null)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" disabled={busy} onClick={saveAccess}>Simpan</button>
-            </div>
-          </div>
-        </div>
+        <KeyDrawer title={`Akses kunci "${editing.name}"`} submitLabel="Simpan" disabled={busy} onClose={() => setEditing(null)} onSubmit={saveAccess}
+          sub={`${editing.key_prefix}… · ${editing.expires_at ? `Berlaku sampai ${formatTime(editing.expires_at)}` : 'Tanpa batas waktu'} · ${editing.last_used_at ? `Terakhir dipakai ${formatTime(editing.last_used_at)}` : 'Belum pernah dipakai'}`}>
+          <FeaturePicker value={editing.features} onChange={features => setEditing({ ...editing, features })} />
+          <span className="erp-hint">Berlaku untuk semua aplikasi yang memakai kunci ini, tanpa perlu memasang ulang.</span>
+        </KeyDrawer>
       )}
 
       {revoking && (
