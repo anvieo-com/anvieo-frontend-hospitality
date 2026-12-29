@@ -338,7 +338,7 @@ export default function MobileLoginsPage() {
   const handleUnlock = async (item: MobileLogin) => {
     try {
       await api.put(`/hrm/mobile-logins/${item.id}/unlock`);
-      showToast('Akun berhasil di-unlock');
+      showToast(`Kunci akun ${item.nik} dibuka. Karyawan bisa langsung login lagi.`);
       load();
     } catch (e: any) { showToast(e.message, 'error'); }
   };
@@ -728,7 +728,8 @@ export default function MobileLoginsPage() {
                   </tr>
                 ) : paged.map((item, idx) => {
                   const st = STATUS_MAP[item.status] || STATUS_MAP[1];
-                  const isLocked = item.locked_until && new Date(item.locked_until) > new Date();
+                  const lockedMinutes = item.locked_until ? Math.ceil((new Date(item.locked_until).getTime() - Date.now()) / 60000) : 0;
+                  const isLocked = lockedMinutes > 0;
                   const emp = nikToEmployee[item.nik];
                   return (
                     <tr key={item.id}>
@@ -741,6 +742,15 @@ export default function MobileLoginsPage() {
                             const path = getEmpBranchPath(emp);
                             return path ? <span style={{ fontSize: 9, color: '#8b5cf6', fontWeight: 500 }}>{path}</span> : null;
                           })()}
+                          {isLocked && (
+                            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, color: 'var(--danger)' }}
+                                title="Terlalu banyak salah password. Terbuka sendiri setelah waktunya habis.">
+                                <Shield size={12} /> Terkunci {lockedMinutes} menit lagi
+                              </span>
+                              {canUpdate && <button className="erp-btn erp-btn-sm erp-btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={() => handleUnlock(item)}><Unlock size={13} /> Buka kunci</button>}
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td><span style={{ fontSize: 12 }}>{item.phone || '-'}</span></td>
@@ -755,7 +765,6 @@ export default function MobileLoginsPage() {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           {item.login_fail > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: item.login_fail >= 5 ? '#dc2626' : '#f59e0b' }}>{item.login_fail}x</span>}
-                          {isLocked && <Shield size={12} color="#dc2626" />}
                         </div>
                       </td>
                       <td>
@@ -767,7 +776,6 @@ export default function MobileLoginsPage() {
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
                           {canUpdate && <button className="erp-btn erp-btn-icon" title="Edit" onClick={() => openEdit(item)}><Edit3 size={13} /></button>}
                           {canUpdate && <button className="erp-btn erp-btn-icon" title="Reset Password" onClick={() => { setShowResetPw(item); setNewPassword(''); }}><Key size={13} /></button>}
-                          {canUpdate && isLocked && <button className="erp-btn erp-btn-icon" title="Unlock" style={{ color: '#f59e0b' }} onClick={() => handleUnlock(item)}><Unlock size={13} /></button>}
                           {canUpdate && item.login_fail > 0 && <button className="erp-btn erp-btn-icon" title={`Reset Login Attempt (${item.login_fail}x gagal)`} style={{ color: '#8b5cf6' }} onClick={() => handleResetAttempts(item)}><RotateCcw size={13} /></button>}
                           {canUpdate && <button className="erp-btn erp-btn-icon" title={item.status === 1 ? 'Nonaktifkan' : 'Aktifkan'} style={{ color: item.status === 1 ? '#dc2626' : '#16a34a' }} onClick={() => handleToggleStatus(item)}>
                             {item.status === 1 ? <PowerOff size={13} /> : <Power size={13} />}

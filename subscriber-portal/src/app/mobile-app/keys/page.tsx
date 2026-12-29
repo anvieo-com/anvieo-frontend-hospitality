@@ -1,18 +1,20 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Ban, Copy, Download, Plus, X } from 'lucide-react';
+import { Ban, Copy, Download, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import { formatTime } from '../components/SettingRow';
+import { FEATURES, LOCKED_FEATURES } from '../components/features';
+import { SettingRow, Switch, formatTime } from '../components/SettingRow';
 
 interface ApiKey {
   id: string;
   name: string;
   key_prefix: string;
   status: 'active' | 'expired' | 'revoked';
+  features: Record<string, boolean>;
   created_by: string | null;
   created_at: string;
   expires_at: string | null;
@@ -27,6 +29,31 @@ const STATUS = {
   revoked: { label: 'Dicabut', background: '#fee2e2', color: '#991b1b' },
 };
 
+const ALL_FEATURES = Object.fromEntries(FEATURES.map(f => [f.id, true]));
+
+const accessLabel = (features: Record<string, boolean>) => {
+  const open = FEATURES.filter(f => features[f.id]);
+  if (open.length === FEATURES.length) return 'Semua fitur';
+  return open.length ? open.map(f => f.title).join(', ') : 'Hanya login dan profil';
+};
+
+function FeaturePicker({ value, onChange }: { value: Record<string, boolean>; onChange: (value: Record<string, boolean>) => void }) {
+  return (
+    <div className="erp-card">
+      {LOCKED_FEATURES.map(f => (
+        <SettingRow key={f.id} title={f.title} desc={f.desc}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-sub)' }}><Lock size={13} /> Selalu terbuka</span>
+        </SettingRow>
+      ))}
+      {FEATURES.map(f => (
+        <SettingRow key={f.id} title={f.title} desc={f.desc}>
+          <Switch label={f.title} checked={!!value[f.id]} onChange={on => onChange({ ...value, [f.id]: on })} />
+        </SettingRow>
+      ))}
+    </div>
+  );
+}
+
 export default function MobileKeysPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/mobile-app/keys');
   const { showToast } = useToast();
@@ -34,7 +61,8 @@ export default function MobileKeysPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ name: string; days: string } | null>(null);
+  const [form, setForm] = useState<{ name: string; days: string; features: Record<string, boolean> } | null>(null);
+  const [editing, setEditing] = useState<ApiKey | null>(null);
   const [created, setCreated] = useState<{ name: string; api_key: string } | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
 
@@ -57,12 +85,27 @@ export default function MobileKeysPage() {
     if (!form) return;
     setBusy(true);
     try {
-      const res = await api.post('/mobile-app/keys', { name: form.name, expires_in_days: form.days ? Number(form.days) : null });
+      const res = await api.post('/mobile-app/keys', { name: form.name, expires_in_days: form.days ? Number(form.days) : null, features: form.features });
       setForm(null);
       setCreated(res.data);
       load();
     } catch (e) {
       showToast(apiErrorMessage(e, 'Gagal membuat kunci API.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveAccess = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await api.put(`/mobile-app/keys/${editing.id}/features`, { features: editing.features });
+      showToast(`Akses kunci "${editing.name}" disimpan. Berlaku paling lama 15 detik lagi.`);
+      setEditing(null);
+      load();
+    } catch (e) {
+      showToast(apiErrorMessage(e, 'Gagal menyimpan akses kunci.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -113,7 +156,7 @@ export default function MobileKeysPage() {
           <div className="erp-topbar-sub">Kunci yang dipasang di aplikasi karyawan agar bisa terhubung ke data perusahaan ini</div>
         </div>
         {(canCreate || canUpdate) && (
-          <button className="erp-btn erp-btn-primary" onClick={() => setForm({ name: '', days: '' })}><Plus size={14} /> Buat Kunci</button>
+          <button className="erp-btn erp-btn-primary" onClick={() => setForm({ name: '', days: '', features: ALL_FEATURES })}><Plus size={14} /> Buat Kunci</button>
         )}
       </div>
 
@@ -121,7 +164,7 @@ export default function MobileKeysPage() {
         <div className="erp-card" style={{ overflowX: 'auto' }}>
           <table className="erp-table erp-table-compact">
             <thead>
-              <tr><th>Nama</th><th>Status</th><th>Dibuat</th><th>Berlaku sampai</th><th>Terakhir dipakai</th><th></th></tr>
+              <tr><th>Nama</th><th>Status</th><th>Akses</th><th>Dibuat</th><th>Terakhir dipakai</th><th></th></tr>
             </thead>
             <tbody>
               {keys.map(key => (
@@ -134,15 +177,21 @@ export default function MobileKeysPage() {
                     <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: STATUS[key.status].background, color: STATUS[key.status].color }}>
                       {STATUS[key.status].label}
                     </span>
+                    {!key.revoked_at && <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{key.expires_at ? `Sampai ${formatTime(key.expires_at)}` : 'Tanpa batas'}</div>}
                     {key.revoked_at && <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{formatTime(key.revoked_at)} oleh {key.revoked_by || '-'}</div>}
                   </td>
+                  <td style={{ maxWidth: 260 }}>{accessLabel(key.features)}</td>
                   <td>{formatTime(key.created_at)}<div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{key.created_by}</div></td>
-                  <td>{key.expires_at ? formatTime(key.expires_at) : 'Tanpa batas'}</td>
                   <td>{key.last_used_at ? formatTime(key.last_used_at) : 'Belum pernah'}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6, whiteSpace: 'nowrap' }}>
+                    {canUpdate && key.status === 'active' && (
+                      <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setEditing(key)}><SlidersHorizontal size={13} /> Atur akses</button>
+                    )}
                     {canDelete && key.status === 'active' && (
                       <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setRevoking(key)}><Ban size={13} /> Cabut</button>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -158,7 +207,7 @@ export default function MobileKeysPage() {
 
       {form && (
         <div className="erp-modal-overlay">
-          <form className="erp-modal" style={{ maxWidth: 440 }} onSubmit={create}>
+          <form className="erp-modal" style={{ maxWidth: 560 }} onSubmit={create}>
             <div className="erp-modal-header">
               <span className="erp-modal-title">Buat Kunci API</span>
               <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setForm(null)}><X size={16} /></button>
@@ -178,6 +227,11 @@ export default function MobileKeysPage() {
                   <option value="365">1 tahun</option>
                 </select>
                 <span className="erp-hint">Setelah kedaluwarsa, aplikasi yang memakai kunci ini berhenti terhubung sampai diperbarui.</span>
+              </div>
+              <div className="erp-field">
+                <span className="erp-label">API yang dibuka</span>
+                <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />
+                <span className="erp-hint">Fitur yang dimatikan di menu Akses Fitur tetap tertutup untuk semua kunci.</span>
               </div>
             </div>
             <div className="erp-modal-footer">
@@ -207,6 +261,25 @@ export default function MobileKeysPage() {
             </div>
             <div className="erp-modal-footer">
               <button className="erp-btn erp-btn-secondary" onClick={() => setCreated(null)}>Sudah saya simpan</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" role="dialog" aria-label="Atur akses kunci API" style={{ maxWidth: 560 }}>
+            <div className="erp-modal-header">
+              <span className="erp-modal-title">Akses kunci &quot;{editing.name}&quot;</span>
+              <button type="button" className="erp-modal-close" aria-label="Tutup" onClick={() => setEditing(null)}><X size={16} /></button>
+            </div>
+            <div className="erp-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <FeaturePicker value={editing.features} onChange={features => setEditing({ ...editing, features })} />
+              <span className="erp-hint">Berlaku untuk semua aplikasi yang memakai kunci ini, tanpa perlu memasang ulang.</span>
+            </div>
+            <div className="erp-modal-footer">
+              <button className="erp-btn erp-btn-secondary" onClick={() => setEditing(null)}>Batal</button>
+              <button className="erp-btn erp-btn-primary" disabled={busy} onClick={saveAccess}>Simpan</button>
             </div>
           </div>
         </div>

@@ -6,17 +6,8 @@ import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
 import LoadingOverlay from '@/components/LoadingOverlay';
+import { FEATURES } from '../components/features';
 import { SavedBy, SettingRow, Switch } from '../components/SettingRow';
-
-// Nama fitur sama dengan modules/mobile_app/schemas.py di backend.
-const FEATURES = [
-  { id: 'attendance', title: 'Absensi', desc: 'Absen masuk, pulang, istirahat, riwayat, dan pengajuan titik absen.' },
-  { id: 'leave', title: 'Cuti', desc: 'Pengajuan cuti dan sisa kuota cuti.' },
-  { id: 'permit', title: 'Ijin', desc: 'Pengajuan ijin.' },
-  { id: 'shift', title: 'Shift', desc: 'Jadwal shift dan tukar shift.' },
-  { id: 'kpi', title: 'KPI', desc: 'Ringkasan kehadiran dan kinerja pribadi.' },
-  { id: 'announcements', title: 'Pengumuman', desc: 'Pengumuman perusahaan di beranda aplikasi.' },
-];
 
 interface Access {
   is_enabled: boolean;
