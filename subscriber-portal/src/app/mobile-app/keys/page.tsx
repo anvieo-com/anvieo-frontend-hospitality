@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Ban, Copy, Download, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Ban, Copy, Download, KeyRound, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
-import LoadingOverlay from '@/components/LoadingOverlay';
 import { FEATURES, LOCKED_FEATURES } from '../components/features';
+import { Person } from '../components/Avatar';
+import ListFrame, { ACTIONS, EmptyRow, FilterSelect, RowActions, SearchBox } from '../components/ListFrame';
 import { SettingRow, Switch, formatTime } from '../components/SettingRow';
 
 interface ApiKey {
@@ -24,9 +25,15 @@ interface ApiKey {
 }
 
 const STATUS = {
-  active: { label: 'Aktif', background: '#dcfce7', color: '#166534' },
-  expired: { label: 'Kedaluwarsa', background: '#fef3c7', color: '#92400e' },
-  revoked: { label: 'Dicabut', background: '#fee2e2', color: '#991b1b' },
+  active: { label: 'Aktif', chip: 'chip-success' },
+  expired: { label: 'Kedaluwarsa', chip: 'chip-warning' },
+  revoked: { label: 'Dicabut', chip: 'chip-danger' },
+};
+const COLUMNS = ['Kunci', 'Status', 'Akses', 'Dibuat Oleh', 'Terakhir Dipakai', ACTIONS];
+
+const validity = (key: ApiKey) => {
+  if (key.revoked_at) return `${formatTime(key.revoked_at)} oleh ${key.revoked_by || '-'}`;
+  return key.expires_at ? `Sampai ${formatTime(key.expires_at)}` : 'Tanpa batas';
 };
 
 const ALL_FEATURES = Object.fromEntries(FEATURES.map(f => [f.id, true]));
@@ -92,6 +99,8 @@ export default function MobileKeysPage() {
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<{ name: string; days: string; features: Record<string, boolean> } | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
@@ -178,63 +187,62 @@ export default function MobileKeysPage() {
     URL.revokeObjectURL(url);
   };
 
+  const term = query.trim().toLowerCase();
+  const shown = keys.filter(key => (!status || key.status === status)
+    && (!term || [key.name, key.key_prefix, key.created_by].some(text => text?.toLowerCase().includes(term))));
+
   return (
-    <div className="erp-page">
-      <LoadingOverlay loading={loading} />
-      <div className="erp-topbar">
-        <div>
-          <div className="erp-topbar-title">Kunci API</div>
-          <div className="erp-topbar-sub">Kunci yang dipasang di aplikasi karyawan agar bisa terhubung ke data perusahaan ini</div>
-        </div>
-        {(canCreate || canUpdate) && (
+    <>
+      <ListFrame title="Kunci API" description="Kunci yang dipasang di aplikasi karyawan agar terhubung ke data perusahaan ini"
+        columns={COLUMNS} loading={loading}
+        actions={(canCreate || canUpdate) && (
           <button className="erp-btn erp-btn-primary" onClick={() => setForm({ name: '', days: '', features: ALL_FEATURES })}><Plus size={14} /> Buat Kunci</button>
         )}
-      </div>
-
-      <div className="erp-scroll">
-        <div className="erp-card" style={{ overflowX: 'auto' }}>
-          <table className="erp-table erp-table-compact">
-            <thead>
-              <tr><th>Nama</th><th>Status</th><th>Akses</th><th>Dibuat</th><th>Terakhir dipakai</th><th></th></tr>
-            </thead>
-            <tbody>
-              {keys.map(key => (
-                <tr key={key.id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{key.name}</div>
-                    <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>{key.key_prefix}…</div>
-                  </td>
-                  <td>
-                    <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: STATUS[key.status].background, color: STATUS[key.status].color }}>
-                      {STATUS[key.status].label}
-                    </span>
-                    {!key.revoked_at && <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{key.expires_at ? `Sampai ${formatTime(key.expires_at)}` : 'Tanpa batas'}</div>}
-                    {key.revoked_at && <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{formatTime(key.revoked_at)} oleh {key.revoked_by || '-'}</div>}
-                  </td>
-                  <td style={{ maxWidth: 260 }}>{accessLabel(key.features)}</td>
-                  <td>{formatTime(key.created_at)}<div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{key.created_by}</div></td>
-                  <td>{key.last_used_at ? formatTime(key.last_used_at) : 'Belum pernah'}</td>
-                  <td>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6, whiteSpace: 'nowrap' }}>
-                    {canUpdate && key.status === 'active' && (
-                      <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setEditing(key)}><SlidersHorizontal size={13} /> Atur akses</button>
-                    )}
-                    {canDelete && key.status === 'active' && (
-                      <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setRevoking(key)}><Ban size={13} /> Cabut</button>
-                    )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!loading && keys.length === 0 && (
-                <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-sub)', padding: 32 }}>
-                  {error || 'Belum ada kunci API. Buat satu untuk dipasang di aplikasi.'}
-                </td></tr>
+        toolbar={(
+          <>
+            <SearchBox value={query} onChange={setQuery} placeholder="Cari nama kunci atau pembuat" />
+            <FilterSelect label="Semua Status" options={STATUS} value={status} onChange={setStatus} />
+          </>
+        )}
+        footer={!loading && (
+          <span aria-live="polite">
+            Menampilkan {shown.length} dari {keys.length} kunci · {keys.filter(key => key.status === 'active').length} aktif
+          </span>
+        )}>
+        {shown.map(key => (
+          <tr key={key.id}>
+            <td>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--brand-light)', color: 'var(--brand)' }}><KeyRound size={16} /></span>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{key.name}</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>{key.key_prefix}…</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              <span className={`chip ${STATUS[key.status].chip}`}>{STATUS[key.status].label}</span>
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{validity(key)}</div>
+            </td>
+            <td style={{ maxWidth: 260 }}>{accessLabel(key.features)}</td>
+            <td><Person name={key.created_by || '-'} sub={formatTime(key.created_at)} size={28} /></td>
+            <td style={{ whiteSpace: 'nowrap', color: key.last_used_at ? undefined : 'var(--text-sub)' }}>{key.last_used_at ? formatTime(key.last_used_at) : 'Belum pernah'}</td>
+            <td>
+              {key.status === 'active' && (
+                <RowActions>
+                  {canUpdate && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setEditing(key)}><SlidersHorizontal size={13} /> Atur akses</button>}
+                  {canDelete && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setRevoking(key)}><Ban size={13} /> Cabut</button>}
+                </RowActions>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </td>
+          </tr>
+        ))}
+        {!loading && !shown.length && (
+          <EmptyRow columns={COLUMNS.length}>
+            {error ? <span role="alert">{error}</span> : keys.length ? 'Tidak ada hasil yang sesuai.' : 'Belum ada kunci API. Buat satu untuk dipasang di aplikasi.'}
+          </EmptyRow>
+        )}
+      </ListFrame>
 
       {form && (
         <KeyDrawer title="Buat Kunci API" submitLabel="Buat" disabled={busy || !form.name.trim()} onClose={() => setForm(null)} onSubmit={create}>
@@ -307,6 +315,6 @@ export default function MobileKeysPage() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

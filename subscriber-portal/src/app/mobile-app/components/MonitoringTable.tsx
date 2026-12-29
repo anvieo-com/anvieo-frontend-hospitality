@@ -1,50 +1,61 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
-import LoadingOverlay from '@/components/LoadingOverlay';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
+import ListFrame, { EmptyRow, FilterSelect, SearchBox } from './ListFrame';
+
+const PAGE_SIZE = 20;
+const SEARCH_DELAY = 350;
 
 interface PageResult<T> {
   data: T[];
   total: number;
   total_pages: number;
+  /** Foto per NIK, bila endpoint-nya mengirim beberapa baris untuk karyawan yang sama. */
+  photos?: Record<string, string>;
 }
 
 interface MonitoringTableProps<T> {
   endpoint: string;
   title: string;
   description: string;
-  filterParam: string;
-  filterLabel: string;
-  filterOptions: Record<string, { label: string }>;
+  filter?: { param: string; label: string; options: Record<string, { label: string }> };
+  searchPlaceholder?: string;
   columns: string[];
+  /** Satuan di kaki daftar, misalnya "akun". */
+  unit: string;
   /** refresh memuat ulang tanpa pindah halaman. */
-  renderRow: (row: T, refresh: () => void) => ReactNode;
+  renderRow: (row: T, refresh: () => void, photos: Record<string, string>) => ReactNode;
   empty: string;
+  toolbar?: ReactNode;
   actions?: (state: { reload: () => void; loading: boolean; error: string }) => ReactNode;
 }
 
 export default function MonitoringTable<T>({
-  endpoint, title, description, filterParam, filterLabel, filterOptions, columns, renderRow, empty, actions,
+  endpoint, title, description, filter, searchPlaceholder = 'Cari nama atau NIK', columns, unit, renderRow, empty, toolbar, actions,
 }: MonitoringTableProps<T>) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('');
+  const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<PageResult<T>>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const filterParam = filter?.param;
 
   const load = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setError('');
-    const params = new URLSearchParams({ page: String(page), search, limit: '20' });
-    if (filter) params.set(filterParam, filter);
+    const params = new URLSearchParams({ page: String(page), search, limit: String(PAGE_SIZE) });
+    if (filterParam && selected) params.set(filterParam, selected);
     try {
       const response = await api.get<PageResult<T>>(`${endpoint}?${params}`, { signal });
-      if (!signal.aborted) setResult(response);
+      if (signal.aborted) return;
+      // Baris terakhir di halaman ini baru saja dihapus: mundur ke halaman terakhir yang masih ada.
+      if (!response.data.length && page > 1) setPage(Math.max(response.total_pages, 1));
+      setResult(response);
     } catch (e) {
       if (signal.aborted) return;
       setResult(undefined);
@@ -52,7 +63,7 @@ export default function MonitoringTable<T>({
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [endpoint, page, search, filterParam, filter]);
+  }, [endpoint, page, search, filterParam, selected]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,72 +71,66 @@ export default function MonitoringTable<T>({
     return () => controller.abort();
   }, [load, revision]);
 
+  useEffect(() => {
+    const term = query.trim();
+    if (term === search) return;
+    const timer = setTimeout(() => {
+      setSearch(term);
+      setPage(1);
+    }, SEARCH_DELAY);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+
   const refresh = () => setRevision(value => value + 1);
   const reload = () => {
     setPage(1);
     refresh();
   };
 
-  const applySearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSearch(query.trim());
-    setPage(1);
-  };
+  const total = result?.total ?? 0;
+  const first = (page - 1) * PAGE_SIZE + 1;
+  const number = (value: number) => value.toLocaleString('id-ID');
 
   return (
-    <div className="erp-page">
-      <LoadingOverlay loading={loading} />
-      <div className="erp-topbar">
-        <div>
-          <div className="erp-topbar-title">{title}</div>
-          <div className="erp-topbar-sub">{description}</div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="erp-btn" type="button" disabled={loading} onClick={reload}>
-            <RefreshCw size={14} /> Muat Ulang
-          </button>
+    <ListFrame title={title} description={description} columns={columns} loading={loading && !result} refreshing={loading && !!result}
+      actions={(
+        <>
+          <button className="erp-btn erp-btn-secondary" type="button" disabled={loading} onClick={reload}><RefreshCw size={14} /> Muat Ulang</button>
           {actions?.({ reload, loading, error })}
-        </div>
-      </div>
-      <div className="erp-scroll">
-        <form onSubmit={applySearch} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-          <input className="erp-input" aria-label="Cari nama atau NIK" placeholder="Cari nama atau NIK"
-            maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
-          <button className="erp-btn" type="submit"><Search size={14} /> Cari</button>
-          <select className="erp-select" aria-label={filterLabel} value={filter} onChange={event => {
-            setFilter(event.target.value);
-            setPage(1);
-          }}>
-            <option value="">{filterLabel}</option>
-            {Object.entries(filterOptions).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
-          </select>
-        </form>
-        <div className="erp-card" style={{ overflowX: 'auto' }}>
-          <table className="erp-table erp-table-compact">
-            <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
-            <tbody>
-              {result?.data.map(row => renderRow(row, refresh))}
-              {!loading && !result?.data.length && (
-                <tr><td colSpan={columns.length} style={{ textAlign: 'center', padding: 32 }}>
-                  {error ? <span role="alert">{error}</span> : search || filter ? 'Tidak ada hasil yang sesuai.' : empty}
-                </td></tr>
-              )}
-            </tbody>
-          </table>
-          {result && (
-            <div className="erp-card-footer">
-              <span aria-live="polite">{result.total.toLocaleString('id-ID')} hasil</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button className="erp-btn erp-btn-sm" type="button" disabled={page <= 1 || loading}
-                  onClick={() => setPage(page - 1)}>Sebelumnya</button>
-                <span>{page} / {Math.max(result.total_pages, 1)}</span>
-                <button className="erp-btn erp-btn-sm" type="button" disabled={page >= result.total_pages || loading}
-                  onClick={() => setPage(page + 1)}>Berikutnya</button>
-              </div>
-            </div>
+        </>
+      )}
+      toolbar={(
+        <>
+          <SearchBox value={query} onChange={setQuery} placeholder={searchPlaceholder} />
+          {filter && (
+            <FilterSelect label={filter.label} options={filter.options} value={selected} onChange={value => {
+              setSelected(value);
+              setPage(1);
+            }} />
           )}
-        </div>
-      </div>
-    </div>
+          {toolbar}
+        </>
+      )}
+      footer={(
+        <>
+          <span aria-live="polite">
+            {result && (total ? `Menampilkan ${number(first)}–${number(Math.min(first + PAGE_SIZE - 1, total))} dari ${number(total)} ${unit}` : `0 ${unit}`)}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button className="erp-btn erp-btn-sm erp-btn-secondary" type="button" disabled={page <= 1 || loading}
+              onClick={() => setPage(page - 1)}><ChevronLeft size={13} /> Sebelumnya</button>
+            <span style={{ whiteSpace: 'nowrap' }}>{page} / {Math.max(result?.total_pages ?? 1, 1)}</span>
+            <button className="erp-btn erp-btn-sm erp-btn-secondary" type="button" disabled={page >= (result?.total_pages ?? 1) || loading}
+              onClick={() => setPage(page + 1)}>Berikutnya <ChevronRight size={13} /></button>
+          </div>
+        </>
+      )}>
+      {result?.data.map(row => renderRow(row, refresh, result.photos ?? {}))}
+      {!loading && !result?.data.length && (
+        <EmptyRow columns={columns.length}>
+          {error ? <span role="alert">{error}</span> : search || selected ? 'Tidak ada hasil yang sesuai.' : empty}
+        </EmptyRow>
+      )}
+    </ListFrame>
   );
 }

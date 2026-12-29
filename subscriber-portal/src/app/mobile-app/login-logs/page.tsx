@@ -5,6 +5,8 @@ import { Trash2 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
 import { api, apiErrorMessage } from '@/lib/api';
+import { Person } from '../components/Avatar';
+import { ACTIONS, RowActions } from '../components/ListFrame';
 import MonitoringTable from '../components/MonitoringTable';
 import UnlockButton from '../components/UnlockButton';
 import { formatTime } from '../components/SettingRow';
@@ -73,33 +75,29 @@ export default function MobileLoginLogsPage() {
     <MonitoringTable<LoginLog>
       endpoint="/mobile-app/login-logs"
       title="Riwayat Login"
-      description="Salah password beruntun dari akun yang sama digabung menjadi satu baris beserta jumlahnya. Status kunci saat ini tampil di baris teratas tiap akun."
-      filterParam="outcome"
-      filterLabel="Semua Hasil"
-      filterOptions={OUTCOMES}
-      columns={['Tanggal dan Jam', 'NIK', 'Nama Karyawan', 'Hasil']}
+      description="Salah password beruntun digabung menjadi satu baris. Status kunci tampil di baris teratas tiap akun."
+      filter={{ param: 'outcome', label: 'Semua Hasil', options: OUTCOMES }}
+      columns={['Waktu', 'Karyawan', 'Hasil', 'Status Kunci', ACTIONS]}
+      unit="entri"
       empty="Belum ada riwayat login."
-      renderRow={(event, refresh) => {
+      renderRow={(event, refresh, photos) => {
         const outcome = OUTCOMES[event.outcome];
         const { account } = event;
         const status = account ? lockStatus(account, event.outcome) : '';
+        const name = event.employee_name || event.employee_number;
         return (
           <tr key={event.id}>
-            <td>
+            <td style={{ whiteSpace: 'nowrap' }}>
               {formatTime(event.occurred_at)}
-              {event.attempts > 1 && <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>Mulai {formatTime(event.first_at)}</div>}
+              {event.attempts > 1 && <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 1 }}>Mulai {formatTime(event.first_at)}</div>}
             </td>
-            <td>{event.employee_number}</td>
-            <td>{event.employee_name || '—'}</td>
+            <td><Person name={name} sub={event.employee_name ? event.employee_number : null} photo={photos[event.employee_number]} /></td>
+            <td><span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}{event.attempts > 1 && ` ${event.attempts}×`}</span></td>
+            <td style={{ color: 'var(--text-sub)' }}>{status || '—'}</td>
             <td>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}{event.attempts > 1 && ` ${event.attempts}×`}</span>
-                {status && <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>{status}</span>}
-                {canUnlock && account && (account.locked || account.failed_logins > 0) && (
-                  <UnlockButton accountId={account.id} name={event.employee_name || event.employee_number}
-                    label={account.locked ? 'Buka kunci' : 'Nolkan'} onDone={refresh} />
-                )}
-              </div>
+              {canUnlock && account && (account.locked || account.failed_logins > 0) && (
+                <RowActions><UnlockButton accountId={account.id} name={name} label={account.locked ? 'Buka kunci' : 'Nolkan'} onDone={refresh} /></RowActions>
+              )}
             </td>
           </tr>
         );
