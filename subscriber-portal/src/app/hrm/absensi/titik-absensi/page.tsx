@@ -1,6 +1,7 @@
 'use client';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { apiRequest } from '@/lib/api';
 import { placementFields, usePlacementLists } from '@/lib/placement';
 import {
@@ -519,19 +520,19 @@ export default function TitikAbsensiPage() {
         </div>
       </div>
 
-      {showDrawer && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}>
-          <div style={{ width: '80%', background: 'white', height: '100vh', boxShadow: '-8px 0 24px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', animation: 'slideIn 0.25s ease-out' }}>
-            <div style={{ padding: '10px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', flexShrink: 0 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{viewItem ? 'Detail Titik Absensi' : 'Buat Request Titik Absensi'}</h3>
-              <button onClick={() => setShowDrawer(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: 4 }}><X size={20} /></button>
+      {showDrawer && createPortal(
+        <div className="erp-drawer-overlay">
+          <div className="erp-drawer erp-drawer-90" role="dialog" aria-modal="true" aria-labelledby="attendance-location-drawer-title">
+            <div className="erp-drawer-header" style={{ padding: '10px 20px', flexShrink: 0 }}>
+              <h3 id="attendance-location-drawer-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{viewItem ? 'Detail Titik Absensi' : 'Buat Request Titik Absensi'}</h3>
+              <button type="button" className="erp-drawer-close" aria-label="Tutup" onClick={() => setShowDrawer(false)}><X size={20} /></button>
             </div>
 
-            <div style={{ flex: 1, overflow: 'auto', display: 'flex' }}>
+            <div className="erp-drawer-body" style={{ padding: 0, overflow: 'auto', display: 'flex' }}>
               {/* LEFT: MAP — 60% */}
-              <div style={{ width: '60%', borderRight: '1px solid #e2e8f0', padding: 16, display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, flexShrink: 0 }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 5 }}><Globe size={12} />Pilih Lokasi di Peta</div>
-                <div style={{ flex: 1, borderRadius: 8, overflow: 'hidden', border: '1px solid #e2e8f0' }}>
+              <div style={{ width: '60%', borderRight: '1px solid var(--border)', padding: 16, display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, flexShrink: 0 }}>
+                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 5 }}><Globe size={12} />Pilih Lokasi di Peta</div>
+                <div style={{ flex: 1, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)' }}>
                   <MapPicker
                     lat={form.lat ? parseFloat(form.lat) : DEFAULT_CENTER[0]}
                     lng={form.long ? parseFloat(form.long) : DEFAULT_CENTER[1]}
@@ -539,13 +540,13 @@ export default function TitikAbsensiPage() {
                     onMove={handleMapMove}
                   />
                 </div>
-                <p style={{ fontSize: 10, color: '#94a3b8', margin: 0 }}>Klik pada peta atau geser marker untuk memilih lokasi.</p>
+                <p style={{ fontSize: 10, color: 'var(--text-sub)', margin: 0 }}>Klik pada peta atau geser marker untuk memilih lokasi.</p>
               </div>
 
               {/* RIGHT: FORM — 40% */}
               <div style={{ width: '40%', padding: 20, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', minWidth: 0 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Nama Gudang / Lokasi</label>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Nama Gudang / Lokasi</label>
                   <input className="erp-input" value={form.nama_lokasi} onChange={e => setForm({ ...form, nama_lokasi: e.target.value })} placeholder="Cth: Gudang Mitra Maklom PB" />
                 </div>
 
@@ -564,64 +565,65 @@ export default function TitikAbsensiPage() {
                     </div>
                   ))}
 
-                <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: 12, fontSize: 10, fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Informasi Kontak</div>
+                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, fontSize: 10, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Informasi Kontak</div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>PIC (Penanggung Jawab)</label>
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>PIC (Penanggung Jawab)</label>
                     <input className="erp-input" value={form.pic} onChange={e => setForm({ ...form, pic: e.target.value })} placeholder="Nama PIC" />
                   </div>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>No. Telp / WA</label>
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>No. Telp / WA</label>
                     <input className="erp-input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="0812xxxx" />
                   </div>
                 </div>
 
-                <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: 12, fontSize: 10, fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Lokasi Gudang</div>
+                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, fontSize: 10, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Lokasi Gudang</div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Alamat</label>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Alamat</label>
                   <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.alamat} onChange={e => setForm({ ...form, alamat: e.target.value })} placeholder="Alamat otomatis dari peta..." />
-                  {geoLoading && <span style={{ fontSize: 10, color: '#2563eb' }}>Mendeteksi alamat...</span>}
+                  {geoLoading && <span style={{ fontSize: 10, color: 'var(--brand)' }}>Mendeteksi alamat...</span>}
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Latitude</label>
-                    <input className="erp-input" value={form.lat} disabled placeholder="-4.144169" style={{ background: '#f8fafc', color: '#64748b' }} />
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Latitude</label>
+                    <input className="erp-input" value={form.lat} disabled placeholder="-4.144169" />
                   </div>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Longitude</label>
-                    <input className="erp-input" value={form.long} disabled placeholder="121.907896" style={{ background: '#f8fafc', color: '#64748b' }} />
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Longitude</label>
+                    <input className="erp-input" value={form.long} disabled placeholder="121.907896" />
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Timezone</label>
-                    <input className="erp-input" value={form.timezone} disabled placeholder="Auto-detect" style={{ background: '#f8fafc', color: '#64748b' }} />
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Timezone</label>
+                    <input className="erp-input" value={form.timezone} disabled placeholder="Auto-detect" />
                   </div>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Radius (meter)</label>
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Radius (meter)</label>
                     <input className="erp-input" type="number" value={form.radius} onChange={e => setForm({ ...form, radius: e.target.value })} placeholder="100" />
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Keterangan</label>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Keterangan</label>
                   <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} placeholder="Keterangan tambahan..." />
                 </div>
               </div>
             </div>
 
-            <div style={{ padding: '12px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: 10, flexShrink: 0 }}>
+            <div className="erp-drawer-footer" style={{ padding: '12px 20px', gap: 10, flexShrink: 0 }}>
               <button className="erp-btn" onClick={() => setShowDrawer(false)}>Batal</button>
               <button className="erp-btn erp-btn-primary" onClick={handleSave} disabled={saving}>
                 {saving ? <><Loader2 size={13} className="erp-spin" />Menyimpan...</> : 'Simpan'}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {showRejectModal && typeof document !== 'undefined' && (
@@ -775,7 +777,24 @@ export default function TitikAbsensiPage() {
         </div>
       )}
 
-      {toast && <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 9999 }}><div style={{ padding: '14px 20px', borderRadius: 8, boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', fontSize: 14, fontWeight: 500, minWidth: 300, background: toast.type === 'success' ? '#f0fdf4' : '#fef2f2', color: toast.type === 'success' ? '#166534' : '#991b1b', borderLeft: `4px solid ${toast.type === 'success' ? '#10b981' : '#ef4444'}` }}>{toast.message}</div></div>}
+      {toast && createPortal(
+        <div role={toast.type === 'error' ? 'alert' : 'status'} style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 10001 }}>
+          <div style={{
+            padding: '14px 20px',
+            borderRadius: 8,
+            boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)',
+            fontSize: 14,
+            fontWeight: 500,
+            minWidth: 300,
+            background: toast.type === 'success' ? '#f0fdf4' : '#fef2f2',
+            color: toast.type === 'success' ? '#166534' : '#991b1b',
+            borderLeft: `4px solid ${toast.type === 'success' ? '#10b981' : '#ef4444'}`,
+          }}>
+            {toast.message}
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
