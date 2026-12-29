@@ -27,8 +27,25 @@ interface LoginLog {
   attempts: number;
   first_at: string;
   occurred_at: string;
-  locked_account_id: number | null;
+  /** Keadaan akun saat ini; hanya diisi di baris teratas tiap akun. */
+  account?: AccountState | null;
 }
+
+interface AccountState {
+  id: number;
+  failed_logins: number;
+  locked: boolean;
+  locked_until: string | null;
+}
+
+/** Baris riwayat mencatat kejadian; teks ini menjelaskan apakah akunnya masih terkunci sekarang. */
+const lockStatus = ({ failed_logins, locked, locked_until }: AccountState, outcome: LoginLog['outcome']) => {
+  if (locked) return `Terkunci sampai ${formatTime(locked_until)}`;
+  if (failed_logins > 0) return `Tidak terkunci, hitungan salah password: ${failed_logins}`;
+  if (outcome !== 'locked' && outcome !== 'invalid_password') return '';
+  if (locked_until) return `Kunci berakhir ${formatTime(locked_until)}`;
+  return outcome === 'locked' ? 'Kunci sudah dibuka' : '';
+};
 
 export default function MobileLoginLogsPage() {
   const { canRead, canDelete } = usePerm('/mobile-app/login-logs');
@@ -56,7 +73,7 @@ export default function MobileLoginLogsPage() {
     <MonitoringTable<LoginLog>
       endpoint="/mobile-app/login-logs"
       title="Riwayat Login"
-      description="Salah password beruntun dari akun yang sama digabung menjadi satu baris beserta jumlahnya."
+      description="Salah password beruntun dari akun yang sama digabung menjadi satu baris beserta jumlahnya. Status kunci saat ini tampil di baris teratas tiap akun."
       filterParam="outcome"
       filterLabel="Semua Hasil"
       filterOptions={OUTCOMES}
@@ -64,6 +81,8 @@ export default function MobileLoginLogsPage() {
       empty="Belum ada riwayat login."
       renderRow={(event, refresh) => {
         const outcome = OUTCOMES[event.outcome];
+        const { account } = event;
+        const status = account ? lockStatus(account, event.outcome) : '';
         return (
           <tr key={event.id}>
             <td>
@@ -75,8 +94,10 @@ export default function MobileLoginLogsPage() {
             <td>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}{event.attempts > 1 && ` ${event.attempts}×`}</span>
-                {canUnlock && event.locked_account_id !== null && (
-                  <UnlockButton accountId={event.locked_account_id} name={event.employee_name || event.employee_number} label="Buka kunci" onDone={refresh} />
+                {status && <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>{status}</span>}
+                {canUnlock && account && (account.locked || account.failed_logins > 0) && (
+                  <UnlockButton accountId={account.id} name={event.employee_name || event.employee_number}
+                    label={account.locked ? 'Buka kunci' : 'Nolkan'} onDone={refresh} />
                 )}
               </div>
             </td>
