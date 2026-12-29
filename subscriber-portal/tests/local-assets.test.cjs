@@ -82,14 +82,16 @@ test('local PNG assets exist and map clients share the internal tile route', () 
     'src/components/BranchMap.tsx', 'src/app/hrm/absensi/titik-absensi/page.tsx',
   ]) {
     const source = fs.readFileSync(path.join(root, filename), 'utf8');
-    if (filename.includes('titik-absensi')) assert.match(source, /MAP_LAYERS\.find/);
+    if (filename.includes('titik-absensi')) assert.match(source, /ATTENDANCE_MAP_TILES/);
     else assert.match(source, /tileLayer\(MAP_TILE_URL/);
     assert.match(source, /leaflet\/dist\/leaflet\.css/);
     assert.doesNotMatch(source, /https?:\/\/[^'"\s]*(?:unpkg\.com|tile\.openstreetmap\.org)/);
   }
-  assert.equal(assets.MAP_LAYERS[0].id, 'satellite');
-  assert.ok(assets.MAP_LAYERS.some(layer => layer.id === 'contour'));
-  for (const tile of assets.MAP_LAYERS.flatMap(layer => layer.tiles)) assert.ok(tile.url.startsWith(assets.MAP_TILE_URL));
+  const { satellite, contour, roads } = assets.ATTENDANCE_MAP_TILES;
+  assert.equal(satellite.url, `${assets.MAP_TILE_URL}?layer=satellite`);
+  assert.equal(contour.url, `${assets.MAP_TILE_URL}?layer=contour-lines`);
+  assert.equal(roads.url, `${assets.MAP_TILE_URL}?layer=roads`);
+  assert.ok(satellite.options.zIndex < contour.options.zIndex && contour.options.zIndex < roads.options.zIndex);
 });
 
 test('no application-hardcoded external avatar or image CDN URLs remain', () => {
@@ -164,4 +166,38 @@ test('tile proxy validates bounds, uses existing tiles, deduplicates misses and 
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test('contour proxy renders only contour lines on a transparent tile', async (t) => {
+  const { PbfWriter } = await import('pbf');
+  const tile = new PbfWriter();
+  function writeLayer({ name, geometry }, layer) {
+    layer.writeStringField(1, name);
+    layer.writeMessage(2, (commands, feature) => {
+      feature.writeVarintField(3, 2);
+      feature.writePackedVarint(4, commands);
+    }, geometry);
+    layer.writeVarintField(5, 4096);
+    layer.writeVarintField(15, 2);
+  }
+  tile.writeMessage(3, writeLayer, { name: 'Contour', geometry: [9, 20, 40, 10, 60, 40] });
+  tile.writeMessage(3, writeLayer, { name: 'Road', geometry: [9, 200, 400, 10, 600, 400] });
+  const bytes = tile.finish();
+  const fetch = t.mock.method(global, 'fetch', async () => new Response(bytes));
+  const get = () => GET(new Request('http://localhost/api/tiles?layer=contour-lines'), {
+    params: Promise.resolve({ z: '17', x: '104719', y: '68021.png' }),
+  });
+
+  const result = await get();
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('Content-Type'), 'image/svg+xml');
+  assert.match(fetch.mock.calls[0].arguments[0], /World_Contours_v2\/VectorTileServer\/tile\/17\/68021\/104719\.pbf$/);
+  const svg = await result.text();
+  assert.match(svg, /<path d="M10 20 L40 40" fill="none"/);
+  assert.doesNotMatch(svg, /M100 200|<rect/);
+
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  const blank = await get();
+  assert.equal(blank.status, 200);
+  assert.match(await blank.text(), /<path d=""/);
 });

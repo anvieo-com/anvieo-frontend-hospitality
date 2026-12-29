@@ -2,15 +2,16 @@
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import type { LeafletMouseEvent, Map as LeafletMap, Marker, TileLayer } from 'leaflet';
 import { apiRequest } from '@/lib/api';
 import { placementFields, usePlacementLists } from '@/lib/placement';
 import {
   Plus, Search, Loader2, MapPin, X, Check, RefreshCw, FileText,
   Trash2, User, Navigation, Building2, Phone, Clock, Globe,
-  AlertTriangle, CheckCircle2, AlertCircle
+  AlertTriangle, CheckCircle2, AlertCircle, ExternalLink, Mountain, PersonStanding, Route
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
-import { MAP_LAYERS, MAP_MARKER_ASSETS, type MapLayerId } from '@/lib/localAssets';
+import { ATTENDANCE_MAP_TILES, MAP_MARKER_ASSETS } from '@/lib/localAssets';
 import styles from '../absensi.module.css';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -21,38 +22,49 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
 
 const DEFAULT_CENTER: [number, number] = [-2.5, 118.0];
 
-function MapPicker({ lat, lng, hasPoint, onMove }: { lat: number; lng: number; hasPoint: boolean; onMove: (lat: number, lng: number) => void }) {
-  const mapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (lat: number, lng: number) => void }) {
+  const mapRef = useRef<LeafletMap>(null);
+  const markerRef = useRef<Marker>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const leafletRef = useRef<any>(null);
-  const [layerId, setLayerId] = useState<MapLayerId>('satellite');
+  const overlaysRef = useRef<{ roads: TileLayer; contour: TileLayer }>(null);
+  const [showRoads, setShowRoads] = useState(false);
+  const [showContour, setShowContour] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const streetViewUrl = hasPoint
+    ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(`${lat},${lng}`)}`
+    : null;
 
   useEffect(() => {
-    if (!containerRef.current || leafletRef.current) return;
+    if (!containerRef.current || mapRef.current) return;
     let cancelled = false;
     (async () => {
       const L = await import('leaflet');
       if (cancelled) return;
       await import('leaflet/dist/leaflet.css');
       if (cancelled || !containerRef.current) return;
-      leafletRef.current = L;
 
-      const map = L.map(containerRef.current!).setView([lat || DEFAULT_CENTER[0], lng || DEFAULT_CENTER[1]], hasPoint ? 17 : 5);
+      const position: [number, number] = hasPoint ? [lat, lng] : DEFAULT_CENTER;
+      const map = L.map(containerRef.current).setView(position, hasPoint ? 17 : 5);
+      const { satellite, roads, contour } = ATTENDANCE_MAP_TILES;
+      L.tileLayer(satellite.url, satellite.options).addTo(map);
+      overlaysRef.current = {
+        roads: L.tileLayer(roads.url, roads.options),
+        contour: L.tileLayer(contour.url, contour.options),
+      };
 
       const icon = L.icon({
         ...MAP_MARKER_ASSETS,
         iconSize: [25, 41], iconAnchor: [12, 41],
       });
 
-      const marker = L.marker([lat || DEFAULT_CENTER[0], lng || DEFAULT_CENTER[1]], { draggable: true, icon }).addTo(map);
+      const marker = L.marker(position, { draggable: true, icon }).addTo(map);
       marker.on('dragend', () => {
         const p = marker.getLatLng();
         onMove(p.lat, p.lng);
       });
 
-      map.on('click', (e: any) => {
+      map.on('click', (e: LeafletMouseEvent) => {
         marker.setLatLng(e.latlng);
         onMove(e.latlng.lat, e.latlng.lng);
       });
@@ -66,35 +78,50 @@ function MapPicker({ lat, lng, hasPoint, onMove }: { lat: number; lng: number; h
       mapRef.current?.remove();
       mapRef.current = null;
       markerRef.current = null;
-      leafletRef.current = null;
+      overlaysRef.current = null;
       setMapReady(false);
     };
   }, []);
 
   useEffect(() => {
-    const L = leafletRef.current;
     const map = mapRef.current;
-    if (!mapReady || !L || !map) return;
-    const tiles = MAP_LAYERS.find(layer => layer.id === layerId)!.tiles.map(tile =>
-      L.tileLayer(tile.url, { attribution: tile.attribution, maxNativeZoom: tile.maxNativeZoom, maxZoom: 19 }).addTo(map));
-    return () => tiles.forEach(tile => tile.remove());
-  }, [mapReady, layerId]);
+    const layers = overlaysRef.current;
+    if (!mapReady || !map || !layers) return;
+
+    if (showRoads) layers.roads.addTo(map);
+    else layers.roads.remove();
+
+    if (showContour) layers.contour.addTo(map);
+    else layers.contour.remove();
+  }, [mapReady, showRoads, showContour]);
 
   useEffect(() => {
-    if (markerRef.current && lat && lng) {
-      markerRef.current.setLatLng([lat, lng]);
-    }
-  }, [lat, lng]);
+    if (hasPoint) markerRef.current?.setLatLng([lat, lng]);
+  }, [hasPoint, lat, lng]);
 
   return (
     <div className={styles.mapFrame}>
       <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 400, borderRadius: 8, zIndex: 1 }} />
-      <div className={styles.mapLayers} role="group" aria-label="Jenis peta">
-        {MAP_LAYERS.map(layer => (
-          <button key={layer.id} type="button" aria-pressed={layer.id === layerId} data-keep-color={layer.id === layerId ? '' : undefined} onClick={() => setLayerId(layer.id)}>
-            {layer.label}
+      <div className={styles.mapLayers} role="group" aria-label="Kontrol peta">
+        <button type="button" aria-label="Jalan" title="Tampilkan atau sembunyikan jalan" aria-pressed={showRoads} onClick={() => setShowRoads(active => !active)}>
+          <Route size={19} aria-hidden="true" />
+          {showRoads && <Check className={styles.mapControlBadge} size={12} aria-hidden="true" />}
+        </button>
+        <button type="button" aria-label="Kontur" title="Tampilkan atau sembunyikan kontur (mulai zoom 11)" aria-pressed={showContour} onClick={() => setShowContour(active => !active)}>
+          <Mountain size={19} aria-hidden="true" />
+          {showContour && <Check className={styles.mapControlBadge} size={12} aria-hidden="true" />}
+        </button>
+        {streetViewUrl ? (
+          <a href={streetViewUrl} target="_blank" rel="noopener noreferrer" aria-label="Buka Google Street View di tab baru" title="Buka Google Street View di tab baru">
+            <PersonStanding size={19} aria-hidden="true" />
+            <ExternalLink className={styles.mapControlBadge} size={11} aria-hidden="true" />
+          </a>
+        ) : (
+          <button type="button" disabled aria-label="Buka Google Street View di tab baru" title="Pilih titik di peta untuk membuka Google Street View">
+            <PersonStanding size={19} aria-hidden="true" />
+            <ExternalLink className={styles.mapControlBadge} size={11} aria-hidden="true" />
           </button>
-        ))}
+        )}
       </div>
     </div>
   );
@@ -534,9 +561,8 @@ export default function TitikAbsensiPage() {
                 <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 5 }}><Globe size={12} />Pilih Lokasi di Peta</div>
                 <div style={{ flex: 1, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)' }}>
                   <MapPicker
-                    lat={form.lat ? parseFloat(form.lat) : DEFAULT_CENTER[0]}
-                    lng={form.long ? parseFloat(form.long) : DEFAULT_CENTER[1]}
-                    hasPoint={Boolean(form.lat && form.long)}
+                    lat={form.lat ? Number(form.lat) : NaN}
+                    lng={form.long ? Number(form.long) : NaN}
                     onMove={handleMapMove}
                   />
                 </div>

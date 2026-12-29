@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,12 +14,17 @@ interface TileSource {
   url: (z: number, x: number, y: number) => string;
   /** Folder under public/tiles. Esri does not allow stored copies, so its layers have none. */
   folder?: string;
+  renderSvg?: (data: Buffer) => Buffer;
 }
 
 // Without ?layer= the route keeps serving OpenStreetMap from public/tiles/{z}/{x}/{y}.png.
 const SOURCES = new Map<string, TileSource>([
   ['street', { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, folder: '' }],
   ['contour', { url: (z, x, y) => `https://tile.opentopomap.org/${z}/${x}/${y}.png`, folder: 'contour' }],
+  ['contour-lines', {
+    url: (z, x, y) => `https://basemaps.arcgis.com/arcgis/rest/services/World_Contours_v2/VectorTileServer/tile/${z}/${y}/${x}.pbf`,
+    renderSvg: renderContourTile,
+  }],
   // blankTile=false: answer 404 instead of a "map data not yet available" picture.
   ['satellite', { url: (z, x, y) => `${ESRI}/World_Imagery/MapServer/tile/${z}/${y}/${x}?blankTile=false` }],
   ['roads', { url: (z, x, y) => `${ESRI}/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}` }],
@@ -39,6 +46,26 @@ function imageType(data: Buffer): 'image/png' | 'image/jpeg' | null {
   return null;
 }
 
+function renderContourTile(data: Buffer): Buffer {
+  const contours = new VectorTile(new PbfReader(data)).layers.Contour;
+  const extent = contours?.extent ?? 4096;
+  const paths: string[] = [];
+  if (contours) {
+    for (let index = 0; index < contours.length; index++) {
+      const feature = contours.feature(index);
+      if (feature.type !== 2) continue;
+
+      for (const line of feature.loadGeometry()) {
+        paths.push(line.map(({ x, y }, pointIndex) => `${pointIndex ? 'L' : 'M'}${x} ${y}`).join(' '));
+      }
+    }
+  }
+
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${extent} ${extent}"><path d="${paths.join(' ')}" fill="none" stroke="#fbd487" stroke-width="${extent / 256}" stroke-opacity="0.8" /></svg>`,
+  );
+}
+
 async function readTile(tilePath: string): Promise<Buffer | null> {
   try {
     const data = await fs.readFile(tilePath);
@@ -48,7 +75,7 @@ async function readTile(tilePath: string): Promise<Buffer | null> {
   }
 }
 
-async function fetchTile(url: string, tilePath: string | null): Promise<Buffer | null> {
+async function fetchTile(url: string, source: TileSource, tilePath: string | null): Promise<Buffer | null> {
   const existing = inFlight.get(url);
   if (existing) return existing;
 
@@ -57,14 +84,16 @@ async function fetchTile(url: string, tilePath: string | null): Promise<Buffer |
       const response = await fetch(url, {
         headers: {
           'User-Agent': 'Anvieo-Portal-App/1.0 (contact@anvieo.com; https://anvieo.com)',
-          'Accept': 'image/png,image/jpeg',
+          'Accept': source.renderSvg ? 'application/octet-stream' : 'image/png,image/jpeg',
         },
         // Also cache in Next.js when the deployment filesystem is read-only.
         next: { revalidate: 86400 },
         signal: AbortSignal.timeout(10000),
       });
+      if (response.status === 404 && source.renderSvg) return source.renderSvg(Buffer.alloc(0));
       if (!response.ok) return null;
       const buffer = Buffer.from(await response.arrayBuffer());
+      if (source.renderSvg) return buffer.length <= MAX_TILE_SIZE ? source.renderSvg(buffer) : null;
       if (!imageType(buffer)) return null;
       if (!tilePath) return buffer;
 
@@ -113,7 +142,7 @@ export async function GET(
 
   const tilePath = source.folder === undefined ? null
     : path.join(process.cwd(), 'public', 'tiles', source.folder, String(z), String(x), `${y}.png`);
-  const buffer = (tilePath && await readTile(tilePath)) || await fetchTile(source.url(z, x, y), tilePath);
+  const buffer = (tilePath && await readTile(tilePath)) || await fetchTile(source.url(z, x, y), source, tilePath);
   if (!buffer) {
     return new NextResponse('Map tile unavailable', {
       status: 502,
@@ -121,6 +150,6 @@ export async function GET(
     });
   }
   return new NextResponse(new Uint8Array(buffer), {
-    headers: { 'Content-Type': imageType(buffer) ?? 'image/png', 'Cache-Control': CACHE_CONTROL },
+    headers: { 'Content-Type': source.renderSvg ? 'image/svg+xml' : imageType(buffer) ?? 'image/png', 'Cache-Control': CACHE_CONTROL },
   });
 }
