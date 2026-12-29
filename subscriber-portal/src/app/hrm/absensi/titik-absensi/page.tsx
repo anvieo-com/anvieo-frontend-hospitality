@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 import { ATTENDANCE_MAP_TILES, MAP_MARKER_ASSETS } from '@/lib/localAssets';
+import { INDONESIA_TIMEZONES, timezoneOfProvince } from '@/lib/indonesiaTimezone';
 import styles from '../absensi.module.css';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -247,15 +248,8 @@ export default function TitikAbsensiPage() {
       if (data.display_name && editPoint?.kind !== 'branch') {
         setForm(f => ({ ...f, alamat: data.display_name }));
       }
-      if (data.timezone) {
-        setForm(f => ({ ...f, timezone: data.timezone }));
-      } else {
-        try {
-          const tzRes = await fetch(`https://timeapi.io/api/TimeZone/coordinate?latitude=${lat}&longitude=${lng}`);
-          const tzData = await tzRes.json();
-          if (tzData.timeZone) setForm(f => ({ ...f, timezone: tzData.timeZone }));
-        } catch {}
-      }
+      const timezone = timezoneOfProvince(data.address?.['ISO3166-2-lvl4']);
+      if (timezone) setForm(f => ({ ...f, timezone }));
     } catch {} finally { setGeoLoading(false); }
   };
 
@@ -722,7 +716,11 @@ export default function TitikAbsensiPage() {
                       <label className="erp-label">{field.label}</label>
                       <select className="erp-select" value={field.value} onChange={e => {
                         const next = field.pick(e.target.value);
-                        setForm({ ...form, id_organisasi: next.organisasi, id_wilayah: next.wilayah, id_cabang: next.cabang });
+                        const branch = placementLists.cabang.find(item => String(item.id) === next.cabang);
+                        setForm({
+                          ...form, id_organisasi: next.organisasi, id_wilayah: next.wilayah, id_cabang: next.cabang,
+                          timezone: form.timezone || branch?.timezone || '',
+                        });
                       }}>
                         <option value="">Pilih {field.label}</option>
                         {field.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -767,7 +765,11 @@ export default function TitikAbsensiPage() {
                 <div style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Timezone</label>
-                    <input className="erp-input" value={form.timezone} disabled placeholder="Auto-detect" />
+                    <select className="erp-select" aria-label="Timezone" value={form.timezone} onChange={e => setForm({ ...form, timezone: e.target.value })}>
+                      <option value="">Pilih timezone</option>
+                      {INDONESIA_TIMEZONES.map(zone => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
+                      {form.timezone && !INDONESIA_TIMEZONES.some(zone => zone.value === form.timezone) && <option value={form.timezone}>{form.timezone}</option>}
+                    </select>
                   </div>
                   {!editPoint && (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
