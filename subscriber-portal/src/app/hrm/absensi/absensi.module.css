@@ -1316,3 +1316,53 @@
 :global([data-theme="dark"]) .badgeEarly,
 :global([data-theme="dark"]) .metricDeltaEarly { background: color-mix(in srgb, #f97316 16%, #0f172a); color: #fb923c; }
 :global([data-theme="dark"]) .metricDeltaLate { background: color-mix(in srgb, #ef4444 20%, #0f172a); color: #f87171; }
+
+/* --- Peta titik absensi: pilihan jenis peta di kiri bawah --- */
+.mapFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.mapLayers {
+  position: absolute;
+  left: 10px;
+  bottom: 26px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: calc(100% - 20px);
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+}
+
+.mapLayers button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mapLayers button:hover {
+  background: var(--bg);
+}
+
+.mapLayers button[aria-pressed="true"] {
+  background: #2563eb;
+  color: #fff;
+}
+
+/* Tombol zoom dan keterangan sumber bawaan Leaflet selalu putih, jadi tulisannya ikut tema di sini. */
+:global([data-theme="dark"]) .mapFrame :global(.leaflet-bar a),
+:global([data-theme="dark"]) .mapFrame :global(.leaflet-control-attribution) {
+  background: var(--surface) !important;
+  color: var(--text-main) !important;
+}

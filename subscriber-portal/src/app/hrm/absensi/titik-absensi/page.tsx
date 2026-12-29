@@ -9,7 +9,8 @@ import {
   AlertTriangle, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
-import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MARKER_ASSETS } from '@/lib/localAssets';
+import { MAP_LAYERS, MAP_MARKER_ASSETS, type MapLayerId } from '@/lib/localAssets';
+import styles from '../absensi.module.css';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
   pending: { color: '#854d0e', bg: '#fef9c3', border: '#fde68a', label: 'Menunggu' },
@@ -19,11 +20,13 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
 
 const DEFAULT_CENTER: [number, number] = [-2.5, 118.0];
 
-function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (lat: number, lng: number) => void }) {
+function MapPicker({ lat, lng, hasPoint, onMove }: { lat: number; lng: number; hasPoint: boolean; onMove: (lat: number, lng: number) => void }) {
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const leafletRef = useRef<any>(null);
+  const [layerId, setLayerId] = useState<MapLayerId>('satellite');
+  const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current || leafletRef.current) return;
@@ -35,10 +38,7 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
       if (cancelled || !containerRef.current) return;
       leafletRef.current = L;
 
-      const map = L.map(containerRef.current!).setView([lat || DEFAULT_CENTER[0], lng || DEFAULT_CENTER[1]], lat ? 15 : 5);
-      L.tileLayer(MAP_TILE_URL, {
-        attribution: MAP_ATTRIBUTION,
-      }).addTo(map);
+      const map = L.map(containerRef.current!).setView([lat || DEFAULT_CENTER[0], lng || DEFAULT_CENTER[1]], hasPoint ? 17 : 5);
 
       const icon = L.icon({
         ...MAP_MARKER_ASSETS,
@@ -58,6 +58,7 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
 
       mapRef.current = map;
       markerRef.current = marker;
+      setMapReady(true);
     })();
     return () => {
       cancelled = true;
@@ -65,8 +66,18 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
       mapRef.current = null;
       markerRef.current = null;
       leafletRef.current = null;
+      setMapReady(false);
     };
   }, []);
+
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    if (!mapReady || !L || !map) return;
+    const tiles = MAP_LAYERS.find(layer => layer.id === layerId)!.tiles.map(tile =>
+      L.tileLayer(tile.url, { attribution: tile.attribution, maxNativeZoom: tile.maxNativeZoom, maxZoom: 19 }).addTo(map));
+    return () => tiles.forEach(tile => tile.remove());
+  }, [mapReady, layerId]);
 
   useEffect(() => {
     if (markerRef.current && lat && lng) {
@@ -74,7 +85,18 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
     }
   }, [lat, lng]);
 
-  return <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 400, borderRadius: 8, zIndex: 1 }} />;
+  return (
+    <div className={styles.mapFrame}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 400, borderRadius: 8, zIndex: 1 }} />
+      <div className={styles.mapLayers} role="group" aria-label="Jenis peta">
+        {MAP_LAYERS.map(layer => (
+          <button key={layer.id} type="button" aria-pressed={layer.id === layerId} data-keep-color={layer.id === layerId ? '' : undefined} onClick={() => setLayerId(layer.id)}>
+            {layer.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function TitikAbsensiPage() {
@@ -513,6 +535,7 @@ export default function TitikAbsensiPage() {
                   <MapPicker
                     lat={form.lat ? parseFloat(form.lat) : DEFAULT_CENTER[0]}
                     lng={form.long ? parseFloat(form.long) : DEFAULT_CENTER[1]}
+                    hasPoint={Boolean(form.lat && form.long)}
                     onMove={handleMapMove}
                   />
                 </div>

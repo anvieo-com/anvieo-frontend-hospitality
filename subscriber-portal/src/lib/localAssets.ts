@@ -66,6 +66,33 @@ export function resolveStorefrontImage(value?: string | null): string {
 export const MAP_TILE_URL = '/api/tiles/{z}/{x}/{y}.png';
 export const MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
+export type MapLayerId = 'satellite' | 'hybrid' | 'street' | 'contour';
+
+interface MapTiles { url: string; attribution: string; maxNativeZoom: number }
+
+const ESRI = 'Citra &copy; Esri, Maxar, Earthstar Geographics';
+const SATELLITE: MapTiles = { url: `${MAP_TILE_URL}?layer=satellite`, attribution: ESRI, maxNativeZoom: 18 };
+
+// Tiles are stacked in order. Beyond maxNativeZoom the last available tile is enlarged.
+export const MAP_LAYERS: { id: MapLayerId; label: string; tiles: MapTiles[] }[] = [
+  { id: 'satellite', label: 'Satelit', tiles: [SATELLITE] },
+  {
+    id: 'hybrid', label: 'Satelit + Label', tiles: [
+      SATELLITE,
+      { url: `${MAP_TILE_URL}?layer=roads`, attribution: ESRI, maxNativeZoom: 18 },
+      { url: `${MAP_TILE_URL}?layer=places`, attribution: ESRI, maxNativeZoom: 18 },
+    ],
+  },
+  { id: 'street', label: 'Peta Jalan', tiles: [{ url: MAP_TILE_URL, attribution: MAP_ATTRIBUTION, maxNativeZoom: 19 }] },
+  {
+    id: 'contour', label: 'Kontur', tiles: [{
+      url: `${MAP_TILE_URL}?layer=contour`,
+      attribution: `${MAP_ATTRIBUTION}, SRTM | &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)`,
+      maxNativeZoom: 17,
+    }],
+  },
+];
+
 export const MAP_MARKER_ASSETS = {
   iconUrl: `${ASSETS}/leaflet/marker-icon.png`,
   iconRetinaUrl: `${ASSETS}/leaflet/marker-icon-2x.png`,

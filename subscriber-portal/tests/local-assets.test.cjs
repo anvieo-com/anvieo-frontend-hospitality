@@ -82,10 +82,14 @@ test('local PNG assets exist and map clients share the internal tile route', () 
     'src/components/BranchMap.tsx', 'src/app/hrm/absensi/titik-absensi/page.tsx',
   ]) {
     const source = fs.readFileSync(path.join(root, filename), 'utf8');
-    assert.match(source, /tileLayer\(MAP_TILE_URL/);
+    if (filename.includes('titik-absensi')) assert.match(source, /MAP_LAYERS\.find/);
+    else assert.match(source, /tileLayer\(MAP_TILE_URL/);
     assert.match(source, /leaflet\/dist\/leaflet\.css/);
     assert.doesNotMatch(source, /https?:\/\/[^'"\s]*(?:unpkg\.com|tile\.openstreetmap\.org)/);
   }
+  assert.equal(assets.MAP_LAYERS[0].id, 'satellite');
+  assert.ok(assets.MAP_LAYERS.some(layer => layer.id === 'contour'));
+  for (const tile of assets.MAP_LAYERS.flatMap(layer => layer.tiles)) assert.ok(tile.url.startsWith(assets.MAP_TILE_URL));
 });
 
 test('no application-hardcoded external avatar or image CDN URLs remain', () => {
@@ -109,7 +113,7 @@ test('tile proxy validates bounds, uses existing tiles, deduplicates misses and 
   const cwd = process.cwd();
   const originalFetch = global.fetch;
   let fetchCount = 0;
-  const get = (z, x, y) => GET(null, { params: Promise.resolve({z, x, y}) });
+  const get = (z, x, y, query = '') => GET(new Request(`http://localhost/api/tiles${query}`), { params: Promise.resolve({z, x, y}) });
   try {
     process.chdir(temp);
     fs.mkdirSync('public/tiles/2/1', { recursive: true });
@@ -133,6 +137,20 @@ test('tile proxy validates bounds, uses existing tiles, deduplicates misses and 
     assert.ok(fs.readFileSync('public/tiles/2/1/2.png').equals(png));
     assert.equal((await get('2','1','2')).status, 200);
     assert.equal(fetchCount, 1);
+    // Satellite: row before column at the source, JPEG, never stored on disk.
+    const jpeg = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(20)]);
+    let requested;
+    global.fetch = async (url) => { requested = url; return new Response(jpeg); };
+    const satellite = await get('2','1','3','?layer=satellite');
+    assert.equal(satellite.headers.get('Content-Type'), 'image/jpeg');
+    assert.match(requested, /World_Imagery\/MapServer\/tile\/2\/3\/1\?/);
+    assert.deepEqual(fs.readdirSync('public/tiles'), ['2']);
+    // Contour tiles are stored apart from the street map.
+    global.fetch = async (url) => { requested = url; return new Response(png); };
+    assert.equal((await get('2','1','3','?layer=contour')).status, 200);
+    assert.equal(requested, 'https://tile.opentopomap.org/2/1/3.png');
+    assert.ok(fs.existsSync('public/tiles/contour/2/1/3.png'));
+    assert.equal((await get('2','1','3','?layer=../x')).status, 400);
     global.fetch = async () => {
       fetchCount++;
       return new Response('not a tile');
