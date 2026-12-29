@@ -1,0 +1,98 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { usePerm } from '@/components/PermissionGate';
+import { useToast } from '@/components/ToastProvider';
+import { api, apiErrorMessage } from '@/lib/api';
+import MonitoringTable from '../components/MonitoringTable';
+import { formatTime } from '../components/SettingRow';
+
+const OUTCOMES = {
+  success: { label: 'Login Berhasil', chip: 'chip-success' },
+  registered: { label: 'Registrasi dan Login Berhasil', chip: 'chip-success' },
+  invalid_password: { label: 'Kata Sandi Salah', chip: 'chip-danger' },
+  locked: { label: 'Akun Terkunci', chip: 'chip-warning' },
+  inactive: { label: 'Akun Nonaktif', chip: 'chip-warning' },
+  unregistered: { label: 'Registrasi Belum Selesai', chip: 'chip-warning' },
+  device_mismatch: { label: 'Perangkat Berbeda', chip: 'chip-warning' },
+};
+
+interface LoginLog {
+  id: number;
+  employee_number: string;
+  employee_name: string | null;
+  outcome: keyof typeof OUTCOMES;
+  occurred_at: string;
+}
+
+export default function MobileLoginLogsPage() {
+  const { canRead, canDelete } = usePerm('/mobile-app/login-logs');
+  const { showToast } = useToast();
+  const [clearing, setClearing] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!canRead) return null;
+
+  const clearLogs = async (reload: () => void) => {
+    setClearing(true);
+    try {
+      const { deleted } = await api.delete<{ deleted: number }>('/mobile-app/login-logs');
+      dialog.current?.close();
+      showToast(`${deleted.toLocaleString('id-ID')} entri riwayat dihapus.`);
+      reload();
+    } catch (e) {
+      showToast(apiErrorMessage(e, 'Gagal menghapus riwayat login.'), 'error');
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  return (
+    <MonitoringTable<LoginLog>
+      endpoint="/mobile-app/login-logs"
+      title="Riwayat Login"
+      description="Aktivitas autentikasi akun karyawan. Waktu mengikuti zona waktu perangkat."
+      filterParam="outcome"
+      filterLabel="Semua Hasil"
+      filterOptions={OUTCOMES}
+      columns={['Tanggal dan Jam', 'NIK', 'Nama Karyawan', 'Hasil']}
+      empty="Belum ada riwayat login."
+      renderRow={event => {
+        const outcome = OUTCOMES[event.outcome];
+        return (
+          <tr key={event.id}>
+            <td>{formatTime(event.occurred_at)}</td>
+            <td>{event.employee_number}</td>
+            <td>{event.employee_name || '—'}</td>
+            <td><span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}</span></td>
+          </tr>
+        );
+      }}
+      actions={({ reload, loading, error }) => canDelete && (
+        <>
+          <button className="erp-btn erp-btn-danger" type="button" disabled={loading || !!error || clearing}
+            onClick={() => dialog.current?.showModal()}><Trash2 size={14} /> Bersihkan Riwayat</button>
+          <dialog ref={dialog} aria-labelledby="clear-mobile-logs-title" aria-describedby="clear-mobile-logs-description"
+            onCancel={event => { if (clearing) event.preventDefault(); }}
+            style={{ margin: 'auto', padding: 0, border: 0, borderRadius: 12, width: 'min(440px, 95vw)' }}>
+            <div className="erp-modal">
+              <div className="erp-modal-header">
+                <h2 id="clear-mobile-logs-title" className="erp-modal-title">Bersihkan semua riwayat login?</h2>
+              </div>
+              <p id="clear-mobile-logs-description" className="erp-modal-body">
+                Semua entri riwayat login Mobile App perusahaan ini akan dihapus permanen, termasuk entri di luar filter.
+                Akun dan waktu login terakhir tetap tersimpan.
+              </p>
+              <div className="erp-modal-footer">
+                <button className="erp-btn" type="button" autoFocus disabled={clearing}
+                  onClick={() => dialog.current?.close()}>Batal</button>
+                <button className="erp-btn erp-btn-danger" type="button" disabled={clearing}
+                  onClick={() => void clearLogs(reload)}>{clearing ? 'Menghapus…' : 'Hapus Semua'}</button>
+              </div>
+            </div>
+          </dialog>
+        </>
+      )}
+    />
+  );
+}
