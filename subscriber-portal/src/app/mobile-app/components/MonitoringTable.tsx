@@ -19,7 +19,8 @@ interface MonitoringTableProps<T> {
   filterLabel: string;
   filterOptions: Record<string, { label: string }>;
   columns: string[];
-  renderRow: (row: T) => ReactNode;
+  /** refresh memuat ulang tanpa pindah halaman. */
+  renderRow: (row: T, refresh: () => void) => ReactNode;
   empty: string;
   actions?: (state: { reload: () => void; loading: boolean; error: string }) => ReactNode;
 }
@@ -59,9 +60,10 @@ export default function MonitoringTable<T>({
     return () => controller.abort();
   }, [load, revision]);
 
+  const refresh = () => setRevision(value => value + 1);
   const reload = () => {
     setPage(1);
-    setRevision(value => value + 1);
+    refresh();
   };
 
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
@@ -102,7 +104,7 @@ export default function MonitoringTable<T>({
           <table className="erp-table erp-table-compact">
             <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
             <tbody>
-              {result?.data.map(renderRow)}
+              {result?.data.map(row => renderRow(row, refresh))}
               {!loading && !result?.data.length && (
                 <tr><td colSpan={columns.length} style={{ textAlign: 'center', padding: 32 }}>
                   {error ? <span role="alert">{error}</span> : search || filter ? 'Tidak ada hasil yang sesuai.' : empty}

@@ -6,6 +6,7 @@ import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
 import { api, apiErrorMessage } from '@/lib/api';
 import MonitoringTable from '../components/MonitoringTable';
+import UnlockButton from '../components/UnlockButton';
 import { formatTime } from '../components/SettingRow';
 
 const OUTCOMES = {
@@ -23,11 +24,15 @@ interface LoginLog {
   employee_number: string;
   employee_name: string | null;
   outcome: keyof typeof OUTCOMES;
+  attempts: number;
+  first_at: string;
   occurred_at: string;
+  locked_account_id: number | null;
 }
 
 export default function MobileLoginLogsPage() {
   const { canRead, canDelete } = usePerm('/mobile-app/login-logs');
+  const { canUpdate: canUnlock } = usePerm('/mobile-app/users');
   const { showToast } = useToast();
   const [clearing, setClearing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -51,20 +56,30 @@ export default function MobileLoginLogsPage() {
     <MonitoringTable<LoginLog>
       endpoint="/mobile-app/login-logs"
       title="Riwayat Login"
-      description="Aktivitas autentikasi akun karyawan. Waktu mengikuti zona waktu perangkat."
+      description="Salah password beruntun dari akun yang sama digabung menjadi satu baris beserta jumlahnya."
       filterParam="outcome"
       filterLabel="Semua Hasil"
       filterOptions={OUTCOMES}
       columns={['Tanggal dan Jam', 'NIK', 'Nama Karyawan', 'Hasil']}
       empty="Belum ada riwayat login."
-      renderRow={event => {
+      renderRow={(event, refresh) => {
         const outcome = OUTCOMES[event.outcome];
         return (
           <tr key={event.id}>
-            <td>{formatTime(event.occurred_at)}</td>
+            <td>
+              {formatTime(event.occurred_at)}
+              {event.attempts > 1 && <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>Mulai {formatTime(event.first_at)}</div>}
+            </td>
             <td>{event.employee_number}</td>
             <td>{event.employee_name || '—'}</td>
-            <td><span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}</span></td>
+            <td>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span className={`chip ${outcome?.chip || ''}`}>{outcome?.label || event.outcome}{event.attempts > 1 && ` ${event.attempts}×`}</span>
+                {canUnlock && event.locked_account_id !== null && (
+                  <UnlockButton accountId={event.locked_account_id} name={event.employee_name || event.employee_number} label="Buka kunci" onDone={refresh} />
+                )}
+              </div>
+            </td>
           </tr>
         );
       }}
