@@ -87,7 +87,8 @@ test('local PNG assets exist and map clients share the internal tile route', () 
     assert.match(source, /leaflet\/dist\/leaflet\.css/);
     assert.doesNotMatch(source, /https?:\/\/[^'"\s]*(?:unpkg\.com|tile\.openstreetmap\.org)/);
   }
-  const { satellite, contour, roads } = assets.ATTENDANCE_MAP_TILES;
+  const { satellite, normal, contour, roads } = assets.ATTENDANCE_MAP_TILES;
+  assert.equal(normal.url, assets.MAP_TILE_URL);
   assert.equal(satellite.url, `${assets.MAP_TILE_URL}?layer=satellite`);
   assert.equal(contour.url, `${assets.MAP_TILE_URL}?layer=contour-lines`);
   assert.equal(roads.url, `${assets.MAP_TILE_URL}?layer=roads`);

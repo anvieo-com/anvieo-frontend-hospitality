@@ -71,9 +71,14 @@ export const ATTENDANCE_MAP_TILES = {
     url: `${MAP_TILE_URL}?layer=satellite`,
     options: { attribution: 'Citra &copy; Esri, Maxar, Earthstar Geographics', maxNativeZoom: 18, maxZoom: 19, zIndex: 1 },
   },
+  // Roads are already drawn on this map.
+  normal: {
+    url: MAP_TILE_URL,
+    options: { attribution: MAP_ATTRIBUTION, maxNativeZoom: 19, maxZoom: 19, zIndex: 1 },
+  },
   contour: {
     url: `${MAP_TILE_URL}?layer=contour-lines`,
-    options: { attribution: 'Kontur &copy; Esri', minZoom: 11, maxZoom: 19, zIndex: 2 },
+    options: { attribution: 'Kontur &copy; Esri', className: 'map-contour-lines', minZoom: 11, maxZoom: 19, zIndex: 2 },
   },
   roads: {
     url: `${MAP_TILE_URL}?layer=roads`,

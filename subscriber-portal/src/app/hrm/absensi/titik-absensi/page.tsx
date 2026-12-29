@@ -3,11 +3,11 @@ import LoadingOverlay from "@/components/LoadingOverlay";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { LeafletMouseEvent, Map as LeafletMap, Marker, TileLayer } from 'leaflet';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { placementFields, usePlacementLists } from '@/lib/placement';
 import {
-  Plus, Search, Loader2, MapPin, X, Check, RefreshCw, FileText,
-  Trash2, User, Navigation, Building2, Phone, Clock, Globe,
+  Pencil, Plus, Search, Loader2, MapPin, X, Check, RefreshCw, FileText,
+  Trash2, User, Navigation, Building2, Phone, Clock,
   AlertTriangle, CheckCircle2, AlertCircle, ExternalLink, Mountain, PersonStanding, Route
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
@@ -20,16 +20,38 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
   rejected: { color: '#991b1b', bg: '#fee2e2', border: '#fca5a5', label: 'Ditolak' },
 };
 
+/** Titik yang berlaku: titik yang disetujui, atau koordinat cabang. */
+interface AttendancePoint {
+  id: string;
+  kind: 'approved' | 'branch';
+  nama_lokasi: string | null;
+  alamat: string | null;
+  lat: number | null;
+  long: number | null;
+  timezone: string | null;
+  phone: string | null;
+  pic: string | null;
+  reason: string | null;
+  id_cabang: string | null;
+  cabang_name: string | null;
+}
+
+const TABS = [['points', 'Semua Titik'], ['request', 'Request'], ['history', 'History']] as const;
+type Tab = typeof TABS[number][0];
+
 const DEFAULT_CENTER: [number, number] = [-2.5, 118.0];
 
 function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (lat: number, lng: number) => void }) {
   const mapRef = useRef<LeafletMap>(null);
   const markerRef = useRef<Marker>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const overlaysRef = useRef<{ roads: TileLayer; contour: TileLayer }>(null);
+  const layersRef = useRef<{ satellite: TileLayer; normal: TileLayer; roads: TileLayer; contour: TileLayer }>(null);
+  const [baseMap, setBaseMap] = useState<'satellite' | 'normal'>('satellite');
   const [showRoads, setShowRoads] = useState(false);
   const [showContour, setShowContour] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  // Peta Normal sudah memuat jalan, jadi lapisan jalan hanya untuk satelit.
+  const roadsShown = showRoads && baseMap === 'satellite';
   const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   const streetViewUrl = hasPoint
     ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(`${lat},${lng}`)}`
@@ -46,9 +68,10 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
 
       const position: [number, number] = hasPoint ? [lat, lng] : DEFAULT_CENTER;
       const map = L.map(containerRef.current).setView(position, hasPoint ? 17 : 5);
-      const { satellite, roads, contour } = ATTENDANCE_MAP_TILES;
-      L.tileLayer(satellite.url, satellite.options).addTo(map);
-      overlaysRef.current = {
+      const { satellite, normal, roads, contour } = ATTENDANCE_MAP_TILES;
+      layersRef.current = {
+        satellite: L.tileLayer(satellite.url, satellite.options),
+        normal: L.tileLayer(normal.url, normal.options),
         roads: L.tileLayer(roads.url, roads.options),
         contour: L.tileLayer(contour.url, contour.options),
       };
@@ -78,39 +101,53 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
       mapRef.current?.remove();
       mapRef.current = null;
       markerRef.current = null;
-      overlaysRef.current = null;
+      layersRef.current = null;
       setMapReady(false);
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    const layers = overlaysRef.current;
+    const layers = layersRef.current;
     if (!mapReady || !map || !layers) return;
 
-    if (showRoads) layers.roads.addTo(map);
-    else layers.roads.remove();
-
-    if (showContour) layers.contour.addTo(map);
-    else layers.contour.remove();
-  }, [mapReady, showRoads, showContour]);
+    const visible = {
+      satellite: baseMap === 'satellite',
+      normal: baseMap === 'normal',
+      roads: roadsShown,
+      contour: showContour,
+    };
+    for (const name of ['satellite', 'normal', 'roads', 'contour'] as const) {
+      if (visible[name]) layers[name].addTo(map);
+      else layers[name].remove();
+    }
+  }, [mapReady, baseMap, roadsShown, showContour]);
 
   useEffect(() => {
     if (hasPoint) markerRef.current?.setLatLng([lat, lng]);
   }, [hasPoint, lat, lng]);
 
   return (
-    <div className={styles.mapFrame}>
-      <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 400, borderRadius: 8, zIndex: 1 }} />
+    <div className={styles.mapFrame} data-base-map={baseMap}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 400, zIndex: 1 }} />
       <div className={styles.mapLayers} role="group" aria-label="Kontrol peta">
-        <button type="button" aria-label="Jalan" title="Tampilkan atau sembunyikan jalan" aria-pressed={showRoads} onClick={() => setShowRoads(active => !active)}>
-          <Route size={19} aria-hidden="true" />
-          {showRoads && <Check className={styles.mapControlBadge} size={12} aria-hidden="true" />}
+        <button type="button" className={styles.mapTextButton} title="Citra satelit" aria-pressed={baseMap === 'satellite'} data-keep-color={baseMap === 'satellite' ? '' : undefined} onClick={() => setBaseMap('satellite')}>Satelit</button>
+        <button type="button" className={styles.mapTextButton} title="Peta biasa" aria-pressed={baseMap === 'normal'} data-keep-color={baseMap === 'normal' ? '' : undefined} onClick={() => setBaseMap('normal')}>Normal</button>
+        <span className={styles.mapDivider} aria-hidden="true" />
+        <button
+          type="button"
+          className={styles.mapTextButton}
+          title={baseMap === 'normal' ? 'Peta Normal sudah menampilkan jalan' : 'Tampilkan atau sembunyikan jalan'}
+          aria-pressed={roadsShown} data-keep-color={roadsShown ? '' : undefined}
+          disabled={baseMap === 'normal'}
+          onClick={() => setShowRoads(active => !active)}
+        >
+          <Route size={16} aria-hidden="true" />Jalan
         </button>
-        <button type="button" aria-label="Kontur" title="Tampilkan atau sembunyikan kontur (mulai zoom 11)" aria-pressed={showContour} onClick={() => setShowContour(active => !active)}>
-          <Mountain size={19} aria-hidden="true" />
-          {showContour && <Check className={styles.mapControlBadge} size={12} aria-hidden="true" />}
+        <button type="button" className={styles.mapTextButton} title="Tampilkan atau sembunyikan kontur (mulai zoom 11)" aria-pressed={showContour} data-keep-color={showContour ? '' : undefined} onClick={() => setShowContour(active => !active)}>
+          <Mountain size={16} aria-hidden="true" />Kontur
         </button>
+        <span className={styles.mapDivider} aria-hidden="true" />
         {streetViewUrl ? (
           <a href={streetViewUrl} target="_blank" rel="noopener noreferrer" aria-label="Buka Google Street View di tab baru" title="Buka Google Street View di tab baru">
             <PersonStanding size={19} aria-hidden="true" />
@@ -129,10 +166,16 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
 
 export default function TitikAbsensiPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hrm/absensi/titik-absensi');
+  const canEditBranch = usePerm('/settings/branches').canUpdate;
+  const canEditProperty = usePerm('/hotel/configuration/property-info').canUpdate;
+  const canEditPoint = (point: AttendancePoint) => canUpdate && (point.kind === 'approved' || canEditBranch || canEditProperty);
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'request' | 'history'>('request');
+  const [activeTab, setActiveTab] = useState<Tab>('points');
+  const [points, setPoints] = useState<AttendancePoint[]>([]);
+  const [pointsError, setPointsError] = useState('');
+  const [editPoint, setEditPoint] = useState<AttendancePoint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -165,6 +208,14 @@ export default function TitikAbsensiPage() {
     pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '100',
   });
 
+  const fetchPoints = async () => {
+    try {
+      const data = await apiRequest('/hrm/attendance-points');
+      setPoints(Array.isArray(data) ? data : []);
+      setPointsError('');
+    } catch (err) { setPointsError(apiErrorMessage(err, 'Gagal memuat titik absensi.')); }
+  };
+
   const fetchRequests = async () => {
     setLoading(true);
     setError(null);
@@ -176,7 +227,7 @@ export default function TitikAbsensiPage() {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { fetchRequests(); fetchHistory(); }, []);
+  useEffect(() => { fetchPoints(); fetchRequests(); fetchHistory(); }, []);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); } }, [toast]);
 
   const fetchHistory = async () => {
@@ -193,7 +244,7 @@ export default function TitikAbsensiPage() {
         headers: { 'Accept-Language': 'id' }
       });
       const data = await res.json();
-      if (data.display_name) {
+      if (data.display_name && editPoint?.kind !== 'branch') {
         setForm(f => ({ ...f, alamat: data.display_name }));
       }
       if (data.timezone) {
@@ -219,6 +270,19 @@ export default function TitikAbsensiPage() {
       pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '100',
     });
     setViewItem(null);
+    setEditPoint(null);
+    setShowDrawer(true);
+  };
+
+  const openPoint = (point: AttendancePoint) => {
+    setForm({
+      nama_lokasi: point.nama_lokasi || '', id_organisasi: '', id_wilayah: '', id_cabang: point.id_cabang || '',
+      pic: point.pic || '', phone: point.phone || '', alamat: point.alamat || '',
+      lat: point.lat?.toString() || '', long: point.long?.toString() || '',
+      timezone: point.timezone || '', reason: point.reason || '', radius: '',
+    });
+    setViewItem(null);
+    setEditPoint(point);
     setShowDrawer(true);
   };
 
@@ -231,6 +295,7 @@ export default function TitikAbsensiPage() {
       timezone: item.timezone || '', reason: item.reason || '', radius: item.radius?.toString() || '100',
     });
     setViewItem(item);
+    setEditPoint(null);
     setShowDrawer(true);
   };
 
@@ -238,6 +303,20 @@ export default function TitikAbsensiPage() {
     if (!form.lat || !form.long) { setToast({ message: 'Lat/Long wajib diisi!', type: 'error' }); return; }
     setSaving(true);
     try {
+      if (editPoint) {
+        const position = { lat: Number(form.lat), long: Number(form.long), timezone: form.timezone || null };
+        await apiRequest(`/hrm/attendance-points/${editPoint.kind}/${editPoint.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(editPoint.kind === 'branch' ? position : {
+            ...position, nama_lokasi: form.nama_lokasi, alamat: form.alamat || null, id_cabang: form.id_cabang || null,
+            pic: form.pic || null, phone: form.phone || null, reason: form.reason || null,
+          }),
+        });
+        setToast({ message: 'Titik absensi berhasil disimpan!', type: 'success' });
+        setShowDrawer(false);
+        fetchPoints();
+        return;
+      }
       const payload: any = {
         lat: parseFloat(form.lat), long: parseFloat(form.long),
         radius: form.radius ? parseFloat(form.radius) : null,
@@ -266,7 +345,7 @@ export default function TitikAbsensiPage() {
       setShowDrawer(false);
       fetchRequests();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan'), type: 'error' });
       if (String(err.message || '').includes('404')) { fetchRequests(); }
     } finally { setSaving(false); }
   };
@@ -295,7 +374,7 @@ export default function TitikAbsensiPage() {
           await apiRequest(`/hrm/attendance-location-requests/${id}`, { method: 'PUT', body: JSON.stringify({ status: 'approved' }) });
           setToast({ message: 'Request disetujui & lokasi ditambahkan!', type: 'success' });
           setConfirmModal(null);
-          fetchRequests(); fetchHistory();
+          fetchPoints(); fetchRequests(); fetchHistory();
         } catch (err: any) {
           setToast({ message: err.message || 'Gagal menyetujui', type: 'error' });
           if (String(err.message || '').includes('404')) { fetchRequests(); fetchHistory(); }
@@ -350,6 +429,26 @@ export default function TitikAbsensiPage() {
     });
   };
 
+  const handleDeletePoint = (point: AttendancePoint) => {
+    setConfirmModal({
+      isOpen: true,
+      title: 'Hapus Titik Absensi',
+      message: `Titik "${point.nama_lokasi || 'Tanpa nama'}" akan dihapus dari daftar titik absensi. Lanjutkan?`,
+      confirmText: 'Hapus',
+      type: 'danger',
+      onConfirm: async () => {
+        try {
+          await apiRequest(`/hrm/attendance-points/approved/${point.id}`, { method: 'DELETE' });
+          setToast({ message: 'Titik absensi berhasil dihapus!', type: 'success' });
+        } catch (err) {
+          setToast({ message: apiErrorMessage(err, 'Gagal menghapus titik absensi.'), type: 'error' });
+        }
+        setConfirmModal(null);
+        fetchPoints();
+      },
+    });
+  };
+
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   };
@@ -394,13 +493,18 @@ export default function TitikAbsensiPage() {
     return matchSearch && matchStatus;
   });
 
+  const branchPoint = editPoint?.kind === 'branch';
+  const shownPoints = points.filter(point => [point.nama_lokasi, point.cabang_name, point.pic, point.alamat]
+    .some(value => value?.toLowerCase().includes(searchQuery.toLowerCase())) || !searchQuery);
+  const pendingCount = requests.filter(r => r.status === 'pending').length;
+
   const formatDateTime = (d?: string) => d ? new Date(d).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 48px)', overflow: 'hidden', background: 'white' }}>
       <div style={{ background: 'white', padding: '10px 28px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
         <div>
-          <h1 style={{ fontSize: 18, fontWeight: 800, color: '#0f172a', margin: 0 }}>Request Titik Absensi</h1>
+          <h1 style={{ fontSize: 18, fontWeight: 800, color: '#0f172a', margin: 0 }}>Titik Absensi</h1>
           <p style={{ color: '#64748b', margin: '2px 0 0', fontSize: 11 }}>Kelola titik lokasi absensi karyawan</p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -409,7 +513,7 @@ export default function TitikAbsensiPage() {
               {bulkDeleting ? <Loader2 size={12} className="erp-spin" /> : <Trash2 size={12} />}Hapus {selectedIds.size} Terpilih
             </button>
           )}
-          <button onClick={() => { fetchRequests(); fetchHistory(); }} style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 12px', fontSize: 11, fontWeight: 700, color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}><RefreshCw size={12} />Refresh</button>
+          <button onClick={() => { fetchPoints(); fetchRequests(); fetchHistory(); }} style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 12px', fontSize: 11, fontWeight: 700, color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}><RefreshCw size={12} />Refresh</button>
           {canCreate && (
             <button onClick={openCreate} style={{ background: '#2563eb', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 11, fontWeight: 700, color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}><Plus size={13} />Buat Request</button>
           )}
@@ -418,12 +522,12 @@ export default function TitikAbsensiPage() {
 
       {/* Tabs */}
       <div style={{ background: 'white', padding: '0 28px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: 4, flexShrink: 0 }}>
-        {(['request', 'history'] as const).map(tab => (
+        {TABS.map(([tab, label]) => (
           <button key={tab} onClick={() => { setActiveTab(tab); setSelectedIds(new Set()); }}
             style={{ padding: '8px 14px', fontSize: 12, fontWeight: 600, border: 'none', background: 'none',
               borderBottom: activeTab === tab ? '2px solid #2563eb' : '2px solid transparent',
               color: activeTab === tab ? '#2563eb' : '#64748b', cursor: 'pointer', transition: 'all 0.15s', marginBottom: -1 }}>
-            {tab === 'request' ? 'Request' : 'History'}
+            {label}{tab === 'points' && points.length > 0 ? ` (${points.length})` : ''}{tab === 'request' && pendingCount > 0 ? ` (${pendingCount} menunggu)` : ''}
           </button>
         ))}
       </div>
@@ -438,15 +542,15 @@ export default function TitikAbsensiPage() {
               <input type="text" placeholder="Nama lokasi / PIC..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} style={{ background: 'transparent', border: 'none', fontSize: 12, outline: 'none', width: '100%', color: '#1e293b' }} />
             </div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Status</span>
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12, background: 'white', color: '#1e293b', outline: 'none', cursor: 'pointer' }}>
-              <option value="">Semua Status</option>
-              <option value="pending">Menunggu</option>
-              <option value="approved">Disetujui</option>
-              <option value="rejected">Ditolak</option>
-            </select>
-          </div>
+          {activeTab === 'request' && <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Status</span>
+              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12, background: 'white', color: '#1e293b', outline: 'none', cursor: 'pointer' }}>
+                <option value="">Semua Status</option>
+                <option value="pending">Menunggu</option>
+                <option value="approved">Disetujui</option>
+                <option value="rejected">Ditolak</option>
+              </select>
+            </div>}
           <button onClick={() => { setSearchQuery(''); setStatusFilter(''); }} style={{ marginTop: 8, background: 'white', border: '1px solid #cbd5e1', padding: 7, borderRadius: 6, fontWeight: 600, fontSize: 11, color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}><RefreshCw size={11} />Reset Filter</button>
         </div>
 
@@ -454,7 +558,43 @@ export default function TitikAbsensiPage() {
           <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', position: 'relative' }}>
             {loading ? (
                 <LoadingOverlay loading text="Memuat data..." />
-              ) : activeTab === 'request' ? (
+              ) : activeTab === 'points' ? (
+              pointsError || shownPoints.length === 0 ? (
+                <div className="erp-empty" role={pointsError ? 'alert' : undefined}>
+                  <MapPin size={40} aria-hidden="true" />
+                  <p>{pointsError || (searchQuery ? 'Tidak ada titik yang cocok dengan pencarian.' : 'Belum ada titik absensi.')}</p>
+                </div>
+              ) : (
+                <div className={styles.pointList}>
+                  {shownPoints.map(point => (
+                    <div key={`${point.kind}-${point.id}`} className={styles.pointRow}>
+                      <MapPin size={18} aria-hidden="true" />
+                      <div className={styles.pointInfo}>
+                        <div className={styles.pointName}>
+                          {point.nama_lokasi || 'Tanpa nama'}
+                          <span className={styles.pointKind} title={point.kind === 'branch' ? 'Koordinat dari data cabang. Titik ini hilang bila cabangnya dihapus atau dinonaktifkan di Pengaturan.' : undefined}>{point.kind === 'branch' ? 'Titik cabang' : 'Titik tambahan'}</span>
+                        </div>
+                        <div className={styles.pointMeta}>
+                          {point.lat != null && point.long != null
+                            ? <span>{point.lat.toFixed(6)}, {point.long.toFixed(6)}</span>
+                            : <span className={styles.pointMissing} data-keep-color>Belum ada koordinat</span>}
+                          {point.kind === 'approved' && point.cabang_name && <span>{point.cabang_name}</span>}
+                          {point.timezone && <span>{point.timezone}</span>}
+                          {point.pic && <span>PIC: {point.pic}</span>}
+                        </div>
+                        {point.alamat && <div className={styles.pointAddress} title={point.alamat}>{point.alamat}</div>}
+                      </div>
+                      {canEditPoint(point) && (
+                        <button type="button" className="erp-btn erp-btn-secondary" onClick={() => openPoint(point)}><Pencil size={13} aria-hidden="true" />Edit</button>
+                      )}
+                      {canDelete && point.kind === 'approved' && (
+                        <button type="button" className={`erp-btn erp-btn-secondary ${styles.pointDelete}`} onClick={() => handleDeletePoint(point)}><Trash2 size={13} aria-hidden="true" />Hapus</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : activeTab === 'request' ? (
               filtered.length === 0 ? (
                 <div style={{ padding: 40, textAlign: 'center', background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, color: '#94a3b8', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                   <MapPin size={40} /><h3 style={{ color: '#1e293b', fontSize: 14, fontWeight: 800, margin: '10px 0 4px' }}>Belum Ada Request</h3><p style={{ fontSize: 12 }}>Belum ada permintaan titik absensi.</p>
@@ -551,33 +691,32 @@ export default function TitikAbsensiPage() {
         <div className="erp-drawer-overlay">
           <div className="erp-drawer erp-drawer-90" role="dialog" aria-modal="true" aria-labelledby="attendance-location-drawer-title">
             <div className="erp-drawer-header" style={{ padding: '10px 20px', flexShrink: 0 }}>
-              <h3 id="attendance-location-drawer-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{viewItem ? 'Detail Titik Absensi' : 'Buat Request Titik Absensi'}</h3>
+              <h3 id="attendance-location-drawer-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{editPoint ? 'Edit Titik Absensi' : viewItem ? 'Detail Titik Absensi' : 'Buat Request Titik Absensi'}</h3>
               <button type="button" className="erp-drawer-close" aria-label="Tutup" onClick={() => setShowDrawer(false)}><X size={20} /></button>
             </div>
 
             <div className="erp-drawer-body" style={{ padding: 0, overflow: 'auto', display: 'flex' }}>
               {/* LEFT: MAP — 60% */}
-              <div style={{ width: '60%', borderRight: '1px solid var(--border)', padding: 16, display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, flexShrink: 0 }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 5 }}><Globe size={12} />Pilih Lokasi di Peta</div>
-                <div style={{ flex: 1, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)' }}>
-                  <MapPicker
-                    lat={form.lat ? Number(form.lat) : NaN}
-                    lng={form.long ? Number(form.long) : NaN}
-                    onMove={handleMapMove}
-                  />
-                </div>
-                <p style={{ fontSize: 10, color: 'var(--text-sub)', margin: 0 }}>Klik pada peta atau geser marker untuk memilih lokasi.</p>
+              <div style={{ width: '60%', borderRight: '1px solid var(--border)', minWidth: 0, flexShrink: 0 }}>
+                <MapPicker
+                  lat={form.lat ? Number(form.lat) : NaN}
+                  lng={form.long ? Number(form.long) : NaN}
+                  onMove={handleMapMove}
+                />
               </div>
 
               {/* RIGHT: FORM — 40% */}
               <div style={{ width: '40%', padding: 20, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', minWidth: 0 }}>
+                {branchPoint && (
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--text-sub)' }}>Ini titik cabang: yang berubah di sini hanya koordinat dan timezone. Nama dan alamatnya diubah di Pengaturan Cabang.</p>
+                )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Nama Gudang / Lokasi</label>
-                  <input className="erp-input" value={form.nama_lokasi} onChange={e => setForm({ ...form, nama_lokasi: e.target.value })} placeholder="Cth: Gudang Mitra Maklom PB" />
+                  <input className="erp-input" value={form.nama_lokasi} disabled={branchPoint} onChange={e => setForm({ ...form, nama_lokasi: e.target.value })} placeholder="Cth: Gudang Mitra Maklom PB" />
                 </div>
 
-                {placementFields(placementLists, { organisasi: form.id_organisasi, wilayah: form.id_wilayah, cabang: form.id_cabang, gudang: '' })
-                  .filter(field => field.level !== 'gudang')
+                {!branchPoint && placementFields(placementLists, { organisasi: form.id_organisasi, wilayah: form.id_wilayah, cabang: form.id_cabang, gudang: '' })
+                  .filter(field => field.level !== 'gudang' && (!editPoint || field.level === 'cabang'))
                   .map(field => (
                     <div className="erp-field" key={field.level}>
                       <label className="erp-label">{field.label}</label>
@@ -591,24 +730,26 @@ export default function TitikAbsensiPage() {
                     </div>
                   ))}
 
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, fontSize: 10, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Informasi Kontak</div>
+                {!branchPoint && <>
+                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, fontSize: 10, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Informasi Kontak</div>
 
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>PIC (Penanggung Jawab)</label>
-                    <input className="erp-input" value={form.pic} onChange={e => setForm({ ...form, pic: e.target.value })} placeholder="Nama PIC" />
+                  <div style={{ display: 'flex', gap: 12 }}>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>PIC (Penanggung Jawab)</label>
+                      <input className="erp-input" value={form.pic} onChange={e => setForm({ ...form, pic: e.target.value })} placeholder="Nama PIC" />
+                    </div>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>No. Telp / WA</label>
+                      <input className="erp-input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="0812xxxx" />
+                    </div>
                   </div>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>No. Telp / WA</label>
-                    <input className="erp-input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="0812xxxx" />
-                  </div>
-                </div>
+                </>}
 
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, fontSize: 10, fontWeight: 800, color: 'var(--text-title)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Lokasi Gudang</div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Alamat</label>
-                  <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.alamat} onChange={e => setForm({ ...form, alamat: e.target.value })} placeholder="Alamat otomatis dari peta..." />
+                  <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.alamat} disabled={branchPoint} onChange={e => setForm({ ...form, alamat: e.target.value })} placeholder="Alamat otomatis dari peta..." />
                   {geoLoading && <span style={{ fontSize: 10, color: 'var(--brand)' }}>Mendeteksi alamat...</span>}
                 </div>
 
@@ -628,20 +769,25 @@ export default function TitikAbsensiPage() {
                     <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Timezone</label>
                     <input className="erp-input" value={form.timezone} disabled placeholder="Auto-detect" />
                   </div>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Radius (meter)</label>
-                    <input className="erp-input" type="number" value={form.radius} onChange={e => setForm({ ...form, radius: e.target.value })} placeholder="100" />
-                  </div>
+                  {!editPoint && (
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Radius (meter)</label>
+                      <input className="erp-input" type="number" value={form.radius} onChange={e => setForm({ ...form, radius: e.target.value })} placeholder="100" />
+                    </div>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Keterangan</label>
-                  <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} placeholder="Keterangan tambahan..." />
-                </div>
+                {!branchPoint && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Keterangan</label>
+                    <textarea className="erp-input" style={{ minHeight: 60, resize: 'vertical' }} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} placeholder="Keterangan tambahan..." />
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="erp-drawer-footer" style={{ padding: '12px 20px', gap: 10, flexShrink: 0 }}>
+              <span style={{ marginRight: 'auto', alignSelf: 'center', fontSize: 11, color: 'var(--text-sub)' }}>Klik pada peta atau geser marker untuk memilih lokasi.</span>
               <button className="erp-btn" onClick={() => setShowDrawer(false)}>Batal</button>
               <button className="erp-btn erp-btn-primary" onClick={handleSave} disabled={saving}>
                 {saving ? <><Loader2 size={13} className="erp-spin" />Menyimpan...</> : 'Simpan'}

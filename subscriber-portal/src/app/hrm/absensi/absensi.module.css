@@ -1375,6 +1375,27 @@
   cursor: default;
 }
 
+.mapLayers .mapTextButton {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mapDivider {
+  width: 1px;
+  margin: 6px 2px;
+  background: var(--border);
+}
+
+/* Garis kontur kuning pucat dibuat untuk citra satelit; di peta Normal digelapkan supaya terbaca. */
+.mapFrame[data-base-map="normal"] :global(.map-contour-lines) {
+  filter: brightness(0.5) saturate(1.6);
+}
+
 .mapControlBadge {
   position: absolute;
   top: 2px;
@@ -1386,4 +1407,75 @@
 :global([data-theme="dark"]) .mapFrame :global(.leaflet-control-attribution) {
   background: var(--surface) !important;
   color: var(--text-main) !important;
+}
+
+/* --- Daftar semua titik absensi --- */
+.pointList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pointRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--brand);
+}
+
+.pointInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pointName {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.pointKind {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.pointMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.pointMissing,
+.pointRow .pointDelete {
+  font-weight: 600;
+  color: #dc2626;
+}
+
+:global([data-theme="dark"]) .pointMissing,
+:global([data-theme="dark"]) .pointRow .pointDelete {
+  color: #f87171;
+}
+
+.pointAddress {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-sub);
 }
