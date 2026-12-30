@@ -580,7 +580,7 @@ export default function DailyAttendancePage() {
       const todayStr = getLocalDateIso();
       a.href = url;
       a.download = !isHistory
-        ? `${{ all: 'absensi', in: 'masuk', out: 'tidak-masuk' }[activeTab]}-hari-ini_${todayStr}.xlsx`
+        ? `${{ all: 'absensi', in: 'absen', out: 'belum-absen' }[activeTab]}-hari-ini_${todayStr}.xlsx`
         : `log-absensi_${historyDateFrom || (selectedYear !== 'all' ? selectedYear : 'semua')}${historyDateTo ? `_sd_${historyDateTo}` : ''}.xlsx`;
       document.body.appendChild(a);
       a.click();
@@ -646,8 +646,8 @@ export default function DailyAttendancePage() {
   const totalPages = Math.ceil(totalRecords / limit) || 1;
   const tabs: { key: Tab; label: string; hint: string; icon: React.ReactNode; count?: number }[] = [
     { key: 'all', label: 'Semua', hint: 'Semua karyawan hari ini, absen terbaru di atas', icon: <CalendarDays size={14} />, count: todayCounts?.all },
-    { key: 'in', label: 'Total Masuk', hint: 'Karyawan yang sudah absen hari ini', icon: <CheckCircle2 size={14} />, count: todayCounts?.in },
-    { key: 'out', label: 'Total Tidak Masuk', hint: 'Karyawan yang belum absen hari ini', icon: <UserX size={14} />, count: todayCounts?.out },
+    { key: 'in', label: 'Absen', hint: 'Karyawan yang sudah absen hari ini', icon: <CheckCircle2 size={14} />, count: todayCounts?.in },
+    { key: 'out', label: 'Belum Absen', hint: 'Karyawan yang belum absen hari ini', icon: <UserX size={14} />, count: todayCounts?.out },
     { key: 'history', label: 'Log Absensi', hint: 'Absensi hari-hari sebelumnya', icon: <History size={14} /> },
   ];
 
@@ -664,7 +664,7 @@ export default function DailyAttendancePage() {
             <span className={`${styles.statValue} ${styles.blueVal}`}>{stats.checked_in.toLocaleString('id-ID')}</span>
           </div>
           <div className={styles.statMiniCard}>
-            <span className={styles.statLabel}>Tidak Absen</span>
+            <span className={styles.statLabel}>{isHistory ? 'Tidak Absen' : 'Belum Absen'}</span>
             <span className={`${styles.statValue} ${styles.redVal}`}>{stats.not_checked_in.toLocaleString('id-ID')}</span>
           </div>
           <div className={styles.statMiniCard}>
@@ -695,8 +695,10 @@ export default function DailyAttendancePage() {
               className={`${styles.tabItem} ${activeTab === tab.key ? styles.tabItemActive : ''}`}
               title={tab.hint}
               onClick={() => openTab(tab.key)}
+              data-keep-color
             >
-              {tab.icon}<span>{tab.label}{tab.count != null && ` (${tab.count.toLocaleString('id-ID')})`}</span>
+              {tab.icon}<span>{tab.label}</span>
+              {tab.count != null && <span className={styles.tabCount} data-tab={tab.key}>{tab.count.toLocaleString('id-ID')}</span>}
             </button>
           ))}
         </div>
