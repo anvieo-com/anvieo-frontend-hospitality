@@ -11,6 +11,7 @@ import {
 import { api } from "@/lib/accountingApi";
 import { usePerm } from "@/components/PermissionGate";
 import FinanceGrid from "../FinanceGrid";
+import BranchField from "@/components/BranchField";
 import { Select2, Select2Option } from "@/components/Select2";
 
 interface LiquidAccount {
@@ -70,6 +71,7 @@ function CashBankContent() {
     voucher_date: new Date().toISOString().split("T")[0],
     payer: "",
     memo: "Penerimaan Pendapatan / Kas Masuk",
+    branch_id: "",
     items: [{ id: "item_0", account_id: "", amount: "", description: "" }],
   });
 
@@ -79,6 +81,7 @@ function CashBankContent() {
     voucher_date: new Date().toISOString().split("T")[0],
     payee: "",
     memo: "Pembayaran Beban Operasional",
+    branch_id: "",
     items: [{ id: "item_0", account_id: "", amount: "", description: "" }],
   });
 
@@ -249,6 +252,7 @@ function CashBankContent() {
         voucher_date: depositForm.voucher_date,
         payer: depositForm.payer || undefined,
         memo: depositForm.memo,
+        branch_id: depositForm.branch_id || null,
         items: payloadItems,
       });
 
@@ -259,6 +263,7 @@ function CashBankContent() {
         voucher_date: new Date().toISOString().split("T")[0],
         payer: "",
         memo: "Penerimaan Pendapatan / Kas Masuk",
+        branch_id: "",
         items: [{ id: "item_0", account_id: "", amount: "", description: "" }],
       });
       loadData();
@@ -288,6 +293,7 @@ function CashBankContent() {
         voucher_date: paymentForm.voucher_date,
         payee: paymentForm.payee || undefined,
         memo: paymentForm.memo,
+        branch_id: paymentForm.branch_id || null,
         items: payloadItems,
       });
 
@@ -298,6 +304,7 @@ function CashBankContent() {
         voucher_date: new Date().toISOString().split("T")[0],
         payee: "",
         memo: "Pembayaran Beban Operasional",
+        branch_id: "",
         items: [{ id: "item_0", account_id: "", amount: "", description: "" }],
       });
       loadData();
@@ -774,6 +781,8 @@ function CashBankContent() {
                   />
                 </div>
 
+                <BranchField value={depositForm.branch_id} onChange={branch_id => setDepositForm({ ...depositForm, branch_id })} />
+
                 {/* Dynamic Items Allocation Sub-table */}
                 <div style={{ paddingTop: 14, borderTop: "1px solid var(--border)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
@@ -981,6 +990,8 @@ function CashBankContent() {
                     className="erp-input"
                   />
                 </div>
+
+                <BranchField value={paymentForm.branch_id} onChange={branch_id => setPaymentForm({ ...paymentForm, branch_id })} />
 
                 {/* Dynamic Items Allocation Sub-table */}
                 <div style={{ paddingTop: 14, borderTop: "1px solid var(--border)" }}>

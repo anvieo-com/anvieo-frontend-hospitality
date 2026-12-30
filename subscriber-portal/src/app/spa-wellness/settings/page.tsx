@@ -5,6 +5,7 @@ import { Building2, Check, Save, Settings, ShieldAlert, X } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { usePerm } from '@/components/PermissionGate';
+import { useBranches } from '@/components/BranchField';
 import { Code, CrudPanel, Field, FieldGrid, Form, Sub, Tabs, formValues, rowForm } from '../components/CrudPanel';
 import { SpaShell, useSpaOutlets } from '../components/SpaShell';
 import { EmptyState, FeedbackBanner, SectionCard, SimpleModal, StatusBadge, btnDangerCls, btnPrimaryCls, btnSecondaryCls, btnSmDangerCls, btnSmPrimaryCls, inputCls } from '../components/SpaPrimitives';
@@ -76,11 +77,12 @@ export default function SpaSettingsPage() {
   const { outlets, selectedOutletId, selectOutlet, refreshOutlets } = useSpaOutlets();
   const [tab, setTab] = useState('policy');
   const [version, setVersion] = useState(0);
+  const branches = useBranches();
   return <SpaShell title="Pengaturan spa" subtitle="Outlet, pajak, komisi, dan aturan booking" outlets={outlets} selectedOutletId={selectedOutletId}
     onSelectOutlet={selectOutlet} onRefreshOutlets={refreshOutlets} onRefreshPage={() => setVersion(v => v + 1)}>
     <Tabs value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Kebijakan outlet' }, { value: 'outlets', label: 'Outlet' }, { value: 'control', label: 'Persetujuan dan akses darurat' }]}/>
     {selectedOutletId && tab === 'policy' && <Policy key={selectedOutletId + version} outletId={selectedOutletId}/>}
-    {tab === 'outlets' && <CrudPanel<SpaOutlet & { is_active: boolean; operating_hours: Hours }> resource="outlets" menu={menu} noun="Outlet" title="Daftar outlet" icon={<Building2 size={14}/>}
+    {tab === 'outlets' && <CrudPanel<SpaOutlet & { is_active: boolean; branch_id: string | null; operating_hours: Hours }> resource="outlets" menu={menu} noun="Outlet" title="Daftar outlet" icon={<Building2 size={14}/>}
       version={version} onChanged={refreshOutlets}
       defaults={{ timezone: 'Asia/Jakarta', operating_hours: JSON.stringify(Object.fromEntries(days.map(([d]) => [d, { open: '09:00', close: '21:00' }]))) }}
       fields={[
@@ -88,6 +90,7 @@ export default function SpaSettingsPage() {
         { name: 'name', label: 'Nama outlet', required: true },
         { name: 'phone', label: 'Telepon', type: 'tel' },
         { name: 'timezone', label: 'Zona waktu', type: 'select', required: true, options: zones },
+        { name: 'branch_id', label: 'Cabang', type: 'select', options: branches.map(b => ({ value: b.id, label: b.name })), hint: 'Menentukan cabang pendapatan spa di laba rugi.' },
         { name: 'address', label: 'Alamat', wide: true },
         { name: 'qris_merchant_id', label: 'Merchant ID QRIS' },
         { name: 'settlement_bank_account', label: 'Rekening penerimaan' },
@@ -97,6 +100,7 @@ export default function SpaSettingsPage() {
       ]}
       columns={[
         { label: 'Outlet', render: o => <><strong>{o.name}</strong> {o.is_default && <span className="chip chip-info">Utama</span>}<Sub><Code>{o.code}</Code>{o.phone && ' · ' + o.phone}</Sub></> },
+        { label: 'Cabang', render: o => branches.find(b => b.id === o.branch_id)?.name || 'Belum ditentukan' },
         { label: 'Alamat', render: o => o.address || '-' },
         { label: 'Jam buka', render: o => { const open = days.filter(([d]) => o.operating_hours?.[d]?.open); return open.length ? <>{o.operating_hours[open[0][0]]?.open} – {o.operating_hours[open[0][0]]?.close}<Sub>{open.length} hari seminggu</Sub></> : 'Belum diisi'; } },
         { label: 'Zona waktu', render: o => zones.find(z => z.value === o.timezone)?.label || o.timezone },

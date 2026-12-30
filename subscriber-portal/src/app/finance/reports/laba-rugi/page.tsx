@@ -3,28 +3,47 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, TrendingUp, RefreshCw, Download, FileText, FileSpreadsheet, Calendar, AlertCircle } from "lucide-react";
-import { api } from "@/lib/accountingApi";
+import { api, type IncomeByBranch } from "@/lib/accountingApi";
 import { apiErrorMessage } from "@/lib/api";
 import { exportGenericTableToExcel, exportGenericTableToWord, exportElementToPdf } from "@/lib/reportExportHelper";
 
 export default function ReportsLabaRugiPage() {
-  const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), 0, 1).toISOString().split("T")[0]);
+  const [startDate, setStartDate] = useState(`${new Date().getFullYear()}-01-01`);
   const [endDate, setEndDate] = useState(new Date().toISOString().split("T")[0]);
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [branch, setBranch] = useState("");
+  const [byBranch, setByBranch] = useState<IncomeByBranch | null>(null);
 
   useEffect(() => {
     loadReport();
   }, []);
 
-  async function loadReport() {
+  // Cabang di pilihan; baris tanpa branch_id adalah jurnal yang cabangnya belum ditentukan.
+  const scopes = (byBranch?.items ?? []).map(item => ({ ...item, value: item.branch_id ?? "none" }));
+  const hasBranches = scopes.length > 2;
+  const branchName = scopes.find(item => item.value === branch)?.name;
+  const scopeLabel = branchName ? `Cabang: ${branchName}` : "Semua cabang";
+  const fileScope = branchName ? `_${branchName.replace(/[^\w]+/g, "_")}` : "";
+  const rupiah = (value: string) => Number(value).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+  function chooseBranch(value: string) {
+    setBranch(value);
+    void loadReport(value);
+  }
+
+  async function loadReport(scope = branch) {
     setLoading(true);
     setError(null);
     setData(null);
     try {
-      const res = await api.getIncomeStatement(startDate, endDate);
+      const [res, summary] = await Promise.all([
+        api.getIncomeStatement(startDate, endDate, scope || undefined),
+        api.getIncomeByBranch(startDate, endDate),
+      ]);
       setData(res);
+      setByBranch(summary);
     } catch (err) {
       setError(apiErrorMessage(err, "Gagal memuat Laporan Laba Rugi"));
     } finally {
@@ -65,9 +84,9 @@ export default function ReportsLabaRugiPage() {
     rows.push(['LABA / (RUGI) BERSIH PERIODE', parseFloat(data.net_income || 0)]);
 
     exportGenericTableToExcel({
-      filename: `Laba_Rugi_${data.start_date}_${data.end_date}`,
+      filename: `Laba_Rugi_${data.start_date}_${data.end_date}${fileScope}`,
       title: 'LAPORAN LABA RUGI KOMPREHENSIF',
-      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}`,
+      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}${hasBranches ? ` | ${scopeLabel}` : ''}`,
       headers,
       rows
     });
@@ -106,9 +125,9 @@ export default function ReportsLabaRugiPage() {
     rows.push(['LABA / (RUGI) BERSIH PERIODE', parseFloat(data.net_income || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 })]);
 
     exportGenericTableToWord({
-      filename: `Laba_Rugi_${data.start_date}_${data.end_date}`,
+      filename: `Laba_Rugi_${data.start_date}_${data.end_date}${fileScope}`,
       title: 'LAPORAN LABA RUGI KOMPREHENSIF',
-      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}`,
+      subtitle: `Periode: ${data.start_date} s/d ${data.end_date}${hasBranches ? ` | ${scopeLabel}` : ''}`,
       headers,
       rows
     });
@@ -117,7 +136,7 @@ export default function ReportsLabaRugiPage() {
   const handleExportPdf = () => {
     const el = document.getElementById('report-canvas');
     if (el) {
-      exportElementToPdf(el, `Laba_Rugi_${data.start_date}_${data.end_date}`, 'portrait');
+      exportElementToPdf(el, `Laba_Rugi_${data.start_date}_${data.end_date}${fileScope}`, 'portrait');
     }
   };
 
@@ -149,15 +168,16 @@ export default function ReportsLabaRugiPage() {
             <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
             Unduh Excel
           </button>
-          <button onClick={loadReport} className="erp-btn erp-btn-secondary text-xs" title="Refresh">
+          <button onClick={() => void loadReport()} className="erp-btn erp-btn-secondary text-xs" title="Refresh">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
-      <div className="erp-scroll p-6 space-y-6">
+      <div className="erp-scroll">
+        <div className="flex flex-col gap-4">
         {/* Filter bar */}
-        <div className="erp-card p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="erp-card flex flex-wrap items-center justify-between gap-3 print:hidden" style={{ padding: 14 }}>
           <div className="flex items-center gap-3">
             <Calendar className="w-4 h-4 text-primary" />
             <div className="flex items-center gap-2 text-xs">
@@ -175,9 +195,15 @@ export default function ReportsLabaRugiPage() {
                 onChange={(e) => setEndDate(e.target.value)}
                 className="erp-input text-xs py-1"
               />
+              {hasBranches && (
+                <select aria-label="Cabang" value={branch} disabled={loading} onChange={event => chooseBranch(event.target.value)} className="erp-input text-xs py-1">
+                  <option value="">Semua cabang</option>
+                  {scopes.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
+                </select>
+              )}
             </div>
           </div>
-          <button onClick={loadReport} className="erp-btn erp-btn-primary text-xs">
+          <button onClick={() => void loadReport()} className="erp-btn erp-btn-primary text-xs">
             Terapkan Filter
           </button>
         </div>
@@ -189,8 +215,39 @@ export default function ReportsLabaRugiPage() {
           </div>
         )}
 
+        {hasBranches && !branch && byBranch && !loading && (
+          <div className="erp-card print:hidden" style={{ overflowX: "auto" }}>
+            <div className="erp-card-header"><div className="erp-card-label">Laba rugi per cabang</div></div>
+            <table className="erp-table">
+              <thead>
+                <tr>
+                  <th>Cabang</th>
+                  {["Pendapatan", "HPP", "Beban operasional", "Lain-lain", "Laba bersih"].map(label => <th key={label} style={{ textAlign: "right" }}>{label} (Rp)</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {scopes.map(item => (
+                  <tr key={item.value}>
+                    <td style={{ minWidth: 220 }}>
+                      <button type="button" style={{ color: "var(--brand)", fontWeight: 600, textAlign: "left" }} onClick={() => chooseBranch(item.value)}>{item.name}</button>
+                      {!item.branch_id && <div className="erp-hint">Jurnal yang belum diberi cabang, termasuk gaji dan faktur.</div>}
+                    </td>
+                    {[item.revenue, item.cogs, item.operating_expenses, item.other, item.net_income].map((value, index) => (
+                      <td key={index} className="font-mono" style={{ textAlign: "right" }}>{rupiah(value)}</td>
+                    ))}
+                  </tr>
+                ))}
+                <tr style={{ fontWeight: 700 }}>
+                  <td colSpan={5}>Laba bersih perusahaan</td>
+                  <td className="font-mono" style={{ textAlign: "right" }}>{rupiah(byBranch.net_income)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {/* Report Canvas */}
-        <div id="report-canvas" className="erp-card p-6">
+        <div id="report-canvas" className="erp-card" style={{ padding: 24 }}>
           <div className="text-center pb-4 border-b border-[var(--border)] mb-4">
             <h2 className="text-base font-bold text-[var(--text-main)] uppercase tracking-wider">
               LAPORAN LABA RUGI KOMPREHENSIF
@@ -198,6 +255,7 @@ export default function ReportsLabaRugiPage() {
             <p className="text-xs font-mono text-[var(--text-muted)] mt-1">
               Periode: {startDate} s/d {endDate} | Standar Akuntansi Keuangan SAK
             </p>
+            {hasBranches && <p className="text-xs text-[var(--text-muted)]">{scopeLabel}</p>}
           </div>
 
           {loading ? (
@@ -302,6 +360,7 @@ export default function ReportsLabaRugiPage() {
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

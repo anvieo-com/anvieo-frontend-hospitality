@@ -76,6 +76,18 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return res.json();
 }
 
+export interface BranchIncome {
+  branch_id: string | null;
+  name: string;
+  revenue: string;
+  cogs: string;
+  operating_expenses: string;
+  other: string;
+  net_income: string;
+}
+
+export interface IncomeByBranch { items: BranchIncome[]; net_income: string }
+
 function toQuery(values: Record<string, string | number>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value !== "") params.set(key, String(value));
@@ -257,14 +269,18 @@ export const api = {
     const url = asOfDate ? `/reports/balance-sheet?as_of_date=${asOfDate}` : "/reports/balance-sheet";
     return request<any>(url);
   },
-  getIncomeStatement: (startDate?: string, endDate?: string) => {
+  getIncomeStatement: (startDate?: string, endDate?: string, branch?: string) => {
     let url = "/reports/income-statement";
     const params = new URLSearchParams();
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
+    if (branch) params.append("branch", branch);
     if (params.toString()) url += `?${params.toString()}`;
     return request<any>(url);
   },
+
+  getIncomeByBranch: (startDate: string, endDate: string) =>
+    request<IncomeByBranch>(`/reports/income-statement/branches${toQuery({ start_date: startDate, end_date: endDate })}`),
 
   // Partners (Customers & Vendors)
   listPartners: (type?: string) => {

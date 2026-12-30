@@ -9,6 +9,7 @@ import {
   Calendar, Building, Wallet, FileText, ArrowLeft, Hash
 } from "lucide-react";
 import { api } from "@/lib/accountingApi";
+import BranchField from "@/components/BranchField";
 import { Select2, Select2Option } from "@/components/Select2";
 
 interface PaymentItem {
@@ -40,6 +41,7 @@ export default function KasKeluarPage() {
     voucher_date: new Date().toISOString().split("T")[0],
     payee: "",
     memo: "",
+    branch_id: "",
     items: [
       { id: "item_1", account_id: "", amount: "", description: "" }
     ],
@@ -157,6 +159,7 @@ export default function KasKeluarPage() {
         voucher_date: paymentForm.voucher_date,
         payee: paymentForm.payee,
         memo: paymentForm.memo,
+        branch_id: paymentForm.branch_id || null,
         items: paymentForm.items.map((i) => ({
           account_id: i.account_id,
           amount: parseFloat(i.amount),
@@ -172,6 +175,7 @@ export default function KasKeluarPage() {
         voucher_date: new Date().toISOString().split("T")[0],
         payee: "",
         memo: "",
+        branch_id: "",
         items: [{ id: "item_1", account_id: "", amount: "", description: "" }],
       });
       loadData();
@@ -472,6 +476,8 @@ export default function KasKeluarPage() {
                     className="erp-input"
                   />
                 </div>
+
+                <BranchField value={paymentForm.branch_id} onChange={branch_id => setPaymentForm({ ...paymentForm, branch_id })} />
 
                 {/* Dynamic Items Sub-table */}
                 <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)" }}>
