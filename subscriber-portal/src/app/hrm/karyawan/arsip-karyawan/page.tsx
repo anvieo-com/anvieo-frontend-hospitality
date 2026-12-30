@@ -648,7 +648,8 @@ export default function ArsipKaryawanPage() {
                               <D label="NIP *" value={e.emp_number} />
                               <D label="Nama Lengkap *" value={e.name} />
                               <D label="ID Card (KTP)" value={(e as any).id_card} />
-                              <D label="Jenis Kelamin" value={e.gender === 'F' ? 'Perempuan' : 'Laki-laki'} />
+                              <D label="Jenis Kelamin" value={e.gender === 'F' ? 'Perempuan' : e.gender === 'M' ? 'Laki-laki' : ''} />
+                              <D label="Status Nikah" value={e.marital_status} />
                               <D label="Tempat Lahir" value={e.born_place} />
                               <D label="Tanggal Lahir" value={e.birthday ? new Date(e.birthday).toLocaleDateString('id-ID') : ''} />
                               <D label="Agama" value={getReligionName(e.religion)} />
