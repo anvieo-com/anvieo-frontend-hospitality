@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useCrmPerm } from '@/components/CrmPermissionGate';
@@ -21,6 +21,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 
+const PAGE_SIZE = 25;
 const EMPTY_FORM = { name: '', emails: '', contact_numbers: '', job_title: '', organization_id: '' };
 
 export default function PersonsListPage() {
@@ -30,6 +31,11 @@ export default function PersonsListPage() {
   const [loading, setLoading] = useState(true);
   const [persons, setPersons] = useState<any[]>([]);
   const [search, setSearch] = useState('');
+  // Pencarian dan halaman yang sedang diminta ke server
+  const [view, setView] = useState({ query: '', page: 1 });
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const latestRequest = useRef(0);
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
 
   // Drawer
@@ -44,16 +50,34 @@ export default function PersonsListPage() {
   };
 
   const fetchPersons = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
-      const res = await api.get('/crm/contacts/persons');
-      setPersons(res?.data || res?.items || res || []);
-    } catch (err: any) {
-      notify(err?.message || 'Gagal memuat daftar kontak', false);
+      const params = new URLSearchParams({ page: String(view.page), limit: String(PAGE_SIZE) });
+      if (view.query) params.set('search', view.query);
+      const res = await api.get(`/crm/contacts/persons?${params}`);
+      // Jawaban lama yang datang belakangan tidak boleh menimpa pencarian terbaru
+      if (request !== latestRequest.current) return;
+      const pages = Math.max(res?.total_pages || 1, 1);
+      setPersons(res?.data || []);
+      setTotal(res?.total || 0);
+      setTotalPages(pages);
+      // Halaman terakhir bisa hilang setelah kontak digabung
+      if (view.page > pages) setView({ query: view.query, page: pages });
+    } catch (err) {
+      if (request === latestRequest.current) notify(apiErrorMessage(err, 'Gagal memuat daftar kontak'), false);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, []);
+  }, [view]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const query = search.trim();
+      setView((v) => (v.query === query ? v : { query, page: 1 }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     fetchPersons();
@@ -94,19 +118,9 @@ export default function PersonsListPage() {
     }
   };
 
-  const filtered = persons.filter((p) => {
-    if (search) {
-      const q = search.toLowerCase();
-      const matchName = p.name?.toLowerCase().includes(q);
-      const matchOrg = p.organization_name?.toLowerCase().includes(q);
-      return matchName || matchOrg;
-    }
-    return true;
-  });
-
   return (
     <div className="erp-page">
-      <LoadingOverlay loading={loading} text="Memuat Daftar Kontak..." />
+      <LoadingOverlay loading={loading && persons.length === 0 && !view.query} text="Memuat Daftar Kontak..." />
       {toast && (
         <div className={`erp-toast ${toast.ok ? 'success' : 'error'}`} style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999 }}>
           {toast.msg}
@@ -149,7 +163,7 @@ export default function PersonsListPage() {
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="erp-input"
-              placeholder="Cari nama, email, perusahaan..."
+              placeholder="Cari nama, email, telepon, perusahaan..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               style={{ width: 280 }}
@@ -173,7 +187,7 @@ export default function PersonsListPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((p) => {
+              {persons.map((p) => {
                 const emails = Array.isArray(p.emails) ? p.emails.map((e: any) => e.value || e).join(', ') : '-';
                 const phones = Array.isArray(p.contact_numbers) ? p.contact_numbers.map((e: any) => e.value || e).join(', ') : '-';
 
@@ -216,7 +230,7 @@ export default function PersonsListPage() {
                   </tr>
                 );
               })}
-              {filtered.length === 0 && !loading && (
+              {persons.length === 0 && !loading && (
                 <tr>
                   <td colSpan={5} style={{ textAlign: 'center', padding: 32, color: 'var(--text-faint)' }}>
                     Tidak ada kontak yang sesuai filter.
@@ -225,6 +239,29 @@ export default function PersonsListPage() {
               )}
             </tbody>
           </table>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-sub)' }}>
+              Halaman {view.page} dari {totalPages}, {total} kontak
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="erp-btn"
+                disabled={loading || view.page <= 1}
+                onClick={() => setView({ ...view, page: view.page - 1 })}
+              >
+                Sebelumnya
+              </button>
+              <button
+                type="button"
+                className="erp-btn"
+                disabled={loading || view.page >= totalPages}
+                onClick={() => setView({ ...view, page: view.page + 1 })}
+              >
+                Berikutnya
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
