@@ -248,7 +248,7 @@ const getClockInImage = (log?: AttendanceLog | null): string | null => {
   if (!img || typeof img !== 'string') return null;
   const trimmed = img.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/')) {
+  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/api/')) {
     return trimmed;
   }
   return `data:image/jpeg;base64,${trimmed}`;
