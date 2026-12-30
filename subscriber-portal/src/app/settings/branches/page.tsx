@@ -540,6 +540,18 @@ export default function BranchesPage() {
     setIsAdding(false);
   };
 
+  const handlePointBecameBranch = async (created: { id: string; name: string }) => {
+    triggerToast(`Cabang "${created.name}" berhasil dibuat!`);
+    try {
+      const branches: Branch[] = await api.get('/organization/branches');
+      setAllBranches(branches || []);
+      const branch = branches?.find(b => b.id === created.id);
+      if (branch) handleSelectBranch(branch);
+    } catch (err) {
+      triggerToast(apiErrorMessage(err, 'Cabang sudah dibuat, tetapi daftarnya gagal dimuat ulang.'), 'error');
+    }
+  };
+
   // ── Save ──
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1452,7 +1464,12 @@ export default function BranchesPage() {
       {/* ── MAIN CONTENT ── */}
       <div className="erp-scroll" style={{ background: 'var(--bg)', padding: '24px' }}>
         {activePoint ? (
-          <PointDetail point={activePoint} />
+          <PointDetail
+            key={activePoint.id}
+            point={activePoint}
+            branchHere={allBranches.find(b => b.is_active && b.latitude === activePoint.lat && b.longitude === activePoint.long)?.name}
+            onBranchCreated={handlePointBecameBranch}
+          />
         ) : (activeItem || isAdding) ? (
           <div style={{ maxWidth: 800, margin: '0 auto' }}>
             {/* Header */}
