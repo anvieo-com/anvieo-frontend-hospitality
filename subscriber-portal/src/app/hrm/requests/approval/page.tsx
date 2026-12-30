@@ -8,6 +8,7 @@ import LoadingOverlay from '@/components/LoadingOverlay';
 import { usePerm } from '@/components/PermissionGate';
 import { useBadge } from '@/components/BadgeProvider';
 import styles from '../permission/permission.module.css';
+import MobileAttendanceApprovals from './MobileAttendanceApprovals';
 
 interface PendingApproval {
   id: string;
@@ -86,7 +87,7 @@ const ACTION_CONFIG: Record<string, { color: string; bg: string; label: string }
 // Baru pengajuan cuti yang melewati alur berjenjang; jenis lain diputuskan di halamannya masing-masing.
 const MODULES = ['leave'];
 
-type TabKey = 'pending' | 'history' | 'chains';
+type TabKey = 'pending' | 'mobile-attendance' | 'history' | 'chains';
 
 const AVATAR_COLORS = [
   '#2563eb','#dc2626','#16a34a','#9333ea','#ea580c',
@@ -151,8 +152,11 @@ function getValidImage(img?: string | null): string | null {
 
 export default function ApprovalPage() {
   const { canCreate, canApprove, canDelete } = usePerm('/hrm/requests/approval');
-  const { refreshBadges } = useBadge();
+  const { refreshBadges, badgeCounts } = useBadge();
+  const approvalBadge = badgeCounts["/hrm/requests/approval"];
   const [activeTab, setActiveTab] = useState<TabKey>('pending');
+  const [mobileAttendanceCount, setMobileAttendanceCount] = useState(0);
+  const [mobileAttendanceRefresh, setMobileAttendanceRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
@@ -230,6 +234,19 @@ export default function ApprovalPage() {
   }, []);
 
   const pendingCount = pendingList.length;
+  const totalPending = pendingCount + mobileAttendanceCount;
+  const fetchMobileAttendanceCount = useCallback(async () => {
+    try {
+      const data = await apiRequest('/hrm/approvals/pending-count');
+      setMobileAttendanceCount(data.mobile_attendance ?? 0);
+    } catch {
+      setMobileAttendanceCount(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchMobileAttendanceCount();
+  }, [fetchMobileAttendanceCount, approvalBadge]);
 
   useEffect(() => {
     if (activeTab === 'pending') fetchPending();
@@ -356,6 +373,7 @@ export default function ApprovalPage() {
 
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'pending', label: 'Menunggu Persetujuan', icon: <Clock size={14} /> },
+    { key: 'mobile-attendance', label: 'Keterlambatan & Lupa Absen', icon: <Clock size={14} /> },
     { key: 'history', label: 'Riwayat', icon: <FileText size={14} /> },
     { key: 'chains', label: 'Rantai Persetujuan', icon: <Filter size={14} /> },
   ];
@@ -375,12 +393,18 @@ export default function ApprovalPage() {
           <p className={styles.headerSubtitle}>Kelola antrean persetujuan dan alur approval pengajuan</p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button onClick={() => { fetchPending(); fetchHistory(); refreshBadges(); }} className={styles.refreshBtn}>
+          <button onClick={() => {
+            if (activeTab === 'mobile-attendance') setMobileAttendanceRefresh(value => value + 1);
+            else if (activeTab === 'pending') fetchPending();
+            else if (activeTab === 'history') fetchHistory();
+            else fetchChains();
+            fetchMobileAttendanceCount();
+            refreshBadges();
+          }} className={styles.refreshBtn}>
             <Clock size={12} />Refresh
           </button>
-          <div style={{ background: pendingCount > 0 ? '#fef9c3' : '#f0fdf4', border: `1px solid ${pendingCount > 0 ? '#fde68a' : '#bbf7d0'}`, borderRadius: 8, padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: pendingCount > 0 ? '#854d0e' : '#166534' }}>{pendingCount}</span>
-            <span style={{ fontSize: 11, fontWeight: 600, color: pendingCount > 0 ? '#854d0e' : '#166534' }}>Menunggu</span>
+          <div className={`chip ${totalPending > 0 ? 'chip-warning' : 'chip-success'}`}>
+            {totalPending} Menunggu
           </div>
         </div>
       </div>
@@ -412,11 +436,20 @@ export default function ApprovalPage() {
                 {pendingCount}
               </span>
             )}
+            {tab.key === 'mobile-attendance' && mobileAttendanceCount > 0 && (
+              <span className="chip chip-danger">{mobileAttendanceCount}</span>
+            )}
           </button>
         ))}
       </div>
 
-      <div className={styles.mainLayout}>
+      {activeTab === 'mobile-attendance' ? (
+        <MobileAttendanceApprovals
+          canApprove={canApprove}
+          refreshKey={mobileAttendanceRefresh}
+          onReview={() => { fetchMobileAttendanceCount(); refreshBadges(); }}
+        />
+      ) : <div className={styles.mainLayout}>
 
         {/* ── SIDEBAR FILTER ── */}
         <div className={styles.filterSidebar}>
@@ -739,7 +772,7 @@ export default function ApprovalPage() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* ── RIGHT SLIDER DRAWER (DETAIL 40% WIDTH) ── */}
       {selectedPending && (
