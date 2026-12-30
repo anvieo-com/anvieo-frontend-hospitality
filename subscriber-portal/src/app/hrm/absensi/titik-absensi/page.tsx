@@ -10,6 +10,7 @@ import {
   Trash2, User, Navigation, Building2, Phone, Clock,
   AlertTriangle, CheckCircle2, AlertCircle, ExternalLink, Mountain, PersonStanding, Route
 } from 'lucide-react';
+import { useBadge } from '@/components/BadgeProvider';
 import { usePerm } from '@/components/PermissionGate';
 import { ATTENDANCE_MAP_TILES, MAP_MARKER_ASSETS } from '@/lib/localAssets';
 import { INDONESIA_TIMEZONES, timezoneOfProvince } from '@/lib/indonesiaTimezone';
@@ -167,6 +168,7 @@ function MapPicker({ lat, lng, onMove }: { lat: number; lng: number; onMove: (la
 
 export default function TitikAbsensiPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/hrm/absensi/titik-absensi');
+  const { badgeCounts, refreshBadges } = useBadge();
   const canEditBranch = usePerm('/settings/branches').canUpdate;
   const canEditProperty = usePerm('/hotel/configuration/property-info').canUpdate;
   const canEditPoint = (point: AttendancePoint) => canUpdate && (point.kind === 'approved' || canEditBranch || canEditProperty);
@@ -217,12 +219,13 @@ export default function TitikAbsensiPage() {
     } catch (err) { setPointsError(apiErrorMessage(err, 'Gagal memuat titik absensi.')); }
   };
 
-  const fetchRequests = async () => {
-    setLoading(true);
+  const fetchRequests = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await apiRequest('/hrm/attendance-location-requests');
       setRequests(Array.isArray(data) ? data : []);
+      if (!silent) refreshBadges();
     } catch (err: any) {
       setError(err.message || 'Gagal memuat data');
     } finally { setLoading(false); }
@@ -492,6 +495,12 @@ export default function TitikAbsensiPage() {
     .some(value => value?.toLowerCase().includes(searchQuery.toLowerCase())) || !searchQuery);
   const pendingCount = requests.filter(r => r.status === 'pending').length;
 
+  // Pengajuan dari HP karyawan mengubah badge lewat push; daftar di layar ini ikut dimuat ulang.
+  const pushedCount = badgeCounts['/hrm/absensi/titik-absensi'];
+  useEffect(() => {
+    if (!loading && pushedCount !== undefined && pushedCount !== pendingCount) fetchRequests(true);
+  }, [pushedCount]);
+
   const formatDateTime = (d?: string) => d ? new Date(d).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
 
   return (
@@ -521,7 +530,13 @@ export default function TitikAbsensiPage() {
             style={{ padding: '8px 14px', fontSize: 12, fontWeight: 600, border: 'none', background: 'none',
               borderBottom: activeTab === tab ? '2px solid #2563eb' : '2px solid transparent',
               color: activeTab === tab ? '#2563eb' : '#64748b', cursor: 'pointer', transition: 'all 0.15s', marginBottom: -1 }}>
-            {label}{tab === 'points' && points.length > 0 ? ` (${points.length})` : ''}{tab === 'request' && pendingCount > 0 ? ` (${pendingCount} menunggu)` : ''}
+            {label}{tab === 'points' && points.length > 0 ? ` (${points.length})` : ''}
+            {tab === 'request' && pendingCount > 0 && (
+              <span data-keep-color="true" title={`${pendingCount} request menunggu persetujuan`}
+                style={{ background: '#ef4444', color: '#ffffff', fontSize: 10, fontWeight: 700, lineHeight: '16px', minWidth: 18, padding: '1px 6px', borderRadius: 10, marginLeft: 6, display: 'inline-block', textAlign: 'center' }}>
+                {pendingCount > 99 ? '99+' : pendingCount}
+              </span>
+            )}
           </button>
         ))}
       </div>
