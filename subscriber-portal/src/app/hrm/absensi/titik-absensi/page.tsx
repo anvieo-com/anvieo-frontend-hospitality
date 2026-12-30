@@ -11,6 +11,7 @@ import {
   AlertTriangle, CheckCircle2, AlertCircle, ExternalLink, Mountain, PersonStanding, Route
 } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import PointBranchDialog, { type NewBranchPayload } from '@/components/PointBranchDialog';
 import { ATTENDANCE_MAP_TILES, MAP_MARKER_ASSETS } from '@/lib/localAssets';
 import { INDONESIA_TIMEZONES, timezoneOfProvince } from '@/lib/indonesiaTimezone';
 import styles from '../absensi.module.css';
@@ -187,6 +188,7 @@ export default function TitikAbsensiPage() {
   const [geoLoading, setGeoLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showRejectModal, setShowRejectModal] = useState(false);
+  const [approving, setApproving] = useState<(typeof requests)[number] | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -357,25 +359,23 @@ export default function TitikAbsensiPage() {
       setToast({ message: `Lengkapi data berikut: ${missing.join(', ')}`, type: 'error' });
       return;
     }
-    setConfirmModal({
-      isOpen: true,
-      title: 'Setujui Titik Absensi',
-      message: `Apakah Anda yakin ingin menyetujui request lokasi "${item.nama_lokasi || 'ini'}"? Lokasi akan otomatis ditambahkan ke daftar master gudang / titik absensi.`,
-      confirmText: 'Setujui Request',
-      type: 'success',
-      onConfirm: async () => {
-        try {
-          await apiRequest(`/hrm/attendance-location-requests/${id}`, { method: 'PUT', body: JSON.stringify({ status: 'approved' }) });
-          setToast({ message: 'Request disetujui & lokasi ditambahkan!', type: 'success' });
-          setConfirmModal(null);
-          fetchPoints(); fetchRequests(); fetchHistory();
-        } catch (err: any) {
-          setToast({ message: err.message || 'Gagal menyetujui', type: 'error' });
-          if (String(err.message || '').includes('404')) { fetchRequests(); fetchHistory(); }
-          setConfirmModal(null);
-        }
-      }
-    });
+    setApproving(item);
+  };
+
+  const submitApproval = async (asBranch: NewBranchPayload | null) => {
+    if (!approving) return;
+    try {
+      await apiRequest(`/hrm/attendance-location-requests/${approving.id}`, {
+        method: 'PUT', body: JSON.stringify({ status: 'approved', ...(asBranch ? { as_branch: asBranch } : {}) }),
+      });
+    } catch (err) {
+      // Pengajuannya mungkin sudah diputuskan orang lain; pesan server tetap tampil di dialog.
+      fetchRequests(); fetchHistory();
+      throw err;
+    }
+    setApproving(null);
+    setToast({ message: asBranch ? `Cabang ${asBranch.name} berhasil dibuat!` : 'Request disetujui & lokasi ditambahkan!', type: 'success' });
+    fetchPoints(); fetchRequests(); fetchHistory();
   };
 
   const openReject = (id: string) => {
@@ -798,6 +798,15 @@ export default function TitikAbsensiPage() {
           </div>
         </div>,
         document.body,
+      )}
+
+      {approving && (
+        <PointBranchDialog
+          mode="approve"
+          place={{ ...approving, cabang_name: placementLists.cabang.find(item => String(item.id) === String(approving.id_cabang))?.name }}
+          onClose={() => setApproving(null)}
+          onSubmit={submitApproval}
+        />
       )}
 
       {showRejectModal && typeof document !== 'undefined' && (
