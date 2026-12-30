@@ -79,7 +79,10 @@ interface AttendanceLog {
   edited_by?: string;
   edit_reason?: string;
   edited_by_name?: string;
+  edited_by_approval?: boolean;
 }
+
+const editorName = (log: { edited_by_name?: string }) => log.edited_by_name || 'akun yang sudah dihapus';
 
 interface Select2Option {
   value: string | number;
@@ -939,7 +942,7 @@ export default function DailyAttendancePage() {
                             <p>NIK: {log.employee_nik || '-'}</p>
                             {log.edited_at && (
                               <p style={{ fontSize: 9, color: '#ea580c', margin: '2px 0 0', fontWeight: 700 }}>
-                                Diedit oleh {log.edited_by_name || log.edited_by || '-'} — {new Date(log.edited_at).toLocaleString('id-ID')}
+                                {log.edited_by_approval ? 'Disetujui' : 'Diedit'} oleh {editorName(log)} — {new Date(log.edited_at).toLocaleString('id-ID')}
                                 {log.edit_reason && ` — "${log.edit_reason}"`}
                               </p>
                             )}
@@ -1232,7 +1235,7 @@ export default function DailyAttendancePage() {
 
               {editModal.log.edited_at && (
                 <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '8px 12px', fontSize: 10, color: '#9a3412' }}>
-                  <b>Terakhir diedit:</b> {editModal.log.edited_by_name || editModal.log.edited_by || '-'} — {new Date(editModal.log.edited_at).toLocaleString('id-ID')}
+                  <b>{editModal.log.edited_by_approval ? 'Disetujui oleh' : 'Terakhir diedit oleh'}:</b> {editorName(editModal.log)} — {new Date(editModal.log.edited_at).toLocaleString('id-ID')}
                   {editModal.log.edit_reason && <><br /><b>Alasan:</b> "{editModal.log.edit_reason}"</>}
                 </div>
               )}
