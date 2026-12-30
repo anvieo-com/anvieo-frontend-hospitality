@@ -229,8 +229,8 @@ export default function ReportsLabaRugiPage() {
                 {scopes.map(item => (
                   <tr key={item.value}>
                     <td style={{ minWidth: 220 }}>
-                      <button type="button" style={{ color: "var(--brand)", fontWeight: 600, textAlign: "left" }} onClick={() => chooseBranch(item.value)}>{item.name}</button>
-                      {!item.branch_id && <div className="erp-hint">Jurnal yang belum diberi cabang, termasuk gaji dan faktur.</div>}
+                      <button type="button" style={{ background: "none", color: "var(--brand)", fontWeight: 600, textAlign: "left" }} onClick={() => chooseBranch(item.value)}>{item.name}</button>
+                      {!item.branch_id && <div className="erp-hint">Jurnal yang belum diberi cabang, termasuk faktur dan gaji karyawan yang lokasi kerjanya belum diisi.</div>}
                     </td>
                     {[item.revenue, item.cogs, item.operating_expenses, item.other, item.net_income].map((value, index) => (
                       <td key={index} className="font-mono" style={{ textAlign: "right" }}>{rupiah(value)}</td>

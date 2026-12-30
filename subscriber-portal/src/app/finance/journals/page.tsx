@@ -930,7 +930,8 @@ export default function JournalsPage() {
               </div>
               {branches.length > 1 && (
                 <div style={{ fontSize: 13, color: "var(--text-main)" }}>
-                  <strong>Cabang:</strong> {branches.find(branch => branch.id === selectedJournal.branch_id)?.name ?? "Belum ditentukan"}
+                  <strong>Cabang:</strong> {branches.find(branch => branch.id === selectedJournal.branch_id)?.name
+                    ?? (selectedJournal.lines.some((line: any) => line.branch_id) ? "Dibagi ke beberapa cabang" : "Belum ditentukan")}
                 </div>
               )}
 
