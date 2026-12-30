@@ -334,7 +334,7 @@ export default function PosTerminalPage() {
   /** Simpan order ke server. Pengiriman ulang isi yang sama memakai kunci yang sama, jadi tidak dobel. */
   const createOrder = async (holdReason?: string): Promise<RestaurantOrder> => {
     const payload = {
-      branch_id: session ? undefined : branchId || undefined,
+      branch_id: session?.branch_id ? undefined : branchId || undefined,
       session_id: session?.id,
       table_id: tableId || undefined,
       order_type: orderType,
@@ -1126,6 +1126,7 @@ export default function PosTerminalPage() {
           session={session}
           registers={branchRegisters.some(r => r.id === activeRegisterId) ? branchRegisters : registers}
           registerId={activeRegisterId}
+          branchId={branchId}
           unpaidCount={unpaidCount}
           onRegisterChange={setRegisterId}
           onChanged={next => {

@@ -13,6 +13,7 @@ import { api } from "@/lib/accountingApi";
 import { apiErrorMessage } from "@/lib/api";
 import { usePerm } from "@/components/PermissionGate";
 import { Select2, Select2Option } from "@/components/Select2";
+import BranchField, { useBranches } from "@/components/BranchField";
 
 interface JournalLineItem {
   id: string;
@@ -28,6 +29,7 @@ export default function JournalsPage() {
   const legacyAccess = usePerm("/finance/journal");
   const { canRead: canReadRecurring } = usePerm("/finance/recurring-journals");
   const { canRead: canReadPostings } = usePerm("/finance/source-postings");
+  const branches = useBranches();
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -44,10 +46,12 @@ export default function JournalsPage() {
   const [manualForm, setManualForm] = useState<{
     voucher_date: string;
     memo: string;
+    branch_id: string;
     lines: JournalLineItem[];
   }>({
     voucher_date: new Date().toISOString().split("T")[0],
     memo: "",
+    branch_id: "",
     lines: [
       { id: "line_1", account_id: "", description: "", position: "debit", debit: "", credit: "" },
       { id: "line_2", account_id: "", description: "", position: "credit", debit: "", credit: "" },
@@ -283,6 +287,7 @@ export default function JournalsPage() {
       await api.createManualJournal({
         voucher_date: manualForm.voucher_date,
         memo: manualForm.memo,
+        branch_id: manualForm.branch_id || null,
         lines: payloadLines,
       });
 
@@ -292,6 +297,7 @@ export default function JournalsPage() {
       setManualForm({
         voucher_date: new Date().toISOString().split("T")[0],
         memo: "",
+        branch_id: "",
         lines: [
           { id: "line_1", account_id: "", description: "", position: "debit", debit: "", credit: "" },
           { id: "line_2", account_id: "", description: "", position: "credit", debit: "", credit: "" },
@@ -589,6 +595,8 @@ export default function JournalsPage() {
                     />
                   </div>
                 </div>
+
+                <BranchField value={manualForm.branch_id} onChange={branch_id => setManualForm({ ...manualForm, branch_id })} />
 
                 {/* Spreadsheet Grid Lines */}
                 <div>
@@ -920,6 +928,11 @@ export default function JournalsPage() {
               <div style={{ fontSize: 13, color: "var(--text-main)" }}>
                 <strong>Memo:</strong> {selectedJournal.memo || "-"}
               </div>
+              {branches.length > 1 && (
+                <div style={{ fontSize: 13, color: "var(--text-main)" }}>
+                  <strong>Cabang:</strong> {branches.find(branch => branch.id === selectedJournal.branch_id)?.name ?? "Belum ditentukan"}
+                </div>
+              )}
 
               {selectedJournal.entry_hash && (
                 <div className="erp-card" style={{ padding: "8px 12px", fontFamily: "monospace", fontSize: 11, color: "var(--text-sub)", wordBreak: "break-all", background: "var(--surface-hover)" }}>

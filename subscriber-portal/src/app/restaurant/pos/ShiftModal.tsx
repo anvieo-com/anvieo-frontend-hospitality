@@ -21,6 +21,7 @@ export interface PosSession {
   id: string;
   session_number: string;
   register_id: string;
+  branch_id: string | null;
   opened_at: string;
   opening_cash: number;
   total_cash_sales: number;
@@ -39,10 +40,11 @@ export interface PosSession {
 const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' };
 
 /** Buka shift (tanpa `session`) atau tutup shift. Uang laci dihitung dulu, baru sistem menunjukkan selisihnya. */
-export default function ShiftModal({ session, registers, registerId, unpaidCount, onRegisterChange, onChanged, onClose }: {
+export default function ShiftModal({ session, registers, registerId, branchId, unpaidCount, onRegisterChange, onChanged, onClose }: {
   session: PosSession | null;
   registers: PosRegister[];
   registerId: string;
+  branchId: string;
   unpaidCount: number;
   onRegisterChange: (id: string) => void;
   onChanged: (session: PosSession | null) => void;
@@ -66,7 +68,7 @@ export default function ShiftModal({ session, registers, registerId, unpaidCount
         setResult({ session: res.data, postings: res.postings });
         onChanged(null);
       } else {
-        const res = await api.post('/restaurant/sessions/open', { register_id: registerId, opening_cash: Number(cash), notes: notes.trim() || undefined });
+        const res = await api.post('/restaurant/sessions/open', { register_id: registerId, branch_id: branchId || undefined, opening_cash: Number(cash), notes: notes.trim() || undefined });
         onChanged(res.data);
         onClose();
       }
