@@ -9,6 +9,7 @@ import {
 import { dataApi as api } from '@/lib/dataApi';
 import { useLayout } from '@/components/LayoutProvider';
 import { PROFILE_AVATARS, resolveProfileAvatar } from '@/lib/localAssets';
+import ProfileImage from '@/components/ProfileImage';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ interface UserProfileModalProps {
     email?: string;
     phone?: string;
     avatar_url?: string;
+    employee_avatar?: string;
     roles?: string[];
     is_super_admin?: boolean;
     is_admin?: boolean;
@@ -299,17 +301,13 @@ export default function UserProfileModal({
                 alignItems: 'center',
                 justifyContent: 'center'
               }}>
-                {avatarUrl ? (
-                  <img 
-                    src={avatarUrl} 
-                    alt="Preview Avatar" 
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                  />
-                ) : (
-                  <span style={{ fontSize: '26px', fontWeight: 700, color: '#3b82f6' }}>
-                    {getInitial(fullName || user.full_name)}
-                  </span>
-                )}
+                <ProfileImage sources={[avatarUrl, user.employee_avatar]} alt="Foto profil"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  fallback={
+                    <span style={{ fontSize: '26px', fontWeight: 700, color: '#3b82f6' }}>
+                      {getInitial(fullName || user.full_name)}
+                    </span>
+                  } />
               </div>
 
               {/* Quick file upload icon button */}
