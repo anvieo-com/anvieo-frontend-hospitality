@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CircleCheck, CircleSlash, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CircleCheck, CircleSlash, KeyRound, Trash2, X } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { api, apiErrorMessage } from '@/lib/api';
 import { Person } from './Avatar';
@@ -89,6 +89,65 @@ export function StatusButton({ account, enabled, onDone }: { account: AccountRef
         </Modal>
       )}
     </>
+  );
+}
+
+export function ResetPasswordButton({ account, onDone }: { account: AccountRef; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="erp-btn erp-btn-sm erp-btn-secondary" style={{ whiteSpace: 'nowrap' }}
+        aria-label={`Reset password ${account.name}`} onClick={() => setOpen(true)}><KeyRound size={13} /> Reset password</button>
+      {open && <ResetPasswordDialog account={account} endpoint={`/mobile-app/users/${account.id}/reset-password`} onClose={() => setOpen(false)} onDone={onDone} />}
+    </>
+  );
+}
+
+/** Password sementaranya ditentukan server dan hanya tampil di sini, untuk disampaikan ke karyawan. */
+export function ResetPasswordDialog({ account, endpoint, onClose, onDone }: {
+  account: AccountRef; endpoint: string; onClose: () => void; onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [password, setPassword] = useState('');
+
+  const reset = async () => {
+    if (password) return onClose();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.put(endpoint);
+      setPassword(res.data.temporary_password);
+      onDone();
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Gagal mereset password.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={password ? 'Password sudah direset' : 'Reset password?'} error={error} busy={busy} onClose={onClose} onSubmit={reset} footer={password ? (
+      <button type="submit" className="erp-btn erp-btn-primary" autoFocus>Selesai</button>
+    ) : (
+      <>
+        <button type="button" className="erp-btn erp-btn-secondary" disabled={busy} onClick={onClose}>Batal</button>
+        <button type="submit" className="erp-btn erp-btn-primary" autoFocus disabled={busy}>{busy ? 'Mereset…' : 'Reset password'}</button>
+      </>
+    )}>
+      <Person name={account.name} sub={account.number} photo={account.photo} size={40} />
+      {password ? (
+        <>
+          <div style={{ padding: '14px 16px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)' }}>
+            <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>Password sementara</div>
+            <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: 1, userSelect: 'all' }}>{password}</div>
+          </div>
+          <p>Sampaikan password ini ke karyawan. Setelah masuk, aplikasi langsung memintanya membuat password baru.</p>
+        </>
+      ) : (
+        <p>Password lama tidak berlaku lagi dan aplikasinya di HP akan keluar. Karyawan masuk dengan password sementara, lalu wajib membuat password baru sebelum bisa absen.</p>
+      )}
+    </Modal>
   );
 }
 

@@ -8,6 +8,7 @@ import {
   Building2, MapPin, Layers, Home, Filter, SlidersHorizontal,
   ChevronsDown, ChevronsUp, RotateCcw
 } from 'lucide-react';
+import { ResetPasswordDialog } from '@/app/mobile-app/components/AccountActions';
 import { dataApi as api } from '@/lib/dataApi';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
@@ -74,7 +75,6 @@ export default function MobileLoginsPage() {
   const [editing, setEditing] = useState<MobileLogin | null>(null);
   const [saving, setSaving] = useState(false);
   const [showResetPw, setShowResetPw] = useState<MobileLogin | null>(null);
-  const [newPassword, setNewPassword] = useState('');
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const [showConfirmDelete, setShowConfirmDelete] = useState<MobileLogin | null>(null);
@@ -347,16 +347,6 @@ export default function MobileLoginsPage() {
     try {
       await api.put(`/hrm/mobile-logins/${item.id}/reset-attempts`);
       showToast(`Login attempt NIK ${item.nik} berhasil di-reset`);
-      load();
-    } catch (e: any) { showToast(e.message, 'error'); }
-  };
-
-  const handleResetPassword = async () => {
-    if (!showResetPw || !newPassword || newPassword.length < 6) { showToast('Password minimal 6 karakter', 'error'); return; }
-    try {
-      await api.put(`/hrm/mobile-logins/${showResetPw.id}/reset-password`, { new_password: newPassword });
-      showToast('Password berhasil di-reset');
-      setShowResetPw(null); setNewPassword('');
       load();
     } catch (e: any) { showToast(e.message, 'error'); }
   };
@@ -775,7 +765,7 @@ export default function MobileLoginsPage() {
                       <td>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
                           {canUpdate && <button className="erp-btn erp-btn-icon" title="Edit" onClick={() => openEdit(item)}><Edit3 size={13} /></button>}
-                          {canUpdate && <button className="erp-btn erp-btn-icon" title="Reset Password" onClick={() => { setShowResetPw(item); setNewPassword(''); }}><Key size={13} /></button>}
+                          {canUpdate && <button className="erp-btn erp-btn-icon" title="Reset Password" onClick={() => setShowResetPw(item)}><Key size={13} /></button>}
                           {canUpdate && item.login_fail > 0 && <button className="erp-btn erp-btn-icon" title={`Reset Login Attempt (${item.login_fail}x gagal)`} style={{ color: '#8b5cf6' }} onClick={() => handleResetAttempts(item)}><RotateCcw size={13} /></button>}
                           {canUpdate && <button className="erp-btn erp-btn-icon" title={item.status === 1 ? 'Nonaktifkan' : 'Aktifkan'} style={{ color: item.status === 1 ? '#dc2626' : '#16a34a' }} onClick={() => handleToggleStatus(item)}>
                             {item.status === 1 ? <PowerOff size={13} /> : <Power size={13} />}
@@ -862,22 +852,13 @@ export default function MobileLoginsPage() {
         </div>
       )}
 
-      {/* Reset Password Modal */}
       {showResetPw && (
-        <div className="erp-drawer-overlay" onClick={e => e.target === e.currentTarget && setShowResetPw(null)}>
-          <div style={{ background: 'white', borderRadius: 12, padding: 24, width: 380, margin: 'auto' }}>
-            <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Reset Password</h3>
-            <p style={{ fontSize: 12, color: 'var(--text-sub)', marginBottom: 16 }}>NIK: <b>{showResetPw.nik}</b></p>
-            <div className="erp-field" style={{ marginBottom: 16 }}>
-              <label className="erp-label">Password Baru</label>
-              <input className="erp-input" type="password" placeholder="Min. 6 karakter" value={newPassword} onChange={e => setNewPassword(e.target.value)} autoFocus />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="erp-btn" onClick={() => setShowResetPw(null)}>Batal</button>
-              <button className="erp-btn erp-btn-primary" onClick={handleResetPassword}>Reset Password</button>
-            </div>
-          </div>
-        </div>
+        <ResetPasswordDialog
+          account={{ id: showResetPw.id, name: nikToEmployee[showResetPw.nik]?.name || showResetPw.nik, number: showResetPw.nik }}
+          endpoint={`/hrm/mobile-logins/${showResetPw.id}/reset-password`}
+          onClose={() => setShowResetPw(null)}
+          onDone={load}
+        />
       )}
       {/* Delete Confirmation Modal */}
       {showConfirmDelete && (

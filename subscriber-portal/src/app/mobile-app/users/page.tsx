@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { usePerm } from '@/components/PermissionGate';
-import { DeleteButton, StatusButton } from '../components/AccountActions';
+import { DeleteButton, ResetPasswordButton, StatusButton } from '../components/AccountActions';
 import { Person } from '../components/Avatar';
 import { ACTIONS, RowActions } from '../components/ListFrame';
 import MonitoringTable from '../components/MonitoringTable';
@@ -29,6 +29,7 @@ interface EmployeeAccount {
   account_id: number | null;
   failed_logins: number;
   locked_until: string | null;
+  must_change_password: boolean;
 }
 
 interface Deletion {
@@ -115,7 +116,10 @@ export default function MobileUsersPage() {
           <tr key={account.id}>
             <td><Person name={account.employee_name} sub={account.employee_number} photo={account.photo} /></td>
             <td><span className={`chip ${activation.chip}`} style={activation.chip ? undefined : { background: 'var(--surface-hover)', color: 'var(--text-sub)' }}>{activation.label}</span></td>
-            <td>{status ? <span className={`chip ${status.chip}`}>{status.label}</span> : '—'}</td>
+            <td>
+              {status ? <span className={`chip ${status.chip}`}>{status.label}</span> : '—'}
+              {account.must_change_password && <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>Belum ganti password</div>}
+            </td>
             <td>
               {!failed ? '—' : account.locked_until
                 ? <span className="chip chip-danger">Terkunci sampai {formatTime(account.locked_until)}</span>
@@ -129,6 +133,9 @@ export default function MobileUsersPage() {
                 <RowActions>
                   {canUpdate && failed && (
                     <UnlockButton accountId={ref.id} name={ref.name} label={account.locked_until ? 'Buka kunci' : 'Nolkan'} onDone={refresh} />
+                  )}
+                  {canUpdate && account.employee_active && ['activated', 'ready'].includes(account.activation) && (
+                    <ResetPasswordButton account={ref} onDone={refresh} />
                   )}
                   {canUpdate && account.employee_active && <StatusButton account={ref} enabled={!!account.account_enabled} onDone={refresh} />}
                   {canDelete && <DeleteButton account={ref} onDone={refresh} />}
