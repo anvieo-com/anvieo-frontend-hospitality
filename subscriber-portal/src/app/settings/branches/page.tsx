@@ -15,6 +15,8 @@ import Select from '@/components/ThemedSelect';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import UserFormDrawer from '@/components/UserFormDrawer';
 import { usePerm } from '@/components/PermissionGate';
+import { apiErrorMessage } from '@/lib/api';
+import { AddButton, AttendancePoint, PointDetail, PointRow } from './AttendancePoints';
 import { resolveWilayah as sharedResolveWilayah, resolveCabang as sharedResolveCabang } from '@/lib/branchHierarchy';
 
 const BranchMap = dynamic(() => import('@/components/BranchMap'), {
@@ -144,6 +146,9 @@ export default function BranchesPage() {
   const [jenisBisnisList, setJenisBisnisList] = useState<{id: string; code: string; name: string; color?: string; is_active: boolean}[]>([]);
   const [activeItem, setActiveItem] = useState<Branch | null>(null);
   const [isAdding, setIsAdding] = useState(false);
+  const [points, setPoints] = useState<AttendancePoint[]>([]);
+  const [pointsError, setPointsError] = useState('');
+  const [activePoint, setActivePoint] = useState<AttendancePoint | null>(null);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [activeTab, setActiveTab] = useState<'detail' | 'hospitality' | 'akses'>('detail');
@@ -325,9 +330,22 @@ export default function BranchesPage() {
     return sharedResolveCabang(b as any, formKabKotas);
   };
 
+  const { pointsByBranch, orphanPoints } = React.useMemo(() => {
+    const branchIds = new Set(allBranches.map(b => b.id));
+    const byBranch: Record<string, AttendancePoint[]> = {};
+    const orphans: AttendancePoint[] = [];
+    for (const p of points) {
+      if (p.id_cabang && branchIds.has(p.id_cabang)) (byBranch[p.id_cabang] ||= []).push(p);
+      else orphans.push(p);
+    }
+    return { pointsByBranch: byBranch, orphanPoints: orphans };
+  }, [allBranches, points]);
+
+  const matchesSearch = (p: AttendancePoint) => p.nama_lokasi.toLowerCase().includes(search.toLowerCase());
+
   const treeData = React.useMemo(() => {
     const filtered = search
-      ? allBranches.filter(b => b.name.toLowerCase().includes(search.toLowerCase()) || b.code?.toLowerCase().includes(search.toLowerCase()) || b.jenis_bisnis?.toLowerCase().includes(search.toLowerCase()))
+      ? allBranches.filter(b => (pointsByBranch[b.id] || []).some(matchesSearch) || b.name.toLowerCase().includes(search.toLowerCase()) || b.code?.toLowerCase().includes(search.toLowerCase()) || b.jenis_bisnis?.toLowerCase().includes(search.toLowerCase()))
       : allBranches;
 
     // Group branches by normalized jenis_bisnis
@@ -412,7 +430,7 @@ export default function BranchesPage() {
     }
 
     return result;
-  }, [jenisBisnisList, allBranches, search, allProvincesDropdown, formKabKotas]);
+  }, [jenisBisnisList, allBranches, pointsByBranch, search, allProvincesDropdown, formKabKotas]);
 
   // Auto-expand all nodes on first load or data update
   useEffect(() => {
@@ -450,6 +468,12 @@ export default function BranchesPage() {
         setAllBranches(branches || []);
         setAllProvincesDropdown(geoProvs || []);
         setJenisBisnisList(jbList || []);
+        try {
+          const all: AttendancePoint[] = await api.get('/hrm/attendance-points');
+          setPoints((all || []).filter(p => p.kind === 'approved'));
+        } catch (err) {
+          setPointsError(apiErrorMessage(err, 'Titik absen gagal dimuat.'));
+        }
         try {
           const me = await api.get('/auth/me');
           const [usersData, groupsData] = await Promise.all([
@@ -504,9 +528,16 @@ export default function BranchesPage() {
   };
 
   const handleSelectBranch = (b: Branch) => {
+    setActivePoint(null);
     setActiveItem(b);
     setIsAdding(false);
     setActiveTab('detail');
+  };
+
+  const handleSelectPoint = (p: AttendancePoint) => {
+    setActivePoint(p);
+    setActiveItem(null);
+    setIsAdding(false);
   };
 
   // ── Save ──
@@ -811,6 +842,7 @@ export default function BranchesPage() {
 
 
   const handleAddBranch = (jenis?: string, prov?: string, kabKota?: string, cabangName?: string, wilayahName?: string) => {
+    setActivePoint(null);
     setIsAdding(true);
     setActiveItem(null);
     setActiveTab('detail');
@@ -876,6 +908,7 @@ export default function BranchesPage() {
       const res = await api.post('/organization/branches', payload);
       const saved = res.id ? res : { ...payload, id: 'b_' + Date.now() };
       setAllBranches(prev => [...prev, saved]);
+      setActivePoint(null);
       setActiveItem(saved);
       setIsAdding(false);
       setIsAddWilayahModalOpen(false);
@@ -920,6 +953,7 @@ export default function BranchesPage() {
       const res = await api.post('/organization/branches', payload);
       const saved = res.id ? res : { ...payload, id: 'b_' + Date.now() };
       setAllBranches(prev => [...prev, saved]);
+      setActivePoint(null);
       setActiveItem(saved);
       setIsAdding(false);
       setIsAddCabangModalOpen(false);
@@ -1049,18 +1083,16 @@ export default function BranchesPage() {
               <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>Hospitality Directory</div>
             </div>
             {canCreate && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <button 
-                  type="button"
-                  className="erp-btn erp-btn-primary" 
-                  style={{ height: 28, padding: '0 9px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 }} 
-                  onClick={() => handleAddBranch()}
-                  title="Tambah Unit Bisnis / Properti Baru"
-                >
-                  <Plus size={12} />
-                  <span>Tambah Unit</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                className="erp-btn erp-btn-primary"
+                style={{ width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                onClick={() => handleAddBranch()}
+                title="Tambah unit bisnis"
+                aria-label="Tambah unit bisnis"
+              >
+                <Plus size={15} />
+              </button>
             )}
           </div>
 
@@ -1161,27 +1193,7 @@ export default function BranchesPage() {
                       {jbNode.totalBranches} unit
                     </span>
                     {canCreate && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleOpenAddWilayahModal(jbNode.name); }}
-                        style={{
-                          border: '1px solid var(--border)',
-                          background: 'var(--surface)',
-                          padding: '1px 6px',
-                          borderRadius: 4,
-                          fontSize: 10,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 3,
-                          color: 'var(--brand)',
-                          fontWeight: 600
-                        }}
-                        title={`Tambah Wilayah Baru di ${jbNode.name}`}
-                      >
-                        <Plus size={10} />
-                        <span>Wilayah</span>
-                      </button>
+                      <AddButton label={`Tambah wilayah di ${jbNode.name}`} onClick={() => handleOpenAddWilayahModal(jbNode.name)} />
                     )}
                   </div>
                 </div>
@@ -1224,14 +1236,7 @@ export default function BranchesPage() {
                             {/* Wilayah Action Buttons */}
                             <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginLeft: 2 }}>
                               {canCreate && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); handleOpenAddCabangModal(jbNode.name, wNode.key, wNode.name); }}
-                                  style={{ border: 'none', background: 'transparent', padding: '2px 3px', cursor: 'pointer', color: '#0ea5e9', borderRadius: 3 }}
-                                  title={`Tambah Cabang Baru di ${wNode.name}`}
-                                >
-                                  <Plus size={12} />
-                                </button>
+                                <AddButton label={`Tambah cabang di ${wNode.name}`} onClick={() => handleOpenAddCabangModal(jbNode.name, wNode.key, wNode.name)} />
                               )}
                               <button
                                 type="button"
@@ -1289,14 +1294,7 @@ export default function BranchesPage() {
                                       {/* Cabang Action Buttons */}
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginLeft: 2 }}>
                                         {canCreate && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); handleAddBranch(jbNode.name, wNode.key !== 'utama' ? wNode.key : undefined, cNode.key, cNode.name, wNode.name); }}
-                                            style={{ border: 'none', background: 'transparent', padding: '2px 3px', cursor: 'pointer', color: 'var(--brand)', borderRadius: 3 }}
-                                            title={`Tambah Unit di ${cNode.name}`}
-                                          >
-                                            <Plus size={11} />
-                                          </button>
+                                          <AddButton label={`Tambah unit di ${cNode.name}`} onClick={() => handleAddBranch(jbNode.name, wNode.key !== 'utama' ? wNode.key : undefined, cNode.key, cNode.name, wNode.name)} />
                                         )}
                                         <button
                                           type="button"
@@ -1326,8 +1324,8 @@ export default function BranchesPage() {
                                           const BranchIcon = getHospitalityIcon(b.hospitality_type, b.jenis_bisnis);
 
                                           return (
+                                            <React.Fragment key={b.id}>
                                             <div 
-                                              key={b.id} 
                                               onClick={() => handleSelectBranch(b)} 
                                               style={{
                                                 padding: '7px 10px 7px 42px', 
@@ -1402,79 +1400,19 @@ export default function BranchesPage() {
                                                 </button>
                                               </div>
                                             </div>
+                                            {(pointsByBranch[b.id] || []).map(p => (
+                                              <PointRow key={p.id} point={p} indent={64} selected={activePoint?.id === p.id} onSelect={handleSelectPoint} />
+                                            ))}
+                                            </React.Fragment>
                                           );
                                         })}
 
-                                        {/* Action Tambah Unit Properti di Cabang ini */}
-                                        {canCreate && (
-                                          <div 
-                                            onClick={() => handleAddBranch(jbNode.name, wNode.key !== 'utama' ? wNode.key : undefined, cNode.key, cNode.name, wNode.name)} 
-                                            style={{ 
-                                              padding: '5px 12px 5px 46px', 
-                                              fontSize: 10, 
-                                              color: 'var(--brand)', 
-                                              cursor: 'pointer', 
-                                              display: 'flex', 
-                                              alignItems: 'center', 
-                                              gap: 5, 
-                                              borderBottom: '1px solid var(--border)',
-                                              background: 'transparent'
-                                            }}
-                                            title={`Tambah unit bisnis di ${cNode.name}`}
-                                          >
-                                            <Plus size={10} /> 
-                                            <span>Tambah Unit di {cNode.name}</span>
-                                          </div>
-                                        )}
                                       </>
                                     )}
                                   </div>
                                 );
                               })}
 
-                              {/* Action Tambah Cabang Baru di Wilayah ini */}
-                              {canCreate && (
-                                <div 
-                                  onClick={() => handleOpenAddCabangModal(jbNode.name, wNode.key, wNode.name)} 
-                                  style={{ 
-                                    padding: '6px 12px 6px 32px', 
-                                    fontSize: 10.5, 
-                                    color: '#0ea5e9', 
-                                    cursor: 'pointer', 
-                                    display: 'flex', 
-                                    alignItems: 'center', 
-                                    gap: 5, 
-                                    borderBottom: '1px solid var(--border)',
-                                    background: 'transparent'
-                                  }}
-                                  title={`Tambah cabang di ${wNode.name}`}
-                                >
-                                  <Plus size={11} /> 
-                                  <span>Tambah Cabang di {wNode.name}</span>
-                                </div>
-                              )}
-
-                              {/* Action Tambah Unit Properti di Wilayah ini */}
-                              {canCreate && (
-                                <div 
-                                  onClick={() => handleAddBranch(jbNode.name, wNode.key !== 'utama' ? wNode.key : undefined, undefined, undefined, wNode.name)} 
-                                  style={{ 
-                                    padding: '6px 12px 6px 32px', 
-                                    fontSize: 10.5, 
-                                    color: 'var(--text-sub)', 
-                                    cursor: 'pointer', 
-                                    display: 'flex', 
-                                    alignItems: 'center', 
-                                    gap: 5, 
-                                    borderBottom: '1px solid var(--border)',
-                                    background: 'transparent'
-                                  }}
-                                  title={`Tambah unit bisnis di ${wNode.name}`}
-                                >
-                                  <Plus size={11} /> 
-                                  <span>Tambah Unit di {wNode.name}</span>
-                                </div>
-                              )}
                             </>
                           )}
                         </div>
@@ -1482,52 +1420,25 @@ export default function BranchesPage() {
                     })}
 
 
-                    {/* Action Tambah Wilayah Baru di Jenis Bisnis ini */}
-                    {canCreate && (
-                      <div 
-                        onClick={() => handleOpenAddWilayahModal(jbNode.name)} 
-                        style={{ 
-                          padding: '6px 12px 6px 20px', 
-                          fontSize: 10.5, 
-                          color: 'var(--brand)', 
-                          cursor: 'pointer', 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          gap: 5, 
-                          borderBottom: '1px solid var(--border)',
-                          background: 'transparent'
-                        }}
-                        title={`Tambah wilayah baru untuk ${jbNode.name}`}
-                      >
-                        <Plus size={11} /> 
-                        <span>Tambah Wilayah di {jbNode.name}</span>
-                      </div>
-                    )}
-
-                    {/* Quick add jika jenis bisnis belum memiliki unit */}
-                    {Object.keys(jbNode.wilayah).length === 0 && canCreate && (
-                      <div 
-                        onClick={() => handleAddBranch(jbNode.name)} 
-                        style={{ 
-                          padding: '8px 12px 8px 30px', 
-                          fontSize: 11, 
-                          color: 'var(--brand)', 
-                          cursor: 'pointer', 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          gap: 6, 
-                          borderBottom: '1px solid var(--border)' 
-                        }}
-                      >
-                        <Plus size={12} /> 
-                        <span>Tambah Unit {jbNode.name} Pertama</span>
-                      </div>
-                    )}
                   </>
                 )}
               </div>
             );
           })}
+
+          {orphanPoints.some(matchesSearch) && (
+            <>
+              <div style={{ padding: '8px 12px', fontSize: 11.5, fontWeight: 700, color: 'var(--text-sub)', background: 'var(--surface-hover)', borderBottom: '1px solid var(--border)' }}>
+                Titik absen tanpa cabang
+              </div>
+              {orphanPoints.filter(matchesSearch).map(p => (
+                <PointRow key={p.id} point={p} indent={28} selected={activePoint?.id === p.id} onSelect={handleSelectPoint} />
+              ))}
+            </>
+          )}
+          {pointsError && (
+            <div style={{ padding: '10px 12px', fontSize: 11, color: '#dc2626' }}>{pointsError}</div>
+          )}
 
           {allBranches.length === 0 && !loading && (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)' }}>
@@ -1540,7 +1451,9 @@ export default function BranchesPage() {
 
       {/* ── MAIN CONTENT ── */}
       <div className="erp-scroll" style={{ background: 'var(--bg)', padding: '24px' }}>
-        {(activeItem || isAdding) ? (
+        {activePoint ? (
+          <PointDetail point={activePoint} />
+        ) : (activeItem || isAdding) ? (
           <div style={{ maxWidth: 800, margin: '0 auto' }}>
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
