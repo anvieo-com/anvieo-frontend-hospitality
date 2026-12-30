@@ -1213,8 +1213,7 @@ header button[class*="iconBtn"]:hover,
 .dark [class*="badge"][style*="#ef4444"],
 [data-theme="dark"] [class*="badge"][style*="239, 68, 68"],
 .dark [class*="badge"][style*="239, 68, 68"],
-[data-theme="dark"] [class*="badge"][data-keep-color],
-.dark [class*="badge"][data-keep-color] {
+:is([data-theme="dark"], .dark) [data-header-icon] > [class*="badge"][data-keep-color] {
   background: #ef4444 !important;
   background-color: #ef4444 !important;
   color: #ffffff !important;
