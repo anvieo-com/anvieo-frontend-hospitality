@@ -1,0 +1,138 @@
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sideTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-sub);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.item svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-sub);
+}
+
+.item dt {
+  color: var(--text-sub);
+  font-size: 10px;
+}
+
+.item dd {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.item dd.warn {
+  color: var(--danger);
+}
+
+.item dd.missing {
+  color: var(--text-sub);
+  font-weight: 500;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: 11px;
+}
+
+.grid + .note {
+  margin-top: 8px;
+}
+
+.group {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.groupTitle {
+  margin: 0 0 8px;
+  color: var(--text-sub);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Slider peta: peta dan rincian berdampingan, bertumpuk di layar sempit. */
+.mapBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.mapArea {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.mapSide {
+  width: 440px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* Tanpa ini kotaknya memipih dan isinya terpotong, bukan bergulir. */
+.mapSide > * {
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .mapBody {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .mapArea {
+    flex: none;
+    height: 45vh;
+  }
+
+  .mapSide {
+    flex-shrink: 0;
+    width: 100%;
+    overflow: visible;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+}
