@@ -615,6 +615,11 @@ export default function DailyAttendancePage() {
   };
 
   const totalPages = Math.ceil(totalRecords / limit) || 1;
+  // Hari Ini dibandingkan dengan jumlah karyawan, termasuk yang belum punya kartu; log mencakup banyak hari,
+  // jadi yang dihitung kartunya.
+  const notClockedIn = activeTab === 'today'
+    ? Math.max((stats.total_employees || 0) - stats.checked_in, 0)
+    : stats.not_checked_in;
 
   return (
     <div className={styles.container}>
@@ -630,7 +635,7 @@ export default function DailyAttendancePage() {
           </div>
           <div className={styles.statMiniCard}>
             <span className={styles.statLabel}>Tidak Absen</span>
-            <span className={`${styles.statValue} ${styles.redVal}`}>{Math.max((stats.total_employees || 0) - stats.checked_in, 0).toLocaleString('id-ID')}</span>
+            <span className={`${styles.statValue} ${styles.redVal}`}>{notClockedIn.toLocaleString('id-ID')}</span>
           </div>
           <div className={styles.statMiniCard}>
             <span className={styles.statLabel}>Terjadwal</span>
