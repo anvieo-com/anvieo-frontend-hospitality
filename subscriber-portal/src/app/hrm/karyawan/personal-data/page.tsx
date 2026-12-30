@@ -1169,6 +1169,15 @@ export default function PersonalDataPage() {
                               placeholder="Pilih Gender..."
                             />
                           </div>
+                          <div className={`${styles.fg} ${styles.c1}`}>
+                            <label>Status Nikah</label>
+                            <Select2
+                              value={fd.marital_status || ''}
+                              onChange={val => sf({ marital_status: val })}
+                              options={['Belum Menikah', 'Menikah', 'Cerai'].map(s => ({ value: s, label: s }))}
+                              placeholder="Pilih Status..."
+                            />
+                          </div>
                           <div className={`${styles.fg} ${styles.c1}`}><label>Tempat Lahir</label><input value={fd.born_place || ''} onChange={e => sf({ born_place: e.target.value })} /></div>
                           <div className={`${styles.fg} ${styles.c1}`}><label>Tanggal Lahir</label><input type="date" value={fd.birthday || ''} onChange={e => sf({ birthday: e.target.value })} /></div>
                           <div className={`${styles.fg} ${styles.c1}`}>

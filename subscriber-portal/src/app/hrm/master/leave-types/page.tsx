@@ -5,6 +5,12 @@ import { apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, Loader2, CalendarDays, X } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
+const GENDER_LABEL: Record<string, string> = { M: 'Laki-laki', F: 'Perempuan' };
+const MARITAL_LABEL: Record<string, string> = { single: 'Belum menikah', married: 'Sudah menikah' };
+
+const eligibleLabel = (item: any) =>
+  [GENDER_LABEL[item.for_gender], MARITAL_LABEL[item.for_marital]].filter(Boolean).join(', ') || 'Semua karyawan';
+
 export default function MasterLeaveTypesPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,6 +25,8 @@ export default function MasterLeaveTypesPage() {
     is_active: true,
     carry_forward: false,
     max_carry_forward_days: 0,
+    for_gender: '',
+    for_marital: '',
   });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -43,7 +51,7 @@ export default function MasterLeaveTypesPage() {
 
   const openAdd = () => {
     setEditId(null);
-    setForm({ name: '', description: '', default_days: 0, is_paid: false, is_active: true, carry_forward: false, max_carry_forward_days: 0 });
+    setForm({ name: '', description: '', default_days: 0, is_paid: false, is_active: true, carry_forward: false, max_carry_forward_days: 0, for_gender: '', for_marital: '' });
     setShowDrawer(true);
   };
 
@@ -57,6 +65,8 @@ export default function MasterLeaveTypesPage() {
       is_active: item.is_active ?? true,
       carry_forward: item.carry_forward ?? false,
       max_carry_forward_days: item.max_carry_forward_days || 0,
+      for_gender: item.for_gender || '',
+      for_marital: item.for_marital || '',
     });
     setShowDrawer(true);
   };
@@ -74,6 +84,8 @@ export default function MasterLeaveTypesPage() {
         is_active: form.is_active,
         carry_forward: form.carry_forward,
         max_carry_forward_days: form.carry_forward ? Number(form.max_carry_forward_days) || 0 : 0,
+        for_gender: form.for_gender || null,
+        for_marital: form.for_marital || null,
       };
       if (editId) {
         await apiRequest(`${endpoint}/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -135,6 +147,7 @@ export default function MasterLeaveTypesPage() {
                   <th style={{ width: 50 }}>No</th>
                   <th>Nama</th>
                   <th>Deskripsi</th>
+                  <th>Berlaku Untuk</th>
                   <th style={{ textAlign: 'center' }}>Hari Default</th>
                   <th style={{ textAlign: 'center' }}>Dibayar</th>
                   <th style={{ textAlign: 'center' }}>Carry Forward</th>
@@ -149,6 +162,7 @@ export default function MasterLeaveTypesPage() {
                     <td>{idx + 1}</td>
                     <td style={{ fontWeight: 600 }}>{item.name || '—'}</td>
                     <td style={{ color: '#64748b', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.description || '—'}</td>
+                    <td>{eligibleLabel(item)}</td>
                     <td style={{ textAlign: 'center' }}>{item.default_days ?? 0}</td>
                     <td style={{ textAlign: 'center' }}>
                       <span className={`chip ${item.is_paid ? 'chip-success' : 'chip-info'}`}>
@@ -208,6 +222,22 @@ export default function MasterLeaveTypesPage() {
                 <div className="erp-field">
                   <label className="erp-label">Hari Default</label>
                   <input className="erp-input" type="number" min={0} value={form.default_days} onChange={e => setForm({ ...form, default_days: Number(e.target.value) })} placeholder="0" />
+                </div>
+              </div>
+              <div className="erp-form-row">
+                <div className="erp-field">
+                  <label className="erp-label" htmlFor="for_gender">Berlaku untuk</label>
+                  <select id="for_gender" className="erp-select" value={form.for_gender} onChange={e => setForm({ ...form, for_gender: e.target.value })}>
+                    <option value="">Laki-laki dan perempuan</option>
+                    {Object.entries(GENDER_LABEL).map(([value, label]) => <option key={value} value={value}>{label} saja</option>)}
+                  </select>
+                </div>
+                <div className="erp-field">
+                  <label className="erp-label" htmlFor="for_marital">Status nikah</label>
+                  <select id="for_marital" className="erp-select" value={form.for_marital} onChange={e => setForm({ ...form, for_marital: e.target.value })}>
+                    <option value="">Semua status</option>
+                    {Object.entries(MARITAL_LABEL).map(([value, label]) => <option key={value} value={value}>{label} saja</option>)}
+                  </select>
                 </div>
               </div>
               <div className="erp-form-row" style={{ display: 'flex', gap: 24 }}>
