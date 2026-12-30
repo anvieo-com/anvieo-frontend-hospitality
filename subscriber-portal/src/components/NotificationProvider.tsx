@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { dataApi as api } from '@/lib/dataApi';
 import { cookieHelper } from '@/lib/cookieHelper';
@@ -50,6 +50,9 @@ interface NotificationContextType {
   markAllAsRead: () => Promise<void>;
   refreshPendingCount: () => Promise<void>;
   refreshServicePendingCount: () => Promise<void>;
+  /** Angka badge semua menu, {path menu: jumlah}; berubah lewat satu push `menu_badges`. */
+  menuBadges: Record<string, number>;
+  refreshMenuBadges: () => Promise<void>;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
@@ -64,7 +67,22 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     pendingPayment: 0, pendingMR: 0, pendingRetur: 0, pendingRollback: 0, pendingRO: 0, pendingTeknisiRO: 0, total: 0
   });
 
+  const [menuBadges, setMenuBadges] = useState<Record<string, number>>({});
+  const [token, setToken] = useState<string | null>(null);
+
   const pathname = usePathname();
+
+  // Token muncul setelah login dan hilang setelah logout, keduanya disertai pindah halaman.
+  useEffect(() => setToken(cookieHelper.get('auth_token') || null), [pathname]);
+
+  const refreshMenuBadges = useCallback(async () => {
+    if (!cookieHelper.get('auth_token')) return;
+    try {
+      setMenuBadges(await api.get<Record<string, number>>('/notifications/menu-badges') || {});
+    } catch {
+      // Angka terakhir dipertahankan; push atau pemeriksaan berikutnya memperbaikinya.
+    }
+  }, []);
 
   useEffect(() => {
     const token = cookieHelper.get('auth_token');
@@ -73,7 +91,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     fetchNotifications();
     refreshPendingCount();
     refreshServicePendingCount();
-    const cleanupWs = setupWebSocket();
 
     // Polling setiap 60 detik (hanya saat tab aktif)
     const interval = setInterval(() => {
@@ -92,7 +109,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      if (cleanupWs) cleanupWs();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -126,68 +142,65 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   // Calculate total unread including service pending counts
   const totalUnread = unreadCount + servicePendingCount.total;
 
-  const setupWebSocket = () => {
-    const token = cookieHelper.get('auth_token');
-    if (!token) return;
-    if (typeof window === 'undefined') return;
-
-    // Construct WebSocket URL dynamically based on current page
-    // WebSocket needs direct connection to backend (can't proxy through HTTP)
-    let ws: WebSocket;
-    try {
-      ws = openBackendWs('/api/v1/notifications/ws', token);
-    } catch (e) {
-      console.warn('WebSocket connection failed, will retry in 10s', e);
-      setTimeout(setupWebSocket, 10000);
+  // Satu koneksi untuk seluruh portal, dipertahankan saat pindah halaman.
+  useEffect(() => {
+    if (!token) {
+      setMenuBadges({});
       return;
     }
+    let ws: WebSocket | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
 
-    ws.onmessage = (event) => {
+    const connect = () => {
+      const current = cookieHelper.get('auth_token');
+      if (closed || !current) return;
+      // Proxy HTTP tidak bisa meneruskan WebSocket, jadi koneksinya langsung ke backend.
       try {
-        const data = JSON.parse(event.data);
-        
-        // Handle notification
-        if (data.title) {
-          setNotifications(prev => [data, ...prev]);
-          setUnreadCount(prev => prev + 1);
-          
-          // Browser Notification
-          if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
-            new window.Notification(data.title, {
-              body: data.message,
-              icon: '/anvieo.png'
-            });
-          }
-        }
-        
-        // Handle real-time events yang mempengaruhi pending counts
-        const eventsTriggerRefresh = [
-          'ro_created', 'ro_completed', 'ro_cancelled',
-          'mr_shipped', 'mr_rejected', 'shipment_received',
-          'retur_created', 'retur_sent', 'retur_received',
-          'rollback_requested', 'rollback_approved', 'rollback_rejected',
-          'payment_created', 'payment_completed'
-        ];
-        
-        if (data.type && eventsTriggerRefresh.includes(data.type)) {
-          refreshServicePendingCount();
-        }
-      } catch (e) {
-        console.warn('Failed to parse WebSocket message', e);
+        ws = openBackendWs('/api/v1/notifications/ws', current);
+      } catch {
+        retry = setTimeout(connect, 10000);
+        return;
       }
+      ws.onopen = () => refreshMenuBadges(); // menyusul perubahan selama koneksi terputus
+      ws.onmessage = (event) => {
+        if (event.data === 'pong') return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'menu_badges') {
+            refreshMenuBadges();
+            fetchNotifications();
+          } else if (data.title) {
+            // Notifikasi pribadi, mis. penugasan prospek CRM.
+            setNotifications(prev => [data, ...prev]);
+            setUnreadCount(prev => prev + 1);
+            if ('Notification' in window && window.Notification.permission === 'granted') {
+              new window.Notification(data.title, { body: data.message, icon: '/anvieo.png' });
+            }
+          }
+        } catch (e) {
+          console.warn('Failed to parse WebSocket message', e);
+        }
+      };
+      ws.onclose = () => {
+        if (!closed) retry = setTimeout(connect, 10000);
+      };
     };
 
-    ws.onerror = () => {
-      // Suppress error — onclose will handle reconnect
-    };
+    refreshMenuBadges();
+    connect();
+    const interval = setInterval(() => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send('ping'); // Nginx memutus koneksi yang diam
+      else if (document.visibilityState === 'visible') refreshMenuBadges();
+    }, 30000);
 
-    ws.onclose = () => {
-      // Reconnect after 10 seconds (increased to reduce noise)
-      setTimeout(setupWebSocket, 10000);
+    return () => {
+      closed = true;
+      clearInterval(interval);
+      clearTimeout(retry);
+      ws?.close();
     };
-
-    return () => ws.close();
-  };
+  }, [token, refreshMenuBadges]);
 
   const markAsRead = async (id: string) => {
     try {
@@ -221,7 +234,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAsRead, 
       markAllAsRead, 
       refreshPendingCount,
-      refreshServicePendingCount
+      refreshServicePendingCount,
+      menuBadges,
+      refreshMenuBadges
     }}>
       {children}
     </NotificationContext.Provider>
