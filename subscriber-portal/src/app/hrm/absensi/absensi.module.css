@@ -230,6 +230,7 @@
 
 /* --- Scrollable Cards Container --- */
 .cardListContainer {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -339,6 +340,7 @@
 /* --- Card Body & Columns --- */
 .cardBody {
   flex: 1;
+  min-width: 0;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
@@ -549,6 +551,7 @@
 
 .checkInOutCard {
   flex: 2;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -624,6 +627,8 @@
 
 .metricBlock {
   display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex-direction: column;
   gap: 2px;
 }
@@ -675,7 +680,6 @@
   transform: scale(1.1);
 }
 
-/* --- Telemetry Info Row --- */
 /* --- Calendar Sheet --- */
 .cardRightCalendar {
   width: 80px;
@@ -1386,4 +1390,37 @@
 :global([data-theme="dark"]) .mapFrame :global(.leaflet-control-attribution) {
   background: var(--surface) !important;
   color: var(--text-main) !important;
+}
+
+/* Kartu mengikuti lebar daftarnya, bukan lebar layar: menu dan filter di kiri ikut memakan tempat. */
+@container (max-width: 700px) {
+  .cardLeftAvatar {
+    width: 90px;
+    min-width: 90px;
+  }
+
+  .cardRightCalendar {
+    width: 60px;
+    min-width: 60px;
+  }
+
+  .cardRowHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .branchBadges,
+  .locationHeaderContainer {
+    align-items: flex-start;
+  }
+
+  .locationMainBadge {
+    max-width: 100%;
+  }
+
+  .metricsRow {
+    flex-direction: column;
+    gap: 12px;
+  }
 }

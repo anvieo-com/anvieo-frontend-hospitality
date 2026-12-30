@@ -87,9 +87,19 @@ function parts(device: AttendanceDevice) {
   return { items, more, onWifi };
 }
 
-/** Ringkasan di kartu absensi, termasuk isian yang kosong. */
-export function deviceSummary(device: AttendanceDevice): DeviceItem[] {
-  return Object.values(parts(device).items);
+/** Satu baris di kartu absensi; rincian lengkapnya ada di slider peta. */
+export function deviceLine(device: AttendanceDevice): DeviceItem[] {
+  const { items, onWifi } = parts(device);
+  const { os = '', os_version: version = '' } = device;
+  const system = version.toLowerCase().includes(os.toLowerCase()) ? version : `${os} ${version}`.trim();
+  return [
+    items.phone,
+    { ...items.system, value: system && system[0].toUpperCase() + system.slice(1) },
+    items.gps,
+    items.battery,
+    onWifi && device.wifi_ssid ? items.name : items.network,
+    { ...items.signal, value: device.signal_strength === undefined ? items.signal.value : `${device.signal_strength} dBm` },
+  ];
 }
 
 /** Semua yang tercatat, untuk slider peta. */
