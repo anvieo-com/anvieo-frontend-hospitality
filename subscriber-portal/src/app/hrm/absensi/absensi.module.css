@@ -102,6 +102,28 @@
   border-bottom-color: var(--brand);
 }
 
+.tabCount {
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Digelapkan sedikit supaya angka putihnya terbaca. */
+.tabCount[data-tab="in"] {
+  background: color-mix(in srgb, var(--success) 68%, #000);
+}
+
+.tabCount[data-tab="out"] {
+  background: color-mix(in srgb, var(--danger) 85%, #000);
+}
+
 /* --- Sidebar Layout --- */
 .layoutContainer {
   display: flex;
