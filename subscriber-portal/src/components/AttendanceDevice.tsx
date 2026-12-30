@@ -1,7 +1,7 @@
 'use client';
 
-import { Battery, Cpu, Globe, LogIn, LogOut, Navigation, RadioTower, Signal, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
-import { deviceGroups, deviceSummary, type AttendanceDevice, type DeviceIcon, type DeviceItem } from '@/lib/attendanceDevice';
+import { Battery, Cpu, Globe, Navigation, RadioTower, Signal, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
+import { deviceGroups, deviceLine, type AttendanceDevice, type DeviceIcon, type DeviceItem } from '@/lib/attendanceDevice';
 import styles from './AttendanceDevice.module.css';
 
 const ICONS: Record<DeviceIcon, LucideIcon> = {
@@ -33,21 +33,22 @@ function Items({ items }: { items: DeviceItem[] }) {
   );
 }
 
-/** Kaki kartu absensi: data HP saat masuk dan, bila sudah, saat pulang. */
-export function DeviceSummary({ checkIn, checkOut }: { checkIn?: AttendanceDevice | null; checkOut?: AttendanceDevice | null }) {
-  const sides = [
-    { title: 'Perangkat saat check in', Icon: LogIn, device: checkIn },
-    { title: 'Perangkat saat check out', Icon: LogOut, device: checkOut },
-  ].filter(side => side.device);
+/** Kaki kartu absensi: HP saat check in dalam satu baris. Teks yang terpotong terbaca lengkap di tooltip. */
+export function DeviceSummary({ device }: { device?: AttendanceDevice | null }) {
+  if (!device) {
+    return <div className={styles.line}><span className={styles.lineItem}><Smartphone size={12} aria-hidden="true" />Belum ada data perangkat</span></div>;
+  }
   return (
-    <div className={styles.summary} data-keep-color>
-      {sides.length === 0 && <div className={styles.sideTitle}><Smartphone size={12} aria-hidden="true" />Belum ada data perangkat</div>}
-      {sides.map(({ title, Icon, device }) => (
-        <div key={title} className={styles.side}>
-          <div className={styles.sideTitle}><Icon size={12} aria-hidden="true" />{title}</div>
-          <Items items={deviceSummary(device!)} />
-        </div>
-      ))}
+    <div className={styles.line} data-keep-color>
+      {deviceLine(device).map(({ label, value, icon, warn, missing }) => {
+        const Icon = ICONS[icon];
+        return (
+          <span key={label} className={styles.lineItem} title={`${label}: ${value || missing || 'tidak tercatat'}`}>
+            <Icon size={12} aria-hidden="true" />
+            <span className={value ? (warn ? styles.warn : styles.lineValue) : undefined}>{value || '-'}</span>
+          </span>
+        );
+      })}
     </div>
   );
 }

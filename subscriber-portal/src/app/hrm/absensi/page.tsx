@@ -1147,7 +1147,7 @@ export default function DailyAttendancePage() {
                         </div>
                       </div>
 
-                      <DeviceSummary checkIn={log.clock_in_device} checkOut={log.clock_out_device} />
+                      <DeviceSummary device={log.clock_in_device} />
                     </div>
 
                     <div className={styles.cardRightCalendar}>
