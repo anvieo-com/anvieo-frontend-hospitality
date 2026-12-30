@@ -675,28 +675,6 @@
 }
 
 /* --- Telemetry Info Row --- */
-.telemetryBar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.telemetryItem {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-sub);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.telemetryItem span {
-  color: var(--text-main);
-}
-
 /* --- Calendar Sheet --- */
 .cardRightCalendar {
   width: 80px;

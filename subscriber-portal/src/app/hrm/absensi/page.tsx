@@ -3,17 +3,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { 
-  Clock, MapPin, AlertCircle, Signal, Battery, Smartphone, Wifi, ShieldAlert,
+  Clock, MapPin, AlertCircle,
   Loader2, Calendar, Search, SlidersHorizontal, RefreshCw,
   ArrowRight, Check, X, CalendarDays, History, FileSpreadsheet,
   CheckCircle2, TimerOff, Umbrella, FileText, Thermometer,
   UserX, AlarmClock, ShieldX, Navigation, CircleCheck, CircleX, CircleDot, Edit3,
-  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, LogIn, LogOut
+  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
 import styles from './absensi.module.css';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import MapModal from "@/components/MapModal";
+import { DeviceSummary } from '@/components/AttendanceDevice';
+import type { AttendanceDevice } from '@/lib/attendanceDevice';
 import { getLocalDateIso } from '@/lib/hotelDateUtils';
 import { formatInZone, fromZonedInput, toZonedInput, zoneLabel, zonedDate } from '@/lib/zonedTime';
 import { usePerm } from '@/components/PermissionGate';
@@ -82,6 +84,8 @@ interface AttendanceLog {
   edit_reason?: string;
   edited_by_name?: string;
   edited_by_approval?: boolean;
+  clock_in_device?: AttendanceDevice | null;
+  clock_out_device?: AttendanceDevice | null;
 }
 
 const editorName = (log: { edited_by_name?: string }) => log.edited_by_name || 'akun yang sudah dihapus';
@@ -487,7 +491,8 @@ export default function DailyAttendancePage() {
       if (clockIn) payload.clock_in = clockIn;
       if (clockOut) payload.clock_out = clockOut;
       const updated = await apiRequest(`/hrm/attendance/${editModal.log.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      setLogs(logs.map(l => l.id === editModal.log!.id ? { ...l, ...updated } : l));
+      // Jawaban simpan tidak memuat data perangkat; pakai yang sudah ada.
+      setLogs(logs.map(l => l.id === editModal.log!.id ? { ...l, ...updated, clock_in_device: l.clock_in_device, clock_out_device: l.clock_out_device } : l));
       setEditModal({ open: false, log: null });
     } catch (err: any) {
       setEditError(`Gagal menyimpan: ${err.message || err}`);
@@ -1109,58 +1114,7 @@ export default function DailyAttendancePage() {
                         </div>
                       </div>
 
-                      <div className={styles.telemetryBar}>
-                        <div className={styles.telemetryItem} title={`Device: ${log.device || log.device_name || log.device_id || '-'}`}>
-                          <Smartphone size={12} />
-                          <span>{log.device || log.device_name || log.device_id || '-'}</span>
-                        </div>
-                        <div className={styles.telemetryItem} title={`OS: ${log.os ? `${log.os}${log.os_version ? ` ${log.os_version}` : ''}` : '-'}`}>
-                          <Smartphone size={12} />
-                          <span>OS: {log.os ? `${log.os}${log.os_version ? ` ${log.os_version}` : ''}` : '-'}</span>
-                        </div>
-                        {(() => {
-                          const acc = log.clock_in_gps_accuracy ?? log.clock_out_gps_accuracy;
-                          const isOut = log.clock_in_is_outside_radius || log.clock_out_is_outside_radius;
-                          return (
-                            <div className={styles.telemetryItem} title={`Akurasi GPS: ${acc != null ? `±${acc.toFixed(1)}m` : '-'}${isOut ? ' (Di Luar Radius)' : ''}`}>
-                              <MapPin size={12} />
-                              <span className={isOut ? styles.warnText : ''}>
-                                Akurasi: {acc != null ? `±${acc.toFixed(1)}m` : '-'}{isOut ? ' (Luar)' : ''}
-                              </span>
-                            </div>
-                          );
-                        })()}
-                        {(() => {
-                          const bat = log.clock_in_battery ?? log.clock_out_battery;
-                          return (
-                            <div className={styles.telemetryItem} title={`Baterai: ${bat != null ? `${bat}%` : '-'}`}>
-                              <Battery size={12} style={{ color: (bat != null && bat < 20) ? '#dc2626' : undefined }} />
-                              <span style={{ fontWeight: 'bold' }}>{bat != null ? `${bat}%` : '-'}</span>
-                            </div>
-                          );
-                        })()}
-                        {(() => {
-                          const isWifi = Boolean(log.signal_ssid || (log.signal_name && log.signal_name.toLowerCase().includes('wi-fi')) || (log.signal_name && log.signal_name.toLowerCase().includes('wifi')));
-                          const netName = log.signal_ssid
-                            ? `Wi-Fi: ${log.signal_ssid}`
-                            : (log.signal_name || (log.signal_rssi ? 'Data Seluler' : '-'));
-                          return (
-                            <div className={styles.telemetryItem} title={`Jaringan: ${netName}`}>
-                              {isWifi ? <Wifi size={12} /> : <Signal size={12} />}
-                              <span>{netName}</span>
-                            </div>
-                          );
-                        })()}
-                        {(() => {
-                          const rssi = log.signal_rssi || (log.clock_in_signal_strength != null ? `${log.clock_in_signal_strength}` : null);
-                          return (
-                            <div className={styles.telemetryItem} title={`Kekuatan Sinyal RSSI: ${rssi ? `${rssi} dBm` : '-'}`}>
-                              <Signal size={12} />
-                              <span>RSSI: {rssi ? `${rssi} dBm` : '-'}</span>
-                            </div>
-                          );
-                        })()}
-                      </div>
+                      <DeviceSummary checkIn={log.clock_in_device} checkOut={log.clock_out_device} />
                     </div>
 
                     <div className={styles.cardRightCalendar}>
@@ -1309,12 +1263,7 @@ export default function DailyAttendancePage() {
           lng: mapModal.log.clock_in_lng,
           address: mapModal.log.clock_in_address,
           time: mapModal.log.clock_in,
-          accuracy: mapModal.log.clock_in_gps_accuracy,
-          battery: mapModal.log.clock_in_battery,
-          signal: mapModal.log.signal_rssi ? `${mapModal.log.signal_rssi} dBm` : (mapModal.log.clock_in_signal_strength != null ? `${mapModal.log.clock_in_signal_strength} dBm` : undefined),
-          wifiName: mapModal.log.signal_ssid || mapModal.log.signal_name || undefined,
-          os: mapModal.log.os ? `${mapModal.log.os}${mapModal.log.os_version ? ` ${mapModal.log.os_version}` : ''}` : undefined,
-          device: mapModal.log.device || mapModal.log.device_name || mapModal.log.device_id || undefined,
+          device: mapModal.log.clock_in_device,
           is_outside_radius: mapModal.log.clock_in_is_outside_radius,
           is_fake_gps: mapModal.log.clock_in_is_fake_gps,
           is_deep_fake: mapModal.log.is_deep_fake,
@@ -1324,12 +1273,7 @@ export default function DailyAttendancePage() {
           lng: mapModal.log.clock_out_lng,
           address: mapModal.log.clock_out_address,
           time: mapModal.log.clock_out,
-          accuracy: mapModal.log.clock_out_gps_accuracy,
-          battery: mapModal.log.clock_out_battery,
-          signal: mapModal.log.signal_rssi ? `${mapModal.log.signal_rssi} dBm` : (mapModal.log.clock_out_signal_strength != null ? `${mapModal.log.clock_out_signal_strength} dBm` : undefined),
-          wifiName: mapModal.log.signal_ssid || mapModal.log.signal_name || undefined,
-          os: mapModal.log.os ? `${mapModal.log.os}${mapModal.log.os_version ? ` ${mapModal.log.os_version}` : ''}` : undefined,
-          device: mapModal.log.device || mapModal.log.device_name || mapModal.log.device_id || undefined,
+          device: mapModal.log.clock_out_device,
           is_outside_radius: mapModal.log.clock_out_is_outside_radius,
           is_fake_gps: mapModal.log.clock_out_is_fake_gps,
           is_deep_fake: mapModal.log.is_deep_fake,

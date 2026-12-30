@@ -3,19 +3,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/localAssets';
 import { formatInZone, zoneLabel } from '@/lib/zonedTime';
-import { Smartphone, Cpu, Battery, Navigation, Signal, Wifi, MapPin, X, Clock, Calendar, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { MapPin, X, Clock, Calendar } from 'lucide-react';
+import type { AttendanceDevice } from '@/lib/attendanceDevice';
+import { DeviceDetails } from './AttendanceDevice';
+import styles from './AttendanceDevice.module.css';
 
 interface LocationData {
   lat: number;
   lng: number;
   address?: string;
   time?: string;
-  accuracy?: number;
-  battery?: number;
-  signal?: string;
-  wifiName?: string;
-  os?: string;
-  device?: string;
+  device?: AttendanceDevice | null;
   is_outside_radius?: boolean;
   is_fake_gps?: boolean;
   is_deep_fake?: boolean;
@@ -121,70 +119,6 @@ function Section({ title, color, dotColor, children }: { title: string; color: s
       <div style={{ padding: '8px 10px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {children}
       </div>
-    </div>
-  );
-}
-
-function DeviceInfo({ data }: { data: LocationData }) {
-  const hasAny = data.os || data.device || data.wifiName || data.battery != null || data.accuracy != null || data.signal;
-  if (!hasAny) return null;
-
-  const items: { label: string; value: string; color?: string; icon: React.ReactNode }[] = [];
-  if (data.os) items.push({ label: 'OS', value: data.os, icon: <Cpu size={12} color="#6366f1" /> });
-  if (data.device) items.push({ label: 'Device', value: data.device, icon: <Smartphone size={12} color="#3b82f6" /> });
-  if (data.battery != null) items.push({ 
-    label: 'Baterai', 
-    value: `${data.battery}%`, 
-    color: data.battery < 20 ? '#dc2626' : '#166534',
-    icon: <Battery size={12} color={data.battery < 20 ? '#dc2626' : '#16a34a'} />
-  });
-  if (data.accuracy != null) items.push({ 
-    label: 'Akurasi GPS', 
-    value: `±${data.accuracy.toFixed(1)}m`, 
-    color: data.accuracy > 50 ? '#dc2626' : '#166534',
-    icon: <Navigation size={12} color="#0891b2" />
-  });
-  if (data.signal) items.push({ label: 'Sinyal', value: data.signal, icon: <Signal size={12} color="#8b5cf6" /> });
-  if (data.wifiName) items.push({ label: 'WiFi / Data', value: data.wifiName, icon: <Wifi size={12} color="#0d9488" /> });
-
-  return (
-    <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border, #e2e8f0)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <div style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--text-sub, #64748b)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2 }}>
-        Detail Perangkat
-      </div>
-      {items.map((item, i) => (
-        <div key={i} style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 2,
-          padding: '5px 8px',
-          background: 'var(--surface-hover, #f8fafc)',
-          borderRadius: 6,
-          border: '1px solid var(--border, #f1f5f9)',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            {item.icon}
-            <span style={{
-              fontSize: 9.5,
-              fontWeight: 700,
-              color: 'var(--text-sub, #64748b)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-            }}>
-              {item.label}
-            </span>
-          </div>
-          <div style={{
-            fontSize: 11,
-            fontWeight: 700,
-            color: item.color || 'var(--text-main, #0f172a)',
-            paddingLeft: 17,
-            wordBreak: 'break-word',
-          }}>
-            {item.value}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }
@@ -295,22 +229,20 @@ export default function MapModal({
     };
   }, [isOpen, checkIn, checkOut, employeeName, timeZone]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const hasPoints = (checkIn?.lat && checkIn?.lng) || (checkOut?.lat && checkOut?.lng);
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-    }} onClick={onClose}>
-      <div style={{
-        background: 'var(--surface, #ffffff)', borderRadius: '14px', width: '96vw', maxWidth: '1440px',
-        height: '88vh', maxHeight: '860px', display: 'flex', flexDirection: 'column',
-        overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
-        border: '1px solid var(--border, #e2e8f0)',
-      }} onClick={e => e.stopPropagation()}>
+    <div className="erp-drawer-overlay" onClick={onClose}>
+      <div className="erp-drawer" role="dialog" aria-modal="true" aria-label={`Lokasi absensi ${employeeName || ''}`} onClick={e => e.stopPropagation()}>
 
         {/* ── HEADER ── */}
         <div style={{
@@ -358,7 +290,7 @@ export default function MapModal({
               </div>
             </div>
           </div>
-          <button onClick={onClose} style={{
+          <button type="button" aria-label="Tutup peta" autoFocus onClick={onClose} style={{
             background: 'var(--surface-hover, #f1f5f9)', border: '1px solid var(--border, #e2e8f0)', borderRadius: '8px',
             width: 32, height: 32, cursor: 'pointer', display: 'flex',
             alignItems: 'center', justifyContent: 'center', fontSize: '18px', color: 'var(--text-sub, #64748b)', flexShrink: 0,
@@ -368,10 +300,10 @@ export default function MapModal({
         </div>
 
         {/* ── BODY: MAP + SIDEBAR ── */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div className={styles.mapBody}>
 
           {/* MAP */}
-          <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+          <div className={styles.mapArea} data-paper data-keep-color>
             {hasPoints ? (
               <div ref={mapRef} style={{ width: '100%', height: '100%' }} />
             ) : (
@@ -387,11 +319,7 @@ export default function MapModal({
           </div>
 
           {/* SIDEBAR */}
-          <div style={{
-            width: 400, minWidth: 400, borderLeft: '1px solid var(--border, #e2e8f0)',
-            overflowY: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: 10,
-            background: 'var(--bg, #f8fafc)',
-          }}>
+          <div className={styles.mapSide}>
 
             {/* CHECK IN */}
             {checkIn?.lat && checkIn?.lng ? (
@@ -400,7 +328,7 @@ export default function MapModal({
                 <Row label="Tanggal" value={formatDateTime(checkIn.time, timeZone)} icon={<Calendar size={12} color="#16a34a" />} />
                 <Row label="Koordinat" value={`${checkIn.lat.toFixed(6)}, ${checkIn.lng.toFixed(6)}`} icon={<MapPin size={12} color="#16a34a" />} />
                 {checkIn.address && <Row label="Lokasi / Alamat" value={checkIn.address} icon={<MapPin size={12} color="#16a34a" />} />}
-                <DeviceInfo data={checkIn} />
+                {checkIn.device && <DeviceDetails device={checkIn.device} />}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
                   {isLate && <Badge label={`Terlambat ${lateLength || 0}m`} color="#dc2626" bg="#fee2e2" />}
                   {checkIn.is_outside_radius && <Badge label="Di Luar Radius" color="#991b1b" bg="#fee2e2" />}
@@ -421,7 +349,7 @@ export default function MapModal({
                 <Row label="Tanggal" value={formatDateTime(checkOut.time, timeZone)} icon={<Calendar size={12} color="#dc2626" />} />
                 <Row label="Koordinat" value={`${checkOut.lat.toFixed(6)}, ${checkOut.lng.toFixed(6)}`} icon={<MapPin size={12} color="#dc2626" />} />
                 {checkOut.address && <Row label="Lokasi / Alamat" value={checkOut.address} icon={<MapPin size={12} color="#dc2626" />} />}
-                <DeviceInfo data={checkOut} />
+                {checkOut.device && <DeviceDetails device={checkOut.device} />}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
                   {isEarly && <Badge label={`Pulang Cepat ${earlyLength || 0}m`} color="#c2410c" bg="#fff7ed" />}
                   {checkOut.is_outside_radius && <Badge label="Di Luar Radius" color="#991b1b" bg="#fee2e2" />}
