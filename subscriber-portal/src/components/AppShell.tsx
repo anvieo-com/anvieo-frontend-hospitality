@@ -23,7 +23,7 @@ import Select, { StylesConfig } from 'react-select';
 import LocationTreeDropdown from '@/components/LocationTreeDropdown';
 import { resolveWilayah, resolveCabang, BranchLike } from '@/lib/branchHierarchy';
 import UserProfileModal from '@/components/UserProfileModal';
-import { resolveProfileAvatar } from '@/lib/localAssets';
+import ProfileImage from '@/components/ProfileImage';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import TwoFactorModal from '@/components/TwoFactorModal';
 import { CloseCashierShiftDialog, fetchLogoutShift, type ShiftSnapshot } from '@/components/hotel/CashierShift';
@@ -150,6 +150,14 @@ const getInitial = (name?: string) => {
   return name ? name.charAt(0).toUpperCase() : 'U';
 };
 
+function cacheUser<T extends { employee_avatar?: string; avatar_url?: string; profile_pic?: string }>(user: T) {
+  const cached = { ...user };
+  delete cached.employee_avatar;
+  if (cached.avatar_url?.startsWith('data:')) delete cached.avatar_url;
+  if (cached.profile_pic?.startsWith('data:')) delete cached.profile_pic;
+  cookieHelper.set('user', JSON.stringify(cached), 7);
+}
+
 function GlobalSearch() {
   return null;
 }
@@ -183,6 +191,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     phone?: string;
     profile_pic?: string;
     avatar_url?: string;
+    employee_avatar?: string;
     allowed_branches?: Branch[];
     active_branch_id?: string;
     is_ho?: boolean;
@@ -265,7 +274,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const handleUserUpdated = (updatedUser: any) => {
     setUser(prev => {
       const next = { ...prev, ...updatedUser };
-      cookieHelper.set('user', JSON.stringify(next), 7);
+      cacheUser(next);
       return next;
     });
     window.dispatchEvent(new CustomEvent('user-data-updated', { detail: updatedUser }));
@@ -419,7 +428,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             }
             return config.user;
           });
-          cookieHelper.set('user', JSON.stringify(config.user), 7);
+          cacheUser(config.user);
           window.dispatchEvent(new CustomEvent('user-data-updated', { detail: config.user }));
         }
 
@@ -436,7 +445,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               if (refreshData?.access_token) {
                 setAuthCookie(refreshData.access_token, 7);
               }
-              cookieHelper.set('user', JSON.stringify(refreshData.user), 7);
+              if (refreshData?.user) cacheUser(refreshData.user);
               cookieHelper.set('login_time', Date.now().toString(), 7);
             } catch (refreshErr) {
               console.error("Gagal melakukan pembaruan sesi otomatis:", refreshErr);
@@ -649,11 +658,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setShowProfileMenu(v => !v)}
             >
               <div className={styles.avatar}>
-                {resolveProfileAvatar(user.avatar_url || user.profile_pic) ? (
-                  <img src={resolveProfileAvatar(user.avatar_url || user.profile_pic)} alt="avatar" />
-                ) : (
-                  <div className={styles.avatarInitial}>{getInitial(user.full_name)}</div>
-                )}
+                <ProfileImage sources={[user.avatar_url, user.profile_pic, user.employee_avatar]}
+                  fallback={<div className={styles.avatarInitial}>{getInitial(user.full_name)}</div>} />
               </div>
               <div className={styles.userMeta}>
                 <span className={styles.userName}>{mounted ? (user.full_name || 'Administrator') : '...'}</span>
