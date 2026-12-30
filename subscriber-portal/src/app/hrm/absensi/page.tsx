@@ -84,9 +84,20 @@ interface AttendanceLog {
   edit_reason?: string;
   edited_by_name?: string;
   edited_by_approval?: boolean;
+  /** false = karyawan belum punya kartu hari ini, jadi belum ada absensi yang bisa diedit atau disetujui. */
+  has_card?: boolean;
   clock_in_device?: AttendanceDevice | null;
   clock_out_device?: AttendanceDevice | null;
 }
+
+type Tab = 'all' | 'in' | 'out' | 'history';
+
+const EMPTY_TEXT: Record<Tab, string> = {
+  all: 'Tidak ada karyawan yang cocok dengan filter.',
+  in: 'Hari ini belum ada karyawan yang absen masuk.',
+  out: 'Semua karyawan sudah absen masuk hari ini.',
+  history: 'Arsip log absensi kosong.',
+};
 
 const editorName = (log: { edited_by_name?: string }) => log.edited_by_name || 'akun yang sudah dihapus';
 
@@ -267,7 +278,9 @@ const getIndonesianDate = () => {
 
 export default function DailyAttendancePage() {
   const { canUpdate } = usePerm('/hrm/absensi');
-  const [activeTab, setActiveTab] = useState<'today' | 'history'>('today');
+  const [activeTab, setActiveTab] = useState<Tab>('all');
+  const isHistory = activeTab === 'history';
+  const latestRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -307,7 +320,9 @@ export default function DailyAttendancePage() {
   const [limit, setLimit] = useState(15);
   const [totalRecords, setTotalRecords] = useState(0);
 
-  const [stats, setStats] = useState({ total: 0, total_employees: 0, checked_in: 0, checked_out: 0, late: 0, on_time: 0, not_checked_in: 0 });
+  const [stats, setStats] = useState({ total: 0, checked_in: 0, checked_out: 0, late: 0, on_time: 0, not_checked_in: 0 });
+  // Jumlah di judul tab selalu milik hari ini, juga saat tab Log Absensi terbuka.
+  const [todayCounts, setTodayCounts] = useState<{ all: number; in: number; out: number } | null>(null);
 
   const [mapModal, setMapModal] = useState<{ open: boolean; log: AttendanceLog | null }>({ open: false, log: null });
 
@@ -392,8 +407,8 @@ export default function DailyAttendancePage() {
         setAvailablePeriods(periods || []);
       } catch (err) { console.error('Gagal mengambil periode filter:', err); }
     };
-    if (activeTab === 'history') fetchAvailablePeriods();
-  }, [activeTab]);
+    if (isHistory) fetchAvailablePeriods();
+  }, [isHistory]);
 
   useEffect(() => {
     if (genToast) {
@@ -403,13 +418,16 @@ export default function DailyAttendancePage() {
   }, [genToast]);
 
   const fetchAttendanceLogs = async () => {
+    // Log jauh lebih lambat daripada hari ini; jawaban tab yang sudah ditinggalkan tidak boleh menimpa layar.
+    const request = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      const endpoint = activeTab === 'today' ? '/hrm/attendance' : '/hrm/attendance/history';
+      const endpoint = isHistory ? '/hrm/attendance/history' : '/hrm/attendance';
       let url = `${endpoint}?page=${page}&limit=${limit}`;
       
-      if (activeTab === 'history') {
+      if (activeTab === 'in' || activeTab === 'out') url += `&presence=${activeTab}`;
+      if (isHistory) {
         if (selectedMonth !== 'all') url += `&month=${selectedMonth}`;
         if (selectedYear !== 'all') url += `&year=${selectedYear}`;
         if (historyDateFrom) url += `&date_from=${encodeURIComponent(historyDateFrom)}`;
@@ -424,13 +442,18 @@ export default function DailyAttendancePage() {
       if (statusFilter && statusFilter !== 'all') url += `&status=${encodeURIComponent(statusFilter)}`;
 
       const fetchedLogs = await apiRequest(url);
+      if (request !== latestRequest.current) return;
       setLogs(fetchedLogs.items || []);
       setTotalRecords(fetchedLogs.total || 0);
-      if (fetchedLogs.stats) setStats(fetchedLogs.stats);
+      if (fetchedLogs.stats) {
+        const s = fetchedLogs.stats;
+        setStats(s);
+        if (!isHistory) setTodayCounts({ all: s.total, in: s.checked_in, out: s.not_checked_in });
+      }
     } catch (err: any) {
-      setError(err.message || 'Gagal memuat log presensi harian.');
+      if (request === latestRequest.current) setError(err.message || 'Gagal memuat log presensi harian.');
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -448,7 +471,12 @@ export default function DailyAttendancePage() {
     setFilterKanwil('');
     setFilterKancab('');
     setFilterGudang('');
-  }, [activeTab]);
+  }, [isHistory]);
+
+  const openTab = (tab: Tab) => {
+    setActiveTab(tab);
+    setPage(1);
+  };
 
   const handleApproveStatus = async (logId: string, newStatus: string) => {
     try {
@@ -520,8 +548,9 @@ export default function DailyAttendancePage() {
     setExporting(true);
     try {
       const params = new URLSearchParams();
-      if (activeTab === 'today') {
+      if (!isHistory) {
         params.set('today', '1');
+        if (activeTab !== 'all') params.set('presence', activeTab);
       } else {
         if (selectedMonth !== 'all') params.set('month', selectedMonth);
         if (selectedYear !== 'all') params.set('year', selectedYear);
@@ -550,8 +579,8 @@ export default function DailyAttendancePage() {
       const a = document.createElement('a');
       const todayStr = getLocalDateIso();
       a.href = url;
-      a.download = activeTab === 'today'
-        ? `absensi-hari-ini_${todayStr}.xlsx`
+      a.download = !isHistory
+        ? `${{ all: 'absensi', in: 'masuk', out: 'tidak-masuk' }[activeTab]}-hari-ini_${todayStr}.xlsx`
         : `log-absensi_${historyDateFrom || (selectedYear !== 'all' ? selectedYear : 'semua')}${historyDateTo ? `_sd_${historyDateTo}` : ''}.xlsx`;
       document.body.appendChild(a);
       a.click();
@@ -615,11 +644,12 @@ export default function DailyAttendancePage() {
   };
 
   const totalPages = Math.ceil(totalRecords / limit) || 1;
-  // Hari Ini dibandingkan dengan jumlah karyawan, termasuk yang belum punya kartu; log mencakup banyak hari,
-  // jadi yang dihitung kartunya.
-  const notClockedIn = activeTab === 'today'
-    ? Math.max((stats.total_employees || 0) - stats.checked_in, 0)
-    : stats.not_checked_in;
+  const tabs: { key: Tab; label: string; hint: string; icon: React.ReactNode; count?: number }[] = [
+    { key: 'all', label: 'Semua', hint: 'Semua karyawan hari ini, absen terbaru di atas', icon: <CalendarDays size={14} />, count: todayCounts?.all },
+    { key: 'in', label: 'Total Masuk', hint: 'Karyawan yang sudah absen hari ini', icon: <CheckCircle2 size={14} />, count: todayCounts?.in },
+    { key: 'out', label: 'Total Tidak Masuk', hint: 'Karyawan yang belum absen hari ini', icon: <UserX size={14} />, count: todayCounts?.out },
+    { key: 'history', label: 'Log Absensi', hint: 'Absensi hari-hari sebelumnya', icon: <History size={14} /> },
+  ];
 
   return (
     <div className={styles.container}>
@@ -635,7 +665,7 @@ export default function DailyAttendancePage() {
           </div>
           <div className={styles.statMiniCard}>
             <span className={styles.statLabel}>Tidak Absen</span>
-            <span className={`${styles.statValue} ${styles.redVal}`}>{notClockedIn.toLocaleString('id-ID')}</span>
+            <span className={`${styles.statValue} ${styles.redVal}`}>{stats.not_checked_in.toLocaleString('id-ID')}</span>
           </div>
           <div className={styles.statMiniCard}>
             <span className={styles.statLabel}>Terjadwal</span>
@@ -659,12 +689,16 @@ export default function DailyAttendancePage() {
       {/* Tab bar terpisah dari header */}
       <div className={styles.tabBar}>
         <div className={styles.tabs}>
-          <button className={`${styles.tabItem} ${activeTab === 'today' ? styles.tabItemActive : ''}`} onClick={() => setActiveTab('today')}>
-            <CalendarDays size={14} /><span>Hari Ini</span>
-          </button>
-          <button className={`${styles.tabItem} ${activeTab === 'history' ? styles.tabItemActive : ''}`} onClick={() => setActiveTab('history')}>
-            <History size={14} /><span>Log Absensi</span>
-          </button>
+          {tabs.map(tab => (
+            <button
+              key={tab.key}
+              className={`${styles.tabItem} ${activeTab === tab.key ? styles.tabItemActive : ''}`}
+              title={tab.hint}
+              onClick={() => openTab(tab.key)}
+            >
+              {tab.icon}<span>{tab.label}{tab.count != null && ` (${tab.count.toLocaleString('id-ID')})`}</span>
+            </button>
+          ))}
         </div>
         {canUpdate && (
           <button
@@ -767,7 +801,7 @@ export default function DailyAttendancePage() {
             />
           </div>
 
-          {activeTab === 'history' && (
+          {isHistory && (
             <>
               <div className={styles.filterGroup}>
                 <span className={styles.filterLabel}>Dari Tanggal</span>
@@ -865,7 +899,7 @@ export default function DailyAttendancePage() {
             onMouseLeave={e => { e.currentTarget.style.background = '#059669'; }}
           >
             <FileSpreadsheet size={12} />
-            <span>{exporting ? 'Menyiapkan...' : activeTab === 'today' ? 'Export Hari Ini (Excel)' : 'Export Log Absensi (Excel)'}</span>
+            <span>{exporting ? 'Menyiapkan...' : isHistory ? 'Export Log Absensi (Excel)' : 'Export Hari Ini (Excel)'}</span>
           </button>
         </div>
 
@@ -882,7 +916,7 @@ export default function DailyAttendancePage() {
             <div className={styles.emptyContainer}>
               <CalendarDays size={40} />
               <h3>Tidak Ada Data Absensi</h3>
-              <p>{activeTab === 'today' ? 'Hari ini belum ada karyawan yang melakukan pencatatan absensi.' : 'Arsip log absensi kosong.'}</p>
+              <p>{EMPTY_TEXT[activeTab]}</p>
             </div>
           ) : (
           <div className={styles.cardListContainer}>
@@ -946,24 +980,16 @@ export default function DailyAttendancePage() {
                           <div className={styles.empTitle}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <h3>{log.employee_name.toUpperCase()}</h3>
-                              {canUpdate && (
-                                <>
-                                  <button onClick={() => openEditModal(log)} title="Edit Jam Absensi"
-                                    style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 4, width: 22, height: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563eb', flexShrink: 0, padding: 0 }}>
-                                    <Edit3 size={11} />
-                                  </button>
-                                  <button onClick={() => setMapModal({ open: true, log })} title="Lihat Lokasi di Peta"
-                                    style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 4, width: 22, height: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16a34a', flexShrink: 0, padding: 0 }}>
-                                    <MapPin size={11} />
-                                  </button>
-                                </>
-                              )}
-                              {!canUpdate && (
-                                <button onClick={() => setMapModal({ open: true, log })} title="Lihat Lokasi di Peta"
-                                  style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 4, width: 22, height: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16a34a', flexShrink: 0, padding: 0 }}>
-                                  <MapPin size={11} />
+                              {canUpdate && log.has_card !== false && (
+                                <button onClick={() => openEditModal(log)} title="Edit Jam Absensi"
+                                  style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 4, width: 22, height: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563eb', flexShrink: 0, padding: 0 }}>
+                                  <Edit3 size={11} />
                                 </button>
                               )}
+                              <button onClick={() => setMapModal({ open: true, log })} title="Lihat Lokasi di Peta"
+                                style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 4, width: 22, height: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16a34a', flexShrink: 0, padding: 0 }}>
+                                <MapPin size={11} />
+                              </button>
                             </div>
                             <p>NIK: {log.employee_nik || '-'}</p>
                             {log.edited_at && (
@@ -1030,10 +1056,12 @@ export default function DailyAttendancePage() {
                               <span className={`${styles.statusBadge} ${styles[log.status || 'pending']}`}>
                                 {log.status === 'approved' ? 'approved' : log.status === 'rejected' ? 'rejected' : 'pending'}
                               </span>
-                              <div className={styles.actionPopup}>
-                                {canUpdate && <button onClick={() => handleApproveStatus(log.id, 'approved')} className={styles.approveAction}><Check size={11} /> Approve</button>}
-                                {canUpdate && <button onClick={() => handleApproveStatus(log.id, 'rejected')} className={styles.rejectAction}><X size={11} /> Reject</button>}
-                              </div>
+                              {canUpdate && log.has_card !== false && (
+                                <div className={styles.actionPopup}>
+                                  <button onClick={() => handleApproveStatus(log.id, 'approved')} className={styles.approveAction}><Check size={11} /> Approve</button>
+                                  <button onClick={() => handleApproveStatus(log.id, 'rejected')} className={styles.rejectAction}><X size={11} /> Reject</button>
+                                </div>
+                              )}
                             </div>
                             {(log.shift_total ?? 0) > 1 && (
                               <span
