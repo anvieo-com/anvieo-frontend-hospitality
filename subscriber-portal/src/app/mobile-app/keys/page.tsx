@@ -22,6 +22,7 @@ interface ApiKey {
   last_used_at: string | null;
   revoked_at: string | null;
   revoked_by: string | null;
+  is_public?: boolean;
 }
 
 const STATUS = {
@@ -102,10 +103,16 @@ export default function MobileKeysPage() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ name: string; days: string; features: Record<string, boolean> } | null>(null);
+  const [form, setForm] = useState<{ name: string; days: string; features: Record<string, boolean>; isPublic: boolean } | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [created, setCreated] = useState<{ name: string; api_key: string } | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  useEffect(() => {
+    // Kunci publik (semua perusahaan) hanya boleh dibuat super admin.
+    api.get('/workspace/config').then(c => setIsSuperAdmin(Boolean(c.user?.is_primary_contact || c.user?.is_super_admin))).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -125,7 +132,7 @@ export default function MobileKeysPage() {
     if (!form) return;
     setBusy(true);
     try {
-      const res = await api.post('/mobile-app/keys', { name: form.name, expires_in_days: form.days ? Number(form.days) : null, features: form.features });
+      const res = await api.post('/mobile-app/keys', { name: form.name, expires_in_days: form.days ? Number(form.days) : null, features: form.features, is_public: form.isPublic });
       setForm(null);
       setCreated(res.data);
       load();
@@ -196,7 +203,7 @@ export default function MobileKeysPage() {
       <ListFrame title="Kunci API" description="Kunci yang dipasang di aplikasi karyawan agar terhubung ke data perusahaan ini"
         columns={COLUMNS} loading={loading}
         actions={(canCreate || canUpdate) && (
-          <button className="erp-btn erp-btn-primary" onClick={() => setForm({ name: '', days: '', features: ALL_FEATURES })}><Plus size={14} /> Buat Kunci</button>
+          <button className="erp-btn erp-btn-primary" onClick={() => setForm({ name: '', days: '', features: ALL_FEATURES, isPublic: false })}><Plus size={14} /> Buat Kunci</button>
         )}
         toolbar={(
           <>
@@ -215,7 +222,10 @@ export default function MobileKeysPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--brand-light)', color: 'var(--brand)' }}><KeyRound size={16} /></span>
                 <div>
-                  <div style={{ fontWeight: 600 }}>{key.name}</div>
+                  <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {key.name}
+                    {key.is_public && <span className="chip" style={{ fontSize: 10, background: 'var(--brand-light)', color: 'var(--brand)' }}>Publik</span>}
+                  </div>
                   <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>{key.key_prefix}…</div>
                 </div>
               </div>
@@ -224,7 +234,7 @@ export default function MobileKeysPage() {
               <span className={`chip ${STATUS[key.status].chip}`}>{STATUS[key.status].label}</span>
               <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{validity(key)}</div>
             </td>
-            <td style={{ maxWidth: 260 }}>{accessLabel(key.features)}</td>
+            <td style={{ maxWidth: 260 }}>{key.is_public ? 'Semua perusahaan · semua fitur' : accessLabel(key.features)}</td>
             <td><Person name={key.created_by || '-'} sub={formatTime(key.created_at)} size={28} /></td>
             <td style={{ whiteSpace: 'nowrap', color: key.last_used_at ? undefined : 'var(--text-sub)' }}>{key.last_used_at ? formatTime(key.last_used_at) : 'Belum pernah'}</td>
             <td>
@@ -263,7 +273,20 @@ export default function MobileKeysPage() {
               <span className="erp-hint">Setelah kedaluwarsa, aplikasi yang memakai kunci ini berhenti terhubung sampai diperbarui.</span>
             </div>
           </div>
-          <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />
+          {isSuperAdmin && (
+            <label className="erp-card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: 16, cursor: 'pointer' }}>
+              <input type="checkbox" checked={form.isPublic} onChange={e => setForm({ ...form, isPublic: e.target.checked })} style={{ marginTop: 3 }} />
+              <span>
+                <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>Kunci publik — untuk aplikasi bersama semua perusahaan</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--text-sub)', marginTop: 2, lineHeight: 1.5 }}>
+                  Karyawan perusahaan mana pun bisa login memakai kunci ini. Pilih hanya untuk aplikasi Anvieo ESS yang dibagikan ke semua tenant, bukan untuk APK whitelabel satu perusahaan. Semua fitur terbuka; tiap perusahaan tetap bisa menonaktifkan aplikasinya atau mengubah aturannya lewat Aturan Aplikasi.
+                </span>
+              </span>
+            </label>
+          )}
+          {form.isPublic
+            ? <div className="erp-card" style={{ padding: 16, fontSize: 13, color: 'var(--text-sub)', lineHeight: 1.5 }}>Kunci publik membuka semua fitur, jadi pengaturan fitur per kunci tidak berlaku.</div>
+            : <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />}
         </KeyDrawer>
       )}
 
