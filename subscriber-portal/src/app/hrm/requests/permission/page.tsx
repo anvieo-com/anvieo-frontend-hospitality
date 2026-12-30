@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { RefreshCw, Search, Plus, Check, X, Clock, FileText, Loader2, AlertTriangle, ChevronRight, Calendar, User, Image as ImageIcon } from 'lucide-react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
 import { useBadge } from '@/components/BadgeProvider';
@@ -41,15 +41,6 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
   REJECTED: { color: '#dc2626', bg: '#fee2e2', border: '#fca5a5', label: 'Ditolak' },
   Rejected: { color: '#dc2626', bg: '#fee2e2', border: '#fca5a5', label: 'Ditolak' },
 };
-
-const DEFAULT_PERMISSION_TYPES = [
-  'Datang Terlambat',
-  'Pulang Awal',
-  'Keluar Kantor',
-  'Sakit Tanpa Surat Dokter',
-  'Keperluan Pribadi',
-  'Lainnya',
-];
 
 const AVATAR_COLORS = [
   '#2563eb','#dc2626','#16a34a','#9333ea','#ea580c',
@@ -124,6 +115,7 @@ export default function PermissionRequestPage() {
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [permissionTypes, setPermissionTypes] = useState<any[]>([]);
+  const [typesError, setTypesError] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -181,19 +173,15 @@ export default function PermissionRequestPage() {
   const fetchPermissionTypes = async () => {
     try {
       const data = await apiRequest('/hrm/master/tipe-ijin');
-      const items = Array.isArray(data) ? data.filter((t: any) => {
-        if (t.is_active === false) return false;
-        const n = (t.name || '').toLowerCase();
-        return !n.includes('dinas') && !n.includes('lembur') && !n.includes('overtime');
-      }) : [];
-      if (items.length > 0) {
-        setPermissionTypes(items);
-        setFormType(items[0].name);
-      } else {
-        setPermissionTypes(DEFAULT_PERMISSION_TYPES.map((name, i) => ({ id: i + 1, name, requires_photo: false })));
-      }
-    } catch {
-      setPermissionTypes(DEFAULT_PERMISSION_TYPES.map((name, i) => ({ id: i + 1, name, requires_photo: false })));
+      // Pilihannya persis master Tipe Izin yang aktif, sama dengan aplikasi karyawan.
+      const items = Array.isArray(data) ? data.filter((t: any) => t.is_active !== false) : [];
+      setPermissionTypes(items);
+      setFormType(current => items.some((t: any) => t.name === current) ? current : items[0]?.name ?? '');
+      setTypesError('');
+    } catch (err) {
+      setPermissionTypes([]);
+      setFormType('');
+      setTypesError(apiErrorMessage(err, 'Tipe izin gagal dimuat.'));
     }
   };
 
@@ -205,7 +193,7 @@ export default function PermissionRequestPage() {
 
   const resetForm = () => {
     setFormEmployee('');
-    setFormType(permissionTypes.length > 0 ? permissionTypes[0].name : 'Datang Terlambat');
+    setFormType(permissionTypes[0]?.name ?? '');
     setFormStartDate('');
     setFormEndDate('');
     setFormStartTime('');
@@ -215,8 +203,8 @@ export default function PermissionRequestPage() {
   };
 
   const handleCreate = async () => {
-    if (!formEmployee || !formStartDate || !formReason) {
-      showAlert('Form Tidak Lengkap', 'Lengkapi field wajib: Karyawan, Tanggal, dan Alasan.', true);
+    if (!formEmployee || !formType || !formStartDate || !formReason) {
+      showAlert('Form Tidak Lengkap', 'Lengkapi field wajib: Karyawan, Tipe Izin, Tanggal, dan Alasan.', true);
       return;
     }
     setSaving(true);
@@ -743,6 +731,14 @@ export default function PermissionRequestPage() {
                     </option>
                   ))}
                 </select>
+                {permissionTypes.length === 0 && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-sub)', display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span>{typesError || 'Belum ada tipe izin yang aktif. Tambahkan di menu Tipe Izin.'}</span>
+                    {typesError && (
+                      <button type="button" className="erp-btn" onClick={fetchPermissionTypes}>Coba lagi</button>
+                    )}
+                  </div>
+                )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div className={styles.formGroup}>

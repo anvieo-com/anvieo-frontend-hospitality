@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import LoadingOverlay from "@/components/LoadingOverlay";
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import { Plus, Edit2, Trash2, Search, FileText, X, CheckCircle, AlertCircle, Camera } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
 
 export default function MasterPermissionTypesPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
@@ -28,10 +29,11 @@ export default function MasterPermissionTypesPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest(endpoint).catch(() => []);
+      const data = await apiRequest(endpoint);
       setItems(Array.isArray(data) ? data : []);
-    } catch (err: any) {
-      setToast({ message: err.message || 'Gagal memuat data tipe izin', type: 'error' });
+      setLoadError('');
+    } catch (err) {
+      setLoadError(apiErrorMessage(err, 'Data tipe izin gagal dimuat.'));
     } finally {
       setLoading(false);
     }
@@ -77,14 +79,12 @@ export default function MasterPermissionTypesPage() {
       setToast({ message: 'Nama tipe izin wajib diisi!', type: 'error' });
       return;
     }
-    const autoCode = form.code.trim() || form.name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
-    
     setSaving(true);
     try {
       const payload = {
-        code: autoCode,
+        code: form.code.trim(), // kosong = dibuat server dari namanya
         name: form.name.trim(),
-        description: form.description.trim() || undefined,
+        description: form.description.trim() || null,
         requires_photo: form.requires_photo,
         is_active: form.is_active,
       };
@@ -99,20 +99,20 @@ export default function MasterPermissionTypesPage() {
       setShowModal(false);
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menyimpan data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menyimpan data'), type: 'error' });
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm('Yakin ingin menghapus tipe izin ini?')) return;
+  const handleDelete = async (id: number, name: string) => {
+    if (!confirm(`Hapus tipe izin "${name}"? Pilihannya hilang dari formulir di portal dan aplikasi karyawan. Pengajuan lama tidak berubah.`)) return;
     try {
       await apiRequest(`${endpoint}/${id}`, { method: 'DELETE' });
       setToast({ message: 'Data berhasil dihapus!', type: 'success' });
       fetchData();
     } catch (err: any) {
-      setToast({ message: err.message || 'Gagal menghapus data', type: 'error' });
+      setToast({ message: apiErrorMessage(err, 'Gagal menghapus data'), type: 'error' });
     }
   };
 
@@ -128,7 +128,7 @@ export default function MasterPermissionTypesPage() {
       <div className="erp-topbar" style={{ flexShrink: 0 }}>
         <div>
           <div className="erp-topbar-title">Master Tipe Izin</div>
-          <div className="erp-topbar-sub">Kelola kategori dan jenis permohonan izin karyawan</div>
+          <div className="erp-topbar-sub">Tipe yang aktif menjadi pilihan jenis ijin di portal dan aplikasi karyawan</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div style={{ position: 'relative' }}>
@@ -142,7 +142,7 @@ export default function MasterPermissionTypesPage() {
             />
           </div>
           {canCreate && (
-            <button className="erp-btn erp-btn-primary" onClick={openAdd}>
+            <button className="erp-btn erp-btn-primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={openAdd}>
               <Plus size={14} /> Tambah Tipe Izin
             </button>
           )}
@@ -153,6 +153,16 @@ export default function MasterPermissionTypesPage() {
         <div className="erp-card" style={{ borderBottom: 'none', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
           {loading ? (
             <LoadingOverlay loading text="Memuat data tipe izin..." />
+          ) : loadError ? (
+            <div className="erp-empty" style={{ padding: 40, textAlign: 'center', color: 'var(--text-sub)' }}>
+              <p style={{ fontWeight: 700, margin: '0 0 4px', color: 'var(--text-main)' }}>Tipe izin belum bisa dimuat</p>
+              <p style={{ fontSize: 12, margin: '0 0 12px' }}>{loadError}</p>
+              <button className="erp-btn" onClick={fetchData}>Coba lagi</button>
+            </div>
+          ) : filtered.length === 0 && search ? (
+            <div className="erp-empty" style={{ padding: 40, textAlign: 'center', color: 'var(--text-sub)' }}>
+              Tidak ada tipe izin yang cocok dengan &quot;{search}&quot;.
+            </div>
           ) : filtered.length === 0 ? (
             <div className="erp-empty" style={{ padding: 40, textAlign: 'center', color: 'var(--text-sub)' }}>
               <FileText size={36} style={{ marginBottom: 8, opacity: 0.5 }} />
@@ -203,7 +213,7 @@ export default function MasterPermissionTypesPage() {
                           </button>
                         )}
                         {canDelete && (
-                          <button className="erp-btn-icon" onClick={() => handleDelete(item.id)} title="Hapus">
+                          <button className="erp-btn-icon" onClick={() => handleDelete(item.id, item.name)} title="Hapus">
                             <Trash2 size={13} color="#ef4444" />
                           </button>
                         )}
