@@ -14,6 +14,8 @@ import { apiRequest } from '@/lib/api';
 import styles from './absensi.module.css';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import MapModal from "@/components/MapModal";
+import { getLocalDateIso } from '@/lib/hotelDateUtils';
+import { formatInZone, fromZonedInput, toZonedInput, zoneLabel, zonedDate } from '@/lib/zonedTime';
 import { usePerm } from '@/components/PermissionGate';
 
 interface AttendanceLog {
@@ -312,6 +314,7 @@ export default function DailyAttendancePage() {
   const [editClockOut, setEditClockOut] = useState('');
   const [editReason, setEditReason] = useState('');
   const [editAgree, setEditAgree] = useState(false);
+  const [editError, setEditError] = useState('');
   const [editSaving, setEditSaving] = useState(false);
 
   const [generating, setGenerating] = useState(false);
@@ -455,26 +458,39 @@ export default function DailyAttendancePage() {
 
   const openEditModal = (log: AttendanceLog) => {
     setEditModal({ open: true, log });
-    setEditClockIn(log.clock_in ? new Date(log.clock_in).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace(' ', 'T') : '');
-    setEditClockOut(log.clock_out ? new Date(log.clock_out).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace(' ', 'T') : '');
+    setEditClockIn(log.clock_in ? toZonedInput(log.clock_in, log.timezone) : '');
+    setEditClockOut(log.clock_out ? toZonedInput(log.clock_out, log.timezone) : '');
     setEditReason('');
     setEditAgree(false);
+    setEditError('');
   };
 
   const handleEditSave = async () => {
     if (!editModal.log) return;
     if (!editReason.trim()) { alert('Alasan perubahan wajib diisi'); return; }
     if (!editAgree) { alert('Harap setujui pernyataan tanggung jawab sebelum menyimpan perubahan'); return; }
+    const { log } = editModal;
+    if ((log.clock_in && !editClockIn) || (log.clock_out && !editClockOut)) { setEditError('Jam yang sudah tercatat tidak bisa dikosongkan.'); return; }
+    // Hanya jam yang diubah yang dikirim, supaya jam lain tetap persis seperti yang tercatat.
+    const changedTime = (value: string, recorded?: string) => {
+      if (!value) return undefined;
+      const time = fromZonedInput(value, log.timezone);
+      return recorded && time === fromZonedInput(toZonedInput(recorded, log.timezone), log.timezone) ? undefined : time;
+    };
+    const clockIn = changedTime(editClockIn, log.clock_in);
+    const clockOut = changedTime(editClockOut, log.clock_out);
+    if (!clockIn && !clockOut) { setEditError('Belum ada jam yang diubah.'); return; }
+    setEditError('');
     setEditSaving(true);
     try {
       const payload: any = { edit_reason: editReason.trim() };
-      if (editClockIn) payload.clock_in = new Date(editClockIn).toISOString();
-      if (editClockOut) payload.clock_out = new Date(editClockOut).toISOString();
+      if (clockIn) payload.clock_in = clockIn;
+      if (clockOut) payload.clock_out = clockOut;
       const updated = await apiRequest(`/hrm/attendance/${editModal.log.id}`, { method: 'PUT', body: JSON.stringify(payload) });
       setLogs(logs.map(l => l.id === editModal.log!.id ? { ...l, ...updated } : l));
       setEditModal({ open: false, log: null });
     } catch (err: any) {
-      alert(`Gagal menyimpan: ${err.message || err}`);
+      setEditError(`Gagal menyimpan: ${err.message || err}`);
     } finally { setEditSaving(false); }
   };
 
@@ -527,7 +543,7 @@ export default function DailyAttendancePage() {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getLocalDateIso();
       a.href = url;
       a.download = activeTab === 'today'
         ? `absensi-hari-ini_${todayStr}.xlsx`
@@ -567,9 +583,9 @@ export default function DailyAttendancePage() {
     return { day: date.getDate(), year: date.getFullYear(), month: date.toLocaleDateString('id-ID', { month: 'short' }).toUpperCase() };
   };
 
-  const getFormattedTime = (isoString?: string) => {
+  const getFormattedTime = (isoString?: string, timeZone?: string) => {
     if (!isoString) return '--:--';
-    return new Date(isoString).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+    return `${formatInZone(isoString, timeZone, { hour: '2-digit', minute: '2-digit' })} ${zoneLabel(timeZone)}`;
   };
 
   const getDurationString = (clockIn?: string, clockOut?: string, workDurationMin?: number) => {
@@ -1062,8 +1078,8 @@ export default function DailyAttendancePage() {
                           onClick={() => { if (log.clock_in_lat || log.clock_out_lat) setMapModal({ open: true, log }); }}>
                           <div className={styles.metricBlock}>
                             <span>CHECK IN</span>
-                            <h4>{getFormattedTime(log.clock_in)}</h4>
-                            <p className={styles.greenText}><Calendar size={11} />{log.clock_in ? log.clock_in.substring(0, 10) : log.attendance_date}</p>
+                            <h4>{getFormattedTime(log.clock_in, log.timezone)}</h4>
+                            <p className={styles.greenText}><Calendar size={11} />{log.clock_in ? zonedDate(log.clock_in, log.timezone) : log.attendance_date}</p>
                             {log.is_late && (log.late_length != null && log.late_length > 0) && (
                               <span className={styles.metricDeltaLate}>+{log.late_length}m terlambat</span>
                             )}
@@ -1072,8 +1088,8 @@ export default function DailyAttendancePage() {
                           <div className={styles.arrowCircle}><ArrowRight size={16} /></div>
                           <div className={styles.metricBlock}>
                             <span>CHECK OUT</span>
-                            <h4>{getFormattedTime(log.clock_out)}</h4>
-                            <p className={styles.greyText}><Calendar size={11} />{log.clock_out ? log.clock_out.substring(0, 10) : log.attendance_date}</p>
+                            <h4>{getFormattedTime(log.clock_out, log.timezone)}</h4>
+                            <p className={styles.greyText}><Calendar size={11} />{log.clock_out ? zonedDate(log.clock_out, log.timezone) : log.attendance_date}</p>
                             {log.is_early && (log.early_length != null && log.early_length > 0) && (
                               <span className={styles.metricDeltaEarly}>-{log.early_length}m pulang cepat</span>
                             )}
@@ -1193,12 +1209,12 @@ export default function DailyAttendancePage() {
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'flex', gap: 12 }}>
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Jam Check In</label>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Jam Check In ({zoneLabel(editModal.log.timezone)})</label>
                   <input type="datetime-local" value={editClockIn} onChange={e => setEditClockIn(e.target.value)}
                     style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12, color: '#1e293b', outline: 'none' }} />
                 </div>
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Jam Check Out</label>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Jam Check Out ({zoneLabel(editModal.log.timezone)})</label>
                   <input type="datetime-local" value={editClockOut} onChange={e => setEditClockOut(e.target.value)}
                     style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12, color: '#1e293b', outline: 'none' }} />
                 </div>
@@ -1240,6 +1256,7 @@ export default function DailyAttendancePage() {
                 </div>
               )}
             </div>
+            {editError && <p role="alert" style={{ margin: '0 20px 12px', fontSize: 11, fontWeight: 700, color: '#dc2626' }}>{editError}</p>}
             <div style={{ padding: '12px 20px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setEditModal({ open: false, log: null })} style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 8, padding: '7px 16px', fontSize: 12, fontWeight: 700, color: '#475569', cursor: 'pointer' }}>Batal</button>
               <button onClick={handleEditSave} disabled={editSaving || !editReason.trim() || !editAgree}
@@ -1279,6 +1296,7 @@ export default function DailyAttendancePage() {
         employeeNik={mapModal.log?.employee_nik}
         employeeFoto={getClockInImage(mapModal.log) || mapModal.log?.employee_foto || undefined}
         attendanceDate={mapModal.log?.attendance_date}
+        timeZone={mapModal.log?.timezone}
         shiftName={mapModal.log?.shift_name}
         status={mapModal.log?.status}
         workDurationMin={mapModal.log?.work_duration_min}

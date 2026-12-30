@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/localAssets';
+import { formatInZone, zoneLabel } from '@/lib/zonedTime';
 import { Smartphone, Cpu, Battery, Navigation, Signal, Wifi, MapPin, X, Clock, Calendar, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
 
 interface LocationData {
@@ -29,6 +30,7 @@ interface MapModalProps {
   employeeNik?: string;
   employeeFoto?: string;
   attendanceDate?: string;
+  timeZone?: string;
   shiftName?: string;
   status?: string;
   workDurationMin?: number;
@@ -38,9 +40,9 @@ interface MapModalProps {
   earlyLength?: number;
 }
 
-function formatTime(iso?: string) {
+function formatTime(iso?: string, timeZone?: string) {
   if (!iso) return '--:--';
-  return new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
+  return `${formatInZone(iso, timeZone, { hour: '2-digit', minute: '2-digit', second: '2-digit' })} ${zoneLabel(timeZone)}`;
 }
 
 function formatDate(iso?: string) {
@@ -48,9 +50,9 @@ function formatDate(iso?: string) {
   return new Date(iso).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-function formatDateTime(iso?: string) {
+function formatDateTime(iso?: string, timeZone?: string) {
   if (!iso) return '-';
-  return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' WIB';
+  return `${formatInZone(iso, timeZone, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} ${zoneLabel(timeZone)}`;
 }
 
 function getDuration(inTime?: string, outTime?: string, workDurationMin?: number) {
@@ -196,6 +198,7 @@ export default function MapModal({
   employeeNik,
   employeeFoto,
   attendanceDate,
+  timeZone,
   shiftName,
   status,
   workDurationMin,
@@ -263,7 +266,7 @@ export default function MapModal({
             <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.6;padding:4px">
               <b style="color:${p.color};font-size:13px">${p.label}</b><br/>
               ${employeeName ? `<b>${employeeName}</b><br/>` : ''}
-              ${p.time ? `${new Date(p.time).toLocaleString('id-ID')} WIB<br/>` : ''}
+              ${p.time ? `${formatDateTime(p.time, timeZone)}<br/>` : ''}
               <span style="color:#64748b;font-size:11px">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}</span>
             </div>
           `)
@@ -290,7 +293,7 @@ export default function MapModal({
         setLoaded(false);
       }
     };
-  }, [isOpen, checkIn, checkOut, employeeName]);
+  }, [isOpen, checkIn, checkOut, employeeName, timeZone]);
 
   if (!isOpen) return null;
 
@@ -393,8 +396,8 @@ export default function MapModal({
             {/* CHECK IN */}
             {checkIn?.lat && checkIn?.lng ? (
               <Section title="Check In" color="#16a34a" dotColor="#16a34a">
-                <Row label="Waktu" value={formatTime(checkIn.time)} icon={<Clock size={12} color="#16a34a" />} />
-                <Row label="Tanggal" value={formatDateTime(checkIn.time)} icon={<Calendar size={12} color="#16a34a" />} />
+                <Row label="Waktu" value={formatTime(checkIn.time, timeZone)} icon={<Clock size={12} color="#16a34a" />} />
+                <Row label="Tanggal" value={formatDateTime(checkIn.time, timeZone)} icon={<Calendar size={12} color="#16a34a" />} />
                 <Row label="Koordinat" value={`${checkIn.lat.toFixed(6)}, ${checkIn.lng.toFixed(6)}`} icon={<MapPin size={12} color="#16a34a" />} />
                 {checkIn.address && <Row label="Lokasi / Alamat" value={checkIn.address} icon={<MapPin size={12} color="#16a34a" />} />}
                 <DeviceInfo data={checkIn} />
@@ -414,8 +417,8 @@ export default function MapModal({
             {/* CHECK OUT */}
             {checkOut?.lat && checkOut?.lng ? (
               <Section title="Check Out" color="#dc2626" dotColor="#dc2626">
-                <Row label="Waktu" value={formatTime(checkOut.time)} icon={<Clock size={12} color="#dc2626" />} />
-                <Row label="Tanggal" value={formatDateTime(checkOut.time)} icon={<Calendar size={12} color="#dc2626" />} />
+                <Row label="Waktu" value={formatTime(checkOut.time, timeZone)} icon={<Clock size={12} color="#dc2626" />} />
+                <Row label="Tanggal" value={formatDateTime(checkOut.time, timeZone)} icon={<Calendar size={12} color="#dc2626" />} />
                 <Row label="Koordinat" value={`${checkOut.lat.toFixed(6)}, ${checkOut.lng.toFixed(6)}`} icon={<MapPin size={12} color="#dc2626" />} />
                 {checkOut.address && <Row label="Lokasi / Alamat" value={checkOut.address} icon={<MapPin size={12} color="#dc2626" />} />}
                 <DeviceInfo data={checkOut} />
