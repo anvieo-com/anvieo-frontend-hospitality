@@ -6,6 +6,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { Search, Loader2, Clock, Download, RefreshCw } from 'lucide-react';
 import { usePerm } from '@/components/PermissionGate';
+import { formatInZone, zoneLabel } from '@/lib/zonedTime';
+
+const clockIn = (item: any) =>
+  item.clock_in ? `${formatInZone(item.clock_in, item.timezone, { hour: '2-digit', minute: '2-digit' })} ${zoneLabel(item.timezone)}` : '';
 
 export default function ReportKeterlambatanPage() {
   const { canPrint } = usePerm('/hrm/reports/keterlambatan');
@@ -56,7 +60,7 @@ export default function ReportKeterlambatanPage() {
     const headers = ['No', 'NIK', 'Nama', 'Tanggal', 'Jam Masuk', 'Jadwal Shift', 'Durasi Terlambat (menit)'];
     const rows = filtered.map((e: any, i: number) => [
       i + 1, e.emp_number || '', e.name || '', e.attendance_date || '',
-      e.clock_in || '', e.shift_start_plan || '', e.late_length || 0
+      clockIn(e), e.shift_start || '', e.late_length || 0
     ]);
     const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -125,9 +129,9 @@ export default function ReportKeterlambatanPage() {
                     <td style={{ fontWeight: 600 }}>{e.emp_number || '—'}</td>
                     <td style={{ fontWeight: 600 }}>{e.name || '—'}</td>
                     <td>{e.attendance_date || '—'}</td>
-                    <td>{e.clock_in || '—'}</td>
-                    <td>{e.shift_start_plan || '—'}</td>
-                    <td style={{ textAlign: 'center', color: '#ef4444', fontWeight: 600 }}>{e.late_length ? `${e.late_length}m` : '—'}</td>
+                    <td>{clockIn(e) || '—'}</td>
+                    <td>{e.shift_start || '—'}</td>
+                    <td style={{ textAlign: 'center', color: '#ef4444', fontWeight: 600 }}>{e.late_length ? `${e.late_length}m` : '< 1m'}</td>
                   </tr>
                 ))}
               </tbody>
