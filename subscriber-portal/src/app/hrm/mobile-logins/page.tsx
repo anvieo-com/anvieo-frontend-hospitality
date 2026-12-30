@@ -11,6 +11,7 @@ import {
 import { dataApi as api } from '@/lib/dataApi';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
+import AccessDrawer from './AccessDrawer';
 
 /* ── TYPES ── */
 interface MobileLogin {
@@ -20,6 +21,7 @@ interface MobileLogin {
   login_fail: number; locked_until: string | null; status: number;
   fcm_token: string | null; created_at: string | null; updated_at: string | null;
   employee_name?: string; employee_branch?: string;
+  group_name: string | null; extra_branch_count: number;
 }
 
 interface Branch {
@@ -75,6 +77,7 @@ export default function MobileLoginsPage() {
   const [saving, setSaving] = useState(false);
   const [showResetPw, setShowResetPw] = useState<MobileLogin | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [accessOf, setAccessOf] = useState<MobileLogin | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const [showConfirmDelete, setShowConfirmDelete] = useState<MobileLogin | null>(null);
@@ -708,6 +711,7 @@ export default function MobileLoginsPage() {
                   <th style={{ width: 40 }}>No</th>
                   <th>NIK / Nama</th>
                   <th>No. HP</th>
+                  <th>Role & Wilayah</th>
                   <th>Device / OS</th>
                   <th>App Ver</th>
                   <th>Login Terakhir</th>
@@ -719,7 +723,7 @@ export default function MobileLoginsPage() {
               <tbody>
                 {paged.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: 60, color: 'var(--text-faint)' }}>
+                    <td colSpan={10} style={{ textAlign: 'center', padding: 60, color: 'var(--text-faint)' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                         <Smartphone size={40} style={{ opacity: 0.1, marginBottom: 12 }} />
                         <p>Tidak ada data login mobile.</p>
@@ -754,6 +758,16 @@ export default function MobileLoginsPage() {
                         </div>
                       </td>
                       <td><span style={{ fontSize: 12 }}>{item.phone || '-'}</span></td>
+                      <td>
+                        <button className="erp-btn erp-btn-sm" title={canUpdate ? 'Atur role dan wilayah' : 'Lihat role dan wilayah'} aria-label={`Role dan wilayah ${item.nik}`}
+                          style={{ height: 'auto', minHeight: 32, whiteSpace: 'normal', textAlign: 'left' }} onClick={() => setAccessOf(item)}>
+                          <MapPin size={13} style={{ flexShrink: 0 }} />
+                          <span>
+                            {item.group_name || 'Tanpa role'}
+                            {item.extra_branch_count > 0 && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-sub)' }}>+{item.extra_branch_count} cabang tambahan</span>}
+                          </span>
+                        </button>
+                      </td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                           <span style={{ fontSize: 11, fontWeight: 600 }}>{item.os_name || '-'}</span>
@@ -860,6 +874,11 @@ export default function MobileLoginsPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {accessOf && (
+        <AccessDrawer key={accessOf.id} loginId={accessOf.id} nik={accessOf.nik} canUpdate={canUpdate} onClose={() => setAccessOf(null)}
+          onSaved={(name) => { setAccessOf(null); showToast(`Role dan wilayah ${name} disimpan. Berlaku saat aplikasinya memuat data lagi.`); load(); }} />
       )}
 
       {/* Reset Password Modal */}

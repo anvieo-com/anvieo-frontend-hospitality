@@ -573,6 +573,20 @@
   background: var(--warning-light) !important; /* Soft Orange Holiday */
 }
 
+/* Absen di luar cabang penempatan */
+.awayBranches {
+  font-size: 11px;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusBadge.awayBadge,
+.legendBadge.awayBadge {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+}
+
 /* Badges */
 .statusBadge {
   display: inline-flex;

@@ -19,7 +19,7 @@ import {
   Repeat, RotateCcw, Scale, ScrollText, Search, Settings, Shapes, Shield, ShieldAlert, ShieldCheck, ShieldX,
   Shirt, ShoppingBag, ShoppingBasket, ShoppingCart, Signature, Siren, Sliders, SlidersHorizontal, Smartphone,
   Smile, Sparkles, Sprout, SquareKanban, Stamp, Star, Store, Tag, Tags, Target, Ticket, Timer, ToggleRight,
-  TreePalm, TrendingDown, TrendingUp, Trophy, Truck, Upload, UserCheck, UserCog, UserPlus, UserSearch, Users,
+  TreePalm, TrendingDown, TrendingUp, Trophy, Truck, Upload, UserCheck, UserCog, UserRoundCog, UserPlus, UserSearch, Users,
   UsersRound, Utensils, Wallet, Warehouse, WashingMachine, Waypoints, Webhook, Weight, Wine, Workflow, Wrench,
   Zap,
 } from 'lucide-react';
@@ -45,7 +45,7 @@ const ICONS = {
   Repeat, RotateCcw, Scale, ScrollText, Search, Settings, Shapes, Shield, ShieldAlert, ShieldCheck, ShieldX,
   Shirt, ShoppingBag, ShoppingBasket, ShoppingCart, Signature, Siren, Sliders, SlidersHorizontal, Smartphone,
   Smile, Sparkles, Sprout, SquareKanban, Stamp, Star, Store, Tag, Tags, Target, Ticket, Timer, ToggleRight,
-  TreePalm, TrendingDown, TrendingUp, Trophy, Truck, Upload, UserCheck, UserCog, UserPlus, UserSearch, Users,
+  TreePalm, TrendingDown, TrendingUp, Trophy, Truck, Upload, UserCheck, UserCog, UserRoundCog, UserPlus, UserSearch, Users,
   UsersRound, Utensils, Wallet, Warehouse, WashingMachine, Waypoints, Webhook, Weight, Wine, Workflow, Wrench,
   Zap,
 };

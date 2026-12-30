@@ -6,6 +6,7 @@ export const FEATURES = [
   { id: 'shift', title: 'Shift', desc: 'Jadwal shift dan tukar shift.' },
   { id: 'kpi', title: 'KPI', desc: 'Ringkasan kehadiran dan kinerja pribadi.' },
   { id: 'announcements', title: 'Pengumuman', desc: 'Pengumuman perusahaan di beranda aplikasi.' },
+  { id: 'approval', title: 'Persetujuan', desc: 'Menyetujui atau menolak cuti dan ijin bawahan menurut bagan organisasi.' },
 ];
 
 /** Dasar aplikasi: selalu terbuka untuk semua kunci (ALWAYS_OPEN_PATHS di anvieo-api). */

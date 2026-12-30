@@ -36,6 +36,7 @@ interface AttendanceLog {
   clock_in_lat?: number;
   clock_in_lng?: number;
   clock_in_address?: string;
+  clock_in_branch_name?: string;
   clock_in_notes?: string;
   clock_in_image_id?: string;
   clock_in_is_outside_radius?: boolean;
@@ -48,6 +49,7 @@ interface AttendanceLog {
   clock_out_lat?: number;
   clock_out_lng?: number;
   clock_out_address?: string;
+  clock_out_branch_name?: string;
   clock_out_notes?: string;
   clock_out_image_id?: string;
   clock_out_is_outside_radius?: boolean;
@@ -1064,6 +1066,7 @@ export default function DailyAttendancePage() {
                             {log.is_late && (log.late_length != null && log.late_length > 0) && (
                               <span className={styles.metricDeltaLate}>+{log.late_length}m terlambat</span>
                             )}
+                            {log.clock_in_branch_name && <p className={styles.metricAddress} title={`Cabang absen masuk: ${log.clock_in_branch_name}`}>Cabang: {log.clock_in_branch_name}</p>}
                             {log.clock_in_address && <p className={styles.metricAddress} title={log.clock_in_address}>📍 {log.clock_in_address}</p>}
                           </div>
                           <div className={styles.arrowCircle}><ArrowRight size={16} /></div>
@@ -1074,6 +1077,7 @@ export default function DailyAttendancePage() {
                             {log.is_early && (log.early_length != null && log.early_length > 0) && (
                               <span className={styles.metricDeltaEarly}>-{log.early_length}m pulang cepat</span>
                             )}
+                            {log.clock_out_branch_name && <p className={styles.metricAddress} title={`Cabang absen pulang: ${log.clock_out_branch_name}`}>Cabang: {log.clock_out_branch_name}</p>}
                             {log.clock_out_address && <p className={styles.metricAddress} title={log.clock_out_address}>📍 {log.clock_out_address}</p>}
                           </div>
                         </div>

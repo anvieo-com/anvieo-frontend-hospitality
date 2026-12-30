@@ -26,6 +26,9 @@ import { usePerm } from '@/components/PermissionGate';
 interface AttendanceLog {
   attendance_date: string;
   status: string;
+  /** Cabang absen masuk; tidak ada untuk absensi sebelum cabang dicatat. */
+  branch_name?: string;
+  is_away?: boolean;
 }
 
 interface HolidayInfo {
@@ -46,6 +49,17 @@ interface EmployeeAttendance {
   shift_list: string[];
   attendance_logs: AttendanceLog[];
 }
+
+/** Jumlah hari absen per cabang, terbanyak lebih dulu. */
+function branchDays(logs: AttendanceLog[]): string {
+  const days = new Map<string, number>();
+  logs.forEach(log => {
+    if (log.branch_name) days.set(log.branch_name, (days.get(log.branch_name) || 0) + 1);
+  });
+  return [...days].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name}: ${count} hari`).join(', ');
+}
+
+const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export default function AttendanceReportPage() {
   const { canPrint } = usePerm('/hrm/reports/attendance');
@@ -365,21 +379,22 @@ export default function AttendanceReportPage() {
       <body>
         <table>
           <tr>
-            <td colspan="${dateRange.length + 5}" class="title">LAPORAN REKAPITULASI PRESENSI KARYAWAN</td>
+            <td colspan="${dateRange.length + 6}" class="title">LAPORAN REKAPITULASI PRESENSI KARYAWAN</td>
           </tr>
           <tr>
-            <td colspan="${dateRange.length + 5}" class="meta">Periode Absensi: ${fromDate} s/d ${toDate}</td>
+            <td colspan="${dateRange.length + 6}" class="meta">Periode Absensi: ${fromDate} s/d ${toDate}</td>
           </tr>
           <tr>
-            <td colspan="${dateRange.length + 5}" class="meta">Penanggung Jawab: ${penanggungJawab.toUpperCase()}</td>
+            <td colspan="${dateRange.length + 6}" class="meta">Penanggung Jawab: ${penanggungJawab.toUpperCase()}</td>
           </tr>
-          <tr><td colspan="${dateRange.length + 5}"></td></tr>
+          <tr><td colspan="${dateRange.length + 6}"></td></tr>
           
           <thead>
             <tr>
               <th rowspan="4" style="width: 250px;">NAMA KARYAWAN & NIP</th>
               ${headerMeta.years.map(y => `<th colspan="${y.span}">${y.label}</th>`).join('')}
               <th colspan="4" rowspan="3" style="background-color: #0f172a; color: white; font-weight: bold;">REKAP ABSENSI</th>
+              <th rowspan="4" style="width: 260px;">CABANG ABSEN</th>
             </tr>
             <tr>
               ${headerMeta.months.map(m => `<th colspan="${m.span}">${m.label}</th>`).join('')}
@@ -402,7 +417,7 @@ export default function AttendanceReportPage() {
     Object.entries(groupedEmployees).forEach(([gName, emps]) => {
       html += `
         <tr>
-          <td colspan="${dateRange.length + 5}" class="group-row">${gName}</td>
+          <td colspan="${dateRange.length + 6}" class="group-row">${gName}</td>
         </tr>
       `;
 
@@ -443,6 +458,7 @@ export default function AttendanceReportPage() {
             <td style="font-weight: bold; background-color: #f1f5f9;">${cCount || ''}</td>
             <td style="font-weight: bold; background-color: #f1f5f9;">${aCount || ''}</td>
             <td style="font-weight: bold; background-color: #f1f5f9;">${kerjaCount || ''}</td>
+            <td style="text-align: left;">${escapeHtml(branchDays(emp.attendance_logs))}</td>
           </tr>
         `;
       });
@@ -478,6 +494,7 @@ export default function AttendanceReportPage() {
           <td style="background-color: #f1f5f9;">${metrics.totalC}</td>
           <td style="background-color: #f1f5f9;">${metrics.totalA}</td>
           <td style="background-color: #f1f5f9;">${metrics.totalM}</td>
+          <td></td>
         </tr>
       `;
     });
@@ -502,6 +519,7 @@ export default function AttendanceReportPage() {
           <td class="summary-cell">${globalMetrics.grandC}</td>
           <td class="summary-cell">${globalMetrics.grandA}</td>
           <td class="summary-cell">${globalMetrics.grandM}</td>
+          <td></td>
         </tr>
       </tbody>
     </table>
@@ -728,6 +746,7 @@ export default function AttendanceReportPage() {
                           let cCount = 0;
                           let aCount = 0;
                           let kerjaCount = 0;
+                          const awayDays = emp.attendance_logs.filter(log => log.is_away).length;
 
                           emp.attendance_logs.forEach(log => {
                             if (log.status === 'M') kerjaCount++;
@@ -744,6 +763,7 @@ export default function AttendanceReportPage() {
                                     <span className={styles.employeeName}>{emp.name}</span>
                                     <span className={styles.employeeNip}>• {emp.emp_number}</span>
                                   </div>
+                                  {awayDays > 0 && <span className={styles.awayBranches} title={branchDays(emp.attendance_logs)}>Di cabang lain: {awayDays} hari</span>}
                                 </div>
                               </td>
 
@@ -761,7 +781,7 @@ export default function AttendanceReportPage() {
                                 return (
                                   <td key={d.fullDate} className={cellClass}>
                                     {status && (
-                                      <span className={`${styles.statusBadge} ${
+                                      <span title={log?.branch_name && `Absen di ${log.branch_name}`} className={`${styles.statusBadge} ${log?.is_away ? styles.awayBadge : ''} ${
                                         status === 'M' ? styles.badgeM :
                                         status === 'S' ? styles.badgeS :
                                         status === 'C' ? styles.badgeC :
@@ -880,6 +900,10 @@ export default function AttendanceReportPage() {
               <div className={styles.legendItem}>
                 <span className={`${styles.legendBadge} ${styles.badgeM}`}>M</span>
                 <span>Masuk (Present / Late)</span>
+              </div>
+              <div className={styles.legendItem}>
+                <span className={`${styles.legendBadge} ${styles.badgeM} ${styles.awayBadge}`}>M</span>
+                <span>Masuk di cabang lain</span>
               </div>
               <div className={styles.legendItem}>
                 <span className={`${styles.legendBadge} ${styles.badgeS}`}>S</span>

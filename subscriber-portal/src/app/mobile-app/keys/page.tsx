@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Ban, Copy, Download, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Ban, Copy, Download, Plus, SlidersHorizontal } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
 import LoadingOverlay from '@/components/LoadingOverlay';
-import { FEATURES, LOCKED_FEATURES } from '../components/features';
-import { SettingRow, Switch, formatTime } from '../components/SettingRow';
+import { FEATURES } from '../components/features';
+import { FeatureDrawer, FeaturePicker, accessLabel } from '../components/FeatureDrawer';
+import { formatTime } from '../components/SettingRow';
 
 interface ApiKey {
   id: string;
@@ -30,61 +31,6 @@ const STATUS = {
 };
 
 const ALL_FEATURES = Object.fromEntries(FEATURES.map(f => [f.id, true]));
-
-const accessLabel = (features: Record<string, boolean>) => {
-  const open = FEATURES.filter(f => features[f.id]);
-  if (open.length === FEATURES.length) return 'Semua fitur';
-  return open.length ? open.map(f => f.title).join(', ') : 'Hanya login dan profil';
-};
-
-const groupTitle: React.CSSProperties = { padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: 13, fontWeight: 700, color: 'var(--text-main)' };
-
-function FeaturePicker({ value, onChange }: { value: Record<string, boolean>; onChange: (value: Record<string, boolean>) => void }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16, alignItems: 'start' }}>
-      <div className="erp-card">
-        <div style={groupTitle}>Bisa diatur</div>
-        {FEATURES.map(f => (
-          <SettingRow key={f.id} title={f.title} desc={f.desc}>
-            <Switch label={f.title} checked={!!value[f.id]} onChange={on => onChange({ ...value, [f.id]: on })} />
-          </SettingRow>
-        ))}
-      </div>
-      <div className="erp-card">
-        <div style={groupTitle}>Selalu terbuka</div>
-        {LOCKED_FEATURES.map(f => (
-          <SettingRow key={f.id} title={f.title} desc={f.desc}>
-            <Lock size={14} aria-label="Tidak bisa dimatikan" style={{ color: 'var(--text-sub)' }} />
-          </SettingRow>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Slider 90% layar untuk membuat kunci dan mengatur aksesnya. */
-function KeyDrawer({ title, sub, submitLabel, disabled, onClose, onSubmit, children }: {
-  title: string; sub?: string; submitLabel: string; disabled: boolean; onClose: () => void; onSubmit: () => void; children: React.ReactNode;
-}) {
-  return (
-    <div className="erp-drawer-overlay">
-      <form className="erp-drawer erp-drawer-90" role="dialog" aria-modal="true" aria-label={title} onSubmit={e => { e.preventDefault(); onSubmit(); }}>
-        <div className="erp-drawer-header">
-          <div>
-            <div className="erp-modal-title">{title}</div>
-            {sub && <div style={{ fontSize: 12, color: 'var(--text-sub)', marginTop: 4 }}>{sub}</div>}
-          </div>
-          <button type="button" className="erp-drawer-close" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
-        </div>
-        <div className="erp-drawer-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>{children}</div>
-        <div className="erp-drawer-footer">
-          <button type="button" className="erp-btn erp-btn-secondary" onClick={onClose}>Batal</button>
-          <button type="submit" className="erp-btn erp-btn-primary" disabled={disabled}>{submitLabel}</button>
-        </div>
-      </form>
-    </div>
-  );
-}
 
 export default function MobileKeysPage() {
   const { canCreate, canUpdate, canDelete } = usePerm('/mobile-app/keys');
@@ -237,7 +183,7 @@ export default function MobileKeysPage() {
       </div>
 
       {form && (
-        <KeyDrawer title="Buat Kunci API" submitLabel="Buat" disabled={busy || !form.name.trim()} onClose={() => setForm(null)} onSubmit={create}>
+        <FeatureDrawer title="Buat Kunci API" submitLabel="Buat" disabled={busy || !form.name.trim()} onClose={() => setForm(null)} onSubmit={create}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16, alignItems: 'start' }}>
             <div className="erp-field">
               <label className="erp-label" htmlFor="key-name">Nama</label>
@@ -256,7 +202,7 @@ export default function MobileKeysPage() {
             </div>
           </div>
           <FeaturePicker value={form.features} onChange={features => setForm({ ...form, features })} />
-        </KeyDrawer>
+        </FeatureDrawer>
       )}
 
       {created && (
@@ -284,11 +230,11 @@ export default function MobileKeysPage() {
       )}
 
       {editing && (
-        <KeyDrawer title={`Akses kunci "${editing.name}"`} submitLabel="Simpan" disabled={busy} onClose={() => setEditing(null)} onSubmit={saveAccess}
+        <FeatureDrawer title={`Akses kunci "${editing.name}"`} submitLabel="Simpan" disabled={busy} onClose={() => setEditing(null)} onSubmit={saveAccess}
           sub={`${editing.key_prefix}… · ${editing.expires_at ? `Berlaku sampai ${formatTime(editing.expires_at)}` : 'Tanpa batas waktu'} · ${editing.last_used_at ? `Terakhir dipakai ${formatTime(editing.last_used_at)}` : 'Belum pernah dipakai'}`}>
           <FeaturePicker value={editing.features} onChange={features => setEditing({ ...editing, features })} />
           <span className="erp-hint">Berlaku untuk semua aplikasi yang memakai kunci ini, tanpa perlu memasang ulang.</span>
-        </KeyDrawer>
+        </FeatureDrawer>
       )}
 
       {revoking && (
