@@ -327,12 +327,12 @@ button { background: none; border: none; cursor: pointer; font-family: inherit; 
 }
 
 /* ── BUTTONS IN DARK MODE ──────── */
-:is([data-theme="dark"], .dark) button:not([class*="primary"]):not([class*="Primary"]):not([style*="background"]):not([data-keep-color]):not([class*="iconBtn"]):not([class*="IconBtn"]):not([class*="unassignedHeader"]):not([data-header-icon]):not(header button):not([class*="header"] button):not(:where(.erp-restaurant-pos *)) {
+:is([data-theme="dark"], .dark) button:not([class*="primary"]):not([class*="Primary"]):not([style*="background"]):not([data-keep-color]):not([class*="iconBtn"]):not([class*="IconBtn"]):not([class*="unassignedHeader"]):not([data-header-icon]):not(header button):not([class*="header"] button):not(:where(.erp-restaurant-pos *, .erp-attendance-tabs > button)) {
   background-color: #1e293b !important;
   color: #f8fafc !important;
   border-color: #334155 !important;
 }
-:is([data-theme="dark"], .dark) button:not([class*="primary"]):not([class*="Primary"]):not([class*="iconBtn"]):not([class*="IconBtn"]):not([class*="unassignedHeader"]):not([data-header-icon]):not(header button):not([class*="header"] button):not(:where(.erp-restaurant-pos *)):hover {
+:is([data-theme="dark"], .dark) button:not([class*="primary"]):not([class*="Primary"]):not([class*="iconBtn"]):not([class*="IconBtn"]):not([class*="unassignedHeader"]):not([data-header-icon]):not(header button):not([class*="header"] button):not(:where(.erp-restaurant-pos *, .erp-attendance-tabs > button)):hover {
   background-color: #334155 !important;
 }
 [data-theme="dark"] button[class*="primary"],
@@ -1054,6 +1054,41 @@ button { background: none; border: none; cursor: pointer; font-family: inherit; 
 /* Scrollbar dark */
 [data-theme="dark"] ::-webkit-scrollbar-track, .dark ::-webkit-scrollbar-track { background: #000000; }
 [data-theme="dark"] ::-webkit-scrollbar-thumb, .dark ::-webkit-scrollbar-thumb { background: #404040; }
+
+.erp-attendance-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.erp-attendance-tabs > button {
+  margin-bottom: -1px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.erp-attendance-tabs > button[aria-pressed="true"] {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+}
+
+:is([data-theme="dark"], .dark) .erp-attendance-tabs {
+  background: transparent;
+}
+
+:is([data-theme="dark"], .dark) .erp-attendance-tabs > button[aria-pressed="true"] {
+  border-bottom-color: var(--accent-active);
+  color: var(--accent-active);
+}
 
 /* Tabs Horizontal Slider */
 .erp-tabs-slider {

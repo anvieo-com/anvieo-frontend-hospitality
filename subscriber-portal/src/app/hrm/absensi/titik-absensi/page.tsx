@@ -515,12 +515,10 @@ export default function TitikAbsensiPage() {
       </div>
 
       {/* Tabs */}
-      <div style={{ background: 'white', padding: '0 28px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: 4, flexShrink: 0 }}>
+      <div className="erp-attendance-tabs">
         {TABS.map(([tab, label]) => (
-          <button key={tab} onClick={() => { setActiveTab(tab); setSelectedIds(new Set()); }}
-            style={{ padding: '8px 14px', fontSize: 12, fontWeight: 600, border: 'none', background: 'none',
-              borderBottom: activeTab === tab ? '2px solid #2563eb' : '2px solid transparent',
-              color: activeTab === tab ? '#2563eb' : '#64748b', cursor: 'pointer', transition: 'all 0.15s', marginBottom: -1 }}>
+          <button key={tab} type="button" aria-pressed={activeTab === tab}
+            onClick={() => { setActiveTab(tab); setSelectedIds(new Set()); }}>
             {label}{tab === 'points' && points.length > 0 ? ` (${points.length})` : ''}{tab === 'request' && pendingCount > 0 ? ` (${pendingCount} menunggu)` : ''}
           </button>
         ))}
