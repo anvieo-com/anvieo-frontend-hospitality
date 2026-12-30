@@ -7,6 +7,7 @@ import { ACTIONS, EmptyRow, RowActions } from '@/app/mobile-app/components/ListF
 import LoadingOverlay from '@/components/LoadingOverlay';
 import { api, apiErrorMessage } from '@/lib/api';
 import AttendanceLocationMap, { type AttendancePoint } from './AttendanceLocationMap';
+import { formatInZone as format, zoneLabel } from '@/lib/zonedTime';
 
 const endpoint = '/hrm/approvals/mobile-attendance';
 const pageSize = 30;
@@ -68,10 +69,7 @@ interface AttendanceRequest {
   };
 }
 
-const ZONES: Record<string, string> = { 'Asia/Jakarta': 'WIB', 'Asia/Pontianak': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' };
-const zone = (item: AttendanceRequest) => ZONES[item.timezone] ?? item.timezone;
-const format = (date: string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('id-ID', { ...options, timeZone }).format(new Date(date));
+const zone = (item: AttendanceRequest) => zoneLabel(item.timezone);
 const clock = (date: string, timeZone: string) => format(date, timeZone, { hour: '2-digit', minute: '2-digit' });
 const dateTime = (date: string, timeZone: string) => format(date, timeZone, { dateStyle: 'medium', timeStyle: 'short' });
 // attendance_date adalah tanggal tanpa jam, jadi tidak boleh ikut digeser zona waktu.
