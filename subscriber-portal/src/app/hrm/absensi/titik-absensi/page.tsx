@@ -206,7 +206,7 @@ export default function TitikAbsensiPage() {
 
   const [form, setForm] = useState({
     nama_lokasi: '', id_organisasi: '', id_wilayah: '', id_cabang: '',
-    pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '100',
+    pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '20',
   });
 
   const fetchPoints = async () => {
@@ -261,7 +261,7 @@ export default function TitikAbsensiPage() {
   const openCreate = () => {
     setForm({
       nama_lokasi: '', id_organisasi: '', id_wilayah: '', id_cabang: '',
-      pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '100',
+      pic: '', phone: '', alamat: '', lat: '', long: '', timezone: '', reason: '', radius: '20',
     });
     setViewItem(null);
     setEditPoint(null);
@@ -286,7 +286,7 @@ export default function TitikAbsensiPage() {
       id_wilayah: item.id_wilayah?.toString() || '', id_cabang: item.id_cabang?.toString() || '',
       pic: item.pic || '', phone: item.phone || '', alamat: item.alamat || '',
       lat: item.lat?.toString() || '', long: item.long?.toString() || '',
-      timezone: item.timezone || '', reason: item.reason || '', radius: item.radius?.toString() || '100',
+      timezone: item.timezone || '', reason: item.reason || '', radius: item.radius?.toString() || '20',
     });
     setViewItem(item);
     setEditPoint(null);
@@ -774,7 +774,7 @@ export default function TitikAbsensiPage() {
                   {!editPoint && (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase' }}>Radius (meter)</label>
-                      <input className="erp-input" type="number" value={form.radius} onChange={e => setForm({ ...form, radius: e.target.value })} placeholder="100" />
+                      <input className="erp-input" type="number" value={form.radius} onChange={e => setForm({ ...form, radius: e.target.value })} placeholder="20" />
                     </div>
                   )}
                 </div>
