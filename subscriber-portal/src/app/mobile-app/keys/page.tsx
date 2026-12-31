@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Ban, Copy, Download, KeyRound, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Ban, Copy, Download, KeyRound, Lock, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { api, apiErrorMessage } from '@/lib/api';
 import { usePerm } from '@/components/PermissionGate';
 import { useToast } from '@/components/ToastProvider';
@@ -30,7 +30,7 @@ const STATUS = {
   expired: { label: 'Kedaluwarsa', chip: 'chip-warning' },
   revoked: { label: 'Dicabut', chip: 'chip-danger' },
 };
-const COLUMNS = ['Kunci', 'Status', 'Akses', 'Dibuat Oleh', 'Terakhir Dipakai', ACTIONS];
+const COLUMNS = ['Kunci', 'Status', 'Akses', 'Dibuat / Terakhir dipakai', ACTIONS];
 
 const validity = (key: ApiKey) => {
   if (key.revoked_at) return `${formatTime(key.revoked_at)} oleh ${key.revoked_by || '-'}`;
@@ -107,11 +107,17 @@ export default function MobileKeysPage() {
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [created, setCreated] = useState<{ name: string; api_key: string } | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [purging, setPurging] = useState<ApiKey | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
 
   useEffect(() => {
-    // Kunci publik (semua perusahaan) hanya boleh dibuat super admin.
-    api.get('/workspace/config').then(c => setIsSuperAdmin(Boolean(c.user?.is_primary_contact || c.user?.is_super_admin))).catch(() => {});
+    api.get('/workspace/config').then(c => {
+      // Kunci publik (semua perusahaan) hanya boleh dibuat super admin.
+      setIsSuperAdmin(Boolean(c.user?.is_primary_contact || c.user?.is_super_admin));
+      // Hapus permanen kunci hanya untuk admin platform Anvieo; tenant tidak bisa.
+      setIsPlatformAdmin(Boolean(c.user?.is_platform_admin));
+    }).catch(() => {});
   }, []);
 
   const load = useCallback(async () => {
@@ -173,6 +179,21 @@ export default function MobileKeysPage() {
     }
   };
 
+  const purge = async () => {
+    if (!purging) return;
+    setBusy(true);
+    try {
+      await api.delete(`/mobile-app/keys/${purging.id}/purge`);
+      showToast(`Kunci "${purging.name}" dihapus permanen.`);
+      setPurging(null);
+      load();
+    } catch (e) {
+      showToast(apiErrorMessage(e, 'Gagal menghapus kunci API.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copy = async () => {
     if (!created) return;
     try {
@@ -180,6 +201,16 @@ export default function MobileKeysPage() {
       showToast('Kunci API disalin.');
     } catch {
       showToast('Browser menolak menyalin. Blok kuncinya lalu salin manual.', 'error');
+    }
+  };
+
+  // Kunci penuh tidak tersimpan (hanya hash), jadi dari daftar hanya awalannya yang bisa disalin.
+  const copyPrefix = async (prefix: string) => {
+    try {
+      await navigator.clipboard.writeText(prefix);
+      showToast('Awalan kunci disalin. Kunci penuh hanya tampil sekali saat dibuat.');
+    } catch {
+      showToast('Browser menolak menyalin. Blok teksnya lalu salin manual.', 'error');
     }
   };
 
@@ -226,7 +257,14 @@ export default function MobileKeysPage() {
                     {key.name}
                     {key.is_public && <span className="chip" style={{ fontSize: 10, background: 'var(--brand-light)', color: 'var(--brand)' }}>Publik</span>}
                   </div>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)' }}>{key.key_prefix}…</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-sub)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span>{key.key_prefix}…</span>
+                    <button type="button" aria-label="Salin awalan kunci" title="Salin awalan kunci"
+                      onClick={() => copyPrefix(key.key_prefix)}
+                      style={{ width: 22, height: 22, padding: 0, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--text-sub)', cursor: 'pointer' }}>
+                      <Copy size={12} />
+                    </button>
+                  </div>
                 </div>
               </div>
             </td>
@@ -234,14 +272,19 @@ export default function MobileKeysPage() {
               <span className={`chip ${STATUS[key.status].chip}`}>{STATUS[key.status].label}</span>
               <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>{validity(key)}</div>
             </td>
-            <td style={{ maxWidth: 260 }}>{key.is_public ? 'Semua perusahaan · semua fitur' : accessLabel(key.features)}</td>
-            <td><Person name={key.created_by || '-'} sub={formatTime(key.created_at)} size={28} /></td>
-            <td style={{ whiteSpace: 'nowrap', color: key.last_used_at ? undefined : 'var(--text-sub)' }}>{key.last_used_at ? formatTime(key.last_used_at) : 'Belum pernah'}</td>
+            <td style={{ maxWidth: 300 }}>{key.is_public ? 'Semua perusahaan · semua fitur' : accessLabel(key.features)}</td>
             <td>
-              {key.status === 'active' && (
+              <Person name={key.created_by || '-'} sub={formatTime(key.created_at)} size={28} />
+              <div style={{ fontSize: 11, color: 'var(--text-sub)', marginTop: 4 }}>
+                Dipakai: {key.last_used_at ? formatTime(key.last_used_at) : 'belum pernah'}
+              </div>
+            </td>
+            <td>
+              {(key.status === 'active' || isPlatformAdmin) && (
                 <RowActions>
-                  {canUpdate && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setEditing(key)}><SlidersHorizontal size={13} /> Atur akses</button>}
-                  {canDelete && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setRevoking(key)}><Ban size={13} /> Cabut</button>}
+                  {key.status === 'active' && canUpdate && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setEditing(key)}><SlidersHorizontal size={13} /> Atur akses</button>}
+                  {key.status === 'active' && canDelete && <button className="erp-btn erp-btn-sm erp-btn-secondary" onClick={() => setRevoking(key)}><Ban size={13} /> Cabut</button>}
+                  {isPlatformAdmin && <button className="erp-btn erp-btn-sm erp-btn-danger" onClick={() => setPurging(key)}><Trash2 size={13} /> Hapus</button>}
                 </RowActions>
               )}
             </td>
@@ -334,6 +377,23 @@ export default function MobileKeysPage() {
             <div className="erp-modal-footer">
               <button className="erp-btn erp-btn-secondary" onClick={() => setRevoking(null)}>Batal</button>
               <button className="erp-btn erp-btn-danger" disabled={busy} onClick={revoke}>Cabut kunci</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {purging && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal" role="dialog" aria-label="Hapus permanen kunci API" style={{ maxWidth: 440 }}>
+            <div className="erp-modal-header"><span className="erp-modal-title">Hapus permanen kunci &quot;{purging.name}&quot;?</span></div>
+            <div className="erp-modal-body">
+              <p style={{ fontSize: 13, color: 'var(--text-main)', lineHeight: 1.5 }}>
+                Barisnya dan seluruh riwayatnya dihapus dari basis data dan tidak bisa dikembalikan. Semua aplikasi yang memakai kunci ini langsung berhenti terhubung. Hanya admin platform Anvieo yang bisa melakukan ini.
+              </p>
+            </div>
+            <div className="erp-modal-footer">
+              <button className="erp-btn erp-btn-secondary" onClick={() => setPurging(null)}>Batal</button>
+              <button className="erp-btn erp-btn-danger" disabled={busy} onClick={purge}>Hapus permanen</button>
             </div>
           </div>
         </div>
