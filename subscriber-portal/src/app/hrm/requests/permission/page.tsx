@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
-import { RefreshCw, Search, Plus, Check, X, Clock, FileText, Loader2, AlertTriangle, ChevronRight, Calendar, User, Image as ImageIcon } from 'lucide-react';
+import { RefreshCw, Search, Plus, Check, X, Clock, FileText, Loader2, AlertTriangle, ChevronRight, Calendar, User, Image as ImageIcon, Trash2, Building2, Inbox, History } from 'lucide-react';
 import { apiErrorMessage, apiRequest } from '@/lib/api';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
@@ -21,6 +21,7 @@ interface PermissionRequest {
   employee_id?: string;
   employee_foto?: string;
   employee_nik?: string;
+  employee_branch?: string;
   permission_type: string;
   date?: string;
   start_date?: string;
@@ -126,6 +127,16 @@ export default function PermissionRequestPage() {
   const [selectedPerm, setSelectedPerm] = useState<PermissionRequest | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
+  // Tab: daftar permintaan (pending) atau data log (sudah diputuskan)
+  const [activeTab, setActiveTab] = useState<'request' | 'log'>('request');
+  // Multi-select untuk aksi massal (setujui/tolak)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirm, setBulkConfirm] = useState<{ open: boolean; status: string }>({ open: false, status: '' });
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  // Bersihkan gambar data log
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
   // Form state
   const [formEmployee, setFormEmployee] = useState('');
   const [formType, setFormType] = useState('Datang Terlambat');
@@ -190,6 +201,11 @@ export default function PermissionRequestPage() {
     fetchEmployees();
     fetchPermissionTypes();
   }, []);
+
+  // Pilihan ter-reset saat berpindah tab
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [activeTab]);
 
   const resetForm = () => {
     setFormEmployee('');
@@ -256,7 +272,8 @@ export default function PermissionRequestPage() {
     }
   };
 
-  const filteredPermissions = permissions.filter(p => {
+  // Dasar: buang jenis non-izin + terapkan pencarian.
+  const baseFiltered = permissions.filter(p => {
     const pt = (p.permission_type || '').toLowerCase();
     if (pt.includes('dinas') || pt.includes('lembur') || pt.includes('overtime')) return false;
     return true;
@@ -264,10 +281,74 @@ export default function PermissionRequestPage() {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return p.employee_name?.toLowerCase().includes(q) || p.reason?.toLowerCase().includes(q) || p.employee_nik?.toLowerCase().includes(q);
-  }).filter(p => {
+  });
+
+  const isPending = (p: PermissionRequest) => (p.status || '').toUpperCase() === 'PENDING';
+  // Tab Permintaan = hanya yang masih pending. Tab Data Log = yang sudah diputuskan.
+  const requestItems = baseFiltered.filter(isPending);
+  const logItems = baseFiltered.filter(p => !isPending(p)).filter(p => {
     if (!statusFilter) return true;
     return p.status?.toUpperCase() === statusFilter;
   });
+  const pendingCount = baseFiltered.filter(isPending).length;
+  const logCount = baseFiltered.filter(p => !isPending(p)).length;
+  const logHasImages = baseFiltered.some(p => !isPending(p) && !!getValidImage(p.attachment_url));
+  const displayedItems = activeTab === 'request' ? requestItems : logItems;
+
+  // --- Multi-select (tab Permintaan) ---
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+  const allSelected = requestItems.length > 0 && requestItems.every(p => selectedIds.has(p.id));
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(requestItems.map(p => p.id)));
+  };
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const doBulkStatus = async () => {
+    const { status } = bulkConfirm;
+    const ids = Array.from(selectedIds);
+    setBulkConfirm({ open: false, status: '' });
+    if (ids.length === 0) return;
+    setBulkProcessing(true);
+    try {
+      await apiRequest('/hrm/permissions/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ ids, status }),
+      });
+      clearSelection();
+      await fetchData();
+      refreshBadges();
+      const label = status === 'APPROVED' ? 'disetujui' : 'ditolak';
+      showAlert('Berhasil', `${ids.length} permintaan telah ${label}.`);
+    } catch (err: any) {
+      showAlert('Gagal Memproses', err.message || String(err), true);
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const doClearImages = async () => {
+    setClearConfirm(false);
+    setClearing(true);
+    try {
+      const res = await apiRequest('/hrm/permissions/clear-images', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      await fetchData();
+      const n = (res && typeof res.cleared === 'number') ? res.cleared : 0;
+      showAlert('Gambar Dibersihkan', `${n} lampiran gambar pada data log telah dihapus untuk mengurangi beban storage.`);
+    } catch (err: any) {
+      showAlert('Gagal Membersihkan', err.message || String(err), true);
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const formatDate = (d?: string) => d ? new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
 
@@ -301,6 +382,64 @@ export default function PermissionRequestPage() {
               <button onClick={doStatusChange}
                 style={{ background: isApproving ? '#16a34a' : '#dc2626', border: 'none', borderRadius: 8, padding: '7px 16px', fontSize: 12, fontWeight: 700, color: '#ffffff', cursor: 'pointer' }}>
                 {isApproving ? 'Ya, Setujui' : 'Ya, Tolak'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── Bulk Confirm Modal ── */}
+      {bulkConfirm.open && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <div className={styles.modalBackdrop} onClick={() => setBulkConfirm(c => ({ ...c, open: false }))}>
+          <div className={styles.modalContent} style={{ width: 380 }} onClick={e => e.stopPropagation()}>
+            <div style={{ padding: '18px 20px 0', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+              <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#fff7ed', border: '1px solid #fde68a', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <AlertTriangle size={18} style={{ color: '#d97706' }} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
+                  {bulkConfirm.status === 'APPROVED' ? 'Setujui' : 'Tolak'} {selectedIds.size} permintaan?
+                </h3>
+                <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-sub)', lineHeight: 1.5 }}>
+                  Status {selectedIds.size} permintaan izin yang dipilih akan diubah sekaligus dan dipindahkan ke Data Log.
+                </p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '18px 20px' }}>
+              <button className={styles.cancelBtn} onClick={() => setBulkConfirm(c => ({ ...c, open: false }))}>Batal</button>
+              <button
+                className={bulkConfirm.status === 'APPROVED' ? styles.bulkApproveBtn : styles.bulkRejectBtn}
+                onClick={doBulkStatus}
+                disabled={bulkProcessing}
+              >
+                {bulkProcessing ? 'Memproses…' : (bulkConfirm.status === 'APPROVED' ? 'Setujui Semua' : 'Tolak Semua')}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── Clear Images Confirm Modal ── */}
+      {clearConfirm && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <div className={styles.modalBackdrop} onClick={() => setClearConfirm(false)}>
+          <div className={styles.modalContent} style={{ width: 400 }} onClick={e => e.stopPropagation()}>
+            <div style={{ padding: '18px 20px 0', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+              <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#fef2f2', border: '1px solid #fecaca', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Trash2 size={18} style={{ color: '#dc2626' }} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>Bersihkan gambar data log?</h3>
+                <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-sub)', lineHeight: 1.5 }}>
+                  Semua lampiran gambar pada permintaan yang sudah diputuskan (disetujui/ditolak) akan dihapus permanen untuk mengurangi beban storage. Data permintaannya tetap tersimpan.
+                </p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '18px 20px' }}>
+              <button className={styles.cancelBtn} onClick={() => setClearConfirm(false)}>Batal</button>
+              <button className={styles.clearImagesBtn} onClick={doClearImages} disabled={clearing}>
+                {clearing ? 'Membersihkan…' : 'Hapus Gambar'}
               </button>
             </div>
           </div>
@@ -370,19 +509,20 @@ export default function PermissionRequestPage() {
               />
             </div>
           </div>
-          <div className={styles.formGroup}>
-            <span className={styles.filterLabel}>Status</span>
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className={styles.filterSelect}
-            >
-              <option value="">Semua Status</option>
-              <option value="PENDING">Menunggu</option>
-              <option value="APPROVED">Disetujui</option>
-              <option value="REJECTED">Ditolak</option>
-            </select>
-          </div>
+          {activeTab === 'log' && (
+            <div className={styles.formGroup}>
+              <span className={styles.filterLabel}>Status</span>
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                className={styles.filterSelect}
+              >
+                <option value="">Semua Status</option>
+                <option value="APPROVED">Disetujui</option>
+                <option value="REJECTED">Ditolak</option>
+              </select>
+            </div>
+          )}
           <button
             onClick={() => { setSearchQuery(''); setStatusFilter(''); }}
             className={styles.resetBtn}
@@ -393,6 +533,72 @@ export default function PermissionRequestPage() {
 
         {/* ── LIST CONTENT ── */}
         <div className={styles.contentArea}>
+          {/* ── Tab: Permintaan vs Data Log ── */}
+          <div className={styles.tabBar}>
+            <button
+              className={activeTab === 'request' ? `${styles.tabBtn} ${styles.tabBtnActive}` : styles.tabBtn}
+              onClick={() => setActiveTab('request')}
+            >
+              <Inbox size={14} />
+              Permintaan
+              <span className={styles.tabCount}>{pendingCount}</span>
+            </button>
+            <button
+              className={activeTab === 'log' ? `${styles.tabBtn} ${styles.tabBtnActive}` : styles.tabBtn}
+              onClick={() => setActiveTab('log')}
+            >
+              <History size={14} />
+              Data Log
+              <span className={styles.tabCount}>{logCount}</span>
+            </button>
+          </div>
+
+          {/* ── Toolbar aksi ── */}
+          {activeTab === 'request' && canApprove && requestItems.length > 0 && (
+            <div className={styles.bulkToolbar}>
+              <label className={styles.selectAllLabel}>
+                <input
+                  type="checkbox"
+                  className={styles.checkbox}
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                />
+                {selectedIds.size > 0 ? `${selectedIds.size} dipilih` : 'Pilih semua'}
+              </label>
+              {selectedIds.size > 0 && (
+                <div className={styles.bulkActions}>
+                  <button
+                    className={styles.bulkApproveBtn}
+                    onClick={() => setBulkConfirm({ open: true, status: 'APPROVED' })}
+                  >
+                    <Check size={14} />Setujui ({selectedIds.size})
+                  </button>
+                  <button
+                    className={styles.bulkRejectBtn}
+                    onClick={() => setBulkConfirm({ open: true, status: 'REJECTED' })}
+                  >
+                    <X size={14} />Tolak ({selectedIds.size})
+                  </button>
+                  <button className={styles.bulkClearBtn} onClick={clearSelection}>Batal</button>
+                </div>
+              )}
+            </div>
+          )}
+          {activeTab === 'log' && (
+            <div className={styles.bulkToolbar}>
+              <span className={styles.logHint}>Riwayat permintaan yang sudah diputuskan.</span>
+              {canApprove && logHasImages && (
+                <button
+                  className={styles.clearImagesBtn}
+                  onClick={() => setClearConfirm(true)}
+                  disabled={clearing}
+                >
+                  <Trash2 size={14} />Bersihkan Gambar
+                </button>
+              )}
+            </div>
+          )}
+
           <div className={styles.scrollArea}>
             <LoadingOverlay loading={loading} text="Memuat data izin..." />
             {error ? (
@@ -401,24 +607,31 @@ export default function PermissionRequestPage() {
                 <h3>Terjadi Kesalahan</h3>
                 <p>{error}</p>
               </div>
-            ) : filteredPermissions.length === 0 ? (
+            ) : displayedItems.length === 0 ? (
               <div className={styles.emptyCard}>
-                <Clock size={40} />
-                <h3>Belum Ada Permintaan</h3>
-                <p>Belum ada permintaan izin yang sesuai filter.</p>
+                {activeTab === 'request' ? <Inbox size={40} /> : <History size={40} />}
+                <h3>{activeTab === 'request' ? 'Tidak Ada Permintaan' : 'Belum Ada Data Log'}</h3>
+                <p>
+                  {activeTab === 'request'
+                    ? 'Tidak ada permintaan izin yang menunggu persetujuan.'
+                    : 'Permintaan yang sudah disetujui atau ditolak akan muncul di sini.'}
+                </p>
               </div>
             ) : (
               <div className={styles.cardList}>
-                {filteredPermissions.map(perm => {
+                {displayedItems.map(perm => {
                   const sc = STATUS_CONFIG[perm.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const empName = perm.employee_name || '-';
                   const empPhoto = getValidImage(perm.employee_foto);
                   const proofImg = getValidImage(perm.attachment_url);
 
+                  const selectable = activeTab === 'request' && canApprove;
+                  const isSelected = selectedIds.has(perm.id);
+
                   return (
                     <div
                       key={perm.id}
-                      className={styles.permCard}
+                      className={isSelected ? `${styles.permCard} ${styles.permCardSelected}` : styles.permCard}
                       onClick={() => setSelectedPerm(perm)}
                       style={{ cursor: 'pointer' }}
                     >
@@ -426,6 +639,15 @@ export default function PermissionRequestPage() {
                       <div className={styles.cardInner}>
                         <div className={styles.cardHeader}>
                           <div className={styles.empHeaderGroup}>
+                            {selectable && (
+                              <input
+                                type="checkbox"
+                                className={styles.checkbox}
+                                checked={isSelected}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => toggleSelect(perm.id)}
+                              />
+                            )}
                             <div className={styles.avatarContainer}>
                               {empPhoto ? (
                                 <img
@@ -448,6 +670,15 @@ export default function PermissionRequestPage() {
                               <div className={styles.empSub}>
                                 {perm.employee_nik && (
                                   <span className={styles.empNik}>NIK: {perm.employee_nik}</span>
+                                )}
+                                {perm.employee_branch && (
+                                  <span
+                                    className={styles.empNik}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                    title={`Cabang: ${perm.employee_branch}`}
+                                  >
+                                    <Building2 size={10} /> {perm.employee_branch}
+                                  </span>
                                 )}
                                 <span
                                   className={styles.typeBadge}
@@ -582,6 +813,10 @@ export default function PermissionRequestPage() {
                       </span>
                     );
                   })()}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 4, fontSize: 11, fontWeight: 600, color: 'var(--text-sub)' }}>
+                  <Building2 size={12} />
+                  Cabang: {selectedPerm.employee_branch || 'HEAD OFFICE'}
                 </div>
               </div>
               <button
