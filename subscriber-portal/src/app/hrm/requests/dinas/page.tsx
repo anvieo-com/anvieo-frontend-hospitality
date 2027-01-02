@@ -26,7 +26,9 @@ interface DinasRequest {
   end_date: string;
   purpose: string;
   transport_type: string;
-  accommodation_needed: boolean;
+  accommodation_needed: boolean | null;
+  start_time?: string | null;
+  end_time?: string | null;
   attachment_url?: string;
   status: string;
   created_at?: string;
@@ -148,7 +150,7 @@ export default function DinasRequestPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      const params = new URLSearchParams({ skip: String((page - 1) * limit), limit: String(limit) });
       if (statusFilter) params.set('status', statusFilter);
       const data = await apiRequest(`/hrm/dinas?${params.toString()}`);
       setDinasList(Array.isArray(data) ? data : data.items || []);
@@ -577,6 +579,14 @@ export default function DinasRequestPage() {
                   <span className={styles.drawerRowLabel}>Periode Dinas</span>
                   <span className={styles.drawerRowValue}>{formatDate(selectedDinas.start_date)} &rarr; {formatDate(selectedDinas.end_date)}</span>
                 </div>
+                {(selectedDinas.start_time || selectedDinas.end_time) && (
+                  <div className={styles.drawerRowItem}>
+                    <span className={styles.drawerRowLabel}>Jam Dinas</span>
+                    <span className={styles.drawerRowValue}>
+                      {selectedDinas.start_time?.slice(0, 5) || '—'} &rarr; {selectedDinas.end_time?.slice(0, 5) || '—'}
+                    </span>
+                  </div>
+                )}
                 <div className={styles.drawerRowItem}>
                   <span className={styles.drawerRowLabel}>Moda Transportasi</span>
                   <span className={styles.drawerRowValue}>{selectedDinas.transport_type || '-'}</span>
@@ -584,7 +594,7 @@ export default function DinasRequestPage() {
                 <div className={styles.drawerRowItem}>
                   <span className={styles.drawerRowLabel}>Akomodasi / Hotel</span>
                   <span className={styles.drawerRowValue} style={{ color: selectedDinas.accommodation_needed ? '#16a34a' : 'var(--text-sub)' }}>
-                    {selectedDinas.accommodation_needed ? 'Perlu Penginapan' : 'Tidak Perlu'}
+                    {selectedDinas.accommodation_needed == null ? '—' : selectedDinas.accommodation_needed ? 'Perlu Penginapan' : 'Tidak Perlu'}
                   </span>
                 </div>
               </div>
