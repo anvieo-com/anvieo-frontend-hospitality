@@ -32,6 +32,9 @@ interface PermissionRequest {
   attachment_url?: string;
   status: string;
   created_at?: string;
+  decided_at?: string | null;
+  decided_by_name?: string | null;
+  rejection_reason?: string | null;
 }
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -109,6 +112,32 @@ function getValidImage(img?: string | null): string | null {
   return `data:image/jpeg;base64,${trimmed}`;
 }
 
+/** Alasan penolakan, wajib diisi karena karyawan membacanya di aplikasi. */
+function RejectionReason({ value, error, onChange }: { value: string; error: string; onChange: (value: string) => void }) {
+  return (
+    <div style={{ padding: '14px 20px 0' }}>
+      <label htmlFor="rejection-reason" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
+        Alasan penolakan
+      </label>
+      <textarea
+        id="rejection-reason"
+        className="erp-textarea"
+        autoFocus
+        rows={3}
+        maxLength={1000}
+        placeholder="Contoh: Mohon kabari sebelum jam masuk."
+        value={value}
+        aria-invalid={!!error}
+        aria-describedby="rejection-reason-hint"
+        onChange={event => onChange(event.target.value)}
+      />
+      <p id="rejection-reason-hint" aria-live="polite" style={{ margin: '4px 0 0', fontSize: 12, color: error ? 'var(--danger, #dc2626)' : 'var(--text-sub)' }}>
+        {error || 'Karyawan bisa membaca alasan ini di aplikasi.'}
+      </p>
+    </div>
+  );
+}
+
 export default function PermissionRequestPage() {
   const { canCreate, canApprove } = usePerm('/hrm/requests/permission');
   const { refreshBadges } = useBadge();
@@ -151,6 +180,24 @@ export default function PermissionRequestPage() {
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean; id: string; newStatus: string;
   }>({ open: false, id: '', newStatus: '' });
+
+  // Alasan penolakan, dipakai bersama oleh aksi satuan dan massal
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectionError, setRejectionError] = useState('');
+  const changeRejectionReason = (value: string) => {
+    setRejectionReason(value);
+    setRejectionError('');
+  };
+  /** False bila menolak tanpa alasan; pesannya tampil di bawah isian. */
+  const reasonReady = (status: string) => {
+    if (status !== 'REJECTED' || rejectionReason.trim()) return true;
+    setRejectionError('Tulis alasannya dulu.');
+    return false;
+  };
+  const decision = (status: string) => ({
+    status,
+    ...(status === 'REJECTED' ? { rejection_reason: rejectionReason.trim() } : {}),
+  });
 
   // Alert modal state
   const [alertModal, setAlertModal] = useState<{
@@ -251,19 +298,27 @@ export default function PermissionRequestPage() {
   };
 
   const handleStatusChange = (id: string, newStatus: string) => {
+    changeRejectionReason('');
     setConfirmModal({ open: true, id, newStatus });
   };
 
   const doStatusChange = async () => {
     const { id, newStatus } = confirmModal;
+    if (!reasonReady(newStatus)) return;
     setConfirmModal(c => ({ ...c, open: false }));
     try {
-      await apiRequest(`/hrm/permissions/${id}`, {
+      const saved = await apiRequest(`/hrm/permissions/${id}`, {
         method: 'PUT',
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(decision(newStatus)),
       });
       if (selectedPerm && selectedPerm.id === id) {
-        setSelectedPerm(p => p ? { ...p, status: newStatus } : null);
+        setSelectedPerm(p => p ? {
+          ...p,
+          status: newStatus,
+          decided_at: saved?.decided_at,
+          decided_by_name: saved?.decided_by_name,
+          rejection_reason: saved?.rejection_reason,
+        } : null);
       }
       await fetchData();
       refreshBadges();
@@ -309,8 +364,14 @@ export default function PermissionRequestPage() {
   };
   const clearSelection = () => setSelectedIds(new Set());
 
+  const openBulk = (status: string) => {
+    changeRejectionReason('');
+    setBulkConfirm({ open: true, status });
+  };
+
   const doBulkStatus = async () => {
     const { status } = bulkConfirm;
+    if (!reasonReady(status)) return;
     const ids = Array.from(selectedIds);
     setBulkConfirm({ open: false, status: '' });
     if (ids.length === 0) return;
@@ -318,7 +379,7 @@ export default function PermissionRequestPage() {
     try {
       await apiRequest('/hrm/permissions/bulk', {
         method: 'POST',
-        body: JSON.stringify({ ids, status }),
+        body: JSON.stringify({ ids, ...decision(status) }),
       });
       clearSelection();
       await fetchData();
@@ -375,6 +436,9 @@ export default function PermissionRequestPage() {
                 </p>
               </div>
             </div>
+            {confirmModal.newStatus === 'REJECTED' && (
+              <RejectionReason value={rejectionReason} error={rejectionError} onChange={changeRejectionReason} />
+            )}
             <div style={{ padding: '16px 20px', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setConfirmModal(c => ({ ...c, open: false }))} className={styles.cancelBtn}>
                 Batal
@@ -406,6 +470,9 @@ export default function PermissionRequestPage() {
                 </p>
               </div>
             </div>
+            {bulkConfirm.status === 'REJECTED' && (
+              <RejectionReason value={rejectionReason} error={rejectionError} onChange={changeRejectionReason} />
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '18px 20px' }}>
               <button className={styles.cancelBtn} onClick={() => setBulkConfirm(c => ({ ...c, open: false }))}>Batal</button>
               <button
@@ -569,13 +636,13 @@ export default function PermissionRequestPage() {
                 <div className={styles.bulkActions}>
                   <button
                     className={styles.bulkApproveBtn}
-                    onClick={() => setBulkConfirm({ open: true, status: 'APPROVED' })}
+                    onClick={() => openBulk('APPROVED')}
                   >
                     <Check size={14} />Setujui ({selectedIds.size})
                   </button>
                   <button
                     className={styles.bulkRejectBtn}
-                    onClick={() => setBulkConfirm({ open: true, status: 'REJECTED' })}
+                    onClick={() => openBulk('REJECTED')}
                   >
                     <X size={14} />Tolak ({selectedIds.size})
                   </button>
@@ -876,6 +943,36 @@ export default function PermissionRequestPage() {
                   {selectedPerm.reason || 'Tidak ada alasan tertulis.'}
                 </p>
               </div>
+
+              {/* Keputusan; ijin lama tidak punya catatannya */}
+              {!isPending(selectedPerm) && (selectedPerm.decided_by_name || selectedPerm.decided_at || selectedPerm.rejection_reason) && (
+                <div className={styles.drawerCardBox}>
+                  <div className={styles.drawerSectionTitle}>
+                    <History size={13} style={{ color: 'var(--brand)' }} />
+                    Keputusan
+                  </div>
+                  {selectedPerm.decided_by_name && (
+                    <div className={styles.drawerRowItem}>
+                      <span className={styles.drawerRowLabel}>Diputuskan oleh</span>
+                      <span className={styles.drawerRowValue}>{selectedPerm.decided_by_name}</span>
+                    </div>
+                  )}
+                  {selectedPerm.decided_at && (
+                    <div className={styles.drawerRowItem}>
+                      <span className={styles.drawerRowLabel}>Waktu</span>
+                      <span className={styles.drawerRowValue}>
+                        {new Date(selectedPerm.decided_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  )}
+                  {selectedPerm.rejection_reason && (
+                    <div className={styles.drawerRowItem}>
+                      <span className={styles.drawerRowLabel}>Alasan penolakan</span>
+                      <span className={styles.drawerRowValue}>{selectedPerm.rejection_reason}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Proof / Attachment Image Box */}
               {getValidImage(selectedPerm.attachment_url) && (
