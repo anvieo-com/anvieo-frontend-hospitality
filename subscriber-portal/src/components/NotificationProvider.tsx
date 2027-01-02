@@ -96,6 +96,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         refreshServicePendingCount();
+        fetchNotifications();
       }
     }, 60000);
 
@@ -114,14 +115,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     };
   }, [pathname]);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
-      const data = await api.get('/workspace/notifications');
+      const data = await api.get<AppNotification[]>('/workspace/notifications');
       setNotifications(data || []);
     } catch (err) {
       console.error("Failed to fetch notifications:", err);
     }
-  };
+  }, []);
 
   const refreshPendingCount = async () => {
     setPendingCount({ leave: 0, permission: 0, overtime: 0, dinas: 0, mutasi: 0, total: 0 });
@@ -162,7 +163,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         retry = setTimeout(connect, 10000);
         return;
       }
-      ws.onopen = () => refreshMenuBadges(); // menyusul perubahan selama koneksi terputus
+      ws.onopen = () => {
+        refreshMenuBadges();
+        fetchNotifications();
+      };
       ws.onmessage = (event) => {
         if (event.data === 'pong') return;
         try {
@@ -200,7 +204,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       clearTimeout(retry);
       ws?.close();
     };
-  }, [token, refreshMenuBadges]);
+  }, [token, refreshMenuBadges, fetchNotifications]);
 
   const markAsRead = async (id: string) => {
     try {

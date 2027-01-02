@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { RefreshCw, Search, Plus, Check, X, Calendar, FileText, Loader2, MapPin, Plane, Building, AlertTriangle, ChevronRight, Image as ImageIcon } from 'lucide-react';
-import { apiRequest } from '@/lib/api';
+import { apiErrorMessage, apiRequest } from '@/lib/api';
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { usePerm } from '@/components/PermissionGate';
 import { useBadge } from '@/components/BadgeProvider';
@@ -26,7 +26,9 @@ interface DinasRequest {
   end_date: string;
   purpose: string;
   transport_type: string;
-  accommodation_needed: boolean;
+  accommodation_needed: boolean | null;
+  start_time?: string | null;
+  end_time?: string | null;
   attachment_url?: string;
   status: string;
   created_at?: string;
@@ -112,6 +114,7 @@ export default function DinasRequestPage() {
   const [dinasList, setDinasList] = useState<DinasRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -119,6 +122,8 @@ export default function DinasRequestPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const limit = 20;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const latestRequest = useRef(0);
 
   const [selectedDinas, setSelectedDinas] = useState<DinasRequest | null>(null);
 
@@ -144,21 +149,26 @@ export default function DinasRequestPage() {
     setAlertModal({ open: true, title, message, isError });
   };
 
-  const fetchDinas = async () => {
+  const fetchDinas = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      const params = new URLSearchParams({ skip: String((page - 1) * limit), limit: String(limit) });
       if (statusFilter) params.set('status', statusFilter);
-      const data = await apiRequest(`/hrm/dinas?${params.toString()}`);
+      if (searchQuery) params.set('search', searchQuery);
+      const data = await apiRequest<{ items: DinasRequest[]; total: number } | DinasRequest[]>(`/hrm/dinas?${params.toString()}`);
+      if (request !== latestRequest.current) return;
+      const count = Array.isArray(data) ? data.length : data.total;
       setDinasList(Array.isArray(data) ? data : data.items || []);
-      setTotal(data.total || 0);
-    } catch (err: any) {
-      setError(err.message || 'Gagal memuat data dinas');
+      setTotal(count);
+      setPage(current => Math.min(current, Math.max(1, Math.ceil(count / limit))));
+    } catch (error) {
+      if (request === latestRequest.current) setError(apiErrorMessage(error, 'Gagal memuat data dinas'));
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  };
+  }, [limit, page, searchQuery, statusFilter]);
 
   const fetchEmployees = async () => {
     try {
@@ -167,7 +177,15 @@ export default function DinasRequestPage() {
     } catch {}
   };
 
-  useEffect(() => { fetchDinas(); }, [page, statusFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearchQuery(searchInput.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => { fetchDinas(); }, [fetchDinas]);
   useEffect(() => { fetchEmployees(); }, []);
 
   const handleCreate = async () => {
@@ -219,12 +237,6 @@ export default function DinasRequestPage() {
       showAlert('Gagal Mengubah Status', err.message || String(err), true);
     }
   };
-
-  const filteredDinas = dinasList.filter(d => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return d.employee_name?.toLowerCase().includes(q) || d.destination?.toLowerCase().includes(q) || d.purpose?.toLowerCase().includes(q) || d.employee_nik?.toLowerCase().includes(q);
-  });
 
   const formatDate = (d?: string) => d ? new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
 
@@ -321,8 +333,8 @@ export default function DinasRequestPage() {
               <input
                 type="text"
                 placeholder="Nama / Tujuan / NIK..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                value={searchInput}
+                onChange={e => setSearchInput(e.target.value)}
                 className={styles.searchInput}
               />
             </div>
@@ -331,7 +343,7 @@ export default function DinasRequestPage() {
             <span className={styles.filterLabel}>Status</span>
             <select
               value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
+              onChange={e => { setPage(1); setStatusFilter(e.target.value); }}
               className={styles.filterSelect}
             >
               <option value="">Semua Status</option>
@@ -341,7 +353,7 @@ export default function DinasRequestPage() {
             </select>
           </div>
           <button
-            onClick={() => { setSearchQuery(''); setStatusFilter(''); }}
+            onClick={() => { setPage(1); setSearchInput(''); setSearchQuery(''); setStatusFilter(''); }}
             className={styles.resetBtn}
           >
             <RefreshCw size={11} />Reset Filter
@@ -358,7 +370,7 @@ export default function DinasRequestPage() {
                 <h3>Terjadi Kesalahan</h3>
                 <p>{error}</p>
               </div>
-            ) : filteredDinas.length === 0 ? (
+            ) : dinasList.length === 0 ? (
               <div className={styles.emptyCard}>
                 <Plane size={40} />
                 <h3>Belum Ada Permintaan</h3>
@@ -366,7 +378,7 @@ export default function DinasRequestPage() {
               </div>
             ) : (
               <div className={styles.cardList}>
-                {filteredDinas.map(dinas => {
+                {dinasList.map(dinas => {
                   const sc = STATUS_CONFIG[dinas.status?.toUpperCase()] || STATUS_CONFIG.PENDING;
                   const empName = dinas.employee_name || '-';
                   const empPhoto = getValidImage(dinas.employee_foto);
@@ -496,6 +508,13 @@ export default function DinasRequestPage() {
               </div>
             )}
           </div>
+          {!error && totalPages > 1 && (
+            <nav aria-label="Paginasi permintaan dinas" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: 12 }}>
+              <button type="button" className="erp-btn" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</button>
+              <span aria-live="polite">Halaman {page} / {totalPages}</span>
+              <button type="button" className="erp-btn" disabled={loading || page >= totalPages} onClick={() => setPage(page + 1)}>Berikutnya</button>
+            </nav>
+          )}
         </div>
       </div>
 
@@ -577,6 +596,14 @@ export default function DinasRequestPage() {
                   <span className={styles.drawerRowLabel}>Periode Dinas</span>
                   <span className={styles.drawerRowValue}>{formatDate(selectedDinas.start_date)} &rarr; {formatDate(selectedDinas.end_date)}</span>
                 </div>
+                {(selectedDinas.start_time || selectedDinas.end_time) && (
+                  <div className={styles.drawerRowItem}>
+                    <span className={styles.drawerRowLabel}>Jam Dinas</span>
+                    <span className={styles.drawerRowValue}>
+                      {selectedDinas.start_time?.slice(0, 5) || '—'} &rarr; {selectedDinas.end_time?.slice(0, 5) || '—'}
+                    </span>
+                  </div>
+                )}
                 <div className={styles.drawerRowItem}>
                   <span className={styles.drawerRowLabel}>Moda Transportasi</span>
                   <span className={styles.drawerRowValue}>{selectedDinas.transport_type || '-'}</span>
@@ -584,7 +611,7 @@ export default function DinasRequestPage() {
                 <div className={styles.drawerRowItem}>
                   <span className={styles.drawerRowLabel}>Akomodasi / Hotel</span>
                   <span className={styles.drawerRowValue} style={{ color: selectedDinas.accommodation_needed ? '#16a34a' : 'var(--text-sub)' }}>
-                    {selectedDinas.accommodation_needed ? 'Perlu Penginapan' : 'Tidak Perlu'}
+                    {selectedDinas.accommodation_needed == null ? '—' : selectedDinas.accommodation_needed ? 'Perlu Penginapan' : 'Tidak Perlu'}
                   </span>
                 </div>
               </div>

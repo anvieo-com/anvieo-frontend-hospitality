@@ -327,12 +327,7 @@ export default function PermissionRequestPage() {
     }
   };
 
-  // Dasar: buang jenis non-izin + terapkan pencarian.
-  const baseFiltered = permissions.filter(p => {
-    const pt = (p.permission_type || '').toLowerCase();
-    if (pt.includes('dinas') || pt.includes('lembur') || pt.includes('overtime')) return false;
-    return true;
-  }).filter(p => {
+  const baseFiltered = permissions.filter(p => (p.permission_type || '').trim().toLowerCase() !== 'dinas').filter(p => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return p.employee_name?.toLowerCase().includes(q) || p.reason?.toLowerCase().includes(q) || p.employee_nik?.toLowerCase().includes(q);
